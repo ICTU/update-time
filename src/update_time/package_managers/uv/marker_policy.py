@@ -7,7 +7,7 @@ from update_time.domain.dependency import normalized_python_name
 from update_time.domain.directive import Reason
 from update_time.package_managers.policy import ManagerPolicy, report_markers
 
-from .uv import declarations_of
+from .workspace import declarations_of
 
 if TYPE_CHECKING:
     from update_time.domain.dependency import VersionString

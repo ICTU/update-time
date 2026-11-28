@@ -11,7 +11,7 @@ from packaging.version import Version
 from update_time.domain.dependency import DependencyVersion, Unserved, is_valid
 from update_time.domain.directive import Reason
 from update_time.domain.marker import Scope
-from update_time.domain.reference import DriftKind, RefKind, hash_drifted
+from update_time.domain.reference import DriftKind, RefKind
 from update_time.domain.source import Source, every_dependency
 from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 from update_time.primitives.digest import COMMIT_SHA, SHORT_COMMIT_SHA
@@ -130,7 +130,7 @@ class PinUpdater:
             self.logger.new_version(reference, latest)
         elif not current_sha:
             self.logger.pinned(reference, latest)
-        elif not hash_drifted(latest.sha, current_sha):
+        elif not reference.hash_drifted(latest.sha):
             return None  # Already pinned and up to date
         else:
             # The drift names the normalised version, so a rev frozen as v4.5.0 is reported as 4.5.0.
@@ -183,7 +183,7 @@ class PinUpdater:
                 self._report_unfetched_commit(reference, found, commit_sha)
             return None
         kept_floating_by = "" if commit_sha.names_a_commit else reference.marker.allow_directive(Scope.FLOATING_PIN)
-        if reference.current_sha and hash_drifted(pinned.sha, reference.current_sha):
+        if reference.hash_drifted(pinned.sha):
             return self._moved_ref_pin(reference, pinned, kept_floating_by)
         if kept_floating_by:
             self.logger.keeping_floating_pin(reference, pinned, kept_floating_by, _ref_kind(reference))

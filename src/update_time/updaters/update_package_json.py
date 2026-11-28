@@ -16,6 +16,7 @@ from update_time.markers.report import report_marker
 from update_time.package_managers.node.manager_choice import SUPPORTED_MANAGERS, manager_choice
 from update_time.package_managers.node.marker_policy import MARKER_POLICY, CheckedFile
 from update_time.package_managers.node.pnpm_workspace import update_pnpm_workspace
+from update_time.package_managers.node.yarn import yarnrc_policy
 from update_time.package_managers.policy import report_markers
 from update_time.primitives.text import prose_list
 from update_time.references.delegated import warn_about_delegated_checks, warn_about_redundant_directives
@@ -64,15 +65,9 @@ def _update_package_jsons() -> None:
             checked_package_json = manager.update_package_json(file)
         if checked_package_json is not None:
             supported.append(checked_package_json.judged_by(manager.checked_catalogs(checked_package_json.file)))
-    catalog_policies |= _yarn_catalog_policies(supported)
+    catalog_policies |= {path: yarnrc_policy(path, supported) for path in glob_for(YARNRC_YML)}
     _warn_about_dependencies([*supported, *_checked_workspace_files(catalog_policies)])
     _report_undeclared_references([each.file for each in supported])
-
-
-def _yarn_catalog_policies(checked: list[CheckedFile[PackageJson]]) -> dict[Path, ManagerPolicy[Declaration]]:
-    """Return the policy for the markers of each .yarnrc.yml: the policy of the package.json beside it, if checked."""
-    policies = {each.file.path.parent: each.policy for each in checked}
-    return {path: policies.get(path.parent, MARKER_POLICY) for path in glob_for(YARNRC_YML)}
 
 
 def _checked_workspace_files(
@@ -91,10 +86,9 @@ def _warn_about_dependencies(files: Sequence[CheckedFile[PackageJson] | CheckedF
     """Report the marker of each dependency, and check the dependencies each file declares, by the file's policy."""
     for file in files:
         report_markers(file.declarations, _LOG, file.policy)
-    for file in files:
-        warn_about_redundant_directives([file.declarations], _LOG, file.policy)
+        warn_about_redundant_directives(file.declarations, _LOG, file.policy)
     registry_declarations = [
-        [declaration for declaration in file.declarations if declaration.names_a_release] for file in files
+        declaration for file in files for declaration in file.declarations if declaration.names_a_release
     ]
     warn_about_delegated_checks(registry_declarations, _LOG, SOURCE)
 

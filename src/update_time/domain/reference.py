@@ -11,7 +11,7 @@ from .staleness import STALE_AFTER
 from .vulnerability import VULNERABILITY_LEVEL
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from collections.abc import Sequence
 
     from update_time.primitives.location import Location
 
@@ -75,6 +75,10 @@ class Reference:
         """Return the risk level the reference is warned about vulnerabilities from: its own, or the run's."""
         return self.marker.vulnerable.value_or(VULNERABILITY_LEVEL.get())
 
+    def hash_drifted(self, resolved: str) -> bool:
+        """Return whether the reference records a hash pin that differs from the resolved hash."""
+        return bool(resolved) and bool(self.current_sha) and resolved != self.current_sha
+
 
 @dataclass(frozen=True, kw_only=True)
 class DriftedPin(Reference):
@@ -82,12 +86,6 @@ class DriftedPin(Reference):
 
     kind: DriftKind
     new_sha: str
-
-
-# What a delegating updater hands its checks: a function asking its source about the references of one file.
-type ReferenceResolver[ReferenceT: Reference, ResolvedT: ResolvedReference] = Callable[
-    [Iterable[ReferenceT]], Iterable[ResolvedT]
-]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -100,14 +98,6 @@ class ResolvedReference(Reference):
 
     version: DependencyVersion
     project: Project = NO_PROJECT
-
-
-def resolved_references[ReferenceT: Reference, ResolvedT: ResolvedReference](
-    declared: Iterable[Iterable[ReferenceT]], resolve: ReferenceResolver[ReferenceT, ResolvedT]
-) -> Iterator[ResolvedT]:
-    """Yield what the resolver answers for the references of each file."""
-    for references in declared:
-        yield from resolve(references)
 
 
 def combined_marker(references: Sequence[Reference], current_version: VersionString) -> Marker:
@@ -156,8 +146,3 @@ class DriftKind(Enum):
     def ref(self) -> RefKind | None:
         """Return the kind of the ref whose move drifts the pin, or None for a digest."""
         return self.value
-
-
-def hash_drifted(resolved: str, pinned: str) -> bool:
-    """Return whether a hash (resolved digest, commit SHA, or integrity hash) differs from the one already pinned."""
-    return bool(resolved) and resolved != pinned

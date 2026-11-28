@@ -76,9 +76,9 @@ def _update_pom_xml(pom_xml: Path, scanned_poms: Mapping[str, Path], reactor: Re
     report_new_versions(before, after, resolved)
     resolvable = with_resolved_coordinates(distinct)
     declared = without_versions_left_to(resolvable, scanned_poms)
-    left_to_another = [declaration for declaration in resolvable if declaration not in declared]
-    report_redundant_scopes(declared, left_to_another, pom_names_rules=pom_names_rules)
-    warn_about_projects([declared], maven_central.project, _LOG)
+    left_to_a_managing_declaration = [declaration for declaration in resolvable if declaration not in declared]
+    report_redundant_scopes(declared, left_to_a_managing_declaration, pom_names_rules=pom_names_rules)
+    warn_about_projects(declared, maven_central.project, _LOG)
     _warn_about_vulnerabilities(declared)
 
 
@@ -96,7 +96,7 @@ def _warn_about_vulnerabilities(declared: list[Declaration]) -> None:
             vulnerable := declaration.marker.directive_for(Scope.VULNERABLE)
         ):
             _LOG.redundant_directive(declaration, vulnerable, Reason.NO_RESOLVED_VERSION_TO_CHECK_FOR_A_VULNERABILITY)
-    warn_about_pinned_versions([resolved], _LOG, maven_central.SOURCE)
+    warn_about_pinned_versions(resolved, _LOG, maven_central.SOURCE)
 
 
 if __name__ == "__main__":

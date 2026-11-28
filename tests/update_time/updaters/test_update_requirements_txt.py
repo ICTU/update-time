@@ -1139,9 +1139,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         self.run_update(mock_rglob, mock_get, {_COMPILED: compiled}, responses=self.stale_pypi("4.15.0"))
         self.assert_stale_dependency_logged("humanize", "4.15.0", Location(_COMPILED, 3), among_others=True)
 
-    @kills.delete(
-        _check_pinned_versions, "batches.append(pins_from_missing_sources)", "the pins of a missing source go unchecked"
-    )
+    @kills.delete(_check_pinned_versions, ", *pins_from_missing_sources", "the pins of a missing source go unchecked")
     @kills.delete(
         CompiledRequirementsTxt.pins_from,
         "sources & ",

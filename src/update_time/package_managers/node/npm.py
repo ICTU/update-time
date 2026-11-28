@@ -1,4 +1,4 @@
-"""npm: its commands, its cooldown settings, and how Update-time finds its workspace root and reads its lock."""
+"""npm: its commands, its cooldown settings, and how Update-time reads its lock."""
 
 import posixpath
 from pathlib import Path
@@ -8,7 +8,13 @@ from update_time.io.process import run
 from update_time.lock_files.locked_versions import ROOT_PROJECT, listed_versions
 from update_time.primitives.command import Command
 
-from .package_manager import ConfiguredCooldown, CooldownArguments, ManagerCooldown, PackageManager
+from .package_manager import (
+    ConfiguredCooldown,
+    CooldownArguments,
+    ManagerCooldown,
+    PackageManager,
+    package_json_workspace_root,
+)
 
 if TYPE_CHECKING:
     from update_time.lock_files.locked_versions import LockedVersions
@@ -36,17 +42,10 @@ def _npm_locked_versions(directory: Path) -> LockedVersions:
     return projects
 
 
-def _npm_workspace_root(directory: Path) -> Path:
-    """Return the workspace root that `npm prefix` reports for the project in the directory, or else the directory."""
-    reported = run(Command("npm", "prefix"), cwd=directory).stdout.strip()
-    return Path(reported) if reported else directory
-
-
 NPM: Final[PackageManager] = PackageManager(
     name="npm",
     update=Command("npm", "update", "--save", *_COMMON_NPM_OPTIONS),
-    # Inside a workspace member, `npm prefix` reports the workspace root, and the run there updates the member too.
-    find_workspace_root=_npm_workspace_root,
+    find_workspace_root=package_json_workspace_root,
     lock_files=("package-lock.json", "npm-shrinkwrap.json"),  # The first is the one npm writes where neither exists.
     binary_lock=None,
     workspace_file=None,

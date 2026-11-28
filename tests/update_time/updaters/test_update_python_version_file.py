@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, override
 from mutation_time.mutation import kills
 from update_time.domain.directive import Reason
 from update_time.io.log import FileContent, Logger
-from update_time.package_managers.uv.uv import workspace_pyproject_tomls
+from update_time.package_managers.uv.workspace import workspace_pyproject_tomls
 from update_time.primitives.location import Location
 from update_time.updaters.update_python_version_file import (
     _report_requires_python,
@@ -132,7 +132,7 @@ class UpdatePythonVersionFilesTest(RegistryRequestsMixin, LoggingTestCase):
 
     @kills.replace(
         workspace_pyproject_tomls,
-        "root = _workspace_root(pyproject_toml)",
+        "root = workspace_root(pyproject_toml)",
         "root = pyproject_toml",
         "a member's own `.python-version` is bounded by that member alone, though uv checks the whole workspace",
     )

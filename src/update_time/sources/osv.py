@@ -7,6 +7,7 @@ naming the action, and Update-time matches the version itself.
 
 from dataclasses import dataclass
 from functools import cache, reduce
+from itertools import batched
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, NotRequired, Self, TypedDict
 
@@ -31,12 +32,13 @@ if TYPE_CHECKING:
 def get_vulnerabilities(references: Sequence[Reference], ecosystem: Ecosystem) -> list[list[Vulnerability] | None]:
     """Return the vulnerabilities OSV reports for each reference's version, or None where it did not answer.
 
-    One request to `/v1/querybatch` asks about every reference and answers which of them OSV holds advisories for.
-    Each of those costs one more request to `/v1/query`, for the advisories in full. References with the same query
-    share that request.
+    A request to `/v1/querybatch` per 1000 references answers which of them OSV holds advisories for. Each of those
+    costs one more request to `/v1/query`, for the advisories in full. References with the same query share that
+    request.
     """
     queries = [_Query.of(reference, ecosystem) for reference in references]
-    answers = _queries_with_advisories(queries)
+    batches = batched(queries, _BATCH_SIZE, strict=False)  # The last batch holds what is left
+    answers = [answer for batch in batches for answer in _queries_with_advisories(batch)]
     return [
         _vulnerabilities(query, reference.current_version, has_advisories=has_advisories)
         for reference, query, has_advisories in zip(references, queries, answers, strict=True)
@@ -358,6 +360,7 @@ _RISK_LEVEL_BANDS: Final[tuple[tuple[float, str], ...]] = (
 
 _OSV: Final[str] = "https://osv.dev"
 _OSV_API: Final[str] = "https://api.osv.dev"
+_BATCH_SIZE: Final[int] = 1000  # The most queries one `/v1/querybatch` request takes: OSV refuses a batch of 1001
 
 
 _LOG: Final[Logger] = get_logger("osv")
