@@ -14,7 +14,7 @@ from update_time.io.filesystem import glob_for, nearest_path
 from update_time.io.log import FileContent, get_logger
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_version import PYTHON, PYTHON_VERSION_REFERENCE
-from update_time.package_managers.uv.uv import workspace_pyproject_tomls
+from update_time.package_managers.uv.workspace import workspace_pyproject_tomls
 from update_time.references.file import update_file
 from update_time.references.match import matched_references
 from update_time.sources.oci import SOURCE, get_latest_tag

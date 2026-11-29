@@ -50,17 +50,17 @@ def _report_redundant_directives(declaration: Declaration, reason: Reason | None
 
 
 def report_redundant_scopes(
-    declared: list[Declaration], left_to_another: list[Declaration], *, pom_names_rules: bool
+    declared: list[Declaration], left_to_a_managing_declaration: list[Declaration], *, pom_names_rules: bool
 ) -> None:
-    """Report the scopes that decide nothing: on a declaration leaving its version to another, and on an artefact."""
-    _report_scopes_checked_at_the_managing_declaration(left_to_another)
+    """Report the scopes that decide nothing: on a declaration a managing declaration checks, and on an artefact."""
+    _report_scopes_checked_at_the_managing_declaration(left_to_a_managing_declaration)
     _report_scopes_on_artefacts_maven_central_does_not_serve(declared, pom_names_rules=pom_names_rules)
     _report_archived_scopes_without_a_github_repository(declared)
 
 
-def _report_scopes_checked_at_the_managing_declaration(left_to_another: list[Declaration]) -> None:
+def _report_scopes_checked_at_the_managing_declaration(left_to_a_managing_declaration: list[Declaration]) -> None:
     """Report the `stale`, `archived`, and `vulnerable` scopes of each declaration as redundant."""
-    for declaration in left_to_another:
+    for declaration in left_to_a_managing_declaration:
         for scope in (Scope.STALE, Scope.ARCHIVED, Scope.VULNERABLE):
             if directive := declaration.marker.directive_for(scope):
                 _LOG.redundant_directive(declaration, directive, Reason.CHECKED_AT_THE_MANAGING_DECLARATION)

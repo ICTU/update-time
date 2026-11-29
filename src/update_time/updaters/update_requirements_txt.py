@@ -156,10 +156,9 @@ def _check_pinned_versions(
 ) -> None:
     """Check the versions compiled files pin for requirements without an exact pin, and the pins of missing sources."""
     pins_of = _pins_by_source(compiled_files)
-    batches = []
+    pinned: list[Reference] = []
     for requirements_file in requirements_files:
         pins = pins_of.get(requirements_file, {})
-        pinned: list[Reference] = []
         for declaration in declarations(requirements_file):
             if declaration.current_version or names_an_archive(declaration.dependency):
                 continue
@@ -167,11 +166,9 @@ def _check_pinned_versions(
                 pinned.extend(replace(declaration, current_version=version) for version in sorted(versions))
             else:
                 _warn_about_items_that_need_a_version_to_check(declaration)
-        batches.append(pinned)
     for pin in pins_from_missing_sources:
         report_project_checks(pin, _LOG, project)
-    batches.append(pins_from_missing_sources)
-    warn_about_pinned_versions(batches, _LOG, SOURCE)
+    warn_about_pinned_versions([*pinned, *pins_from_missing_sources], _LOG, SOURCE)
 
 
 def _pins_by_source(

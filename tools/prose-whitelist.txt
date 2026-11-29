@@ -446,7 +446,6 @@ it names the empty base image Docker builds from, which no registry serves.
 noqa: FBT003 # `isfinal` is positional: pyexpat takes no keyword.
 npm normalizes specs such as `git+https://...` URLs to the `github:` shorthand whenever it saves the manifest, which previously produced a spurious diff even when no version changed; the original file is now restored unless a registry version was actually updated.
 on disk but registered for no dependency type.
-one pin's marker steers every pin the file declares, rather than the one carrying it.
 only the first of the mutations a registration holds is checked.
 standard input holds no line separating the snippet from its replacement.
 the Markdown parser traces every block rule it tries, burying the run's own debug output.

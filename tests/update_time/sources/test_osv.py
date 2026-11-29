@@ -12,6 +12,7 @@ from update_time.domain.vulnerability import RISK_LEVELS, Ecosystem, Vulnerabili
 from update_time.io.log import Logger
 from update_time.primitives.location import Location
 from update_time.sources.osv import (
+    _BATCH_SIZE,
     _RISK_LEVEL_BANDS,
     _entry_names,
     _events_name,
@@ -301,6 +302,19 @@ class GetVulnerabilitiesTest(LoggingTestCase):
         self.assertEqual(get_vulnerabilities([_REFERENCE, _OTHER_REFERENCE], Ecosystem.PYPI), [None, None])
         self.assert_invalid_json_logged(url)
 
+    @kills.replace(
+        get_vulnerabilities,
+        "batched(queries, _BATCH_SIZE, strict=False)",
+        "[queries]",
+        "a run with more pins than a batch takes asks OSV about all at once, which OSV refuses, so none is checked",
+    )
+    def test_more_references_than_a_batch_takes_are_asked_about_in_batches(self, mock_post: Mock):
+        """Test that one pin more than a batch takes is asked about in a full batch and a batch of one."""
+        pins = _BATCH_SIZE + 1
+        mock_post.side_effect = _osv_answering_every_query_without_an_advisory
+        self.assertEqual(get_vulnerabilities([_REFERENCE] * pins, Ecosystem.PYPI), [[]] * pins)
+        self.assertEqual([len(call.kwargs["json"]["queries"]) for call in mock_post.call_args_list], [_BATCH_SIZE, 1])
+
 
 def _osv_answering_the_query_with(answer: Mock) -> RequestStub:
     """Return what OSV answers a post with: a batch reporting an advisory for the pin, and the answer to its query."""
@@ -310,6 +324,13 @@ def _osv_answering_the_query_with(answer: Mock) -> RequestStub:
         return batch if url.endswith("/querybatch") else answer
 
     return serve
+
+
+def _osv_answering_every_query_without_an_advisory(
+    _url: str, *, json: dict[str, list[JSON]], **_kwargs: object
+) -> Mock:
+    """Return OSV's answer to a batch, which reports an empty answer for each of its queries."""
+    return mock_response({"results": [{} for _query in json["queries"]]})
 
 
 _ACTION: Final[str] = "tj-actions/changed-files"

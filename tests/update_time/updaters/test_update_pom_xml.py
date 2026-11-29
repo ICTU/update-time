@@ -1990,7 +1990,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
     @kills.append(
         _update_pom_xml,
         "_LOG.declarations_changed(pom_xml, len(before), len(after))",
-        "\n        warn_about_projects([before], maven_central.project, _LOG)",
+        "\n        warn_about_projects(before, maven_central.project, _LOG)",
         "a pom Update-time gave up on is checked for staleness all the same, beside the error saying it was not",
     )
     def test_a_pom_holding_fewer_declarations_after_the_run_is_an_error(self, mock_run: Mock, mock_glob: Mock):

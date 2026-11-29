@@ -23,11 +23,7 @@ def update_pnpm_workspace(workspace_file: Path) -> ManagerPolicy[Declaration]:
     """
     policy = _catalog_policy(workspace_file)
     workspace = PNPM.workspace_of(workspace_file.parent)
-    if (
-        policy is MARKER_POLICY
-        and not (workspace.root / "package.json").exists()
-        and is_installed(PNPM.update.executable)
-    ):
+    if policy is MARKER_POLICY and not workspace.has_a_package_json() and is_installed(PNPM.update.executable):
         workspace.update(None)
     return policy
 

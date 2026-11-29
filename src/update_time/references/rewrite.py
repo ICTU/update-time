@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from update_time.domain.dependency import FloatingPin, Unserved
 from update_time.domain.marker import Scope
-from update_time.domain.reference import DriftKind, hash_drifted
+from update_time.domain.reference import DriftKind
 from update_time.markers.parser import parse_marker
 from update_time.markers.report import report_marker
 from update_time.primitives.line import located_lines
@@ -84,7 +84,7 @@ class _Rewriter:
             return self._pin_floating_reference(match, latest, reference)
         pin_unpinned = _lacks_a_hash_pin(reference) and bool(latest.sha)
         if latest.version == reference.current_version and not pin_unpinned:
-            return self._drifted_pin(match, latest, reference) if _drifted(reference, latest) else match.string
+            return self._drifted_pin(match, latest, reference) if reference.hash_drifted(latest.sha) else match.string
         return self._apply_update(match, latest, reference, pin_unpinned=pin_unpinned)
 
     def _report_why_the_source_left_it(self, reference: Reference, latest: DependencyVersion) -> bool:
@@ -101,7 +101,7 @@ class _Rewriter:
         self, match: re.Match[str], latest: DependencyVersion, reference: Reference, reason: FloatingPin
     ) -> str:
         """Return the line for a reference whose floating tag the source could not replace by a version."""
-        if _drifted(reference, latest):
+        if reference.hash_drifted(latest.sha):
             return self._drifted_pin(match, latest, reference)
         self.logger.unpinned_floating_tag(reference, latest, reason)
         return match.string
@@ -113,7 +113,7 @@ class _Rewriter:
         what its tag serves now, so drift is warned about or adopted first; a reference kept floating then adopts
         the digest alone.
         """
-        drifted = _drifted(reference, latest)
+        drifted = reference.hash_drifted(latest.sha)
         if directive := reference.marker.allow_directive(Scope.FLOATING_PIN):
             if drifted:
                 return self._drifted_pin(match, latest, reference)
@@ -163,11 +163,6 @@ class _Rewriter:
 def _lacks_a_hash_pin(reference: Reference) -> bool:
     """Return whether the reference has a place for a hash pin, but records none."""
     return reference.can_hold_a_hash_pin and not reference.current_sha
-
-
-def _drifted(reference: Reference, latest: DependencyVersion) -> bool:
-    """Return whether the reference records a hash that its source no longer serves."""
-    return bool(reference.current_sha) and hash_drifted(latest.sha, reference.current_sha)
 
 
 def updated_lines(  # noqa: PLR0913 — a reference named elsewhere in the file cannot be read from the line

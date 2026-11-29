@@ -20,11 +20,11 @@ from .marker_policy import UNKEPT_LOCK_POLICY, current_version, kept_lock_policy
 from .uv import (
     EXCLUDE_NEWER_OPTION,
     EXCLUDE_NEWER_SETTING,
-    by_workspace,
     configure_cooldown,
     pypi_served,
     settings_hold_exclude_newer,
 )
+from .workspace import by_workspace
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence

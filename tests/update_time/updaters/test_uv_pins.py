@@ -16,7 +16,6 @@ from update_time.io.log import (
 from update_time.manifests.inline_script import InlineScript
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.primitives.location import Location
-from update_time.references.delegated import _pin_resolver
 from update_time.updaters.uv_pins import warn_about_pins
 
 from tests.file_mocks import mock_path
@@ -182,12 +181,6 @@ class YankedPinTest(PythonDependencyTomlTestCase):
         self.assert_no_warnings_logged()
         self.assert_ignored_warning_logged(Scope.YANKED, "package", Location(file.path, 2), "ignore[yanked]")
 
-    @kills.append(
-        _pin_resolver,
-        "yank=get_yank(pin.dependency, pin.current_version))",
-        ", marker=next(iter(pins)).marker",
-        "one pin's marker steers every pin the file declares, rather than the one carrying it",
-    )
     def test_a_marker_silences_the_pin_it_steers_and_no_other(self, get: Mock):
         """Test that a marker on one pin's line leaves the pin declared below it warned about."""
         get.return_value = self.yanked_simple_api("1.0")

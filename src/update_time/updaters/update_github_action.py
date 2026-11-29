@@ -53,7 +53,7 @@ def _update_github_actions() -> None:
     )
     for yaml_file in glob_for(GITHUB_WORKFLOWS):
         lines = rewrite_file(yaml_file, pin_the_references, _LOG)
-        warn_about_vulnerable_dependencies([_versioned_actions(lines)], _ACTION.source, _LOG)
+        warn_about_vulnerable_dependencies(_versioned_actions(lines), _ACTION.source, _LOG)
 
 
 if __name__ == "__main__":

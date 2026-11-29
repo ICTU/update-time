@@ -4,7 +4,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from update_time.domain.cooldown import past_cooldown
-from update_time.domain.drift import report_drift
+from update_time.domain.marker import Scope
 from update_time.domain.reference import DriftedPin
 
 if TYPE_CHECKING:
@@ -20,7 +20,10 @@ def adopts_drift(
 ) -> bool:
     """Report the drift to the new hash, and return whether the reference adopts it once older than the cooldown."""
     drifted = DriftedPin.from_reference(reference, kind=kind, new_sha=new_sha)
-    warn = partial(log.drift, drifted)
-    adopt = partial(log.adopted_drift, drifted)
-    past = partial(past_cooldown, reference.cooldown_days, publication, partial(log.undated_drift, drifted))
-    return report_drift(reference.marker, warn, adopt, past)
+    if not (directive := reference.marker.allow_directive(Scope.HASH_DRIFT)):
+        log.drift(drifted)
+        return False
+    if not past_cooldown(reference.cooldown_days, publication, partial(log.undated_drift, drifted)):
+        return False
+    log.adopted_drift(drifted, directive)
+    return True

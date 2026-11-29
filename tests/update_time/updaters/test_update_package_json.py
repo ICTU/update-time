@@ -31,7 +31,7 @@ from update_time.io.process import tool_version
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.npm_declaration import declaration
 from update_time.manifests.package_json import PackageJson, _marker
-from update_time.package_managers.node import marker_policy, npm, yarn
+from update_time.package_managers.node import marker_policy, npm, package_manager, yarn
 from update_time.package_managers.node.bun import (
     _bun_locked_versions,
     _bunfig_sets_a_cooldown,
@@ -55,7 +55,6 @@ from update_time.updaters.update_package_json import (
     _checked_workspace_files,
     _report_undeclared_references,
     _update_package_jsons,
-    _yarn_catalog_policies,
 )
 
 from tests.environment import patch_environ
@@ -93,11 +92,6 @@ _NPM_COOLDOWN_OPTION: Final[str] = (
 )
 _PNPM_COOLDOWN_OPTION: Final[str] = f"--config.minimumReleaseAge={COOLDOWN.default * MINUTES_PER_DAY}"  # pnpm's
 _BUN_COOLDOWN_OPTION: Final[str] = f"--minimum-release-age={COOLDOWN.default * SECONDS_PER_DAY}"  # bun's
-_NPM_UNSET: Final[str] = "null\n"  # what `npm config get <cooldown key>` prints when the key is not set
-_NPM_PREFIX: Final[str] = (
-    "/\n"  # what `npm prefix` prints for a package.json in the root directory, outside a workspace
-)
-_PNPM_UNSET: Final[str] = "undefined\n"  # what `pnpm config get minimumReleaseAge` prints when the key is not set
 _NPM_LIST: Final[Command] = Command(
     "npm", "list", "--json", "--depth=0", "--include=dev", "--silent", "--package-lock-only"
 )
@@ -388,7 +382,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
                 # Without a lock in a/b, the walk up has to reach the field that names npm:
                 self.files.replace_all({SCAN_ROOT / "pnpm-workspace.yaml": "packages:\n  - a/b\n", **files})
                 self.mock_glob.return_value = [package_json := SCAN_ROOT / "a/b/package.json"]
-                self.mock_run.side_effect = [Mock(stdout="/a/b\n")]
+                self.mock_run.side_effect = []
                 _update_package_jsons()
                 self.assert_logged_among_others(
                     message_of(Logger.manager_not_run),
@@ -401,7 +395,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         workspace_file = {SCAN_ROOT / "pnpm-workspace.yaml": "packages:\n  - a/b\n"}
         self.files.replace_all({**workspace_file, **self.lock_file(SCAN_ROOT / "a/b")})
         self.write_package_json(json.dumps(_GIT_DEPENDENCY), SCAN_ROOT / "a/b")
-        self.mock_run.side_effect = _npm_runs(*_npm_no_update(), prefix=Mock(stdout="/a/b\n"))
+        self.mock_run.side_effect = _npm_runs(*_npm_no_update())
         _update_package_jsons()
         self.assert_npm_called(directory=SCAN_ROOT / "a/b")
 
@@ -651,7 +645,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that no cooldown option is added where the project's npm config sets `before`, and that it is named."""
         package_json = self.create_package_json()
         probes = [Mock(stdout="null\n"), Mock(stdout="2026-11-01\n")]  # min-release-age is unset, before is set
-        self.mock_run.side_effect = [Mock(stdout=_NPM_PREFIX), *probes, *_npm_no_update()]
+        self.mock_run.side_effect = [*probes, *_npm_no_update()]
         _update_package_jsons()
         self.assert_npm_called(cooldown=False)
         self.assert_project_cooldown_logged(package_json, "npm before")
@@ -662,31 +656,19 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that the cooldown option is added when `npm config get` fails, as it does inside a workspace member."""
         self.create_package_json()
         failed = subprocess.CalledProcessError(cmd="", returncode=1, output="", stderr="npm error code ENOWORKSPACES")
-        self.mock_run.side_effect = [Mock(stdout=_NPM_PREFIX), failed, failed, *_npm_no_update()]
+        self.mock_run.side_effect = [failed, failed, *_npm_no_update()]
         _update_package_jsons()
         self.assert_npm_called()
 
     @patch_get(_registry_publishing_version_1_1())
     @patch("pathlib.Path.resolve", autospec=True, side_effect=lambda path: Path(str(path).replace("/link", "/real")))
     def test_new_version_logged_for_a_package_json_in_a_symlinked_directory(self, _resolve: Mock):
-        """Test that a package.json in a symlinked directory has its version logged, whatever npm prefix answers."""
-        # The workspace root holds the lock file: the directory npm prefix reports, or else the package.json's own.
-        prefixes: dict[str, tuple[RunAnswer, Path]] = {
-            "resolved": (Mock(stdout="/real/app\n"), SCAN_ROOT / "real/app"),
-            "failing": (
-                subprocess.CalledProcessError(cmd="", returncode=1, output="", stderr="npm error prefix"),
-                SCAN_ROOT / "link/app",
-            ),
-        }
-        for case, (prefix, workspace_root) in prefixes.items():
-            with self.subTest(case):
-                self.files.replace_all(self.lock_file(workspace_root))
-                package_json = self.write_package_json(_PACKAGE_RANGE, SCAN_ROOT / "link/app")
-                self.mock_run.side_effect = _npm_runs(
-                    _npm_lock(package="1.0"), Mock(stdout=""), _npm_lock(package="1.1"), prefix=prefix
-                )
-                _update_package_jsons()
-                self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(package_json, 3))
+        """Test that a package.json in a symlinked directory has its version logged."""
+        self.files.replace_all(self.lock_file(SCAN_ROOT / "link/app"))
+        package_json = self.write_package_json(_PACKAGE_RANGE, SCAN_ROOT / "link/app")
+        self.mock_run.side_effect = _npm_runs(_npm_lock(package="1.0"), Mock(stdout=""), _npm_lock(package="1.1"))
+        _update_package_jsons()
+        self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(package_json, 3))
 
     @patch_get(_registry_publishing_version_1_1())
     def test_new_version_of_each_member_dependency_the_root_updated_is_logged_at_the_member(self):
@@ -704,8 +686,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
                 ]
                 before = _npm_workspace_lock(*(_npm_member(*member, package="1.0") for member in _MEMBERS.values()))
                 after = _npm_workspace_lock(*(_npm_member(*member, package="1.1") for member in _MEMBERS.values()))
-                member_prefixes = [Mock(stdout=_NPM_PREFIX) for _member in members]
-                self.mock_run.side_effect = [*_npm_runs(before, Mock(stdout=""), after), *member_prefixes]
+                self.mock_run.side_effect = _npm_runs(before, Mock(stdout=""), after)
                 _update_package_jsons()
                 new_version = message_of(Logger.new_version)
                 fields = {"dependency": "package", "version": _PUBLISHED_1_1}
@@ -719,7 +700,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         root = self.write_package_json(_WORKSPACE_ROOT_WITH_A_DEPENDENCY)
         member = self.write_package_json(_member_contents("a"), SCAN_ROOT / "packages/a")
         self.mock_glob.return_value = [member, root]
-        self.mock_run.side_effect = [*_npm_runs(*_npm_no_update()), Mock(stdout=_NPM_PREFIX)]
+        self.mock_run.side_effect = _npm_runs(*_npm_no_update())
         _update_package_jsons()
         updated_directories = [
             kwargs["cwd"] for command, kwargs in self.mock_run.call_args_list if command[0][:2] == ("npm", "update")
@@ -790,9 +771,10 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         self.assert_no_warnings_logged()
 
 
-def _npm_runs(*results: RunAnswer, prefix: RunAnswer | None = None) -> list[RunAnswer]:
-    """Prepend `npm prefix` and the two `npm config get` cooldown probes (both unset) to the npm command results."""
-    return [prefix or Mock(stdout=_NPM_PREFIX), Mock(stdout=_NPM_UNSET), Mock(stdout=_NPM_UNSET), *results]
+def _npm_runs(*results: RunAnswer) -> list[RunAnswer]:
+    """Prepend the two `npm config get` cooldown probes (both unset) to the npm command results."""
+    unset = Mock(stdout="null\n")  # what `npm config get <cooldown key>` prints when the key is not set
+    return [unset, unset, *results]
 
 
 def _npm_no_update() -> list:
@@ -1060,7 +1042,8 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
 
 def _pnpm_runs(*results: object) -> list:
     """Prepend the `pnpm config get minimumReleaseAge` cooldown probe (unset) to the given command results."""
-    return [Mock(stdout=_PNPM_UNSET), *results]
+    unset = Mock(stdout="undefined\n")  # what `pnpm config get minimumReleaseAge` prints when the key is not set
+    return [unset, *results]
 
 
 def _pnpm_lock(section: str = "dependencies", **versions: str) -> Mock:
@@ -1116,6 +1099,41 @@ class UpdateBunPackageJsonTest(_UpdatedPackageJsonTestCase):
             manager="bun",
             root=Location(root),
         )
+
+    @kills.replace(
+        _declares_member,
+        "_without_braces(pattern)",
+        "[pattern]",
+        "a member that a brace pattern of the root's workspaces names is taken for a project without a lock",
+        case="braces",
+    )
+    @kills.replace(
+        package_manager,
+        "(?P<choices>[^{}]*)",
+        "(?P<choices>[^}]*)",
+        "the outer braces of a nested pattern are expanded first, so a choice of the inner braces is mangled",
+        case="nested braces",
+    )
+    @patch_get(_package_lookup_responses())
+    def test_a_member_a_brace_pattern_names_is_updated_by_the_root(self):
+        """Test that bun runs at the root alone for a member that a brace pattern of the root's workspaces names."""
+        lock = SCAN_ROOT / self.lock_file_name
+        workspaces = {"": {}, "packages/a": {"name": "a", "dependencies": {"package": "^1.0.0"}}}
+        for case, pattern in {"braces": "packages/{a,b}", "nested braces": "packages/{b,{c,a}}"}.items():
+            with self.subTest(case):
+                self.files[lock] = bun_lock_contents(workspaces, {"package": "package@1.0"})
+                root = self.write_package_json(_WORKSPACE_ROOT_WITHOUT_DEPENDENCIES.replace("packages/*", pattern))
+                member = self.write_package_json(_PACKAGE_RANGE, SCAN_ROOT / "packages/a")
+                self.mock_run.reset_mock()
+                self.mock_run.side_effect = self.update_stub(lock, self.files[lock], [Mock(stdout=""), Mock(stdout="")])
+                _update_package_jsons()
+                self.assert_bun_updated()
+                self.assert_logged_among_others(
+                    message_of(Logger.updated_by_the_workspace_root),
+                    location=Location(member),
+                    manager="bun",
+                    root=Location(root),
+                )
 
     @kills.delete(
         ProjectUpdate.log_moved_versions,
@@ -1722,15 +1740,15 @@ class NoUpdateTestCase(_CheckedPackageJsonTestCase, ExecutablesOnPathTestCase):
 
     def run_on_package_json(self, contents: str, published: datetime = FRESH_DATE) -> Mock:
         """Run Update-time on the only package.json, holding the contents, its newest release published then."""
-        self.stub_npm_prefix()
+        self.fail_on_any_command()
         self.get.return_value = self.registry_doc("2.0.11", published.isoformat())
         package_json = _discover_package_json(self.mock_glob, contents)
         _update_package_jsons()
         return package_json
 
-    def stub_npm_prefix(self) -> None:
-        """Stub `npm prefix`, the only npm run for a project without a lock file."""
-        self.mock_run.side_effect = [Mock(stdout=_NPM_PREFIX)]
+    def fail_on_any_command(self) -> None:
+        """Fail the run on any command, since npm runs none for a project without a lock file."""
+        self.mock_run.side_effect = []
 
     @staticmethod
     def registry_doc(version: str, published: str) -> Mock:
@@ -1745,7 +1763,7 @@ class VulnerableDependencyTest(NoUpdateTestCase):
 
     def test_each_pin_of_a_name_warned_at_its_line(self):
         """Test that each pin of a name two sections declare is warned about at its own line."""
-        self.stub_npm_prefix()
+        self.fail_on_any_command()
         package_json = _discover_package_json(self.mock_glob, _declared_twice("left-pad", "1.3.0", "1.2.0"))
         with osv(ADVISORY):
             _update_package_jsons()
@@ -1803,7 +1821,7 @@ class VulnerableDependencyTest(NoUpdateTestCase):
     )
     def test_osv_is_asked_about_the_exact_pins_alone(self):
         """Test that OSV is asked about each exact pin, an alias's as the package it aliases, and not about a range."""
-        self.stub_npm_prefix()
+        self.fail_on_any_command()
         dependencies = '{"left-pad": "1.3.0", "react": "^17.0.2", "baz": "npm:react-is@18.0.0"}'
         _discover_package_json(self.mock_glob, f'{{"dependencies": {dependencies}}}')
         with osv() as mock_post:
@@ -1831,7 +1849,7 @@ class YankedDependencyTest(NoUpdateTestCase):
 
     def test_deprecated_pin_warned(self):
         """Test that a pin on a version npm deprecates is warned about as yanked, and a pin on another one is not."""
-        self.stub_npm_prefix()
+        self.fail_on_any_command()
         self.get.return_value = npm_registry({}, deprecated={"1.3.0": "use 2.0 instead"})
         contents = (
             '{\n  "name": "app",\n  "dependencies": {\n    "left-pad": "1.3.0",\n    "right-pad": "2.0.0"\n  }\n}\n'
@@ -1843,7 +1861,7 @@ class YankedDependencyTest(NoUpdateTestCase):
 
     def test_unreachable_registry_reported_without_a_yank(self):
         """Test that a registry the yank check cannot reach is reported, and leaves the pin unreported as yanked."""
-        self.stub_npm_prefix()
+        self.fail_on_any_command()
         url = "https://registry.npmjs.org/left-pad"
         self.get.return_value = mock_response(ok=False, status_code=503, reason="Service Unavailable", url=url)
         _discover_package_json(self.mock_glob, _LEFT_PAD_PINNED)
@@ -1886,7 +1904,7 @@ class StaleDependencyTest(NoUpdateTestCase):
 
     def test_dependency_without_release_skipped(self):
         """Test that a declared dependency the registry has no release for is skipped without warning or crashing."""
-        self.stub_npm_prefix()
+        self.fail_on_any_command()
         self.get.return_value = mock_response({})  # the document dates no version, so newest_release returns None
         _discover_package_json(self.mock_glob, self.clipboard_contents())
         _update_package_jsons()
@@ -1895,16 +1913,17 @@ class StaleDependencyTest(NoUpdateTestCase):
     @staleness_disabled()
     def test_disabled_makes_no_registry_request(self):
         """Test that `--stale-after 0` skips the staleness pass entirely, so it makes no npm registry request."""
-        self.stub_npm_prefix()
+        self.fail_on_any_command()
         _discover_package_json(self.mock_glob, self.clipboard_contents())
         _update_package_jsons()
         self.get.assert_not_called()
         self.assert_no_warnings_logged()
 
 
-class MissingPackageManagerTest(NoUpdateTestCase):
-    """Unit tests for a package.json whose package manager is not on the path."""
+class MissingPackageManagerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
+    """Unit tests for a package.json whose package manager is not on the path, beside the lock it would update."""
 
+    lock_file_name = "package-lock.json"
     run_side_effect = FileNotFoundError
 
     @kills.replace(
@@ -1918,7 +1937,7 @@ class MissingPackageManagerTest(NoUpdateTestCase):
         """Test that a missing npm is reported in one line naming the file, and that the checks still run."""
         self.leave_off_the_path("npm")
         self.get.return_value = self.registry_doc("2.0.11", STALE_DATE.isoformat())
-        package_json = _discover_package_json(self.mock_glob, self.clipboard_contents())
+        package_json = self.write_package_json(self.clipboard_contents())
         _update_package_jsons()
         self.assert_tool_not_on_path_logged(package_json, "npm")
         self.mock_run.assert_not_called()
@@ -1939,22 +1958,17 @@ class _ProjectLeftAsItIsTestCase(_PackageJsonFilesTestCase, NoUpdateTestCase):
         *,
         files: dict[Path, str],
         contents: str,
-        npm_prefix: Path | None,
         message: _LogMessage,
         **fields: _FieldValue,
     ) -> None:
-        """Assert that the run leaves the member's package.json as it is, logs why, and checks its stale dependency.
-
-        npm reports the workspace root as its prefix and runs nothing else. Where the prefix is None, nothing runs.
-        """
+        """Assert that the run leaves the member's package.json as it is, running nothing, and checks its dependency."""
         self.files.replace_all(files)
         package_json = self.write_package_json(contents, _MEMBER)
         self.mock_run.reset_mock()
-        self.mock_run.side_effect = [] if npm_prefix is None else [Mock(stdout=f"{npm_prefix}\n")]
+        self.mock_run.side_effect = []
         self.get.return_value = self.registry_doc("2.0.11", STALE_DATE.isoformat())
         _update_package_jsons()
-        runs = [] if npm_prefix is None else [call(Command("npm", "prefix"), **SUBPROCESS_RUN_OPTIONS, cwd=_MEMBER)]
-        self.assertEqual(self.mock_run.call_args_list, runs)
+        self.mock_run.assert_not_called()
         self.assert_debug_logged_after_path(package_json, message, **fields)
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(package_json, 4))
 
@@ -1966,14 +1980,16 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
         """Test that npm does not update a project whose workspace root does not hold a lock, and the checks run."""
         cases = {
             "no lock file": ({}, _MEMBER),
-            "a lock file beside a workspace member alone": (self.lock_file(_MEMBER), _MEMBER.parent),
+            "a lock file beside a workspace member alone": (
+                {**self.lock_file(_MEMBER), _MEMBER.parent / "package.json": '{"workspaces": ["a"]}'},
+                _MEMBER.parent,
+            ),
         }
         for case, (files, workspace_root) in cases.items():
             with self.subTest(case):
                 self.assert_left_as_it_is(
                     files=files,
                     contents=self.clipboard_contents(),
-                    npm_prefix=workspace_root,
                     message=message_of(Logger.manager_not_run),
                     **not_run("npm", NotRunCause.NO_LOCK_FILE, workspace_root / "package-lock.json"),
                 )
@@ -2019,7 +2035,6 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                 self.assert_left_as_it_is(
                     files=files,
                     contents=self.clipboard_contents(),
-                    npm_prefix=None,
                     message=message_of(Logger.manager_not_run),
                     **not_run("bun", NotRunCause.NO_LOCK_FILE, workspace_root / "bun.lock"),
                 )
@@ -2077,7 +2092,6 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                 self.assert_left_as_it_is(
                     files=files,
                     contents=_PNPM_CLIPBOARD,
-                    npm_prefix=None,
                     message=message_of(Logger.manager_not_run),
                     **not_run("pnpm", NotRunCause.NO_LOCK_FILE, workspace_root / "pnpm-lock.yaml"),
                 )
@@ -2175,9 +2189,8 @@ class WorkspaceRootOutsideTheScanTest(_ProjectLeftAsItIsTestCase):
     def test_npm_not_run(self):
         """Test that npm does not update a project whose workspace root lies outside the scan, and the checks run."""
         self.assert_left_as_it_is(
-            files=self.lock_file(_MEMBER.parent),
+            files={**self.lock_file(_MEMBER.parent), _MEMBER.parent / "package.json": '{"workspaces": ["a"]}'},
             contents=self.clipboard_contents(),
-            npm_prefix=_MEMBER.parent,
             message=message_of(Logger.manager_not_run),
             **not_run("npm", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, _MEMBER.parent / "package.json"),
         )
@@ -2204,9 +2217,11 @@ class WorkspaceRootOutsideTheScanTest(_ProjectLeftAsItIsTestCase):
         }
         for directive, reason in cases.items():
             with self.subTest(directive=directive):
-                self.files.replace_all(self.lock_file(workspace_root))
+                self.files.replace_all(
+                    {**self.lock_file(workspace_root), workspace_root / "package.json": '{"workspaces": ["a"]}'}
+                )
                 package_json = self.write_package_json(self.clipboard_contents(directive), _MEMBER)
-                self.mock_run.side_effect = [Mock(stdout=f"{workspace_root}\n")]
+                self.mock_run.side_effect = []
                 self.get.return_value = self.registry_doc("2.0.11", FRESH_DATE.isoformat())
                 _update_package_jsons()
                 self.assert_redundant_directive_logged(reason, "clipboard", Location(package_json, 4), directive)
@@ -2236,7 +2251,6 @@ class WorkspaceRootOutsideTheScanTest(_ProjectLeftAsItIsTestCase):
         self.assert_left_as_it_is(
             files={workspace_file: "packages:\n  - a\n", _MEMBER.parent / "pnpm-lock.yaml": ""},
             contents=_PNPM_CLIPBOARD,
-            npm_prefix=None,
             message=message_of(Logger.manager_not_run),
             **not_run("pnpm", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, workspace_file),
         )
@@ -2384,7 +2398,7 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
             with self.subTest(case):
                 self.files.replace_all(files)
                 package_json = self.write_package_json(self.clipboard_contents(directive, spec))
-                self.mock_run.side_effect = _npm_runs(*_npm_no_update()) if files else [Mock(stdout=_NPM_PREFIX)]
+                self.mock_run.side_effect = _npm_runs(*_npm_no_update()) if files else []
                 self.get.return_value = self.registry_doc("2.0.11", FRESH_DATE.isoformat())
                 _update_package_jsons()
                 self.assert_redundant_directive_logged(reason, "clipboard", Location(package_json, 4), directive)
@@ -2422,9 +2436,9 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
                 self.assert_redundant_directive_logged(reason, "clipboard", location, "ignore[update]")
 
     @kills.replace(
-        _yarn_catalog_policies,
-        "policies.get(path.parent, MARKER_POLICY)",
-        "MARKER_POLICY",
+        yarn.yarnrc_policy,
+        "each.policy for",
+        "MARKER_POLICY for",
         "a marker in a .yarnrc.yml is judged as if yarn ran, where it does not",
     )
     def test_a_directive_steering_the_update_of_a_yarn_catalog_entry_is_reported_as_deciding_nothing(self):

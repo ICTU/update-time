@@ -110,11 +110,16 @@ _CREDENTIALS: Final[tuple[str, ...]] = (GITHUB_TOKEN_VARIABLE, USERNAME_VARIABLE
 
 
 def _report_context(logger: Logger) -> None:
-    """Log the version, the platform, the arguments, the credentials, and the network settings the run starts with."""
+    """Log the version, the platform, the arguments, the credentials, the network, and a scan root outside git."""
     logger.running(VERSION, platform.platform(), platform.python_version())
     logger.arguments(sys.argv[1:])
     logger.credentials({name: bool(os.environ.get(name)) for name in _CREDENTIALS})
     report_network_settings(logger)
+    # parse_args has already refused to run outside a git repository unless --force was given; when it was, warn that
+    # the in-place rewrites cannot be reverted.
+    scan_root = Path.cwd()
+    if not inside_git_repository(scan_root):
+        logger.forced_outside_git_repository(scan_root)
 
 
 def _stop(processes: Processes, logger: Logger, signal_number: int, _frame: FrameType | None) -> None:
@@ -140,11 +145,6 @@ def main() -> int:
     set_log_level(args.log_level)
     logger = get_logger(__name__)
     _report_context(logger)
-    # parse_args has already refused to run outside a git repository unless --force was given; when it was, warn that
-    # the in-place rewrites cannot be reverted.
-    scan_root = Path.cwd()
-    if not inside_git_repository(scan_root):
-        logger.forced_outside_git_repository(scan_root)
     _pass_settings_down(args, logger)
     processes = Processes()
     for signal_number in _STOP_SIGNALS:

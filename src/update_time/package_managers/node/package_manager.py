@@ -1,5 +1,6 @@
 """Model a Node package manager and its workspace, and look up what the managers share: roots, cooldowns, catalogs."""
 
+import re
 from dataclasses import dataclass, field
 from functools import cache
 from typing import TYPE_CHECKING, Final
@@ -30,6 +31,8 @@ if TYPE_CHECKING:
 
 
 _LOG: Final[Logger] = get_logger("package.json")
+# The innermost braces of a workspace pattern, and the choices between them.
+_BRACES: Final[re.Pattern[str]] = re.compile(r"\{(?P<choices>[^{}]*)\}")
 
 
 @dataclass(frozen=True)
@@ -175,6 +178,10 @@ class _Workspace:
         """Return whether a lock file that Update-time reads sits at the root."""
         return any((self.root / name).exists() for name in self.manager.lock_files)
 
+    def has_a_package_json(self) -> bool:
+        """Return whether a package.json sits at the root."""
+        return (self.root / "package.json").exists()
+
     def update(self, package_json: PackageJson | None) -> PackageJson | None:
         """Update the workspace's projects at its root, log what moved, and return the root's package.json as left.
 
@@ -206,6 +213,7 @@ class _Workspace:
         return Catalogs() if read is None else read(self.root)
 
 
+# Functions rather than methods of `_Workspace`, so one cache serves the equal workspace that each member builds.
 @cache
 def _version_policy(workspace: _Workspace) -> ManagerPolicy[Declaration] | None:
     """Return the policy for a workspace whose manager's version cannot update it, warning at its root once."""
@@ -240,11 +248,20 @@ def package_json_workspace_root(directory: Path) -> Path:
 def _declares_member(root: Path, directory: Path) -> bool:
     """Return whether the package.json in the root declares the directory a member of its workspace.
 
-    A pattern that starts with `!` takes out the directories it matches, wherever it sits among the patterns.
+    A pattern that starts with `!` takes out the directories it matches, wherever it sits among the patterns. A pattern
+    with braces, such as `packages/{a,b}`, stands for each of the choices between them.
     """
     if (readable := PackageJson.readable(root / "package.json")) is None:
         return False
     member = directory.relative_to(root)
-    patterns = readable.workspace_patterns()
+    patterns = [expanded for pattern in readable.workspace_patterns() for expanded in _without_braces(pattern)]
     excluded = any(member.full_match(pattern.removeprefix("!")) for pattern in patterns if pattern.startswith("!"))
     return not excluded and any(member.full_match(pattern) for pattern in patterns if not pattern.startswith("!"))
+
+
+def _without_braces(pattern: str) -> list[str]:
+    """Return the patterns the braces in the pattern stand for, such as `a` and `b` for `{a,b}`, or else the pattern."""
+    if (braces := _BRACES.search(pattern)) is None:
+        return [pattern]
+    head, tail = pattern[: braces.start()], pattern[braces.end() :]
+    return [expanded for choice in braces["choices"].split(",") for expanded in _without_braces(head + choice + tail)]

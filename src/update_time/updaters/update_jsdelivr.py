@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from update_time.domain.file_type import SPHINX_CONFIG
-from update_time.domain.reference import ResolvedReference, hash_drifted
+from update_time.domain.reference import ResolvedReference
 from update_time.io.file import rewrite_file
 from update_time.io.filesystem import glob_for
 from update_time.io.log import get_logger
@@ -38,13 +38,13 @@ class _ResolvedURL(ResolvedReference):
 
     def update_attributes(self, match: re.Match[str]) -> str:
         """Return the attribute dictionary's line, carrying the hash of the version the URL above resolved to."""
-        return self._refresh(match) if match.group("sha") else self._pin(match)
+        return self._refresh(match) if self.current_sha else self._pin(match)
 
     def _refresh(self, match: re.Match[str]) -> str:
         """Return the dictionary with its declared hash rewritten to the resolved version's, or left as it is."""
         if self.version_moved:
             return rewrite_string(match, {"sha": self.version.sha})
-        self._warn_if_hash_mismatches(match.group("sha"))
+        self._warn_if_hash_mismatches()
         return match.string
 
     @property
@@ -52,15 +52,15 @@ class _ResolvedURL(ResolvedReference):
         """Return whether the version resolved for the URL differs from the one the URL records."""
         return self.version.version != self.current_version
 
-    def _warn_if_hash_mismatches(self, declared_hash: str) -> None:
+    def _warn_if_hash_mismatches(self) -> None:
         """Warn when the hash the dictionary declares differs from the one jsDelivr serves for the URL's version.
 
         A hash that can't be resolved (an unreachable API, a file jsDelivr doesn't list) leaves nothing to compare, so
         it stays silent and the failed request reports itself.
         """
         served_hash = integrity_hash(self.dependency, self.current_version, self.filename)
-        if hash_drifted(served_hash, declared_hash):
-            _LOG.hash_mismatch(self, declared_hash, served_hash)
+        if self.hash_drifted(served_hash):
+            _LOG.hash_mismatch(self, self.current_sha, served_hash)
 
     def _pin(self, match: re.Match[str]) -> str:
         """Return the dictionary with the resolved version's hash inserted, pinning a URL that declared none.
@@ -94,7 +94,8 @@ class _Rewriter:
                 result.append(apply_marker(line, url_match, self.update_url, _LOG))
             elif (resolved := self._resolved) and (attributes_match := ATTRIBUTES.search(line.text)):
                 self._resolved = None
-                result.append(resolved.update_attributes(attributes_match))
+                declared = replace(resolved, current_sha=attributes_match.group("sha") or "")
+                result.append(declared.update_attributes(attributes_match))
             else:
                 result.append(line.text)
         self._end_entry()

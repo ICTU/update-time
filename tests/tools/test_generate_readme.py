@@ -29,8 +29,9 @@ _FILLED_BY_RENDER: Final[frozenset[str]] = frozenset(
 
 _TABLE_OF_CONTENTS_HEADER: Final[str] = "## ☰ Table of contents\n\n"
 
-# An argument of a log message's format string, such as `%(location)s`.
-_MESSAGE_ARGUMENT: Final[re.Pattern[str]] = re.compile(r"%\(\w+\)[sd]")
+# The arguments of a log message's format string, such as `%(location)s`, a run of adjacent ones taken as one. With a
+# gap per argument of such a run, a failing search tries every split of each line among the gaps.
+_MESSAGE_ARGUMENTS: Final[re.Pattern[str]] = re.compile(r"(?:%\(\w+\)[sd])+")
 
 
 class PlaceholderTest(unittest.TestCase):
@@ -57,7 +58,7 @@ def _quoted_log_messages(text: str) -> list[str]:
 
 def _message_pattern(message: _LogMessage) -> re.Pattern[str]:
     """Return a pattern matching the message on a single line, with any text in place of each argument."""
-    literal_parts = _MESSAGE_ARGUMENT.split(message.format)
+    literal_parts = _MESSAGE_ARGUMENTS.split(message.format)
     pattern = "[^\n]+?".join(re.escape(part) for part in literal_parts)
     # A match needs only one character in place of an argument that opens the message. A run there makes the search
     # retry that run at every position of the text.

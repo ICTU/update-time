@@ -3,7 +3,8 @@
 from typing import TYPE_CHECKING
 
 from update_time.package_managers.uv.marker_policy import MARKER_POLICY
-from update_time.package_managers.uv.uv import declarations_of, pypi_served
+from update_time.package_managers.uv.uv import pypi_served
+from update_time.package_managers.uv.workspace import declarations_of
 from update_time.references.delegated import warn_about_delegated_checks, warn_about_redundant_directives
 from update_time.sources.pypi import SOURCE
 
@@ -26,9 +27,9 @@ def warn_about_pins(
     declarations are read once and walked by every pass, so they are a list rather than a generator, which the
     passes after the first would find empty.
     """
-    declared: list[list[Declaration]] = []
+    declared: list[Declaration] = []
     for file in files:
         declarations = declarations_of(file)
-        warn_about_redundant_directives([declarations], log, policies.get(file, MARKER_POLICY))
-        declared.append(declarations)
-    warn_about_delegated_checks([pypi_served(declarations) for declarations in declared], log, SOURCE)
+        warn_about_redundant_directives(declarations, log, policies.get(file, MARKER_POLICY))
+        declared.extend(declarations)
+    warn_about_delegated_checks(pypi_served(declared), log, SOURCE)

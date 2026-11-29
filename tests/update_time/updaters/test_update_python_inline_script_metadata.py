@@ -11,7 +11,7 @@ from update_time.io.log import FileContent, Logger
 from update_time.manifests.python_dependency_toml import Declaration
 from update_time.package_managers.uv.lock import _LockUpdate, _Member, _with_cutoff
 from update_time.package_managers.uv.marker_policy import _unkept_lock_bound_redundancy
-from update_time.package_managers.uv.uv import _sourcing_files
+from update_time.package_managers.uv.workspace import _sourcing_files
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.updaters.update_python_inline_script_metadata import _scripts, _update_python_inline_script_metadatas
