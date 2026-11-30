@@ -5,7 +5,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from update_time.domain.reference import Reference
-from update_time.domain.version_scheme import SEMVER
+from update_time.domain.version import SEMVER
 from update_time.io.log import FileContent, get_logger
 from update_time.manifests.package_json import PackageJson
 from update_time.primitives.location import Location
@@ -14,7 +14,8 @@ from update_time.sources.npmjs import SOURCE
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from update_time.domain.dependency import DependencyName, VersionString
+    from update_time.domain.name import DependencyName
+    from update_time.domain.version import VersionString
     from update_time.io.log import Logger
     from update_time.lock_files.locked_versions import LockedVersions
     from update_time.manifests.npm_declaration import CatalogEntry, Catalogs

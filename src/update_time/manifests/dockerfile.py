@@ -4,7 +4,8 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
-from update_time.domain.dependency import VERSION_NUMBERS, ImageNotLookedUp
+from update_time.domain.image import ImageNotLookedUp
+from update_time.domain.version import VERSION_NUMBERS
 from update_time.primitives.line import Line
 
 from .image_reference import DIGESTLESS_IMAGE_REFERENCE, OPTIONALLY_TAGGED_IMAGE_REFERENCE

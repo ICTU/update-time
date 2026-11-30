@@ -10,8 +10,8 @@ from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers.uv.lock import update_workspaces
+from update_time.package_managers.uv.manager_choice import policy_for_a_project_left_as_it_is
 from update_time.package_managers.uv.marker_policy import report_file_markers
-from update_time.package_managers.uv.uv import policy_for_a_project_left_as_it_is
 from update_time.updaters.uv_pins import warn_about_pins
 
 if TYPE_CHECKING:

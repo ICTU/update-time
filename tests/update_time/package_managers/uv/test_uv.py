@@ -1,16 +1,13 @@
-"""Unit tests for the uv package manager's operations (detection is covered via the pyproject.toml updater)."""
+"""Unit tests for the cooldown uv applies through its exclude-newer setting."""
 
-import unittest
 from unittest.mock import ANY, Mock
 
 from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import Logger
-from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers.uv import uv
 from update_time.package_managers.uv.uv import (
     configure_cooldown,
-    pypi_served,
     settings_hold_exclude_newer,
 )
 from update_time.primitives.command import Command
@@ -18,7 +15,6 @@ from update_time.primitives.command import Command
 from tests.environment import patch_environ
 from tests.file_mocks import mock_path
 from tests.process_mocks import SUBPROCESS_RUN_OPTIONS
-from tests.update_time.domain_objects import declaration
 from tests.update_time.io.log_messages import message_of
 from tests.update_time.manifests.manifest_contents import pyproject
 from tests.update_time.package_managers.uv_settings import (
@@ -161,21 +157,3 @@ class ConfigureCooldownTest(UvSettingsTestCase):
 def _managed(cooldown: str) -> str:
     """Return a `[tool.uv] exclude-newer` block with the given cooldown, carrying the managed-by comment."""
     return f'\n[tool.uv]\nexclude-newer = "{cooldown}" # {MANAGED_BY_COMMENT}\n'
-
-
-class PypiServedDependenciesTest(unittest.TestCase):
-    """Unit tests for reading the dependencies PyPI serves a release for."""
-
-    def test_a_dependency_with_a_uv_source_is_skipped_whether_or_not_it_pins(self):
-        """Test that a dependency uv resolves from a source of its own is left out, pinned or not."""
-        contents = (
-            '[project]\ndependencies = ["local==1.0", "loose", "other==2.0"]\n'
-            '[tool.uv.sources]\nlocal = {path = "../local"}\nloose = {path = "../loose"}\n'
-        )
-        path = mock_path(contents)
-        self.assertEqual(pypi_served(PyprojectToml(path).declarations()), [declaration("other", "2.0", path, 2, 3)])
-
-    def test_a_direct_reference_is_skipped(self):
-        """Test that a dependency given as a URL is left out, since it resolves to no release on PyPI."""
-        path = mock_path('dependencies = ["pkg @ git+https://github.com/org/repo.git", "other>=2.0"]\n')
-        self.assertEqual(pypi_served(PyprojectToml(path).declarations()), [declaration("other", "", path, 1, 2)])

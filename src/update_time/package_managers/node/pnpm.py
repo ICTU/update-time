@@ -15,7 +15,8 @@ from update_time.primitives.timestamp import MINUTES_PER_DAY
 from .package_manager import ConfiguredCooldown, CooldownArguments, ManagerCooldown, PackageManager, catalogs_of
 
 if TYPE_CHECKING:
-    from update_time.domain.dependency import DependencyName, VersionString
+    from update_time.domain.name import DependencyName
+    from update_time.domain.version import VersionString
     from update_time.lock_files.locked_versions import LockedVersions
 
 

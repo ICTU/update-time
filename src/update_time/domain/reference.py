@@ -1,12 +1,16 @@
 """References as a file records them, what a source resolved for them, and whether a hash pin drifted."""
 
+import re
 from dataclasses import dataclass, field, fields, replace
 from enum import Enum, StrEnum
 from typing import TYPE_CHECKING, Final, Self
 
+from update_time.primitives.digest import COMMIT_SHA
+
 from .cooldown import COOLDOWN
-from .dependency import NO_PROJECT, PinnedDependency
+from .dependency import PinnedDependency
 from .marker import NO_MARKER, Marker, Threshold
+from .project import NO_PROJECT
 from .staleness import STALE_AFTER
 from .vulnerability import VULNERABILITY_LEVEL
 
@@ -15,7 +19,10 @@ if TYPE_CHECKING:
 
     from update_time.primitives.location import Location
 
-    from .dependency import DependencyName, DependencyVersion, Project, VersionString
+    from .dependency import DependencyVersion
+    from .name import DependencyName
+    from .project import Project
+    from .version import VersionString
 
 # A variable or a template standing in for part of a reference, whose value Update-time does not know: a `$VAR` or
 # `${VAR}`, a Helm `{{ .Values.tag }}`, or a CircleCI `<< parameters.tag >>`. A `$VAR` takes every word character
@@ -74,6 +81,11 @@ class Reference:
     def vulnerability_level(self) -> str:
         """Return the risk level the reference is warned about vulnerabilities from: its own, or the run's."""
         return self.marker.vulnerable.value_or(VULNERABILITY_LEVEL.get())
+
+    @property
+    def names_a_full_sha(self) -> bool:
+        """Return whether the reference names a full commit SHA alone, without a comment naming a version or ref."""
+        return re.fullmatch(COMMIT_SHA, self.current_version) is not None
 
     def hash_drifted(self, resolved: str) -> bool:
         """Return whether the reference records a hash pin that differs from the resolved hash."""

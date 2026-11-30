@@ -1,0 +1,141 @@
+"""Unit tests for the module reporting the project behind a GitHub repository."""
+
+from typing import TYPE_CHECKING
+
+from mutation_time.mutation import kills
+from update_time.domain.archival import Archival, ArchivedSubject
+from update_time.domain.github_repository import GitHubRepository
+from update_time.domain.release import Release
+from update_time.io.log import Logger
+from update_time.sources.github.project import _newest_release, archival
+from update_time.sources.github.tags import TaggedVersion
+
+from tests.http_mocks import mock_response, patch_get, requested_urls
+from tests.update_time.base_test_cases import LoggingTestCase
+from tests.update_time.fixtures import FRESH_DATE, PAST_COOLDOWN_DATE
+from tests.update_time.io.log_messages import message_of
+from tests.update_time.sources.github_answers import (
+    github_commits_json,
+    github_release_json,
+    github_tag_json,
+    patch_github,
+    releases_url,
+    repository_url,
+)
+
+if TYPE_CHECKING:
+    from unittest.mock import Mock
+
+
+class NewestReleaseTest(LoggingTestCase):
+    """Unit tests for the newest release of a GitHub repo."""
+
+    @patch_github(
+        releases=[
+            github_release_json("2.0", published_at=PAST_COOLDOWN_DATE),
+            github_release_json("1.2b1", prerelease=True, published_at=FRESH_DATE),
+            github_release_json("1.0"),  # A draft-like release with no publication date is ignored.
+        ],
+        tags=[],
+    )
+    def test_newest_across_releases(self):
+        """Test that the most recently published release wins, whatever version it names.
+
+        The 1.2b1 pre-release was published after 2.0, so the highest version is not the one measured.
+        """
+        self.assertEqual(_newest_release(GitHubRepository("owner", "active")), Release("1.2b1", FRESH_DATE))
+
+    @patch_github(releases=[], tags=[])
+    def test_no_releases(self):
+        """Test that a repo with no releases has no newest release."""
+        self.assertIsNone(_newest_release(GitHubRepository("owner", "no releases")))
+
+    @patch_github()
+    def test_fetch_failure(self):
+        """Test that a repo whose releases can't be fetched is undated, and that its tags go unasked."""
+        self.assertIsNone(_newest_release(GitHubRepository("owner", "unreachable")))
+        self.assert_could_not_fetch_logged(releases_url("owner/unreachable"))
+
+    def test_a_listing_that_fails_leaves_the_repository_undated(self):
+        """Test that no release is returned when the releases or the tags can't be fetched, whatever the other lists."""
+        cases = {
+            "the tags fail": patch_github(releases=[github_release_json("1.0", published_at=PAST_COOLDOWN_DATE)]),
+            "the releases fail": patch_github(
+                tags=[github_tag_json("v2.0")], commit=github_commits_json(date=FRESH_DATE)
+            ),
+        }
+        for case, github_api in cases.items():
+            with self.subTest(case=case), github_api:
+                self.assertIsNone(_newest_release(GitHubRepository("owner", "partly unreachable")))
+                self.assert_could_not_fetch_logged()
+
+    @patch_github(releases=[], tags=[github_tag_json("v1.0")], commit=github_commits_json(date=FRESH_DATE))
+    def test_tag_without_release(self):
+        """Test that a repo that tags without releasing takes its newest release from the tagged commit."""
+        self.assertEqual(_newest_release(GitHubRepository("owner", "tags only")), Release("1.0", FRESH_DATE))
+
+    @patch_github(
+        releases=[github_release_json("1.0", published_at=PAST_COOLDOWN_DATE)],
+        tags=[github_tag_json("v2.0")],
+        commit=github_commits_json(date=FRESH_DATE),
+    )
+    def test_tag_running_ahead_of_releases(self):
+        """Test that a repo whose releases fell behind its tags takes its newest release from the newest tag."""
+        self.assertEqual(_newest_release(GitHubRepository("owner", "mixed")), Release("2.0", FRESH_DATE))
+
+    @kills.delete(
+        TaggedVersion.version_string,
+        " if self.has_valid_version else self.tag_name",
+        "a release tagged with something that is no version ends the run with a traceback",
+        raises="packaging.version.InvalidVersion: Invalid version: 'nightly'",
+    )
+    @patch_github(releases=[github_release_json("nightly", published_at=FRESH_DATE)], tags=[])
+    def test_release_tagged_with_no_version(self):
+        """Test that a repo whose newest release is tagged with no version is reported by that tag."""
+        self.assertEqual(_newest_release(GitHubRepository("owner", "unversioned")), Release("nightly", FRESH_DATE))
+
+    @patch_github(
+        releases=[github_release_json("2.0", published_at=PAST_COOLDOWN_DATE)], tags=[github_tag_json("v1.0")]
+    )
+    def test_tag_behind_releases_needs_no_commit(self):
+        """Test that a repo whose releases cover its newest version needs no commits fetch for the newest release."""
+        self.assertEqual(_newest_release(GitHubRepository("owner", "released")), Release("2.0", PAST_COOLDOWN_DATE))
+        self.assert_no_warnings_logged()
+
+
+class ArchivalTest(LoggingTestCase):
+    """Unit tests for the archival state GitHub declares for a repository."""
+
+    @patch_get()
+    def test_archived_flag(self, mock_get: Mock):
+        """Test that a repository reads as archived exactly when GitHub's repository endpoint flags it archived.
+
+        A repository whose endpoint answers with an error leaves the archival unknown. Each case names a repository
+        of its own, since the response is cached per repository.
+        """
+        archived = Archival(archived=True, subject=ArchivedSubject.REPOSITORY)
+        active = Archival(subject=ArchivedSubject.REPOSITORY)
+        cases: dict[str, tuple[Mock, Archival | None, bool]] = {  # The response, the archival read, whether it warns
+            "archived": (mock_response({"archived": True}), archived, False),
+            "active": (mock_response({"archived": False}), active, False),
+            "unreachable": (mock_response(None, ok=False), None, True),
+        }
+        for repository, (response, expected, warns) in cases.items():
+            with self.subTest(repository=repository):
+                mock_get.return_value = response
+                self.assertEqual(archival(GitHubRepository("owner", repository)), expected)
+                if warns:
+                    self.assert_could_not_fetch_logged()
+                else:
+                    self.assert_no_warnings_logged()
+        self.assertEqual(requested_urls(mock_get), [repository_url(f"owner/{name}") for name in cases])
+
+    @patch_get()
+    def test_an_unreadable_archived_flag_is_warned_about_and_leaves_the_archival_unknown(self, mock_get: Mock):
+        """Test that an endpoint answering without a boolean archived flag is warned about, its archival unknown."""
+        for case, body in {"without the flag": {}, "with a flag that is not a boolean": {"archived": "yes"}}.items():
+            with self.subTest(case=case):
+                mock_get.return_value = mock_response(body)
+                repository = GitHubRepository("owner", case)
+                self.assertIsNone(archival(repository))
+                self.assert_logged(message_of(Logger.unreadable_archival), repository=str(repository))

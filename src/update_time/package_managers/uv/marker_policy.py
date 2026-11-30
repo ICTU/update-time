@@ -3,17 +3,17 @@
 from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
-from update_time.domain.dependency import normalized_python_name
 from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
+from update_time.domain.name import normalized_python_name
 from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.markers.report import report_markers
 
 from .workspace import declarations_of
 
 if TYPE_CHECKING:
-    from update_time.domain.dependency import VersionString
     from update_time.domain.redundancy import Reason
+    from update_time.domain.version import VersionString
     from update_time.io.log import Logger
     from update_time.lock_files.uv_lock import RecordedVersions
     from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml

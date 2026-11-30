@@ -11,12 +11,11 @@ from typing import TYPE_CHECKING, Protocol, override
 from unittest.mock import ANY, Mock, call, patch
 
 import update_time
+from update_time.domain.archival import ArchivedSubject
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
-    ArchivedSubject,
     DependencyVersion,
     FloatingPin,
-    ImageNotLookedUp,
     Unserved,
     tag_of,
 )
@@ -52,9 +51,10 @@ if TYPE_CHECKING:
     from types import ModuleType
     from unittest.mock import _Call  # simplint: ignore[private-import-path] # no public call type
 
-    from update_time.domain.dependency import Yank
+    from update_time.domain.image import ImageNotLookedUp
     from update_time.domain.redundancy import Reason
     from update_time.domain.reference import DriftedPin
+    from update_time.domain.yank import Yank
     from update_time.io.log import FileContent
     from update_time.primitives.command import Command
 

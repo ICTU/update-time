@@ -3,8 +3,9 @@
 from typing import TYPE_CHECKING
 
 from update_time.domain.bound import BLOCK_ALL_UPDATES
-from update_time.domain.dependency import NO_PROJECT, NO_VERSION, DependencyVersion, Project, Unserved
+from update_time.domain.dependency import NO_VERSION, DependencyVersion, Unserved
 from update_time.domain.marker import Scope
+from update_time.domain.project import NO_PROJECT, Project
 from update_time.domain.redundancy import (
     DIRECTIVES,
     Cause,
@@ -17,7 +18,9 @@ from update_time.domain.staleness import STALE_AFTER, release_judged_alike, stal
 from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 
 if TYPE_CHECKING:
-    from update_time.domain.dependency import DependencyName, ImageNotLookedUp, ProjectGetter
+    from update_time.domain.image import ImageNotLookedUp
+    from update_time.domain.name import DependencyName
+    from update_time.domain.project import ProjectGetter
     from update_time.domain.redundancy import Reason
     from update_time.domain.source import Source
     from update_time.io.log import Logger

@@ -5,9 +5,10 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
 from mutation_time.mutation import kills
-from update_time.domain.dependency import Project, Release
+from update_time.domain.project import Project
+from update_time.domain.release import Release
 from update_time.markers.parser import parse_directives
-from update_time.sources.github import _look_up_github
+from update_time.sources.github.api import look_up_github
 
 if TYPE_CHECKING:
     from mutation_time.mutation import Registration
@@ -59,7 +60,7 @@ IMAGE_REGEXP: Final[str] = r"image: (?P<dependency>[\w\d\./-]+):(?P<version>[\d\
 # This mutation drops the cache that keeps each GitHub API lookup to a single request per run. Two test modules
 # count those requests, so they share the mutation rather than each spelling it out.
 KILLS_GITHUB_UNCACHED: Final[Registration] = kills.uncache(
-    _look_up_github, "a GitHub API URL is fetched again for every caller that asks for it"
+    look_up_github, "a GitHub API URL is fetched again for every caller that asks for it"
 )
 
 

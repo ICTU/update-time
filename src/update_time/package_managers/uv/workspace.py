@@ -6,7 +6,7 @@ from graphlib import CycleError, TopologicalSorter
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
-from update_time.domain.dependency import normalized_python_name
+from update_time.domain.name import normalized_python_name
 from update_time.io.log import get_logger
 from update_time.manifests.pyproject_config import read
 from update_time.manifests.pyproject_toml import PyprojectToml
@@ -14,7 +14,7 @@ from update_time.manifests.pyproject_toml import PyprojectToml
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
 
-    from update_time.domain.dependency import DependencyName
+    from update_time.domain.name import DependencyName
     from update_time.io.log import Logger
     from update_time.manifests.pyproject_config import UvWorkspace
     from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml

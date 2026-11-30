@@ -12,14 +12,11 @@ from packaging.version import Version
 
 from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import (
-    DependencyName,
     DependencyVersion,
     PinnedDependency,
     Unserved,
-    VersionString,
-    is_valid,
 )
-from update_time.domain.yank import with_yank_state
+from update_time.domain.version import is_valid
 from update_time.io.fetch import fetch_json
 from update_time.io.log import get_logger
 from update_time.primitives.lookup import LookedUp
@@ -28,6 +25,8 @@ from .npmjs import deprecation, get_publication_datetime
 
 if TYPE_CHECKING:
     from update_time.domain.bound import NewVersionGetter, VersionBound
+    from update_time.domain.name import DependencyName
+    from update_time.domain.version import VersionString
     from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("jsdelivr")
@@ -62,7 +61,7 @@ def version_getter(filename: str) -> NewVersionGetter:
             pinned.version,
             cooldown_days,
         )
-        return with_yank_state(latest, pinned.version, partial(deprecation, pinned.name))
+        return latest.with_yank_state(pinned.version, partial(deprecation, pinned.name))
 
     return get_latest_version
 

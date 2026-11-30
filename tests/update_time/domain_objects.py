@@ -3,8 +3,9 @@
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from update_time.domain.dependency import NO_PROJECT, NO_VERSION, DependencyVersion, Project
+from update_time.domain.dependency import NO_VERSION, DependencyVersion
 from update_time.domain.marker import NO_MARKER, Marker
+from update_time.domain.project import NO_PROJECT, Project
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.vulnerability import Vulnerability
 from update_time.manifests.python_dependency_toml import Declaration

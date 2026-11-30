@@ -6,6 +6,7 @@ import pathlib
 import re
 import unittest
 from functools import cache
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from archunitpython import assert_passes, project_files
@@ -15,6 +16,8 @@ from . import fixtures
 from .source_code import module_level_assignments, project, syntax_nodes, syntax_tree
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from archunitpython.files.assertion import CustomFileCondition, FileInfo
 
 _MANIFEST_PARSERS: Final[tuple[str, ...]] = ("tomllib", "tomlkit", "xml", "yaml")
@@ -39,6 +42,29 @@ _RANKS: Final[tuple[tuple[str, ...], ...]] = (
 )
 _LAYERS: Final[tuple[str, ...]] = tuple(layer for rank in _RANKS for layer in rank)
 
+# The modules of a package below a layer, by the package's path, innermost rank first. Each builds on the ranks before.
+_MODULE_RANKS: Final[Mapping[str, tuple[tuple[str, ...], ...]]] = MappingProxyType(
+    {
+        "sources/github": (("api",), ("commits",), ("tags",), ("changelog", "project", "refs", "versions")),
+        "package_managers/uv": (
+            ("uv", "workspace"),
+            ("marker_policy", "requirements_compiler"),
+            ("lock", "manager_choice"),
+        ),
+    }
+)
+
+# Matches the path of any module in `domain` but the ones `dependency.py` builds on. Those hold a dependency's name,
+# a version as a file spells it, and the values a version carries.
+_DOMAIN_MODULES_DEPENDENCY_DOES_NOT_BUILD_ON: Final[re.Pattern[str]] = re.compile(
+    r"""
+    .*/domain/                                         # the domain folder
+    (?!(?:changelog|name|release|version|yank)\.py$)   # the modules dependency.py builds on
+    [^/]+\.py$                                         # any other module directly in that folder
+    """,
+    re.VERBOSE,
+)
+
 
 # The setting whose readers are not followed. Every module logs, so `get_logger` reads the log level for each of
 # them, and how a run logs is no decision a module takes about what it resolves.
@@ -62,10 +88,17 @@ class DependenciesTest(unittest.TestCase):
         assert_passes(project_files("src/").should_not().depend_on_files().with_name("update_*.py"))
         assert_passes(project_files("src/").should_not().depend_on_files().in_path(_package_init("updaters")))
 
-    def test_dependency_module_is_a_leaf(self):
-        """Test that `dependency.py` depends on nothing else in `domain`, so the rest of `domain` can build on it."""
-        rule = project_files("src/").with_name("dependency.py").should_not().depend_on_files().in_folder("domain")
-        assert_passes(rule)
+    def test_name_and_version_modules_are_leaves(self):
+        """Test that `name.py` and `version.py` depend on nothing else in `domain`, so the rest can build on them."""
+        for module in ("name.py", "version.py"):
+            with self.subTest(module):
+                leaf = project_files("src/").with_name(module)
+                assert_passes(leaf.should_not().depend_on_files().in_folder("domain"))
+
+    def test_dependency_module_depends_on_its_building_blocks_alone(self):
+        """Test that `dependency.py` depends on its building blocks alone, so the rest of `domain` can build on it."""
+        rule = project_files("src/").with_name("dependency.py").should_not().depend_on_files()
+        assert_passes(rule.in_path(_DOMAIN_MODULES_DEPENDENCY_DOES_NOT_BUILD_ON))
 
     def test_no_manifest_judges_a_directive(self):
         """Test that no manifest imports why a directive is redundant, since a marker policy decides that."""
@@ -118,7 +151,7 @@ class FixturesTest(unittest.TestCase):
         nodes = syntax_nodes(pathlib.Path(fixtures.__file__).read_text())
         modules = [node.module or "" for node in nodes if isinstance(node, ast.ImportFrom)]
         modules += [alias.name for node in nodes if isinstance(node, ast.Import) for alias in node.names]
-        self.assertIn("update_time.domain.dependency", modules)  # The imports were read
+        self.assertIn("update_time.domain.project", modules)  # The imports were read
         self.assertEqual([module for module in modules if module.split(".")[0] == "tests"], [])
 
     def test_fixtures_define_no_behaviour(self):
@@ -145,10 +178,26 @@ class LayeringTest(unittest.TestCase):
     def test_no_layer_uses_an_outer_layer(self):
         """Test that no layer depends on a sibling of it or on a layer further out."""
         for layer in _LAYERS:
-            for outer_layer in _outer_layers(layer):
+            for outer_layer in _outer_names(layer, _RANKS):
                 with self.subTest(layer=layer, outer_layer=outer_layer):
                     rule = project_files("src/").in_folder(layer).should_not().depend_on_files().in_folder(outer_layer)
                     assert_passes(rule)
+
+    def test_no_module_of_a_ranked_package_uses_a_module_further_out(self):
+        """Test that no module of a ranked package depends on a sibling of it or on a module further out."""
+        for package, ranks in _MODULE_RANKS.items():
+            for module in _names(ranks):
+                for outer_module in _outer_names(module, ranks):
+                    with self.subTest(package=package, module=module, outer_module=outer_module):
+                        files = project_files("src/").in_path(f"*/{package}/{module}.py")
+                        assert_passes(files.should_not().depend_on_files().in_path(f"*/{package}/{outer_module}.py"))
+
+    def test_the_ranks_of_a_package_name_every_module_of_the_package(self):
+        """Test that every module of a ranked package is ranked, so a module added later is checked as well."""
+        for package, ranks in _MODULE_RANKS.items():
+            with self.subTest(package=package):
+                modules = [path.stem for path in pathlib.Path(f"src/update_time/{package}").glob("*.py")]
+                self.assertEqual(sorted(name for name in modules if not name.startswith("__")), sorted(_names(ranks)))
 
     def test_every_folder_a_rule_names_is_a_layer(self):
         """Test that each folder name spelled out in a rule is a layer.
@@ -234,11 +283,16 @@ class LayeringTest(unittest.TestCase):
             assert_passes(rule.matching(_module_pattern("json")))
 
 
-def _outer_layers(layer: str) -> tuple[str, ...]:
-    """Return the layers the given layer may not use: its siblings, and everything further out."""
-    rank = next(index for index, names in enumerate(_RANKS) if layer in names)
-    siblings = tuple(name for name in _RANKS[rank] if name != layer)
-    return siblings + tuple(name for names in _RANKS[rank + 1 :] for name in names)
+def _outer_names(name: str, ranks: tuple[tuple[str, ...], ...]) -> tuple[str, ...]:
+    """Return the names the given one may not use: its siblings in the ranks, and everything further out."""
+    rank = next(index for index, names in enumerate(ranks) if name in names)
+    siblings = tuple(sibling for sibling in ranks[rank] if sibling != name)
+    return siblings + tuple(outer for names in ranks[rank + 1 :] for outer in names)
+
+
+def _names(ranks: tuple[tuple[str, ...], ...]) -> tuple[str, ...]:
+    """Return the names the ranks hold, innermost first."""
+    return tuple(name for rank in ranks for name in rank)
 
 
 def _module_pattern(module: str) -> re.Pattern[str]:

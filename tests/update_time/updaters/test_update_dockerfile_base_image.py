@@ -6,7 +6,8 @@ from unittest.mock import Mock, call, patch
 
 from mutation_time.mutation import kills
 from update_time.domain import file_type
-from update_time.domain.dependency import DependencyVersion, ImageNotLookedUp
+from update_time.domain.dependency import DependencyVersion
+from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.io.log import Logger
 from update_time.manifests import dockerfile as dockerfile_manifest

@@ -5,8 +5,10 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from mutation_time.mutation import kills
-from update_time.domain.dependency import Archival, Project, Release
+from update_time.domain.archival import Archival
+from update_time.domain.project import Project
 from update_time.domain.reference import Reference
+from update_time.domain.release import Release
 from update_time.domain.source import Source
 from update_time.domain.staleness import STALE_AFTER
 from update_time.primitives.location import Location

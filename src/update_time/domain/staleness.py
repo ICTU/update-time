@@ -8,7 +8,8 @@ from update_time.primitives.timestamp import days_since
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from .dependency import Project, Release
+    from .project import Project
+    from .release import Release
 
 # Private channel that passes --stale-after from the CLI to the updater subprocesses.
 STALE_AFTER: Final[EnvVar[int]] = EnvVar("_UPDATE_TIME_STALE_AFTER_DAYS", default=365, parse=int)

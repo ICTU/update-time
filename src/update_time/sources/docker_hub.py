@@ -12,7 +12,7 @@ from functools import cache
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
 
-from update_time.domain.dependency import Archival, ArchivedSubject
+from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.io.fetch import fetch_json
 from update_time.io.log import get_logger
 from update_time.primitives.lookup import LookedUp

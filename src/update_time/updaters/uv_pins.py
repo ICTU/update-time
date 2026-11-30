@@ -2,9 +2,9 @@
 
 from typing import TYPE_CHECKING
 
+from update_time.manifests.python_dependency_toml import declarations_naming_a_release
 from update_time.markers.report import warn_about_redundant_directives
 from update_time.package_managers.uv.marker_policy import MARKER_POLICY
-from update_time.package_managers.uv.uv import pypi_served
 from update_time.package_managers.uv.workspace import declarations_of
 from update_time.references.delegated import warn_about_delegated_checks
 from update_time.sources.pypi import SOURCE
@@ -33,4 +33,4 @@ def warn_about_pins(
         declarations = declarations_of(file)
         warn_about_redundant_directives(declarations, log, policies.get(file, MARKER_POLICY))
         declared.extend(declarations)
-    warn_about_delegated_checks(pypi_served(declared), log, SOURCE)
+    warn_about_delegated_checks(declarations_naming_a_release(declared), log, SOURCE)

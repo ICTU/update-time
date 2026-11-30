@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING, Final
 from unittest.mock import Mock
 
 from mutation_time.mutation import kills
-from update_time.domain.dependency import Release, Yank
+from update_time.domain.release import Release
+from update_time.domain.yank import Yank
 from update_time.sources import npmjs
 from update_time.sources.npmjs import _get_changes, _newest_release, deprecation, get_publication_datetime
 

@@ -3,14 +3,15 @@
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
-from update_time.domain.dependency import NO_PROJECT
 from update_time.domain.marker import NO_MARKER
+from update_time.domain.project import NO_PROJECT
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.vulnerability import Vulnerability
 
 if TYPE_CHECKING:
-    from update_time.domain.dependency import DependencyVersion, Project
+    from update_time.domain.dependency import DependencyVersion
     from update_time.domain.marker import Marker
+    from update_time.domain.project import Project
     from update_time.primitives.location import Location
 
 # The advisory the sample vulnerability warning names, rated critical so it is reported at every risk level.

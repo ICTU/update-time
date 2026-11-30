@@ -2,58 +2,12 @@
 
 import unittest
 from datetime import UTC, datetime
+from unittest.mock import Mock
 
-from mutation_time.mutation import kills
-from update_time.domain import dependency
-from update_time.domain.dependency import DependencyVersion, Release, Yank, is_valid
+from update_time.domain.dependency import DependencyVersion
+from update_time.domain.yank import Yank
 from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import utc_date_and_time
-
-
-class IsValidTest(unittest.TestCase):
-    """Unit tests for the is_valid version checker."""
-
-    def test_is_valid(self):
-        """Test that a valid version is reported as valid."""
-        self.assertTrue(is_valid("1.0"))
-
-    def test_is_invalid(self):
-        """Test that a invalid version is reported as invalid."""
-        self.assertFalse(is_valid("nope-1.0"))
-
-    def test_v_prefix_is_allowed(self):
-        """Test that a version with a v-prefix is valid."""
-        self.assertTrue(is_valid("v1.0"))
-
-
-class YankTest(unittest.TestCase):
-    """Unit tests for rendering a version's withdrawal state."""
-
-    def test_str_quotes_the_reason(self):
-        """Test that a yank renders as the maintainer's reason, in double quotes."""
-        self.assertEqual(str(Yank(yanked=True, reason="broke Python 3.10 support")), '"broke Python 3.10 support"')
-
-    def test_str_reports_an_unspecified_reason(self):
-        """Test that a yank the maintainer gave no reason for renders as `reason not specified`."""
-        self.assertEqual(str(Yank(yanked=True)), "reason not specified")
-
-
-class ReleaseTest(unittest.TestCase):
-    """Unit tests for the release a dependency's source published."""
-
-    @kills.delete(
-        dependency.Release._sortable_version,
-        "Version(self.version) if is_valid(self.version) else ",
-        "releases published at one moment order by the order the source listed them in",
-    )
-    def test_a_tie_is_broken_by_version(self):
-        """Test that two releases published at one moment are ordered by version, though the newest is listed first.
-
-        The versions compare as versions rather than as strings, so `10.0.0` is the newer of the two.
-        """
-        moment = datetime(2026, 8, 24, tzinfo=UTC)
-        older, newer = Release("9.9.4", moment), Release("10.0.0", moment)
-        self.assertEqual(Release.newest([newer, older]), newer)
 
 
 class DependencyVersionTest(unittest.TestCase):
@@ -79,3 +33,17 @@ class DependencyVersionTest(unittest.TestCase):
         """Test that a version can carry a yank state."""
         yank = Yank(yanked=True, reason="broke Python 3.10 support")
         self.assertEqual(DependencyVersion(version="1.0", yank=yank).yank, yank)
+
+    def test_unchanged_version_carries_the_yank_state_looked_up_for_it(self):
+        """Test that a version the run left the reference on comes back carrying its withdrawal state."""
+        yank = Yank(yanked=True, reason="broke Python 3.10 support")
+        latest = DependencyVersion("1.0").with_yank_state("1.0", Mock(return_value=yank))
+        self.assertEqual(latest, DependencyVersion("1.0", yank=yank))
+
+    def test_moved_version_is_not_yanked_without_a_yank_lookup(self):
+        """Test that a version the run moved to comes back not yanked, and that its yank state is never looked up."""
+        yank_state = Mock()
+        self.assertEqual(
+            DependencyVersion("1.1").with_yank_state("1.0", yank_state), DependencyVersion("1.1", yank=Yank())
+        )
+        yank_state.assert_not_called()

@@ -1,15 +1,16 @@
-"""The version schemes that order the versions of an ecosystem, such as PEP 440 for PyPI and semver for npm."""
+"""A version as a file spells it, and the version schemes that order the versions of an ecosystem, such as PEP 440."""
 
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from packaging.version import Version
-
-from .dependency import VersionString, is_valid
+from packaging.version import InvalidVersion, Version
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+# A version string is an arbitrary version or tag, as a file spells it, such as `3.14.2` or `v1`.
+type VersionString = str
 
 # A semver version.
 _SEMVER: Final[re.Pattern[str]] = re.compile(
@@ -35,6 +36,32 @@ class _VersionScheme[Key: (Version, _SemverKey)]:
         """Return whether the scheme orders the new version below the version, where it reads both."""
         old, new = self.order(version), self.order(new_version)
         return old is not None and new is not None and bool(new < old)
+
+
+# The main version of a string that is not a version on its own, such as an image tag or a tag-like pin:
+# the run starting at a digit and stopping before a `-`, so `python3.12-bookworm-slim` yields `3.12`. Possessive
+# (`*+`) so the engine never backtracks into it, giving back characters to salvage a failing match.
+MAIN_VERSION: Final[str] = r"\d[^-]*+"
+
+# A run of version numbers: digits and the dots between them, such as `3.14`, or the `4.1.100` of `4.1.100.Final`.
+VERSION_NUMBERS: Final[str] = r"\d+(?:\.\d+)*"
+
+# A version lower than any real version, standing in for a version that reads as none, so any two versions compare
+# and order uniformly and the one that reads as none sorts lowest.
+LOWEST_VERSION: Final[Version] = Version("0")
+
+
+def is_valid(version: VersionString) -> bool:
+    """Return whether `packaging` parses the version as PEP 440.
+
+    Anything that is not a version on its own reads as invalid: a branch such as `main`, a bare commit SHA, or an
+    image tag such as `python3.12-bookworm-slim`.
+    """
+    try:
+        Version(version)
+    except InvalidVersion:
+        return False
+    return True
 
 
 def _pep_440_order(version: VersionString) -> Version | None:

@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import requests
 
 from mutation_time.mutation import kills
-from update_time.domain.dependency import Archival, ArchivedSubject
+from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.primitives.lookup import LookedUp
 from update_time.sources import docker_hub
 from update_time.sources.docker_hub import _api_headers, _listing_page, _TagListing, archival, last_pushed, tag_listing

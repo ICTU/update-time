@@ -4,7 +4,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
-    from update_time.domain.dependency import DependencyName, VersionString
+    from update_time.domain.name import DependencyName
+    from update_time.domain.version import VersionString
 
 
 # The path of the root project relative to the workspace root. The locked versions of each project are keyed by the

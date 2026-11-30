@@ -11,7 +11,8 @@ from rich.logging import RichHandler
 from rich.text import Text
 
 from mutation_time.mutation import kills
-from update_time.domain.dependency import NO_CHANGES, Changes, DependencyVersion
+from update_time.domain.changelog import NO_CHANGES, Changes
+from update_time.domain.dependency import DependencyVersion
 from update_time.formats import restructured_text
 from update_time.io import console as console_module
 from update_time.io.console import _MARKDOWN_PARSER, LOG_THEME, MESSAGE_NAME, _LogHighlighter, configure_logging

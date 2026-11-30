@@ -8,34 +8,23 @@ rate limit) lives in `docker_hub`.
 """
 
 import re
-from dataclasses import dataclass
-from datetime import date
-from functools import cache, cached_property, partial, total_ordering
+from functools import cache, partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, NotRequired, TypedDict, cast
 
-from packaging.version import InvalidVersion, Version
-
 from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import (
-    DASHED_SNAPSHOT,
-    DATED_SNAPSHOT,
-    LOWEST_VERSION,
-    MAIN_VERSION,
     UNDATED,
-    DependencyName,
     DependencyVersion,
     FloatingPin,
-    ImageNotLookedUp,
     PinnedDependency,
-    Project,
-    ProjectGetter,
-    Release,
     Unserved,
-    VersionString,
-    tag_of,
 )
+from update_time.domain.image import Image, ImageNotLookedUp
+from update_time.domain.image_tag import DEFAULT_TAG, ImageTag, most_precise, ranked_aliases
+from update_time.domain.project import Project, ProjectGetter
 from update_time.domain.reference import VARIABLE
+from update_time.domain.release import Release
 from update_time.domain.source import Source, every_image_looked_up
 from update_time.io.fetch import fetch, fetch_json, json_body, next_page_url
 from update_time.io.log import get_logger
@@ -47,22 +36,18 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
 
+    from packaging.version import Version
+
     from update_time.domain.bound import VersionBound
+    from update_time.domain.name import DependencyName
+    from update_time.domain.version import VersionString
     from update_time.io.fetch import Response
     from update_time.io.log import Logger
     from update_time.primitives.lookup import Lookup
 
 _LOG: Final[Logger] = get_logger("oci")
 
-# The tag Docker resolves a reference naming no tag to, which floats like any other channel.
-_DEFAULT_TAG: Final[str] = "latest"
-
-# The labels naming a channel the registry re-points rather than a variant of the image. A version tag can
-# carry one — `24-lts` names whichever 24 release is the LTS one — so a pin keeping it would float on.
-_CHANNEL_LABELS: Final[frozenset[str]] = frozenset({_DEFAULT_TAG, "lts", "stable", "edge"})
-
-# Image references without a registry host are on Docker Hub, whose OCI registry host differs from the user-facing
-# `docker.io` alias and whose images live under an implicit `library/` namespace.
+# The OCI registry host of Docker Hub, which differs from the user-facing `docker.io` alias.
 _DOCKER_HUB_OCI_HOST: Final[str] = "registry-1.docker.io"
 
 # The page size for the registry's tag listing. `_tag_names` follows the registry's pagination links, so this only
@@ -81,217 +66,10 @@ _MANIFEST_MEDIA_TYPES: Final[tuple[str, ...]] = (
     "application/vnd.docker.distribution.manifest.v2+json",
 )
 
-# The structure of an image tag: an optional non-numeric label prefix, a version, and an optional suffix, e.g.
-# `python3.12-bookworm-slim` -> prefix `python`, version `3.12`, suffix `bookworm-slim`. Prefix and version both
-# exclude `-`, so the version ends where the suffix begins; numeric-leading tags (`3.12-slim`) get an empty prefix.
-# Tags without a version (e.g. `bookworm-slim`) don't match at all; `version` still validates the match with packaging.
-# The prefix class is possessive (`*+`) for the same reason `MAIN_VERSION` is: the engine never backtracks across
-# it to salvage a failing match, which keeps matching linear.
-_TAG: Final[re.Pattern[str]] = re.compile(rf"(?P<prefix>[^\d-]*+)(?P<version>{MAIN_VERSION})-?(?P<suffix>.*)$")
 
-# A dated snapshot the repository labels. `_TAG` reads no version in one, its prefix admitting no dash, so the label
-# is read as the prefix here and the date as the version, which puts such a snapshot on the line its label names.
-_DATED_SNAPSHOT: Final[re.Pattern[str]] = re.compile(DATED_SNAPSHOT)
-
-# A snapshot named by a date spelled with dashes. `_TAG` would read its year as the version and the rest as a suffix,
-# so this is tried first.
-_DASHED_SNAPSHOT: Final[re.Pattern[str]] = re.compile(DASHED_SNAPSHOT)
-
-# A build number after the version, such as the `_10` of `26.0.2_10`. PEP 440 spells it as a local version, `+10`,
-# which orders the builds of one version and leaves the version itself at `26.0.2`.
-_BUILD_NUMBER: Final[re.Pattern[str]] = re.compile(r"_(\d+)$")
-
-# What orders two tags: each version axis, and the number of components it is spelled with.
-type _SortKey = tuple[Version, Version, int, int]
-
-# What orders the aliases of one digest: the version, how precisely it is spelled, the version of each variant
-# label the floating tag asked for, and the shorter name last.
-type _AliasKey = tuple[Version, int, tuple[Version, ...], int]
-
-
-_DATE_SPELLING_PATTERN: Final[re.Pattern[str]] = re.compile(r"\d")
-
-
-@total_ordering
-@dataclass(  # simplint: ignore[dataclass-slots] # its cached properties need the instance's __dict__
-    frozen=True, kw_only=True
-)
-class _Tag:
-    """An image tag: name-only when listed, with a digest and (Docker Hub only) push date once resolved."""
-
-    name: str
-    digest: str = ""
-    pushed: Lookup[datetime] = UNDATED  # When Docker Hub says the tag was pushed, or why it could not say
-
-    def __lt__(self, other: _Tag) -> bool:
-        """Order tags by version axes (main version, then embedded suffix version), so candidates sort newest-first.
-
-        This flat ordering picks the highest candidate; `is_newer_or_equal` is the separate axis-wise check that
-        decides candidacy.
-        """
-        return self._sort_key < other._sort_key
-
-    @property
-    def _sort_key(self) -> _SortKey:
-        """Return what orders tags newest-first: both version axes, and how precisely each of them is spelled.
-
-        Tags whose versions are equal are ordered by precision, so 1.3 sorts below 1.3.0. Tags differing in a label
-        alone share a key, which is a tie the aliases of one digest are ordered on separately.
-        """
-        return (
-            self.sortable_version,
-            self.sortable_suffix_version,
-            len(self.sortable_version.release),
-            len(self.sortable_suffix_version.release),
-        )
-
-    @property
-    def sortable_version(self) -> Version:
-        """Return the tag's version, or the lowest sentinel when it has none, for ordering and comparison."""
-        return self.version or LOWEST_VERSION
-
-    @cached_property
-    def version(self) -> Version | None:
-        """Return the parsed version, or None if the tag does not contain a valid version.
-
-        A leading label prefix (e.g. the `python` in `python3.12`) is stripped before parsing the version. A date drops
-        its dashes, so `2023-10-20` reads as `20231020`, and `2026-02-12-23-06-03` as `20260212230603`. A build number
-        reads as a local version, so `26.0.2_10` reads as `26.0.2+10`.
-        """
-        if not (match := self._match):
-            return None
-        try:
-            return Version(_BUILD_NUMBER.sub(r"+\1", match.group("version").replace("-", "")))
-        except InvalidVersion:
-            return None
-
-    @cached_property
-    def _match(self) -> re.Match[str] | None:
-        """Parse the tag name into its prefix, version, and suffix once, or None when the tag has no version."""
-        return _DASHED_SNAPSHOT.match(self.name) or _TAG.match(self.name) or _DATED_SNAPSHOT.match(self.name)
-
-    @property
-    def sortable_suffix_version(self) -> Version:
-        """Return the embedded suffix version, or the lowest sentinel when the suffix has none, for ordering."""
-        return self._suffix_tag.sortable_version
-
-    @cached_property
-    def _suffix_tag(self) -> _Tag:
-        """Parse the suffix as a tag in its own right: it has the same shape (a label, a version, a remainder).
-
-        This gives the suffix a second, independent version axis, e.g. the `3.23` in `alpine3.23`.
-        """
-        return _Tag(name=self.suffix)
-
-    @property
-    def suffix(self) -> str:
-        """Return the non-version suffix of the tag (e.g., 'slim' in '3.12-slim'), or empty string if none."""
-        return self._match.group("suffix") if self._match else ""
-
-    def is_candidate_for(self, current: _Tag) -> bool:
-        """Return whether this tag (known by name only) is a possible update of the current tag."""
-        if self.version is None:
-            return False  # Ignore tags if the version is not valid
-        if self.version.is_prerelease:
-            return False  # Ignore tags if the version is a prerelease
-        if self._date_spelling != current._date_spelling:
-            return False  # Ignore a snapshot for a release and vice versa, and a timestamp for a date and vice versa
-        if self.prefix != current.prefix:
-            return False  # Ignore tags with a different prefix so e.g. python3.x isn't replaced by pypy3.x
-        if self.suffix_label != current.suffix_label:
-            return False  # Ignore tags whose suffix label differs so we don't change e.g. fat to slim, or alpine to fat
-        return self.is_newer_or_equal(current)
-
-    @property
-    def _date_spelling(self) -> str | None:
-        """Return how the snapshot spells its date, as `0000-00-00` for `2023-10-20`, or None for a release."""
-        if not self._is_dated_snapshot:
-            return None
-        return _DATE_SPELLING_PATTERN.sub("0", cast("re.Match[str]", self._match).group("version"))
-
-    @property
-    def _is_dated_snapshot(self) -> bool:
-        """Return whether the tag's version is a date rather than a release.
-
-        A repository can publish dated snapshots of a development branch beside its releases, in one tag namespace.
-        Examples are `20260805`, `bookworm-20260803`, and `2026-02-12-23-06-03`.
-        """
-        if cast("re.Match[str]", self._match).re is _DASHED_SNAPSHOT:
-            return True
-        release = cast("Version", self.version).release
-        if len(release) != 1:
-            return False
-        try:
-            date.fromisoformat(str(release[0]))
-        except ValueError:
-            return False
-        return True
-
-    @property
-    def prefix(self) -> str:
-        """Return the label before the version, as `python` in `python3.12` or `x86_64-` in `x86_64-2023-10-20`."""
-        return self._match.group("prefix") if self._match else ""
-
-    @property
-    def suffix_label(self) -> tuple[str, str]:
-        """Return the non-version part of the suffix, which must match exactly to prevent variant drift.
-
-        The two strings are the parts of the suffix around its embedded version: the label before it and the
-        remainder after it (`alpine3.19-slim` -> `('alpine', 'slim')`, `alpine3.23` -> `('alpine', '')`). Returning
-        them as a pair keeps them comparable without a separator that could collide. A suffix without an embedded
-        version has no version to strip, so its whole string is the label (and the second string is empty), and the
-        check reduces to an exact-suffix match (`slim` still only matches `slim`).
-        """
-        if self._suffix_tag.version is None:
-            return (self.suffix, "")
-        return (self._suffix_tag.prefix, self._suffix_tag.suffix)
-
-    def is_newer_or_equal(self, tag: _Tag) -> bool:
-        """Return whether this tag is at least as new as `tag` on every version axis.
-
-        A tag's version axes are its main version and, recursively, the version embedded in its suffix (`alpine3.23`).
-        """
-        if tag.sortable_version > self.sortable_version:
-            return False  # This version axis would go down.
-        if not (self.suffix or tag.suffix):
-            return True  # Neither side has a suffix, so there is no deeper version axis to compare.
-        return self._suffix_tag.is_newer_or_equal(tag._suffix_tag)
-
-
-def _split_domain(image: str) -> tuple[str | None, str]:
-    """Split an image reference into its registry host and the remaining repository path.
-
-    Following the rule Docker's reference parser uses to split the registry domain from the image name
-    (`splitDockerDomain` in https://github.com/distribution/reference/blob/main/normalize.go), the first path
-    component is a registry host when it contains a `.` or `:`, equals `localhost`, or contains an uppercase
-    character (repository namespaces must be lowercase).
-    So `registry.gitlab.com/group/image` -> (`registry.gitlab.com`, `group/image`) and `cimg/go` -> (None, `cimg/go`).
-    """
-    first, _, remainder = image.partition("/")
-    if "." in first or ":" in first or first == "localhost" or first != first.lower():
-        return first, remainder
-    return None, image
-
-
-def _is_docker_hub_host(host: str | None) -> bool:
-    """Return whether an OCI registry host is Docker Hub's, including a hostless reference (host None)."""
-    return host is None or host.endswith("docker.io")
-
-
-def _is_docker_hub_image(image: str) -> bool:
-    """Return whether the image reference points to Docker Hub rather than another registry.
-
-    A reference is on Docker Hub when it uses an explicit Docker Hub host (e.g. `docker.io/library/redis`) or no
-    registry host at all. So `registry.gitlab.com/...`, `gcr.io/...` and `localhost:5000/...` are not on Docker
-    Hub; `python`, `cimg/go` and `docker.io/library/redis` are.
-    """
-    host, _ = _split_domain(image)
-    return _is_docker_hub_host(host)
-
-
-def _is_on_docker_hub(pinned: PinnedDependency) -> bool:
-    """Return whether the pinned image is on Docker Hub, the one registry that dates the tags it serves."""
-    return _is_docker_hub_image(pinned.name)
+def _on_docker_hub(name: DependencyName) -> bool:
+    """Return whether the image the name names is on Docker Hub, the one registry that dates the tags it serves."""
+    return Image.of(name).on_docker_hub
 
 
 def get_latest_tag(pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int) -> DependencyVersion:
@@ -300,11 +78,11 @@ def get_latest_tag(pinned: PinnedDependency, version_bound: VersionBound, cooldo
     The digest comes back even when the current version is already the latest, so an unpinned reference can be
     pinned without bumping its version.
     """
-    return _resolved_tag(pinned.name, pinned.version, version_bound, cooldown_days)
+    return _resolved_tag(Image.of(pinned.name), pinned.version, version_bound, cooldown_days)
 
 
 def _resolved_tag(
-    image: DependencyName, current_tag: VersionString, version_bound: VersionBound, cooldown_days: int
+    image: Image, current_tag: VersionString, version_bound: VersionBound, cooldown_days: int
 ) -> DependencyVersion:
     """Return the tag the run leaves the reference on, with the digest that pins it.
 
@@ -315,7 +93,7 @@ def _resolved_tag(
     the candidate's push date. A bound narrows the candidates by their main version alone, leaving the labels to
     match as they otherwise would.
     """
-    current = _Tag(name=current_tag or _DEFAULT_TAG)
+    current = ImageTag(name=current_tag or DEFAULT_TAG)
     if current.version is None and not any(character.isdigit() for character in current.name):
         return _resolved_floating_tag(image, current)
     names = _tag_names(image)
@@ -329,7 +107,7 @@ def _resolved_tag(
         return DependencyVersion(version=current.name, sha=tag.digest, publication=tag.pushed)
     candidates = [
         tag
-        for tag in (_Tag(name=name) for name in names.value or [])
+        for tag in (ImageTag(name=name) for name in names.value or [])
         if tag.is_candidate_for(current)
         and version_bound.keeps(cast("Version", tag.version), current_tag)
         and not _is_another_spelling(tag, current)
@@ -343,7 +121,7 @@ def _resolved_tag(
     )
 
 
-def _is_another_spelling(candidate: _Tag, current: _Tag) -> bool:
+def _is_another_spelling(candidate: ImageTag, current: ImageTag) -> bool:
     """Return whether the candidate names the current version under another spelling, such as `3.12.0` for `3.12`.
 
     `is_newer_or_equal` tells equality here, since a candidate is never older than the current tag (see
@@ -359,7 +137,7 @@ def image_source(
     return Source(
         project=_project,
         new_version=get_latest_tag,
-        dates_versions_of=_is_on_docker_hub,
+        dates_versions_of=lambda pinned: _on_docker_hub(pinned.name),
         why_image_not_looked_up=partial(_image_not_looked_up, image_not_pulled),
     )
 
@@ -373,33 +151,16 @@ def _image_not_looked_up(
     return image_not_pulled(pinned)
 
 
-@dataclass(frozen=True)
-class ImagesNotPulled:
-    """Which images a file does not pull, and why."""
-
-    images: set[str]
-    reason: ImageNotLookedUp
-
-    def __call__(self, pinned: PinnedDependency) -> ImageNotLookedUp | None:
-        """Return the reason when the reference is among the images, or None when it is not."""
-        return self.reason if f"{pinned.name}{tag_of(pinned.version)}" in self._without_digests else None
-
-    @cached_property
-    def _without_digests(self) -> frozenset[str]:
-        """Return the images without their digests, since a reference is matched by name and tag."""
-        return frozenset(image.partition("@")[0] for image in self.images)
-
-
-def _resolved_floating_tag(image: DependencyName, current: _Tag) -> DependencyVersion:
+def _resolved_floating_tag(image: Image, current: ImageTag) -> DependencyVersion:
     """Return the concrete tag a floating tag serves, with its digest, or the floating tag unchanged.
 
     What a floating tag serves is decided by its digest, so its aliases — the tags sharing that digest — are the
-    candidates `_ranked_aliases` ranks. Docker Hub lists the digest of every tag, so one listing gives them
+    candidates `ranked_aliases` ranks. Docker Hub lists the digest of every tag, so one listing gives them
     all; another registry lists names only, so `_walked_floating_tag` asks it tag by tag instead.
     """
-    if not _is_docker_hub_image(image):
+    if not image.on_docker_hub:
         return _walked_floating_tag(image, current)
-    if (listing := tag_listing(_repository(image), current.name).value) is None:
+    if (listing := tag_listing(image.repository, current.name).value) is None:
         return _repository_not_served(current)
     if not (digest := listing.digests.get(current.name)):
         reason_no_version_was_pinned = (
@@ -407,8 +168,8 @@ def _resolved_floating_tag(image: DependencyName, current: _Tag) -> DependencyVe
         )
         return _unpinned_floating_tag(current, reason_no_version_was_pinned)
     pushed = listing.pushed(current.name)
-    aliases = [_Tag(name=name) for name, tag_digest in listing.digests.items() if tag_digest == digest]
-    if not (ranked := _ranked_aliases(current, aliases)):
+    aliases = [ImageTag(name=name) for name, tag_digest in listing.digests.items() if tag_digest == digest]
+    if not (ranked := ranked_aliases(current, aliases)):
         return _unpinned_floating_tag(current, FloatingPin.NO_VERSION_TAG, digest, pushed)
     return DependencyVersion(version=ranked[0].name, sha=digest, publication=pushed, floating=FloatingPin.RESOLVED)
 
@@ -419,7 +180,7 @@ def _resolved_floating_tag(image: DependencyName, current: _Tag) -> DependencyVe
 _MAX_FLOATING_TAG_PROBES: Final[int] = 25
 
 
-def _walked_floating_tag(image: DependencyName, current: _Tag) -> DependencyVersion:
+def _walked_floating_tag(image: Image, current: ImageTag) -> DependencyVersion:
     """Return the concrete tag serving the floating tag's digest, found by asking the registry tag by tag.
 
     A registry other than Docker Hub lists tag names without their digests, so each candidate costs a manifest
@@ -432,7 +193,7 @@ def _walked_floating_tag(image: DependencyName, current: _Tag) -> DependencyVers
     digest = _manifest_digest(image, current.name)
     if not digest:
         return _unpinned_floating_tag(current, FloatingPin.NO_MANIFEST)
-    ordered = _ranked_aliases(current, [_Tag(name=name) for name in names.value or []])
+    ordered = ranked_aliases(current, [ImageTag(name=name) for name in names.value or []])
     for candidate in ordered[:_MAX_FLOATING_TAG_PROBES]:
         if _manifest_digest(image, candidate.name) == digest:
             return DependencyVersion(version=candidate.name, sha=digest, floating=FloatingPin.RESOLVED)
@@ -442,13 +203,13 @@ def _walked_floating_tag(image: DependencyName, current: _Tag) -> DependencyVers
     )
 
 
-def _repository_not_served(current: _Tag) -> DependencyVersion:
+def _repository_not_served(current: ImageTag) -> DependencyVersion:
     """Return the tag as it is, on a repository the registry does not serve, so nothing pins or dates it."""
     return DependencyVersion(version=current.name, unserved=Unserved.REPOSITORY)
 
 
 def _unpinned_floating_tag(
-    current: _Tag, reason: FloatingPin, digest: str = "", pushed: Lookup[datetime] = UNDATED
+    current: ImageTag, reason: FloatingPin, digest: str = "", pushed: Lookup[datetime] = UNDATED
 ) -> DependencyVersion:
     """Return the floating tag as it is, carrying why no version was pinned in its place.
 
@@ -459,100 +220,34 @@ def _unpinned_floating_tag(
     return DependencyVersion(version=current.name, sha=digest, publication=pushed, floating=reason, unserved=unserved)
 
 
-def _ranked_aliases(current: _Tag, aliases: list[_Tag]) -> list[_Tag]:
-    """Return the aliases naming a version of the image, the one to pin the reference to first.
-
-    An alias whose label prefix differs names a version of something the image bundles rather than of the image —
-    `php8.3` and `jdk25` are the PHP and JDK the build carries — so it is passed over, as `is_candidate_for` passes
-    over such a tag when updating a version pin.
-
-    `_alias_rank` ranks the rest by the labels of the floating tag that name a variant of the image, rather than a
-    channel it follows. A label no alias carries names a channel, and requiring it would leave no alias to pick from,
-    so it is left out. A label in `_CHANNEL_LABELS` is left out even where an alias carries it: keeping it would pin
-    the reference to a tag that floats on, `node:lts-alpine` landing on the `24-lts` that follows whichever 24
-    release is the LTS one instead of on `24-alpine`. Aliases that rank alike keep their order.
-    """
-    concrete = [alias for alias in aliases if alias.version is not None and alias.prefix == current.prefix]
-    labels = [
-        label.name
-        for label in _labels(current)
-        if label.name not in _CHANNEL_LABELS and any(_carries(alias, label.name) for alias in concrete)
-    ]
-    return sorted(concrete, key=lambda alias: _alias_rank(alias, labels), reverse=True)
-
-
-def _alias_rank(alias: _Tag, labels: list[str]) -> tuple[int, _AliasKey]:
-    """Return what ranks the aliases of one digest: the variant labels the alias carries, then `_alias_key`.
-
-    A floating tag's labels are kept where an alias carries them, so an alias carrying more of them outranks one
-    carrying fewer, and a tag whose labels no single alias carries together still lands on one carrying some.
-    """
-    return sum(_carries(alias, label) for label in labels), _alias_key(alias, labels)
-
-
-def _alias_key(alias: _Tag, labels: list[str]) -> _AliasKey:
-    """Return what orders the aliases of one digest, so the highest is the one to pin the reference to.
-
-    The key is the version, then how precisely it is spelled, then the version of each label the floating tag asked
-    for, and last the shorter name.
-    """
-    variants = tuple(_variant_version(alias, label) for label in labels)
-    return (alias.sortable_version, len(alias.sortable_version.release), variants, -len(alias.name))
-
-
-def _variant_version(tag: _Tag, label: str) -> Version:
-    """Return the version the tag attaches to the label, or the lowest sentinel when it attaches none."""
-    versions = [part.version for part in _labels(tag) if part.prefix == label and part.version is not None]
-    return max(versions, default=LOWEST_VERSION)
-
-
-def _carries(tag: _Tag, label: str) -> bool:
-    """Return whether the tag's name holds the label as a label of its own, with or without a version attached.
-
-    A label carries a version of its own where the variant it names is versioned — `alpine3.24` is the `alpine`
-    variant on Alpine 3.24 — and such a label names `alpine` as much as the bare label does.
-    """
-    return any(part.name == label or (part.version is not None and part.prefix == label) for part in _labels(tag))
-
-
-@cache
-def _labels(tag: _Tag) -> tuple[_Tag, ...]:
-    """Return the tag's dash-separated labels, each parsed as a tag in its own right.
-
-    Cached because picking an alias asks the same tag for the same labels repeatedly: once to decide which of the
-    floating tag's labels name a variant, and again to keep the aliases carrying them.
-    """
-    return tuple(_Tag(name=part) for part in tag.name.split("-"))
-
-
-@partial(ProjectGetter, declares_archival=_is_docker_hub_image)
-def _project(image: DependencyName) -> Project:
+@partial(ProjectGetter, declares_archival=_on_docker_hub)
+def _project(name: DependencyName) -> Project:
     """Return what the image's registry reports about the image: its newest release and its archival, where it can."""
-    image_archival = archival(_repository(image)) if _is_docker_hub_image(image) else None
-    return Project(newest=_newest_release(image), archival=image_archival)
+    image = Image.of(name)
+    return Project(newest=_newest_release(image), archival=archival(image.repository) if image.on_docker_hub else None)
 
 
-def _newest_release(image: str) -> Release | None:
+def _newest_release(image: Image) -> Release | None:
     """Return the image's newest release: the tag its registry pushed most recently, or None when it dates none.
 
     The release is the whole image's, whatever labels its tag carries. Only Docker Hub exposes a push date (the OCI
     protocol doesn't), so an image on another registry is never flagged as stale.
 
     A tag is pushed together with the tags serving the same image, so one push date is shared by a tag naming a
-    version and its aliases. `_alias_key` ranks them by version, then by how precisely it is spelled, so the
-    release is named `3.14.7` rather than the `latest` or `3` beside it. Where no tag pushed at that moment names
+    version and its aliases. The release is named by the most precise of them, `3.14.7` rather than the `latest` or
+    `3` beside it. Where no tag pushed at that moment names
     a version, the release is named by the tag itself, such as the `dev` of an image tagged `dev` and `prod`.
     """
-    if not _is_docker_hub_image(image):
+    if not image.on_docker_hub:
         return None
-    if not (pushes := newest_pushes(_repository(image))):
+    if not (pushes := newest_pushes(image.repository)):
         return None
     published = max(pushes.values())
-    pushed_together = [_Tag(name=name) for name, pushed in pushes.items() if pushed == published]
-    return Release(version=max(pushed_together, key=lambda tag: _alias_key(tag, labels=[])).name, published=published)
+    pushed_together = [ImageTag(name=name) for name, pushed in pushes.items() if pushed == published]
+    return Release(version=most_precise(pushed_together).name, published=published)
 
 
-def _eligible_tag(image: str, current: _Tag, candidate: _Tag, walk: CooldownWalk) -> DependencyVersion | None:
+def _eligible_tag(image: Image, current: ImageTag, candidate: ImageTag, walk: CooldownWalk) -> DependencyVersion | None:
     """Return the candidate, resolved to its digest, when it is eligible, or None when it isn't.
 
     The cooldown does not hold the current tag back, since the reference uses it already. A cooldown that applies
@@ -562,37 +257,19 @@ def _eligible_tag(image: str, current: _Tag, candidate: _Tag, walk: CooldownWalk
     latest = _get_tag(image, candidate.name)
     if latest is None:
         return None
-    report_undated = partial(_LOG.undated_push, image, candidate.name, current.name)
+    report_undated = partial(_LOG.undated_push, image.name, candidate.name, current.name)
     if not is_current and not walk.past(candidate.name, latest.pushed, report_undated):
         return None
     return DependencyVersion(version=candidate.name, sha=latest.digest, publication=latest.pushed)
 
 
-def _registry_host(image: str) -> str:
-    """Return the OCI registry API host for an image reference, defaulting to Docker Hub's registry."""
-    host, _ = _split_domain(image)
-    # In the else branch `_is_docker_hub_host` was False, so `host` is a real (non-None) registry host.
-    return _DOCKER_HUB_OCI_HOST if _is_docker_hub_host(host) else cast("str", host)
-
-
-def _repository(image: str) -> str:
-    """Return the `namespace/repository` path for an image, relative to its registry host.
-
-    The repository path in the registry API is host-relative, so an explicit registry host is dropped, e.g.
-    `ghcr.io/devcontainers/features/node` -> `devcontainers/features/node` and `docker.io/library/redis` ->
-    `library/redis`. Dropping it for every registry (not just Docker Hub) matters because strict registries such as
-    `mcr.microsoft.com` return a 404 for a host-prefixed path. A hostless reference is on Docker Hub, where a
-    single-segment name lives under the implicit `library/` namespace (`node` -> `library/node`).
-    """
-    host, remainder = _split_domain(image)
-    path = image if host is None else remainder
-    if _is_docker_hub_host(host):
-        return path if "/" in path else f"library/{path}"
-    return path
+def _registry_host(image: Image) -> str:
+    """Return the OCI registry API host for the image, which for Docker Hub differs from the `docker.io` alias."""
+    return _DOCKER_HUB_OCI_HOST if image.on_docker_hub else cast("str", image.host)
 
 
 @cache
-def _tag_names(image: str) -> LookedUp[list[str]]:
+def _tag_names(image: Image) -> LookedUp[list[str]]:
     """Fetch all tag names for an image from its OCI registry's names-only listing.
 
     Where the registry refuses the repository, the names are absent. Any other failure is logged, and leaves the
@@ -632,7 +309,7 @@ def _refuses_the_repository(response: Response) -> bool:
 
 
 @cache
-def _get_tag(image: str, name: str) -> _Tag | None:
+def _get_tag(image: Image, name: str) -> ImageTag | None:
     """Return the tag with the digest its OCI manifest holds, or None when the registry does not serve one.
 
     The digest comes from the OCI manifest, which works on every registry. Docker Hub's proprietary API reports a push
@@ -642,13 +319,13 @@ def _get_tag(image: str, name: str) -> _Tag | None:
     digest = _manifest_digest(image, name)
     if not digest:
         return None
-    if not _is_docker_hub_image(image):
-        return _Tag(name=name, digest=digest)
-    return _Tag(name=name, digest=digest, pushed=DeferredLookup(partial(last_pushed, _repository(image), name)))
+    if not image.on_docker_hub:
+        return ImageTag(name=name, digest=digest)
+    return ImageTag(name=name, digest=digest, pushed=DeferredLookup(partial(last_pushed, image.repository, name)))
 
 
 @cache
-def _manifest_digest(image: str, tag: str) -> str:
+def _manifest_digest(image: Image, tag: str) -> str:
     """Return the digest to pin for an image tag, read from its OCI manifest, or empty string if unavailable.
 
     A `HEAD` on the manifest returns the canonical digest in the `Docker-Content-Digest` header (the multi-arch
@@ -661,16 +338,15 @@ def _manifest_digest(image: str, tag: str) -> str:
     return response.headers.get("Docker-Content-Digest", "")
 
 
-def _registry_url(image: str, path: str) -> str:
+def _registry_url(image: Image, path: str) -> str:
     """Return the URL of the path under the image's repository on its registry."""
-    return f"https://{_registry_host(image)}/v2/{_repository(image)}/{path}"
+    return f"https://{_registry_host(image)}/v2/{image.repository}/{path}"
 
 
-def _auth_headers(image: str) -> dict[str, str]:
+def _auth_headers(image: Image) -> dict[str, str]:
     """Return the Authorization header for pulling from the registry, or no header for anonymous access."""
     # Docker Hub is the only registry Update-time holds credentials for, which raise its rate limit.
-    docker_hub_credentials = credentials() if _is_docker_hub_image(image) else None
-    token = _registry_token(_registry_host(image), _repository(image), docker_hub_credentials)
+    token = _registry_token(_registry_host(image), image.repository, credentials() if image.on_docker_hub else None)
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 

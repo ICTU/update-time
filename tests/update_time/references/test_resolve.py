@@ -7,28 +7,24 @@ from typing import TYPE_CHECKING, Final
 from unittest.mock import Mock, call
 
 from mutation_time.mutation import kills
+from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.bound import BLOCK_ALL_UPDATES, NO_BOUND, BoundRedundancy, Verb
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
-    NO_PROJECT,
-    Archival,
-    ArchivedSubject,
     DependencyVersion,
     FloatingPin,
     PinnedDependency,
-    Project,
-    ProjectGetter,
-    Release,
     Unserved,
-    Yank,
-    every_project,
 )
 from update_time.domain.marker import NO_MARKER, Marker, Scope
+from update_time.domain.project import NO_PROJECT, Project, ProjectGetter, every_project
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import Reference, ResolvedReference
+from update_time.domain.release import Release
 from update_time.domain.source import Source, every_dependency
 from update_time.domain.staleness import STALE_AFTER
 from update_time.domain.vulnerability import Ecosystem
+from update_time.domain.yank import Yank
 from update_time.references import resolve
 from update_time.references.resolve import (
     _project_is_checked,

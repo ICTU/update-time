@@ -3,14 +3,14 @@
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, Self, cast
 
-from update_time.domain.dependency import normalized_python_name
+from update_time.domain.name import normalized_python_name
 from update_time.formats import toml
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from update_time.domain.dependency import DependencyName
+    from update_time.domain.name import DependencyName
     from update_time.formats.toml import TOML
 
 

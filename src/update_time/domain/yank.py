@@ -1,24 +1,25 @@
-"""A version's yank state, as the source reports it."""
+"""A version's withdrawal state, and a source's lookup of it."""
 
-from dataclasses import replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
-
-from .dependency import Yank
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .dependency import DependencyVersion, VersionString
+    from .name import DependencyName
+    from .version import VersionString
+
+# What a source answers the yank checks about a version: whether the source withdrew it, or None where it is unknown.
+type YankGetter = Callable[[DependencyName, VersionString], Yank | None]
 
 
-def with_yank_state(
-    latest: DependencyVersion, current_version: VersionString, yank_state: Callable[[VersionString], Yank | None]
-) -> DependencyVersion:
-    """Return the version carrying the withdrawal state of the version the run left the reference on.
+@dataclass(frozen=True)
+class Yank:
+    """A version's withdrawal state: whether it was withdrawn — yanked on PyPI, deprecated on npm — and why."""
 
-    A source skips a withdrawn release when it picks a new version, so a version the run moved to was not withdrawn.
-    A lookup costs a request, so only a version the reference stayed on is looked up.
-    """
-    if latest.version != current_version:
-        return replace(latest, yank=Yank())
-    return replace(latest, yank=yank_state(current_version))
+    yanked: bool = False
+    reason: str = ""  # The maintainer's reason, empty when none was given
+
+    def __str__(self) -> str:
+        """Render the withdrawal as the maintainer's reason, quoted, or `reason not specified` when they gave none."""
+        return f'"{self.reason}"' if self.reason else "reason not specified"

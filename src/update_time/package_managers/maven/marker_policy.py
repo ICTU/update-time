@@ -14,7 +14,7 @@ from update_time.markers.report import (
 )
 from update_time.sources import maven_central
 
-from .versions_plugin import range_held_back, reason_the_marker_steers_nothing
+from .versions_plugin import range_held_back
 
 if TYPE_CHECKING:
     from update_time.io.log import Logger
@@ -50,7 +50,10 @@ def _marker_policy(*, pom_names_rules: bool) -> MarkerPolicy[Declaration]:
     """
 
     def reason(declaration: Declaration) -> Cause | None:
-        return reason_the_marker_steers_nothing(declaration, pom_names_rules=pom_names_rules)
+        """Return why the declaration's marker steers nothing of what Maven adopts, or None where it does."""
+        if not declaration.maven_updates_the_version:
+            return Cause.PLUGIN_NOT_UPDATED if declaration.literal_plugin_version else Cause.VERSION_HELD_ELSEWHERE
+        return Cause.RULES_OF_THE_POM if pom_names_rules else None
 
     def cooldown_redundancy(declaration: Declaration) -> Cause | None:
         if steering_reason := reason(declaration):
@@ -79,17 +82,9 @@ def _report_redundant_directives(declaration: Declaration, *, steers_the_update:
 
 
 def report_redundant_scopes(declared: list[Declaration], left_to_a_managing_declaration: list[Declaration]) -> None:
-    """Report the scopes that decide nothing: on a declaration a managing declaration checks, and on an artefact.
-
-    A `stale` and an `archived` scope decide nothing on an artefact Maven Central does not serve.
-    """
+    """Report the scopes that decide nothing: on a declaration a managing declaration checks, and on an artefact."""
     _report_scopes_checked_at_the_managing_declaration(left_to_a_managing_declaration)
-    for declaration in declared:
-        marker = declaration.marker
-        directives = list(filter(None, (marker.directive_for(Scope.STALE), marker.directive_for(Scope.ARCHIVED))))
-        if directives and _not_on_maven_central(declaration):
-            for directive in directives:
-                _LOG.redundant_directive(declaration, directive, Cause.NOT_ON_MAVEN_CENTRAL)
+    _report_scopes_off_maven_central(declared)
     _report_archived_scopes_without_a_github_repository(declared)
 
 
@@ -99,6 +94,18 @@ def _report_scopes_checked_at_the_managing_declaration(left_to_a_managing_declar
         for scope in (Scope.STALE, Scope.ARCHIVED, Scope.VULNERABLE):
             if directive := declaration.marker.directive_for(scope):
                 _LOG.redundant_directive(declaration, directive, Cause.CHECKED_AT_THE_MANAGING_DECLARATION)
+
+
+def _report_scopes_off_maven_central(  # simplint: ignore[single-caller-helper] # one of report_redundant_scopes' three
+    declared: list[Declaration],
+) -> None:
+    """Report as redundant each `stale` and `archived` scope on an artefact Maven Central does not serve."""
+    for declaration in declared:
+        marker = declaration.marker
+        directives = list(filter(None, (marker.directive_for(Scope.STALE), marker.directive_for(Scope.ARCHIVED))))
+        if directives and _not_on_maven_central(declaration):
+            for directive in directives:
+                _LOG.redundant_directive(declaration, directive, Cause.NOT_ON_MAVEN_CENTRAL)
 
 
 def _report_archived_scopes_without_a_github_repository(declared: list[Declaration]) -> None:

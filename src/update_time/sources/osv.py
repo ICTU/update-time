@@ -16,11 +16,10 @@ from cvss.exceptions import CVSSError
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
+from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.vulnerability import Ecosystem, Vulnerability
 from update_time.io.fetch import fetch_json
 from update_time.io.log import get_logger
-
-from .github import repository_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -58,7 +57,7 @@ class _Query:
         """Return the query asking OSV about the reference, which for an action names the repository holding it."""
         version = reference.current_version if _matches_versions(ecosystem) else ""
         if ecosystem is Ecosystem.GITHUB_ACTIONS:
-            return cls(name=str(repository_of(reference.dependency)), ecosystem=ecosystem, version=version)
+            return cls(name=str(GitHubRepository.of(reference.dependency)), ecosystem=ecosystem, version=version)
         return cls(name=reference.dependency, ecosystem=ecosystem, version=version)
 
     @property

@@ -3,11 +3,12 @@
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
-from update_time.domain.dependency import NO_PROJECT, DependencyVersion, Project
+from update_time.domain.dependency import DependencyVersion
+from update_time.domain.project import NO_PROJECT, Project
 
 if TYPE_CHECKING:
     from update_time.domain.bound import NewVersionGetter
-    from update_time.domain.dependency import VersionString
+    from update_time.domain.version import VersionString
 
 
 def new_version_getter(version: VersionString, sha: str = "") -> NewVersionGetter:

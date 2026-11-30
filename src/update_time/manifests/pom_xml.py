@@ -17,8 +17,8 @@ from update_time.primitives.location import Location
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from update_time.domain.dependency import DependencyName
     from update_time.domain.marker import Marker
+    from update_time.domain.name import DependencyName
     from update_time.formats.xml import XmlElement
 
 # An element naming one of the pom's properties rather than holding its own value, such as `${spring.version}`.

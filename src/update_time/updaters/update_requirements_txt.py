@@ -6,9 +6,9 @@ A requirements file uv or pip-compile compiled is recompiled once the pins in it
 from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
-from update_time.domain.dependency import normalized_python_name
 from update_time.domain.file_type import REQUIREMENTS_TXT
 from update_time.domain.marker_policy import MarkerPolicy
+from update_time.domain.name import normalized_python_name
 from update_time.domain.redundancy import Cause
 from update_time.io.filesystem import glob_for, is_scanned
 from update_time.io.log import get_logger
@@ -25,7 +25,7 @@ from update_time.markers.report import (
     warn_about_redundant_warning_directives,
 )
 from update_time.package_managers.pip_tools import PipCompile
-from update_time.package_managers.uv.uv import UvPipCompile
+from update_time.package_managers.uv.requirements_compiler import UvPipCompile
 from update_time.references.delegated import warn_about_pinned_versions
 from update_time.references.file import update_file
 from update_time.references.match import matched_references
@@ -37,8 +37,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
-    from update_time.domain.dependency import DependencyName, VersionString
+    from update_time.domain.name import DependencyName
     from update_time.domain.reference import Reference
+    from update_time.domain.version import VersionString
     from update_time.io.log import Logger
     from update_time.package_managers.requirements_compiler import RequirementsCompiler
     from update_time.primitives.line import Line

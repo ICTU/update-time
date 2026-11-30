@@ -8,26 +8,27 @@ from typing import TYPE_CHECKING
 
 from packaging.version import Version
 
-from update_time.domain.dependency import DependencyVersion, Unserved, is_valid
+from update_time.domain.dependency import DependencyVersion, Unserved
+from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.domain.reference import DriftKind, RefKind
 from update_time.domain.source import Source, every_dependency
+from update_time.domain.version import is_valid
 from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
-from update_time.primitives.digest import COMMIT_SHA, SHORT_COMMIT_SHA
+from update_time.primitives.digest import SHORT_COMMIT_SHA
 from update_time.primitives.lookup import DeferredLookup
 from update_time.primitives.text import replace_match
-from update_time.sources.github import (
-    commit_date,
+from update_time.sources.github.commits import commit_date
+from update_time.sources.github.project import project
+from update_time.sources.github.refs import (
     full_sha,
-    get_latest_version,
     is_tag,
     moved_on,
     newest_commit_past_cooldown,
     pinned_ref,
-    project,
-    version_at_tag,
 )
+from update_time.sources.github.versions import get_latest_version, version_at_tag
 
 from .drift import adopts_drift
 from .resolve import latest_version, report_directives_the_source_cannot_apply, report_project_checks
@@ -42,54 +43,6 @@ if TYPE_CHECKING:
     from update_time.primitives.lookup import LookedUp, Lookup
 
 
-def names_a_version(reference: Reference) -> bool:
-    """Return whether the reference names a version, rather than a branch, a tag such as `stable-2024`, or a commit."""
-    return _reads_as_a_version(reference, _commit_sha(reference))
-
-
-def _reads_as_a_version(reference: Reference, commit_sha: _CommitSha) -> bool:
-    """Return whether the reference names a version: one that parses, and that is not an abbreviated commit SHA."""
-    return is_valid(reference.current_version) and commit_sha is not _CommitSha.SHORT
-
-
-class _CommitSha(Enum):
-    """How a ref names a commit: by its full SHA, by an abbreviated one, or not at all, as a branch or tag does."""
-
-    FULL = auto()
-    SHORT = auto()
-    NONE = auto()
-
-    @property
-    def names_a_commit(self) -> bool:
-        """Return whether the ref names a commit by its SHA."""
-        return self is not _CommitSha.NONE
-
-
-def _commit_sha(reference: Reference) -> _CommitSha:
-    """Return how the reference names a commit."""
-    if _names_a_full_sha(reference):
-        return _CommitSha.FULL
-    if _names_a_short_sha(reference):
-        return _CommitSha.SHORT
-    return _CommitSha.NONE
-
-
-def _names_a_full_sha(reference: Reference) -> bool:
-    """Return whether the reference names a commit by its full SHA alone, without a comment naming a version or ref."""
-    return re.fullmatch(COMMIT_SHA, reference.current_version) is not None
-
-
-def _names_a_short_sha(reference: Reference) -> bool:
-    """Return whether the reference names an abbreviated commit SHA, which can parse as a version, rather than a tag."""
-    ref = reference.current_version
-    # A reference pinned to a full SHA names a version, a tag, or a branch in its comment, never a short SHA.
-    if reference.current_sha or not re.fullmatch(SHORT_COMMIT_SHA, ref):
-        return False
-    sha = full_sha(reference.dependency, ref)
-    # A ref whose commit can't be fetched can't be pinned either, so its hex digits alone decide.
-    return sha is None or sha.startswith(ref)
-
-
 @dataclass(frozen=True)
 class PinUpdater:
     """Decide what one kind of GitHub reference is pinned to, as its marker steers, and spell the pin on its line."""
@@ -101,7 +54,7 @@ class PinUpdater:
     @staticmethod
     def steers_the_update(reference: Reference) -> bool:
         """Return whether a marker steers the reference's update, as it does unless it names a bare commit SHA."""
-        return not _names_a_full_sha(reference)
+        return not reference.names_a_full_sha
 
     def update_line(self, match: re.Match[str], reference: Reference) -> str:
         """Return the line with the reference (re)pinned, or the line as it is when the reference stays put."""
@@ -113,9 +66,8 @@ class PinUpdater:
     def _latest_pin(self, reference: Reference) -> DependencyVersion | None:
         """Return the version or ref to pin the GitHub reference to, or None to leave the reference as it is."""
         current_sha = reference.current_sha
-        commit_sha = _commit_sha(reference)
-        if not _reads_as_a_version(reference, commit_sha):
-            return self._unversioned_pin(reference, commit_sha)
+        if not names_a_version(reference):
+            return self._unversioned_pin(reference, _CommitSha.of(reference))
         # The reference uses the commit its tag points at, named by the highest version tag at it.
         if not current_sha:
             version = version_at_tag(reference.dependency, reference.current_version)
@@ -135,7 +87,7 @@ class PinUpdater:
         else:
             # The drift names the normalised version, so a rev frozen as v4.5.0 is reported as 4.5.0.
             moved = replace(reference, current_version=latest.version)
-            committed = DeferredLookup(partial(commit_date, reference.dependency, latest.sha))
+            committed = DeferredLookup(partial(commit_date, GitHubRepository.of(reference.dependency), latest.sha))
             return self._drifted_pin(DriftKind.TAG, moved, latest, publication=committed)
         return latest
 
@@ -285,6 +237,44 @@ class PinUpdater:
         The new commit is adopted only once it is older than the cooldown.
         """
         return pin if adopts_drift(kind, reference, pin.sha, self.logger, publication=publication) else None
+
+
+def names_a_version(reference: Reference) -> bool:
+    """Return whether the reference names a version, rather than a branch, a tag such as `stable-2024`, or a commit."""
+    return is_valid(reference.current_version) and _CommitSha.of(reference) is not _CommitSha.SHORT
+
+
+class _CommitSha(Enum):
+    """How a ref names a commit: by its full SHA, by an abbreviated one, or not at all, as a branch or tag does."""
+
+    FULL = auto()
+    SHORT = auto()
+    NONE = auto()
+
+    @classmethod
+    def of(cls, reference: Reference) -> _CommitSha:
+        """Return how the reference names a commit."""
+        if reference.names_a_full_sha:
+            return cls.FULL
+        if _names_a_short_sha(reference):
+            return cls.SHORT
+        return cls.NONE
+
+    @property
+    def names_a_commit(self) -> bool:
+        """Return whether the ref names a commit by its SHA."""
+        return self is not _CommitSha.NONE
+
+
+def _names_a_short_sha(reference: Reference) -> bool:
+    """Return whether the reference names an abbreviated commit SHA, which can parse as a version, rather than a tag."""
+    ref = reference.current_version
+    # A reference pinned to a full SHA names a version, a tag, or a branch in its comment, never a short SHA.
+    if reference.current_sha or not re.fullmatch(SHORT_COMMIT_SHA, ref):
+        return False
+    sha = full_sha(reference.dependency, ref)
+    # A ref whose commit can't be fetched can't be pinned either, so its hex digits alone decide.
+    return sha is None or sha.startswith(ref)
 
 
 def _ref_kind(reference: Reference) -> RefKind:

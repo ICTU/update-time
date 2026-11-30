@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING, Final
 
 from update_time.primitives.environment import EnvVar
 
-from .dependency import DependencyVersion, Release
+from .dependency import DependencyVersion
+from .release import Release
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -15,7 +16,7 @@ if TYPE_CHECKING:
 
     from update_time.primitives.lookup import Lookup
 
-    from .dependency import VersionString
+    from .version import VersionString
 
 # Private channel that passes --cooldown from the CLI to the updater subprocesses.
 COOLDOWN: Final[EnvVar[int]] = EnvVar("_UPDATE_TIME_COOLDOWN_DAYS", default=7, parse=int)

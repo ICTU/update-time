@@ -13,6 +13,7 @@ from update_time.manifests.python_dependency_toml import (
     PythonDependencyToml,
     _pinned_version,
     _rewritten_spec,
+    declarations_naming_a_release,
 )
 
 from tests.file_mocks import mock_path
@@ -369,3 +370,25 @@ class PinnedDeclarationsTest(unittest.TestCase):
     def test_no_pins(self):
         """Test that a file with no exact pins yields nothing."""
         self.assertEqual(self.pins(mock_path('dependencies = ["pkg>=1.0"]\n')), [])
+
+
+class DeclarationsNamingAReleaseTest(unittest.TestCase):
+    """Unit tests for the declarations that point at a release of the package they name."""
+
+    def test_a_dependency_with_a_uv_source_is_skipped_whether_or_not_it_pins(self):
+        """Test that a dependency uv resolves from a source of its own is left out, pinned or not."""
+        contents = (
+            '[project]\ndependencies = ["local==1.0", "loose", "other==2.0"]\n'
+            '[tool.uv.sources]\nlocal = {path = "../local"}\nloose = {path = "../loose"}\n'
+        )
+        path = mock_path(contents)
+        self.assertEqual(
+            declarations_naming_a_release(PyprojectToml(path).declarations()), [declaration("other", "2.0", path, 2, 3)]
+        )
+
+    def test_a_direct_reference_is_skipped(self):
+        """Test that a dependency given as a URL is left out, since it resolves to no release on PyPI."""
+        path = mock_path('dependencies = ["pkg @ git+https://github.com/org/repo.git", "other>=2.0"]\n')
+        self.assertEqual(
+            declarations_naming_a_release(PyprojectToml(path).declarations()), [declaration("other", "", path, 1, 2)]
+        )
