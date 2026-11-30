@@ -2,8 +2,8 @@
 
 import unittest
 
-from update_time.domain.directive import DIRECTIVES
 from update_time.domain.marker import Scope
+from update_time.domain.redundancy import DIRECTIVES
 from update_time.markers.parser import _IGNORABLE_SCOPES
 
 

@@ -11,11 +11,11 @@ from .pnpm import PNPM
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from update_time.domain.marker_policy import MarkerPolicy
     from update_time.manifests.npm_declaration import Declaration
-    from update_time.package_managers.policy import ManagerPolicy
 
 
-def update_pnpm_workspace(workspace_file: Path) -> ManagerPolicy[Declaration]:
+def update_pnpm_workspace(workspace_file: Path) -> MarkerPolicy[Declaration]:
     """Update the pnpm workspace the file roots, and return the policy for the markers of the file's catalogs.
 
     The run for the package.json at the root updates a workspace whose root holds one. Each member reports a pnpm that
@@ -28,7 +28,7 @@ def update_pnpm_workspace(workspace_file: Path) -> ManagerPolicy[Declaration]:
     return policy
 
 
-def _catalog_policy(workspace_file: Path) -> ManagerPolicy[Declaration]:
+def _catalog_policy(workspace_file: Path) -> MarkerPolicy[Declaration]:
     """Return the policy for the markers of a pnpm-workspace.yaml, by whether pnpm runs for the workspace it roots."""
     directory = workspace_file.parent
     if (choice := choice_in_directory(directory)) is not None and choice.names_more_than_one_manager():

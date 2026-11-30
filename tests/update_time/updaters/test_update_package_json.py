@@ -16,8 +16,8 @@ from urllib.parse import urlparse
 from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import Yank
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Marker, Scope, Threshold
+from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.io.log import (
     FileContent,
     Logger,
@@ -47,7 +47,6 @@ from update_time.package_managers.node.package_manager import (
 )
 from update_time.package_managers.node.pnpm_workspace import _catalog_policy, update_pnpm_workspace
 from update_time.package_managers.node.project_update import ProjectUpdate, _log_range_rewrites, log_updates
-from update_time.package_managers.policy import ManagerPolicy
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.primitives.timestamp import MINUTES_PER_DAY, SECONDS_PER_DAY
@@ -2199,32 +2198,20 @@ class WorkspaceRootOutsideTheScanTest(_ProjectLeftAsItIsTestCase):
         _Workspace.policy_for_a_project_left_as_it_is,
         ".policy_for_a_workspace_root_outside_the_scan",
         "a marker in a member whose workspace root lies outside the scan is reported as one npm decides",
-        case="ignore[update]",
     )
-    @kills.replace(
-        ManagerPolicy.policy_for_a_workspace_root_outside_the_scan,
-        "WORKSPACE_ROOT_OUTSIDE_THE_SCAN_KEPT",
-        "WORKSPACE_ROOT_OUTSIDE_THE_SCAN_LEFT",
-        "a bound in a member whose workspace root lies outside the scan is said to leave the dependency as it is",
-        case="allow[update<3]",
-    )
-    def test_a_directive_steering_the_update_is_reported_as_deciding_nothing(self):
-        """Test that each directive steering the update is reported as redundant, saying why."""
+    def test_an_ignore_update_is_reported_as_deciding_nothing(self):
+        """Test that an `ignore[update]` in a member whose workspace root lies outside the scan is redundant."""
         workspace_root = _MEMBER.parent
-        cases = {
-            "ignore[update]": Reason.WORKSPACE_ROOT_OUTSIDE_THE_SCAN_LEFT,
-            "allow[update<3]": Reason.WORKSPACE_ROOT_OUTSIDE_THE_SCAN_KEPT,
-        }
-        for directive, reason in cases.items():
-            with self.subTest(directive=directive):
-                self.files.replace_all(
-                    {**self.lock_file(workspace_root), workspace_root / "package.json": '{"workspaces": ["a"]}'}
-                )
-                package_json = self.write_package_json(self.clipboard_contents(directive), _MEMBER)
-                self.mock_run.side_effect = []
-                self.get.return_value = self.registry_doc("2.0.11", FRESH_DATE.isoformat())
-                _update_package_jsons()
-                self.assert_redundant_directive_logged(reason, "clipboard", Location(package_json, 4), directive)
+        self.files.replace_all(
+            {**self.lock_file(workspace_root), workspace_root / "package.json": '{"workspaces": ["a"]}'}
+        )
+        package_json = self.write_package_json(self.clipboard_contents("ignore[update]"), _MEMBER)
+        self.mock_run.side_effect = []
+        self.get.return_value = self.registry_doc("2.0.11", FRESH_DATE.isoformat())
+        _update_package_jsons()
+        self.assert_redundant_directive_logged(
+            Cause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, "clipboard", Location(package_json, 4), "ignore[update]"
+        )
 
     @kills.delete(
         PackageManager.checked_catalogs,
@@ -2243,7 +2230,7 @@ class WorkspaceRootOutsideTheScanTest(_ProjectLeftAsItIsTestCase):
         package_json = self.write_package_json(self.clipboard_contents("ignore[yanked]", "catalog:"), _MEMBER)
         _update_package_jsons()
         location = Location(package_json, 4)
-        self.assert_redundant_directive_logged(Reason.CATALOG_ENTRY_NOT_FOUND, "clipboard", location, "ignore[yanked]")
+        self.assert_redundant_directive_logged(Cause.CATALOG_ENTRY_NOT_FOUND, "clipboard", location, "ignore[yanked]")
 
     def test_pnpm_not_run(self):
         """Test that pnpm does not update a project whose workspace root lies outside the scan, and the checks run."""
@@ -2353,28 +2340,16 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
 
     @kills.replace(
         marker_policy,
-        "Reason.YARN_WITHOUT_A_COOLDOWN_LEFT, Reason.YARN_WITHOUT_A_COOLDOWN_KEPT",
-        "Reason.BINARY_LOCK_LEFT, Reason.BINARY_LOCK_KEPT",
+        "Cause.YARN_WITHOUT_A_COOLDOWN",
+        "Cause.BINARY_LOCK",
         "a marker in a project whose yarn cannot apply a cooldown is reported as redundant for another reason",
-        case="ignore[update]",
     )
-    @kills.replace(
-        marker_policy,
-        "YARN_WITHOUT_A_COOLDOWN_KEPT",
-        "YARN_WITHOUT_A_COOLDOWN_LEFT",
-        "a bound in a project whose yarn cannot apply a cooldown is said to leave the dependency as it is",
-        case="allow[update<3]",
-    )
-    def test_a_directive_steering_the_update_is_reported_as_deciding_nothing(self):
-        """Test that each directive steering the update is reported as redundant, saying why."""
-        cases = {
-            "ignore[update]": Reason.YARN_WITHOUT_A_COOLDOWN_LEFT,
-            "allow[update<3]": Reason.YARN_WITHOUT_A_COOLDOWN_KEPT,
-        }
-        for directive, reason in cases.items():
-            with self.subTest(directive=directive):
-                location = Location(self.run_with_yarn_version(self.clipboard_contents(directive)), 4)
-                self.assert_redundant_directive_logged(reason, "clipboard", location, directive, among_others=True)
+    def test_an_ignore_update_is_reported_as_deciding_nothing(self):
+        """Test that an `ignore[update]` in a project whose yarn cannot apply a cooldown is redundant."""
+        location = Location(self.run_with_yarn_version(self.clipboard_contents("ignore[update]")), 4)
+        self.assert_redundant_directive_logged(
+            Cause.YARN_WITHOUT_A_COOLDOWN, "clipboard", location, "ignore[update]", among_others=True
+        )
 
 
 class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
@@ -2386,13 +2361,11 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
         """Test that each directive steering the update is reported as redundant, saying why, with or without a lock."""
         locked = self.lock_file(SCAN_ROOT)
         cases = {
-            "ignore[update] on a range": (locked, "^2.0.11", "ignore[update]", Reason.MANAGER_RESOLVES_THE_VERSION),
-            "ignore[update] on an exact pin": (locked, "2.0.11", "ignore[update]", Reason.MANAGER_RESOLVES_THE_VERSION),
-            "bound": (locked, "^2.0.11", "allow[update<3]", Reason.BOUND_DECIDES_NOTHING),
-            "cooldown": (locked, "^2.0.11", "set[cooldown=30]", Reason.COOLDOWN_PER_RUN),
-            "ignore[update] without a lock file": ({}, "^2.0.11", "ignore[update]", Reason.NO_LOCK_FILE_LEFT),
-            "bound without a lock file": ({}, "^2.0.11", "allow[update<3]", Reason.NO_LOCK_FILE_KEPT),
-            "cooldown without a lock file": ({}, "^2.0.11", "set[cooldown=30]", Reason.NO_LOCK_FILE_LEFT),
+            "ignore[update] on a range": (locked, "^2.0.11", "ignore[update]", Cause.MANAGER_RESOLVES_THE_VERSION),
+            "ignore[update] on an exact pin": (locked, "2.0.11", "ignore[update]", Cause.MANAGER_RESOLVES_THE_VERSION),
+            "bound": (locked, "^2.0.11", "allow[update<3]", bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION)),
+            "cooldown": (locked, "^2.0.11", "set[cooldown=30]", Cause.COOLDOWN_PER_RUN),
+            "ignore[update] without a lock file": ({}, "^2.0.11", "ignore[update]", Cause.NO_LOCK_FILE),
         }
         for case, (files, spec, directive, reason) in cases.items():
             with self.subTest(case):
@@ -2420,9 +2393,9 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
     def test_a_directive_steering_the_update_of_a_pnpm_catalog_entry_is_reported_as_deciding_nothing(self):
         """Test that an `ignore[update]` on a pnpm catalog's entry is reported as redundant, saying why."""
         workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
-        cases: dict[str, tuple[dict[str, str], Reason]] = {
-            "without a lock file": ({}, Reason.NO_LOCK_FILE_LEFT),
-            "beside the files of another manager": ({"bun.lock": ""}, Reason.MORE_THAN_ONE_MANAGER_LEFT),
+        cases: dict[str, tuple[dict[str, str], Cause]] = {
+            "without a lock file": ({}, Cause.NO_LOCK_FILE),
+            "beside the files of another manager": ({"bun.lock": ""}, Cause.MORE_THAN_ONE_MANAGER),
         }
         for case, (other_files, reason) in cases.items():
             with self.subTest(case):
@@ -2456,7 +2429,7 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
         self.mock_run.assert_not_called()
         location = Location(yarnrc, 2)
         self.assert_redundant_directive_logged(
-            Reason.NO_LOCK_FILE_LEFT, "clipboard", location, "ignore[update]", among_others=True
+            Cause.NO_LOCK_FILE, "clipboard", location, "ignore[update]", among_others=True
         )
 
     @kills.delete(
@@ -2476,7 +2449,7 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
             SCAN_ROOT / ".yarnrc.yml": "catalog:\n  clipboard: 2.0.11\n",
         }
         location = Location(self.run_on_catalog_dependency("catalog:", yarn_root), 4)
-        self.assert_redundant_directive_logged(Reason.CHECKED_AT_THE_CATALOG, "clipboard", location, "ignore[yanked]")
+        self.assert_redundant_directive_logged(Cause.CHECKED_AT_THE_CATALOG, "clipboard", location, "ignore[yanked]")
 
     def run_on_catalog_dependency(self, spec: str, root: dict[Path, str] | None = None) -> Path:
         """Run Update-time on a member declaring `clipboard` as the spec, and return the member's path."""
@@ -2495,51 +2468,42 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
     def test_a_warning_scope_on_a_dependency_of_a_catalog_the_workspace_does_not_hold_is_reported(self):
         """Test that an `ignore[yanked]` on a `catalog:typo` dependency is reported, the workspace lacking it."""
         location = Location(self.run_on_catalog_dependency("catalog:typo"), 4)
-        self.assert_redundant_directive_logged(Reason.CATALOG_ENTRY_NOT_FOUND, "clipboard", location, "ignore[yanked]")
+        self.assert_redundant_directive_logged(Cause.CATALOG_ENTRY_NOT_FOUND, "clipboard", location, "ignore[yanked]")
 
     @kills.replace(
         _binary_lock_policy,
         "return BINARY_LOCK_POLICY",
         "return NO_LOCK_FILE_POLICY",
         "a marker in a project locked in a binary bun.lockb is reported as one in a project without a lock",
-        case="ignore[update] beside a binary lock",
+        case="beside a binary lock",
     )
     @kills.replace(
-        marker_policy,
-        "BINARY_LOCK_KEPT",
-        "BINARY_LOCK_LEFT",
-        "a bound in a project locked in a binary bun.lockb is said to leave the dependency as it is",
-        case="allow[update<3] beside a binary lock",
+        _update_package_jsons,
+        "CheckedFile(file, MARKER_POLICY.policy_for_more_than_one_manager)",
+        "CheckedFile(file, MARKER_POLICY)",
+        "an `ignore[update]` in a project holding two managers' locks is reported as one npm decides",
+        case="beside two managers' locks",
     )
-    @kills.replace(
-        ManagerPolicy.policy_for_more_than_one_manager,
-        "MORE_THAN_ONE_MANAGER_KEPT",
-        "MORE_THAN_ONE_MANAGER_LEFT",
-        "a bound in a project holding two managers' locks is said to leave the dependency as it is",
-        case="allow[update<3] beside two managers' locks",
-    )
-    def test_a_directive_steering_the_update_where_no_manager_runs_is_reported_as_deciding_nothing(self):
-        """Test that each directive steering the update beside a bun.lockb or two managers' locks is redundant."""
-        binary_lock = {SCAN_ROOT / "bun.lockb": ""}
-        two_locks = {SCAN_ROOT / "pnpm-lock.yaml": "", SCAN_ROOT / "bun.lock": ""}
+    def test_an_ignore_update_where_no_manager_runs_is_reported_as_deciding_nothing(self):
+        """Test that an `ignore[update]` beside a bun.lockb or two managers' locks is redundant."""
         cases = {
-            "ignore[update] beside a binary lock": (binary_lock, "ignore[update]", Reason.BINARY_LOCK_LEFT),
-            "allow[update<3] beside a binary lock": (binary_lock, "allow[update<3]", Reason.BINARY_LOCK_KEPT),
-            "allow[update<3] beside two managers' locks": (
-                two_locks,
-                "allow[update<3]",
-                Reason.MORE_THAN_ONE_MANAGER_KEPT,
+            "beside a binary lock": ({SCAN_ROOT / "bun.lockb": ""}, Cause.BINARY_LOCK),
+            "beside two managers' locks": (
+                {SCAN_ROOT / "pnpm-lock.yaml": "", SCAN_ROOT / "bun.lock": ""},
+                Cause.MORE_THAN_ONE_MANAGER,
             ),
         }
-        for case, (files, directive, reason) in cases.items():
+        for case, (files, reason) in cases.items():
             with self.subTest(case):
                 self.files.replace_all(files)
-                package_json = self.write_package_json(self.clipboard_contents(directive))
+                package_json = self.write_package_json(self.clipboard_contents("ignore[update]"))
                 self.get.return_value = self.registry_doc("2.0.11", FRESH_DATE.isoformat())
                 _update_package_jsons()
                 self.mock_run.assert_not_called()
                 location = Location(package_json, 4)
-                self.assert_redundant_directive_logged(reason, "clipboard", location, directive, among_others=True)
+                self.assert_redundant_directive_logged(
+                    reason, "clipboard", location, "ignore[update]", among_others=True
+                )
 
 
 class MarkerTest(NoUpdateTestCase):
@@ -2548,17 +2512,17 @@ class MarkerTest(NoUpdateTestCase):
     def test_a_directive_deciding_nothing_is_reported(self):
         """Test that each directive that decides nothing for a `package.json` dependency is reported, saying why."""
         cases = {
-            "archived": ("^2.0.11", "ignore[archived]", Reason.NO_ARCHIVAL_SIGNAL),
-            "archived on an exact pin": ("2.0.11", "ignore[archived]", Reason.NO_ARCHIVAL_SIGNAL),
-            "yanked on a range": ("^2.0.11", "ignore[yanked]", Reason.NO_VERSION_TO_CHECK_FOR_A_YANK),
+            "archived": ("^2.0.11", "ignore[archived]", Cause.NO_ARCHIVAL_SIGNAL),
+            "archived on an exact pin": ("2.0.11", "ignore[archived]", Cause.NO_ARCHIVAL_SIGNAL),
+            "yanked on a range": ("^2.0.11", "ignore[yanked]", Cause.NO_VERSION_TO_CHECK_FOR_A_YANK),
             "vulnerable on a range": (
                 "^2.0.11",
                 "set[vulnerability-level=none]",
-                Reason.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
+                Cause.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
             ),
-            "hash drift": ("^2.0.11", "allow[hash-drift]", Reason.NO_HASH_PIN),
-            "floating pin on an exact pin": ("2.0.11", "allow[floating-pin]", Reason.PIN_NOT_FLOATING),
-            "floating pin on a range": ("^2.0.11", "allow[floating-pin]", Reason.RANGE_NEVER_PINNED),
+            "hash drift": ("^2.0.11", "allow[hash-drift]", Cause.NO_HASH_PIN),
+            "floating pin on an exact pin": ("2.0.11", "allow[floating-pin]", Cause.PIN_NOT_FLOATING),
+            "floating pin on a range": ("^2.0.11", "allow[floating-pin]", Cause.RANGE_NEVER_PINNED),
         }
         for case, (spec, directive, reason) in cases.items():
             with self.subTest(case=case):
@@ -2576,7 +2540,7 @@ class MarkerTest(NoUpdateTestCase):
             with self.subTest(directive=directive):
                 package_json = self.run_on_marker(directive, spec)
                 self.assert_redundant_directive_logged(
-                    Reason.NO_NPM_RELEASE, "clipboard", Location(package_json, 4), directive
+                    Cause.NO_NPM_RELEASE, "clipboard", Location(package_json, 4), directive
                 )
 
     @kills.replace(
@@ -2588,7 +2552,7 @@ class MarkerTest(NoUpdateTestCase):
     def test_a_marker_naming_an_entry_its_section_does_not_declare_is_reported(self):
         """Test that an `ignore[update]` on a name its section does not declare is recognised and reported."""
         location = Location(self.run_on_undeclared_markers('"lodash": "ignore[update]"'), 5)
-        self.assert_redundant_directive_logged(Reason.UNDECLARED_DEPENDENCY, "lodash", location, "ignore[update]")
+        self.assert_redundant_directive_logged(Cause.UNDECLARED_DEPENDENCY, "lodash", location, "ignore[update]")
         self.assert_recognised_marker_logged("lodash", location, Marker(ignored_scopes=Scope.UPDATE))
         self.assert_recognised_marker_spelled('{"dependencies": {"lodash": "ignore[update]"}}')
         self.assert_no_ignored_logged()
@@ -2616,7 +2580,7 @@ class MarkerTest(NoUpdateTestCase):
         field = {"workspaces": {"catalogs": {"ghost": {"lodash": directive}}}}
         contents = json.dumps({"workspaces": {"catalog": {"clipboard": "^2.0.11"}}, "update-time": field}, indent=2)
         location = Location(self.run_on_package_json(contents), 11)
-        self.assert_redundant_directive_logged(Reason.UNDECLARED_DEPENDENCY, "lodash", location, directive)
+        self.assert_redundant_directive_logged(Cause.UNDECLARED_DEPENDENCY, "lodash", location, directive)
 
     def test_a_marker_in_a_file_npm_does_not_run_for_is_reported(self):
         """Test that a marker in a package.json that does not declare dependencies is reported as redundant."""
@@ -2628,7 +2592,7 @@ class MarkerTest(NoUpdateTestCase):
         self.mock_run.assert_not_called()
         self.get.assert_not_called()
         location = Location(package_json, 4)
-        self.assert_redundant_directive_logged(Reason.UNDECLARED_DEPENDENCY, "lodash", location, "set[stale-after=0]")
+        self.assert_redundant_directive_logged(Cause.UNDECLARED_DEPENDENCY, "lodash", location, "set[stale-after=0]")
 
     @kills.delete(
         _report_undeclared_references,
@@ -2664,7 +2628,7 @@ class MarkerTest(NoUpdateTestCase):
         """Test that an undeclared dependency's marker holding text without a directive is left unreported."""
         package_json = self.run_on_undeclared_markers('"lodash": "pinned on purpose", "left-pad": "set[stale-after=0]"')
         self.assert_redundant_directive_logged(
-            Reason.UNDECLARED_DEPENDENCY, "left-pad", Location(package_json, 5), "set[stale-after=0]"
+            Cause.UNDECLARED_DEPENDENCY, "left-pad", Location(package_json, 5), "set[stale-after=0]"
         )
         self.assert_none_logged(message_of(Logger.recognised_marker), "recognised marker", dependency="lodash")
 

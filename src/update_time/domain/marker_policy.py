@@ -1,0 +1,68 @@
+"""The policies that a file's markers are judged by."""
+
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
+
+from .marker import Scope
+from .redundancy import WARNING_DIRECTIVES, Cause, bound_decides_nothing
+from .reference import Reference
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from .redundancy import Reason
+
+
+@dataclass(frozen=True)
+class MarkerPolicy[ReferenceT: Reference]:
+    """Which directives steer the dependencies of a file, and why the others decide nothing.
+
+    `hold_back_redundancy` gives the reason an `ignore[update]` keeps nothing for a reference, or None where it keeps
+    the reference's version where it is. `bound_redundancy` gives the reason a bound decides nothing for a reference,
+    or None where it narrows the versions the reference is updated to.
+
+    `unchecked_scopes` names the warning scopes that Update-time leaves unchecked for a reference, each with the reason.
+    `cooldown_redundancy` gives the reason a marker's cooldown holds nothing back for a reference, or None where it
+    holds versions back. `floating_pin_redundancy` gives the reason an `allow[floating-pin]` keeps nothing floating for
+    a reference.
+    """
+
+    hold_back_redundancy: Callable[[ReferenceT], Cause | None]
+    bound_redundancy: Callable[[ReferenceT], Reason | None]
+    unchecked_scopes: Callable[[ReferenceT], Mapping[Scope, Cause]] = lambda _reference: {}
+    cooldown_redundancy: Callable[[ReferenceT], Cause | None] = lambda _reference: Cause.COOLDOWN_PER_RUN
+    floating_pin_redundancy: Callable[[ReferenceT], Cause] = lambda reference: (
+        Cause.PIN_NOT_FLOATING if reference.current_version else Cause.RANGE_NEVER_PINNED
+    )
+
+    @property
+    def policy_for_more_than_one_manager(self) -> MarkerPolicy[ReferenceT]:
+        """Return the policy for a file whose project's lock files or tables name more than one package manager."""
+        return self.policy_for_files_left_as_they_are(Cause.MORE_THAN_ONE_MANAGER)
+
+    def policy_for_files_left_as_they_are(self, cause: Cause) -> MarkerPolicy[ReferenceT]:
+        """Return the policy for a file whose dependencies Update-time leaves as they are, for the cause given."""
+        return replace(
+            self,
+            hold_back_redundancy=lambda _reference: cause,
+            bound_redundancy=lambda _reference: bound_decides_nothing(cause),
+            cooldown_redundancy=lambda _reference: cause,
+        )
+
+    @property
+    def policy_for_a_workspace_root_outside_the_scan(self) -> MarkerPolicy[ReferenceT]:
+        """Return the policy for a file whose workspace root lies outside the scan root."""
+        return self.policy_for_files_left_as_they_are(Cause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN)
+
+    @staticmethod
+    def every_warning_scope(cause: Cause) -> dict[Scope, Cause]:
+        """Return every warning scope, each left unchecked for the cause."""
+        return {directive.scope: cause for directive in WARNING_DIRECTIVES}
+
+    def keeps_the_version(self, reference: ReferenceT) -> bool:
+        """Return whether the reference's marker carries an `ignore[update]` that keeps its version where it is."""
+        return reference.marker.ignores(Scope.UPDATE) and self.steers_the_update(reference)
+
+    def steers_the_update(self, reference: ReferenceT) -> bool:
+        """Return whether the reference's marker steers the update, which it does where an `ignore[update]` keeps it."""
+        return self.hold_back_redundancy(reference) is None

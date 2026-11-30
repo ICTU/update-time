@@ -12,8 +12,6 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
 
 from update_time.domain.dependency import is_valid, normalized_python_name
-from update_time.domain.directive import Reason
-from update_time.domain.marker import Marker, Scope
 from update_time.domain.reference import Reference
 from update_time.formats.toml import dumps, is_string, nested_array, parse_document, string
 from update_time.markers.parser import parse_marker
@@ -28,6 +26,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from update_time.domain.dependency import VersionString
+    from update_time.domain.marker import Marker
 
     from .pyproject_config import PyprojectConfig
 
@@ -211,32 +210,9 @@ class Declaration(Reference):
         return not (self.direct_url or self.uv_sourced)
 
     @property
-    def narrowable(self) -> bool:
-        """Return whether Update-time narrows the requirement uv locks for the declaration by its marker's bound."""
-        return self.unnarrowable_reason is None
-
-    @property
-    def unnarrowable_reason(self) -> Reason | None:
-        """Return why Update-time does not narrow the requirement uv locks for the declaration, if it does not."""
-        if self.build_requirement:
-            return Reason.BUILD_REQUIREMENT_NOT_LOCKED
-        if self.direct_url:
-            return Reason.URL_RATHER_THAN_VERSION
-        if not self.pins_a_version:
-            return None
-        if self.environment_marker:
-            return Reason.ENVIRONMENT_MARKER_PIN_KEPT
-        return None if self.updatable else Reason.BOUND_ON_A_HELD_BACK_UPDATE
-
-    @property
     def pins_a_version(self) -> bool:
         """Return whether the declaration pins an exact version, so a check about that version has one to run on."""
         return bool(self.current_version)
-
-    @property
-    def updatable(self) -> bool:
-        """Return whether the declaration's own marker leaves the version it pins to be updated."""
-        return not self.marker.ignores(Scope.UPDATE)
 
 
 def _pinned_version(requirement: Requirement) -> VersionString:

@@ -24,11 +24,11 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from update_time.domain.dependency import DependencyName
+    from update_time.domain.marker_policy import MarkerPolicy
     from update_time.io.log import Logger
     from update_time.lock_files.locked_versions import LockedVersions
     from update_time.manifests.npm_declaration import Declaration
     from update_time.manifests.package_json import PackageJson
-    from update_time.package_managers.policy import ManagerPolicy
     from update_time.primitives.command import Result
 
     from .marker_policy import CheckedFile
@@ -124,7 +124,7 @@ def _setting_sources(config: Result) -> dict[str, str]:
     return {setting["key"]: setting["source"] for setting in map(json.loads, config.stdout.splitlines())}
 
 
-def _yarn_version_policy(path: Path, root: Path) -> ManagerPolicy[Declaration] | None:
+def _yarn_version_policy(path: Path, root: Path) -> MarkerPolicy[Declaration] | None:
     """Return the policy for a package.json that yarn cannot update, warning why, or None where yarn can.
 
     yarn classic hands a run over to the yarn that the `yarnPath` of a .yarnrc.yml names, so the version that runs
@@ -166,6 +166,6 @@ YARN: Final[PackageManager] = PackageManager(
 )
 
 
-def yarnrc_policy(yarnrc: Path, checked: Sequence[CheckedFile[PackageJson]]) -> ManagerPolicy[Declaration]:
+def yarnrc_policy(yarnrc: Path, checked: Sequence[CheckedFile[PackageJson]]) -> MarkerPolicy[Declaration]:
     """Return the policy for the markers of a .yarnrc.yml: the policy of the package.json beside it, if checked."""
     return next((each.policy for each in checked if each.file.path.parent == yarnrc.parent), MARKER_POLICY)

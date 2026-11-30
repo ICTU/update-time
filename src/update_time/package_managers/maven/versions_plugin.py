@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Final
 
 from update_time.domain.bound import NO_BOUND
 from update_time.domain.dependency import DependencyVersion
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Scope
+from update_time.domain.redundancy import Cause
 from update_time.domain.reference import Reference
 from update_time.io.log import get_logger
 from update_time.manifests.pom_xml import (
@@ -267,11 +267,11 @@ def names_rules_of_its_own(effective_pom: XmlElement | None) -> bool:
     return any(_OVERRIDING_SETTINGS[name] == OverrideConsequence.RULES for name in _overrides(effective_pom))
 
 
-def reason_the_marker_steers_nothing(declaration: Declaration, *, pom_names_rules: bool) -> Reason | None:
+def reason_the_marker_steers_nothing(declaration: Declaration, *, pom_names_rules: bool) -> Cause | None:
     """Return why the declaration's marker steers nothing of what Maven adopts, or None where it does."""
     if not declaration.maven_updates_the_version:
-        return Reason.PLUGIN_NOT_UPDATED if declaration.literal_plugin_version else Reason.VERSION_HELD_ELSEWHERE
-    return Reason.RULES_OF_THE_POM if pom_names_rules else None
+        return Cause.PLUGIN_NOT_UPDATED if declaration.literal_plugin_version else Cause.VERSION_HELD_ELSEWHERE
+    return Cause.RULES_OF_THE_POM if pom_names_rules else None
 
 
 def report_new_versions(before: list[Declaration], after: list[Declaration], resolved: list[Declaration]) -> None:

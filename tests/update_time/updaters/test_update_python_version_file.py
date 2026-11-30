@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, override
 
 from mutation_time.mutation import kills
-from update_time.domain.directive import Reason
+from update_time.domain.redundancy import Cause
 from update_time.io.log import FileContent, Logger
 from update_time.package_managers.uv.workspace import workspace_pyproject_tomls
 from update_time.primitives.location import Location
@@ -342,8 +342,8 @@ class UpdatePythonVersionFilesTest(RegistryRequestsMixin, LoggingTestCase):
     def test_the_yanked_and_vulnerable_scopes_are_reported_as_redundant(self, mock_glob: Mock):
         """Test that a `yanked` or `vulnerable` marker on an entry is reported as redundant."""
         for directive, reason in (
-            ("ignore[yanked]", Reason.NO_YANK_CONCEPT),
-            ("set[vulnerability-level=none]", Reason.NO_VULNERABILITY_REPORTS),
+            ("ignore[yanked]", Cause.NO_YANK_CONCEPT),
+            ("set[vulnerability-level=none]", Cause.NO_VULNERABILITY_REPORTS),
         ):
             with self.subTest(directive=directive):
                 version_file = self.update_version_file(mock_glob, f"# update-time: {directive}\n3.12.6\n")

@@ -10,14 +10,14 @@ from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers.uv.lock import update_workspaces
-from update_time.package_managers.uv.marker_policy import MARKER_POLICY, UNMANAGED_FILE_POLICY, report_file_markers
-from update_time.package_managers.uv.uv import Decision, decision
+from update_time.package_managers.uv.marker_policy import report_file_markers
+from update_time.package_managers.uv.uv import policy_for_a_project_left_as_it_is
 from update_time.updaters.uv_pins import warn_about_pins
 
 if TYPE_CHECKING:
+    from update_time.domain.marker_policy import MarkerPolicy
     from update_time.io.log import Logger
     from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
-    from update_time.package_managers.policy import ManagerPolicy
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
 
@@ -29,7 +29,7 @@ def _update_pyproject_tomls() -> None:
     """
     pyproject_tomls: list[PyprojectToml] = []
     projects_for_uv: list[PyprojectToml] = []
-    projects_left_as_they_are: dict[PythonDependencyToml, ManagerPolicy[Declaration]] = {}
+    projects_left_as_they_are: dict[PythonDependencyToml, MarkerPolicy[Declaration]] = {}
     for path in glob_for(PYPROJECT_TOML):
         _LOG.path(path)
         if (table := read(path)) is None:
@@ -39,7 +39,7 @@ def _update_pyproject_tomls() -> None:
         else:
             pyproject_toml = PyprojectToml(path)
             pyproject_tomls.append(pyproject_toml)
-            if (policy := _policy(decision(path, config))) is None:
+            if (policy := policy_for_a_project_left_as_it_is(path, config)) is None:
                 projects_for_uv.append(pyproject_toml)
             else:
                 projects_left_as_they_are[pyproject_toml] = policy
@@ -47,17 +47,6 @@ def _update_pyproject_tomls() -> None:
     policies = update_workspaces(projects_for_uv, _LOG)
     policies.update(projects_left_as_they_are)
     warn_about_pins(pyproject_tomls, _LOG, policies)
-
-
-def _policy(why: Decision) -> ManagerPolicy[Declaration] | None:
-    """Return the policy for the markers of a pyproject.toml, by why uv does not run for it, or None where uv runs."""
-    return {
-        Decision.RUN: None,
-        Decision.UNMANAGED: UNMANAGED_FILE_POLICY,
-        Decision.SEVERAL_MANAGERS: MARKER_POLICY.policy_for_more_than_one_manager,
-        Decision.NOTHING_TO_RESOLVE: MARKER_POLICY,
-        Decision.ROOT_OUTSIDE_THE_SCAN: MARKER_POLICY.policy_for_a_workspace_root_outside_the_scan,
-    }[why]
 
 
 if __name__ == "__main__":

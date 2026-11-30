@@ -6,7 +6,6 @@ uv also recompiles a requirements file it compiled, as `UvPipCompile`.
 import os
 import re
 from dataclasses import dataclass
-from enum import Enum, auto
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, override
 
@@ -20,12 +19,14 @@ from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
 from update_time.primitives.command import Command
 
+from .marker_policy import MARKER_POLICY, UNMANAGED_FILE_POLICY
 from .workspace import workspace_root
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
+    from update_time.domain.marker_policy import MarkerPolicy
     from update_time.io.log import Logger
     from update_time.manifests.python_dependency_toml import Declaration
 
@@ -48,10 +49,13 @@ _SETTINGS_EXCLUDE_NEWER: Final[re.Pattern[str]] = re.compile(
 )
 
 
-def decision(pyproject_toml: Path, config: PyprojectConfig) -> Decision:
-    """Return whether uv runs for the project, and log why not where it does not.
+def policy_for_a_project_left_as_it_is(
+    pyproject_toml: Path, config: PyprojectConfig
+) -> MarkerPolicy[Declaration] | None:
+    """Return the policy for the markers of a pyproject.toml uv does not run for, or None where it runs.
 
-    A project that another manager manages, or more than one, gets its warning whether or not it declares a dependency.
+    It logs why uv does not run. A project that another manager manages, or more than one, gets its
+    warning whether or not it declares a dependency.
     """
     root = workspace_root(pyproject_toml)
     root_config = config if root == pyproject_toml else read(root)
@@ -59,20 +63,20 @@ def decision(pyproject_toml: Path, config: PyprojectConfig) -> Decision:
     managers = names.managers()
     if managers and managers != ("uv",):
         _warn_about_the_managers(pyproject_toml, root, names)
-        return Decision.SEVERAL_MANAGERS if len(managers) > 1 else Decision.UNMANAGED
+        return MARKER_POLICY.policy_for_more_than_one_manager if len(managers) > 1 else UNMANAGED_FILE_POLICY
     if not config.declares_a_dependency:
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
-        return Decision.NOTHING_TO_RESOLVE
+        return MARKER_POLICY
     if not is_scanned(root):
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)
-        return Decision.ROOT_OUTSIDE_THE_SCAN
+        return MARKER_POLICY.policy_for_a_workspace_root_outside_the_scan
     if managers:
-        return Decision.RUN
+        return None
     if root_config.uv.managed:
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.NOT_A_UV_PROJECT, UvLock.beside(root).path)
     else:
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.MARKED_UNMANAGED, root)
-    return Decision.UNMANAGED
+    return UNMANAGED_FILE_POLICY
 
 
 def _manager_names(pyproject_toml: Path, config: PyprojectConfig) -> _ManagerNames:
@@ -118,16 +122,6 @@ def _warn_about_the_managers(pyproject_toml: Path, root: Path, names: _ManagerNa
         _LOG.signals_of_more_than_one_manager(pyproject_toml, names.lock_files, names.tables)
     else:
         _LOG.unsupported_package_manager(pyproject_toml, managers[0], "uv")
-
-
-class Decision(Enum):
-    """Whether uv runs for a pyproject.toml, or why not."""
-
-    RUN = auto()
-    UNMANAGED = auto()
-    SEVERAL_MANAGERS = auto()
-    NOTHING_TO_RESOLVE = auto()
-    ROOT_OUTSIDE_THE_SCAN = auto()
 
 
 def configure_cooldown(pyproject_toml: Path) -> None:

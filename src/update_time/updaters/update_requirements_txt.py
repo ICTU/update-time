@@ -7,9 +7,9 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from update_time.domain.dependency import normalized_python_name
-from update_time.domain.directive import WARNING_DIRECTIVES, Reason
 from update_time.domain.file_type import REQUIREMENTS_TXT
-from update_time.domain.marker import Scope
+from update_time.domain.marker_policy import MarkerPolicy
+from update_time.domain.redundancy import Cause
 from update_time.io.filesystem import glob_for, is_scanned
 from update_time.io.log import get_logger
 from update_time.lock_files.compiled_requirements_txt import CompiledBy, CompiledRequirementsTxt, is_compiled
@@ -19,7 +19,11 @@ from update_time.manifests.requirements_txt import (
     declarations,
     names_an_archive,
 )
-from update_time.markers.report import report_marker, warn_if_the_opt_in_is_redundant
+from update_time.markers.report import (
+    report_marker,
+    warn_about_redundant_update_directives,
+    warn_about_redundant_warning_directives,
+)
 from update_time.package_managers.pip_tools import PipCompile
 from update_time.package_managers.uv.uv import UvPipCompile
 from update_time.references.delegated import warn_about_pinned_versions
@@ -42,30 +46,29 @@ if TYPE_CHECKING:
 _LOG: Final[Logger] = get_logger("requirements.txt")
 
 
-def _warn_about_items_that_decide_nothing(reference: Reference, compiler: RequirementsCompiler | None) -> None:
-    """Warn about each item of the requirement's marker that steers an update and decides nothing.
+# Update-time leaves a requirement without an exact pin as it is where a compiler does not recompile its file. So this
+# policy finds that the requirement's marker steers nothing.
+_UNCOMPILED_POLICY: Final[MarkerPolicy[Reference]] = MarkerPolicy(
+    hold_back_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
+    bound_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
+    cooldown_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
+)
 
-    Where a compiler recompiles a file from the requirement's file, a bound and an `ignore[update]` steer the recompile.
-    So does a cooldown, where the compiler takes the cooldown of a package.
+
+def _marker_policy(compiler: RequirementsCompiler | None) -> MarkerPolicy[Reference]:
+    """Return the policy for the markers of a requirement without an exact pin, in a source of the compiler, if any.
+
+    A bound and an `ignore[update]` steer the recompile. So does a cooldown, where the compiler takes the cooldown of a
+    package.
     """
     if compiler is None:
-        if bound_directive := reference.marker.bound_directive:
-            _LOG.redundant_directive(reference, bound_directive, Reason.NO_VERSION_TO_UPDATE)
-        if cooldown := reference.marker.directive_for(Scope.COOLDOWN):
-            _LOG.redundant_directive(reference, cooldown, Reason.NO_VERSION_TO_UPDATE)
-    elif not compiler.package_cooldown_option and (cooldown := reference.marker.directive_for(Scope.COOLDOWN)):
-        _LOG.redundant_directive(reference, cooldown, Reason.COOLDOWN_PER_RUN)
-    # Update-time never pins a requirement that does not pin a version, and the requirement does not carry a hash pin.
-    # So each opt-in is redundant, whether or not the update is held back.
-    warn_if_the_opt_in_is_redundant(reference, Scope.FLOATING_PIN, Reason.RANGE_NEVER_PINNED, _LOG)
-    warn_if_the_opt_in_is_redundant(reference, Scope.HASH_DRIFT, Reason.NO_HASH_PIN, _LOG)
-
-
-def _warn_about_items_that_need_a_version_to_check(reference: Reference) -> None:
-    """Warn about each item of the requirement's marker that steers a check, which needs a version to check."""
-    for directive in WARNING_DIRECTIVES:
-        if directive.without_a_version is not None and (written := reference.marker.directive_for(directive.scope)):
-            _LOG.redundant_directive(reference, written, directive.without_a_version)
+        return _UNCOMPILED_POLICY
+    cooldown_reason = None if compiler.package_cooldown_option else Cause.COOLDOWN_PER_RUN
+    return MarkerPolicy(
+        hold_back_redundancy=lambda _reference: None,
+        bound_redundancy=lambda _reference: None,
+        cooldown_redundancy=lambda _reference: cooldown_reason,
+    )
 
 
 def _check_loose_requirements(lines: list[Line], compiler: RequirementsCompiler | None) -> None:
@@ -74,12 +77,13 @@ def _check_loose_requirements(lines: list[Line], compiler: RequirementsCompiler 
     Such a requirement pins no version to resolve an update for, so it takes the project checks instead. The items of
     its marker that steer the update are reported here, whether or not those checks run.
     """
+    policy = _marker_policy(compiler)
     for reference in matched_references(lines, LOOSE_REQUIREMENT_REFERENCE):
         # No pass before this one reads these lines, so their markers are reported here.
-        report_marker(reference, _LOG, steers_the_update=compiler is not None)
+        report_marker(reference, _LOG, steers_the_update=policy.steers_the_update(reference))
         if names_an_archive(reference.dependency):
             continue
-        _warn_about_items_that_decide_nothing(reference, compiler)
+        warn_about_redundant_update_directives(reference, _LOG, policy)
         report_project_checks(reference, _LOG, project)
 
 
@@ -165,7 +169,7 @@ def _check_pinned_versions(
             if versions := pins.get(normalized_python_name(declaration.dependency)):
                 pinned.extend(replace(declaration, current_version=version) for version in sorted(versions))
             else:
-                _warn_about_items_that_need_a_version_to_check(declaration)
+                warn_about_redundant_warning_directives(declaration, _LOG, {})
     for pin in pins_from_missing_sources:
         report_project_checks(pin, _LOG, project)
     warn_about_pinned_versions([*pinned, *pins_from_missing_sources], _LOG, SOURCE)

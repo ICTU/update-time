@@ -46,8 +46,8 @@ if TYPE_CHECKING:
         VersionString,
         Yank,
     )
-    from update_time.domain.directive import RedundancyReason
     from update_time.domain.marker import Marker, Threshold
+    from update_time.domain.redundancy import Reason
     from update_time.domain.reference import DriftedPin, Reference, RefKind, ResolvedReference
     from update_time.domain.vulnerability import Vulnerability
     from update_time.primitives.command import Command
@@ -89,7 +89,7 @@ class _LogMessage:
 
 # A value a log message interpolates, or that the console renders below its line.
 type _FieldValue = (
-    str | int | Location | tuple[Location, ...] | Path | Marker | Command | Exception | Yank | RedundancyReason | None
+    str | int | Location | tuple[Location, ...] | Path | Marker | Command | Exception | Yank | Reason | None
 )
 type _Fields = dict[str, _FieldValue]
 type _FieldsMethod[**P] = Callable[Concatenate[Logger, P], _Fields]
@@ -599,7 +599,7 @@ class Logger:
         "Redundant update-time directive %(directive)s for %(dependency)s in %(location)s: %(reason)s",
         "redundant-directive",
     )
-    def redundant_directive(self, reference: Reference, directive: str, reason: RedundancyReason | str) -> _Fields:
+    def redundant_directive(self, reference: Reference, directive: str, reason: Reason | str) -> _Fields:
         """Warn that a directive the marker carries decides nothing."""
         return self._reference_fields(reference, directive=directive, reason=reason)
 

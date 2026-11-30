@@ -34,8 +34,7 @@ _RANKS: Final[tuple[tuple[str, ...], ...]] = (
     ("manifests",),
     ("lock_files",),
     ("sources",),
-    ("package_managers",),
-    ("references",),
+    ("package_managers", "references"),
     ("updaters",),
 )
 _LAYERS: Final[tuple[str, ...]] = tuple(layer for rank in _RANKS for layer in rank)
@@ -67,6 +66,12 @@ class DependenciesTest(unittest.TestCase):
         """Test that `dependency.py` depends on nothing else in `domain`, so the rest of `domain` can build on it."""
         rule = project_files("src/").with_name("dependency.py").should_not().depend_on_files().in_folder("domain")
         assert_passes(rule)
+
+    def test_no_manifest_judges_a_directive(self):
+        """Test that no manifest imports why a directive is redundant, since a marker policy decides that."""
+        manifests = project_files("src/").in_folder("manifests")
+        assert_passes(manifests.should_not().depend_on_files().with_name("redundancy.py"))
+        assert_passes(manifests.should_not().depend_on_files().in_path(_package_init("domain")))
 
     def test_the_tool_and_the_mutation_checks_import_nothing_from_each_other(self):
         """Test that the tool imports nothing from the mutation checks, and the checks nothing from the tool."""
@@ -133,8 +138,8 @@ class LayeringTest(unittest.TestCase):
 
     `manifests` rank before `sources` because a registry serves such a file too: Maven Central serves the pom an
     artefact was published with. `lock_files` rank after `manifests` because a compiled requirements file is written in
-    the format of the manifest it was compiled from. `references` rank after `package_managers` because the checks a
-    manager's dependencies get follow its policy.
+    the format of the manifest it was compiled from. `package_managers` and `references` share a rank, since the marker
+    policies live in `domain` and neither layer needs the other.
     """
 
     def test_no_layer_uses_an_outer_layer(self):

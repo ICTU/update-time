@@ -29,8 +29,8 @@ from update_time.domain.dependency import (
     Unserved,
     Yank,
 )
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Marker, Scope
+from update_time.domain.redundancy import Cause, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind, Reference, RefKind
 from update_time.io import log
 from update_time.io.console import CHANGES, NOTE
@@ -112,7 +112,8 @@ class LogMessageTests(TestCase):
         # These enums carry message fragments of their own, so the fragments are read off the enums rather than off
         # the logger.
         enums = (
-            Reason,
+            Cause,
+            Consequence,
             BoundRedundancy,
             FileContent,
             ToolTask,
@@ -127,7 +128,7 @@ class LogMessageTests(TestCase):
         # Guard against the introspection silently covering the fragments alone, as it did when the messages stopped
         # being plain strings:
         self.assertIn(str(message_of(Logger.reference_left_as_is)), messages)
-        self.assertIn(str(Reason.NO_YANK_CONCEPT), messages)
+        self.assertIn(str(Cause.NO_YANK_CONCEPT), messages)
         self.assertIn(_DRIFT_MOVES[DriftKind.TAG].advice, messages)
         for message in messages:
             with self.subTest(message=message):
@@ -1132,9 +1133,9 @@ class LoggerTests(LoggingTestCase):
     def test_redundant_directive(self):
         """Test that a directive holding nothing back is reported with the directive and the reason, as given."""
         cases = {
-            "set[cooldown=30]": Reason.NO_COOLDOWN_DATES,
-            "ignore[yanked]": Reason.NO_YANK_CONCEPT,
-            "set[stale-after=90]": Reason.NO_STALENESS_DATES,
+            "set[cooldown=30]": Cause.NO_COOLDOWN_DATES,
+            "ignore[yanked]": Cause.NO_YANK_CONCEPT,
+            "set[stale-after=90]": Cause.NO_STALENESS_DATES,
         }
         for directive, reason in cases.items():
             with self.subTest(directive=directive):

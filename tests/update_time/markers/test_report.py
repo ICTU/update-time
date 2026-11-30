@@ -7,23 +7,30 @@ from unittest.mock import Mock, call
 
 from mutation_time.mutation import kills
 from update_time.domain.bound import BoundRedundancy, Verb
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Marker, Scope
+from update_time.domain.marker_policy import MarkerPolicy
+from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.domain.reference import Reference
 from update_time.markers.parser import parse_directives
-from update_time.markers.report import report_marker, warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
+from update_time.markers.report import (
+    _redundant_hold_back_directives,
+    report_marker,
+    warn_about_redundant_update_directives,
+    warn_if_the_bound_is_redundant,
+    warn_if_the_opt_in_is_redundant,
+)
 
 from tests.update_time.domain_objects import bound
 
 # The marker of each case, whether its manager steers the update, and the reports besides the reference they name.
-_CASES: Final[MappingProxyType[str, tuple[str, bool, tuple[tuple[str, ...] | tuple[str, str, Reason], ...]]]] = (
+_CASES: Final[MappingProxyType[str, tuple[str, bool, tuple[tuple[str, ...] | tuple[str, str, Cause], ...]]]] = (
     MappingProxyType(
         {
             "no marker": ("", True, ()),
             "asks for the default": (
                 "ignore[hash-drift]",
                 True,
-                (("redundant_directive", "ignore[hash-drift]", Reason.ASKS_FOR_THE_DEFAULT), ("recognised_marker",)),
+                (("redundant_directive", "ignore[hash-drift]", Cause.ASKS_FOR_THE_DEFAULT), ("recognised_marker",)),
             ),
             "invalid item": ("ignore[stlae]", True, (("invalid_bracket_item", "stlae"), ("recognised_marker",))),
             "held back where the marker steers the update": (
@@ -45,7 +52,7 @@ class ReportMarkerTest(unittest.TestCase):
     )
     @kills.delete_statement(
         report_marker,
-        "log.redundant_directive(reference, directive, Reason.ASKS_FOR_THE_DEFAULT)",
+        "log.redundant_directive(reference, directive, Cause.ASKS_FOR_THE_DEFAULT)",
         "a directive asking for the default is never warned about",
         case="asks for the default",
     )
@@ -126,14 +133,14 @@ class WarnIfTheOptInIsRedundantTest(unittest.TestCase):
     )
     def test_an_opt_in_deciding_nothing_is_warned_about(self):
         """Test that an opt-in on a reference whose pin does not float is warned about, saying why."""
-        reference, log = self.warn(Reason.PIN_NOT_FLOATING)
-        log.redundant_directive.assert_called_once_with(reference, "allow[floating-pin]", Reason.PIN_NOT_FLOATING)
+        reference, log = self.warn(Cause.PIN_NOT_FLOATING)
+        log.redundant_directive.assert_called_once_with(reference, "allow[floating-pin]", Cause.PIN_NOT_FLOATING)
 
-    def warn(self, reason: Reason | None) -> tuple[Reference, Mock]:
-        """Warn about an `allow[floating-pin]` for the reason given, and return the reference and the logger."""
+    def warn(self, cause: Cause | None) -> tuple[Reference, Mock]:
+        """Warn about an `allow[floating-pin]` for the cause given, and return the reference and the logger."""
         log = Mock()
         reference = Reference("python", "3.12", Mock(), marker=parse_directives("allow[floating-pin]"))
-        warn_if_the_opt_in_is_redundant(reference, Scope.FLOATING_PIN, reason, log)
+        warn_if_the_opt_in_is_redundant(reference, Scope.FLOATING_PIN, cause, log)
         return reference, log
 
     @kills.replace(
@@ -146,3 +153,24 @@ class WarnIfTheOptInIsRedundantTest(unittest.TestCase):
         """Test that an opt-in on a reference whose pin may float is not warned about."""
         _reference, log = self.warn(None)
         self.assertEqual(log.method_calls, [])
+
+
+class WarnAboutRedundantUpdateDirectivesTest(unittest.TestCase):
+    """Unit tests for warning about the directives of a marker about its update that decide nothing."""
+
+    @kills.replace(
+        _redundant_hold_back_directives,
+        "elif (bound :=",
+        "if (bound :=",
+        "a bound beside a redundant `ignore[update]` gets a warning of its own as well",
+    )
+    def test_an_ignore_update_beside_a_bound_is_reported_alone(self):
+        """Test that a bound beside a redundant `ignore[update]` does not get a warning of its own."""
+        log = Mock()
+        reference = Reference("left-pad", "", Mock(), marker=parse_directives("ignore[update] allow[update<3]"))
+        policy = MarkerPolicy(
+            hold_back_redundancy=lambda _reference: Cause.MANAGER_RESOLVES_THE_VERSION,
+            bound_redundancy=lambda _reference: bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION),
+        )
+        warn_about_redundant_update_directives(reference, log, policy)
+        log.redundant_directive.assert_called_once_with(reference, "ignore[update]", Cause.MANAGER_RESOLVES_THE_VERSION)

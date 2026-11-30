@@ -22,11 +22,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from update_time.domain.dependency import DependencyName
+    from update_time.domain.marker_policy import MarkerPolicy
     from update_time.io.log import Logger
     from update_time.lock_files.locked_versions import LockedVersions
     from update_time.manifests.catalogs_yaml import CatalogsYaml
     from update_time.manifests.npm_declaration import Declaration
-    from update_time.package_managers.policy import ManagerPolicy
     from update_time.primitives.command import Result
 
 
@@ -80,7 +80,7 @@ class PackageManager:
     # Name the packages to update, or return None where there are none. An update that names none updates them all.
     updated_packages: Callable[[LockedVersions], tuple[DependencyName, ...] | None] = lambda _locked: ()
     # The policy for a package.json whose manager, at the version that runs at the workspace root, cannot update it.
-    version_policy: Callable[[Path, Path], ManagerPolicy[Declaration] | None] = lambda _path, _root: None
+    version_policy: Callable[[Path, Path], MarkerPolicy[Declaration] | None] = lambda _path, _root: None
     # Run a command of the manager in a directory, with the variables added to its environment.
     run_command: Callable[[Command, Path, Mapping[str, str]], Result] = run
 
@@ -147,7 +147,7 @@ class _Workspace:
     manager: PackageManager
     root: Path
 
-    def policy_for_a_project_left_as_it_is(self, path: Path) -> ManagerPolicy[Declaration] | None:
+    def policy_for_a_project_left_as_it_is(self, path: Path) -> MarkerPolicy[Declaration] | None:
         """Return the policy for the markers of a package.json the manager does not run for, or None where it runs.
 
         The manager runs only where the scan reaches the root and a lock file that Update-time reads sits there,
@@ -215,13 +215,13 @@ class _Workspace:
 
 # Functions rather than methods of `_Workspace`, so one cache serves the equal workspace that each member builds.
 @cache
-def _version_policy(workspace: _Workspace) -> ManagerPolicy[Declaration] | None:
+def _version_policy(workspace: _Workspace) -> MarkerPolicy[Declaration] | None:
     """Return the policy for a workspace whose manager's version cannot update it, warning at its root once."""
     return workspace.manager.version_policy(workspace.root_file(), workspace.root)
 
 
 @cache
-def _binary_lock_policy(workspace: _Workspace, binary_lock: Path) -> ManagerPolicy[Declaration]:
+def _binary_lock_policy(workspace: _Workspace, binary_lock: Path) -> MarkerPolicy[Declaration]:
     """Return the policy for a workspace locked in a binary lock, warning at its root once how to convert the lock."""
     _LOG.binary_lock(workspace.root_file(), binary_lock, workspace.root / workspace.manager.lock_files[0])
     return BINARY_LOCK_POLICY

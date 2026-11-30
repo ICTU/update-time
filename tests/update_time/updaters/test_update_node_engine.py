@@ -4,7 +4,7 @@ import json
 from typing import TYPE_CHECKING, Final
 
 from mutation_time.mutation import kills
-from update_time.domain.directive import Reason
+from update_time.domain.redundancy import Cause
 from update_time.io.log import FileContent, Logger
 from update_time.manifests.package_json import PackageJson, _field_spelling, _marker, _object_at
 from update_time.markers.report import report_marker
@@ -169,8 +169,8 @@ class UpdateNodeEnginesTest(RegistryRequestsMixin, LoggingTestCase):
     def test_the_yanked_and_vulnerable_scopes_are_reported_as_redundant(self, mock_glob: Mock):
         """Test that a `yanked` or `vulnerable` marker on the engine is reported as redundant."""
         for directives, reason in (
-            ("ignore[yanked]", Reason.NO_YANK_CONCEPT),
-            ("set[vulnerability-level=none]", Reason.NO_VULNERABILITY_REPORTS),
+            ("ignore[yanked]", Cause.NO_YANK_CONCEPT),
+            ("set[vulnerability-level=none]", Cause.NO_VULNERABILITY_REPORTS),
         ):
             with self.subTest(directives=directives):
                 mock_package_json = self.update_engine(mock_glob, _package_json(directives=directives))
