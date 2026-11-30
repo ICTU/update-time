@@ -13,8 +13,8 @@ from mutation_time.mutation import kills
 from update_time.domain.bound import NO_BOUND, BoundRedundancy, Verb, VersionBound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import Changes, DependencyVersion, PinnedDependency, Project, Release, Unserved
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Scope
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.domain.reference import DriftedPin, DriftKind, RefKind
 from update_time.io.log import (
     Logger,
@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from contextlib import ContextDecorator
     from datetime import datetime
 
+    from update_time.domain.redundancy import Reason
     from update_time.formats.json import JSON
 
 # The directives the tests write in a marker, and expect named as what opted a reference in.
@@ -313,7 +314,10 @@ class UpdateGitHubActionsTest(GitHubProjectMixin, LoggingTestCase):
         )
         workflow_yml.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            Reason.DRIFT_NEVER_ADOPTED, "action/action", Location(workflow_yml, 1), "allow[hash-drift]"
+            CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.DRIFT_NEVER_ADOPTED),
+            "action/action",
+            Location(workflow_yml, 1),
+            "allow[hash-drift]",
         )
 
     def test_stale_after_zero_repins_but_skips_staleness(self, mock_glob: Mock, mock_latest: Mock):
@@ -467,7 +471,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         workflow_yml = _scanned_workflow(mock_glob, f"uses: action/action@main{marker}\n")
         workflow_yml.write_text.assert_called_once_with(f"uses: action/action@{COMMIT_SHA2} # main{marker}\n")
         self.assert_redundant_directive_logged(
-            Reason.NO_YANK_CONCEPT, "action/action", Location(workflow_yml, 1), "ignore[yanked]"
+            Cause.NO_YANK_CONCEPT, "action/action", Location(workflow_yml, 1), "ignore[yanked]"
         )
 
     @_patch_github_with_release("v1.1", archived=True)
@@ -1185,7 +1189,10 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@main  # update-time: {marker}\n")
         workflow_yml.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            Reason.NEVER_PINNED, "actions/checkout", Location(workflow_yml, 1), "allow[floating-pin]"
+            CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.NEVER_PINNED),
+            "actions/checkout",
+            Location(workflow_yml, 1),
+            "allow[floating-pin]",
         )
 
     @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
@@ -1197,12 +1204,15 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         )
         workflow_yml.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            Reason.DRIFT_NEVER_ADOPTED, "actions/checkout", Location(workflow_yml, 1), "allow[hash-drift]"
+            CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.DRIFT_NEVER_ADOPTED),
+            "actions/checkout",
+            Location(workflow_yml, 1),
+            "allow[hash-drift]",
         )
 
     @kills.force_none(
         PinUpdater._report_redundant_directives,
-        "Reason.NO_DRIFT_FOR_A_COMMIT",
+        "Cause.NO_DRIFT_FOR_A_COMMIT",
         "an `allow[hash-drift]` beside a commit SHA, which cannot drift, goes unreported",
     )
     @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
@@ -1213,7 +1223,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         )
         workflow_yml.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            Reason.NO_DRIFT_FOR_A_COMMIT, "actions/checkout", Location(workflow_yml, 1), "allow[hash-drift]"
+            Cause.NO_DRIFT_FOR_A_COMMIT, "actions/checkout", Location(workflow_yml, 1), "allow[hash-drift]"
         )
 
     def test_a_directive_on_a_commit_sha_no_version_tag_names_is_reported(self, mock_glob: Mock):
@@ -1223,10 +1233,10 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
             "a short commit SHA": ("3e8a870", (full_commit_sha("3e8a870"),)),
             "a full commit SHA whose comment does not name a ref": (f"{COMMIT_SHA1} # pinned", ()),
         }
-        directives = {
-            _ALLOW_FLOATING_PIN: Reason.PIN_NOT_FLOATING,
-            "set[cooldown=30]": Reason.NO_COOLDOWN_FOR_A_COMMIT,
-            "allow[update<4]": Reason.PINS_A_COMMIT,
+        directives: dict[str, Reason] = {
+            _ALLOW_FLOATING_PIN: Cause.PIN_NOT_FLOATING,
+            "set[cooldown=30]": CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.COOLDOWN_HOLDS_NOTHING_BACK),
+            "allow[update<4]": bound_decides_nothing(Cause.PINS_A_COMMIT),
         }
         commit, listed_commits = github_commits_json(full_commit_sha("3e8a870")), github_not_found()
         for (case, (ref, written)), (directive, reason) in product(commit_shas.items(), directives.items()):
@@ -1253,7 +1263,10 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         )
         workflow_yml.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            Reason.NO_UPDATE_FOR_A_COMMIT, "actions/checkout", Location(workflow_yml, 1), "ignore[update]"
+            CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.NEVER_UPDATED),
+            "actions/checkout",
+            Location(workflow_yml, 1),
+            "ignore[update]",
         )
         self.assert_no_ignored_logged()
 
@@ -1356,7 +1369,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
                     mock_glob, f"uses: {uses}  # update-time: set[vulnerability-level=none]\n"
                 )
                 self.assert_redundant_directive_logged(
-                    Reason.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
+                    Cause.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
                     "actions/checkout",
                     Location(workflow_yml, 1),
                     "set[vulnerability-level=none]",
@@ -1394,7 +1407,10 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
             with self.subTest(case), patch_github(releases=[], tags=[], commit=commit):
                 workflow_yml = _scanned_workflow(mock_glob, f"uses: {uses}  # update-time: {marker}\n")
                 self.assert_redundant_directive_logged(
-                    Reason.FOLLOWS_A_BRANCH, "actions/checkout", Location(workflow_yml, 1), directive
+                    bound_decides_nothing(Cause.FOLLOWS_A_BRANCH),
+                    "actions/checkout",
+                    Location(workflow_yml, 1),
+                    directive,
                 )
 
     @kills.delete(

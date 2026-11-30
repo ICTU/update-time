@@ -7,10 +7,9 @@ from typing import TYPE_CHECKING, Final, override
 from unittest.mock import ANY, Mock, patch
 
 from mutation_time.mutation import kills
-from update_time.domain import directive as directive_module
-from update_time.domain import file_type
-from update_time.domain.directive import Reason
+from update_time.domain import file_type, redundancy
 from update_time.domain.marker import Marker, Scope, Threshold
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.vulnerability import IGNORE_VULNERABILITIES, VULNERABILITY_LEVEL
 from update_time.io.filesystem import _EXCLUDE_PATHS
 from update_time.io.log import (
@@ -30,9 +29,9 @@ from update_time.sources.pypi import _yank_state
 from update_time.updaters.update_requirements_txt import (
     _check_loose_requirements,
     _check_pinned_versions,
+    _marker_policy,
     _pins_by_source,
     _update_requirements_txts,
-    _warn_about_items_that_decide_nothing,
 )
 
 from tests.environment import patch_environ
@@ -149,7 +148,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
             mock_rglob, mock_get, "flask==1.0  # update-time: allow[update]\n", self.pypi("1.0")
         )
         self.assert_redundant_directive_logged(
-            Reason.ASKS_FOR_THE_DEFAULT, "flask", Location(requirements_txt, 1), "allow[update]"
+            Cause.ASKS_FOR_THE_DEFAULT, "flask", Location(requirements_txt, 1), "allow[update]"
         )
 
     def test_hash_drift_opt_in_is_reported_as_redundant(self, mock_rglob: Mock, mock_get: Mock):
@@ -160,7 +159,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
                 requirements_txt = self.updated(mock_rglob, mock_get, contents, self.pypi("1.0"))
                 requirements_txt.write_text.assert_not_called()
                 self.assert_redundant_directive_logged(
-                    Reason.NO_HASH_PIN, "flask", Location(requirements_txt, 1), "allow[hash-drift]"
+                    Cause.NO_HASH_PIN, "flask", Location(requirements_txt, 1), "allow[hash-drift]"
                 )
 
     def test_stale_dependency_warned(self, mock_rglob: Mock, mock_get: Mock):
@@ -300,9 +299,9 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
 
     def test_a_scope_needing_a_version_is_redundant_on_a_loose_requirement(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a scope whose check needs a version reports that the requirement pins no version."""
-        vulnerable = Reason.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY
+        vulnerable = Cause.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY
         for directive, reason in {
-            "ignore[yanked]": Reason.NO_VERSION_TO_CHECK_FOR_A_YANK,
+            "ignore[yanked]": Cause.NO_VERSION_TO_CHECK_FOR_A_YANK,
             "set[vulnerability-level=none]": vulnerable,
             f"ignore[vulnerable={DJANGO_VULNERABILITY.advisory}]": vulnerable,
             "set[vulnerability-level=high]": vulnerable,
@@ -342,7 +341,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
                 # Undated, so the staleness warning is not given.
                 requirements_txt = self.updated(mock_rglob, mock_get, _loose(marker), self.pypi("4.15.0"))
                 self.assert_redundant_directive_logged(
-                    Reason.NO_VERSION_TO_UPDATE, "humanize", Location(requirements_txt, 1), directive
+                    Cause.NO_VERSION_TO_UPDATE, "humanize", Location(requirements_txt, 1), directive
                 )
 
     def test_hash_drift_opt_in_is_redundant_on_a_loose_requirement(self, mock_rglob: Mock, mock_get: Mock):
@@ -350,7 +349,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         # Undated, so the staleness warning is not given.
         requirements_txt = self.updated(mock_rglob, mock_get, _loose("allow[hash-drift]"), self.pypi("4.15.0"))
         self.assert_redundant_directive_logged(
-            Reason.NO_HASH_PIN, "humanize", Location(requirements_txt, 1), "allow[hash-drift]"
+            Cause.NO_HASH_PIN, "humanize", Location(requirements_txt, 1), "allow[hash-drift]"
         )
 
     def test_hash_drift_opt_in_beside_an_ignore_update_that_holds_nothing_back(self, mock_rglob: Mock, mock_get: Mock):
@@ -362,17 +361,21 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         location = Location(requirements_txt, 1)
         redundant = message_of(Logger.redundant_directive)
         fields: _Fields = {"dependency": "humanize", "location": location}
-        self.assert_logged_among_others(redundant, directive="allow[hash-drift]", reason=Reason.NO_HASH_PIN, **fields)
+        self.assert_logged_among_others(redundant, directive="allow[hash-drift]", reason=Cause.NO_HASH_PIN, **fields)
         self.assert_logged_among_others(
-            redundant, directive="ignore[update]", reason=Reason.NO_VERSION_TO_UPDATE, **fields
+            redundant, directive="ignore[update]", reason=Cause.NO_VERSION_TO_UPDATE, **fields
         )
-        self.assert_none_logged(redundant, "update held back", reason=Reason.DRIFT_NEVER_ADOPTED)
+        self.assert_none_logged(
+            redundant,
+            "update held back",
+            reason=CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.DRIFT_NEVER_ADOPTED),
+        )
 
     def test_floating_pin_opt_in_on_a_loose_requirement_is_reported_as_redundant(
         self, mock_rglob: Mock, mock_get: Mock
     ):
         """Test that an `allow[floating-pin]` on a range is reported, with or without an `ignore[update]` beside it."""
-        reason = Reason.RANGE_NEVER_PINNED
+        reason = Cause.RANGE_NEVER_PINNED
         for marker in ("allow[floating-pin]", "ignore[update] allow[floating-pin]"):
             with self.subTest(marker=marker):
                 # Undated, so the staleness warning is not given.
@@ -422,9 +425,9 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
                 self.assert_ignored_warning_logged(Scope.STALE, "humanize", Location(requirements_txt, 1), directive)
 
     @kills.append(
-        directive_module,
-        "reason=Reason.NO_ARCHIVAL_SIGNAL,",
-        "\n        without_a_version=Reason.NO_VERSION_TO_CHECK_FOR_A_YANK,",
+        redundancy,
+        "cause=Cause.NO_ARCHIVAL_SIGNAL,",
+        "\n        without_a_version=Cause.NO_VERSION_TO_CHECK_FOR_A_YANK,",
         "ignore[archived] on a loose requirement is reported as redundant, though archival needs the package's "
         "name alone",
     )
@@ -481,7 +484,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         location = Location(requirements_txt, 1)
         self.assert_invalid_bracket_item_logged("flask", location, "stlae", among_others=True)
         self.assert_redundant_directive_logged(
-            Reason.ASKS_FOR_THE_DEFAULT, "flask", location, "ignore[hash-drift]", among_others=True
+            Cause.ASKS_FOR_THE_DEFAULT, "flask", location, "ignore[hash-drift]", among_others=True
         )
 
     def test_yanked_dependency_warned(self, mock_rglob: Mock, mock_get: Mock):
@@ -1048,9 +1051,9 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
                     self.assert_recognised_marker_logged("flask", Location(_SOURCE, 1), parse_directives(directive))
                     self.assert_no_redundant_directive_logged()
 
-    @kills.delete_statement(
-        _warn_about_items_that_decide_nothing,
-        "_LOG.redundant_directive(reference, cooldown, Reason.COOLDOWN_PER_RUN)",
+    @kills.force_none(
+        _marker_policy,
+        "Cause.COOLDOWN_PER_RUN",
         "Update-time stays silent about a cooldown that pip-compile cannot apply to one package",
     )
     def test_a_cooldown_is_redundant_on_a_requirement_without_an_exact_pin_where_pip_compile_recompiles_the_file(
@@ -1061,7 +1064,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         source = "flask>=0.1  # update-time: set[cooldown=30]\n"
         self.run_update(mock_rglob, mock_get, {_COMPILED: compiled, _SOURCE: source})
         self.assert_redundant_directive_logged(
-            Reason.COOLDOWN_PER_RUN, "flask", Location(_SOURCE, 1), "set[cooldown=30]", among_others=True
+            Cause.COOLDOWN_PER_RUN, "flask", Location(_SOURCE, 1), "set[cooldown=30]", among_others=True
         )
 
     def test_a_requirement_in_a_source_is_checked_for_a_yank_at_the_version_the_compiled_file_pins(
@@ -1196,9 +1199,9 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
     ):
         """Test that a yank or vulnerability directive is judged at the compiled file's version, if it pins one."""
         cases = {
-            "ignore[yanked]": (Reason.NO_VERSION_TO_CHECK_FOR_A_YANK, Scope.YANKED),
+            "ignore[yanked]": (Cause.NO_VERSION_TO_CHECK_FOR_A_YANK, Scope.YANKED),
             f"ignore[vulnerable={DJANGO_VULNERABILITY.advisory}]": (
-                Reason.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
+                Cause.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
                 Scope.VULNERABLE,
             ),
         }
@@ -1215,7 +1218,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
 
     @kills.replace(
         _check_loose_requirements,
-        "steers_the_update=compiler is not None",
+        "steers_the_update=policy.steers_the_update(reference)",
         "steers_the_update=False",
         "an `ignore[update]` in a source Update-time recompiles is not said to hold the update back",
     )

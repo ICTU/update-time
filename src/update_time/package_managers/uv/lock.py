@@ -16,7 +16,13 @@ from update_time.markers.report import warn_if_the_bound_is_redundant
 from update_time.package_managers.moved_versions import log_moved_versions, log_new_version
 from update_time.primitives.command import Command
 
-from .marker_policy import UNKEPT_LOCK_POLICY, current_version, kept_lock_policy, report_file_markers
+from .marker_policy import (
+    UNKEPT_LOCK_POLICY,
+    current_version,
+    is_narrowable,
+    kept_lock_policy,
+    report_file_markers,
+)
 from .uv import (
     EXCLUDE_NEWER_OPTION,
     EXCLUDE_NEWER_SETTING,
@@ -30,11 +36,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
+    from update_time.domain.marker_policy import MarkerPolicy
     from update_time.io.log import Logger
     from update_time.manifests.inline_script import InlineScript
     from update_time.manifests.pyproject_toml import PyprojectToml
     from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
-    from update_time.package_managers.policy import ManagerPolicy
     from update_time.primitives.location import Location
 
 # The command that locks a workspace or a script, without the options that say which.
@@ -113,7 +119,7 @@ def _with_cutoff[TargetT: _LockTarget](target: TargetT, file: Path, log: Logger)
 
 def update_workspaces(
     pyproject_tomls: Iterable[PyprojectToml], log: Logger
-) -> dict[PythonDependencyToml, ManagerPolicy[Declaration]]:
+) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
     """Update the uv workspaces of the projects, and return the policy each project's markers are judged by.
 
     Each workspace is read, and gets its cooldown, before uv locks any of them. A workspace with an unreadable lock is
@@ -129,7 +135,7 @@ def update_workspaces(
 
 def _update(
     groups: Iterable[Iterable[_LockBeforeUpdate | None]],
-) -> dict[PythonDependencyToml, ManagerPolicy[Declaration]]:
+) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
     """Update what uv locks for each group of locks, and return the policy each file's markers are judged by.
 
     uv locks the files of every lock as written before it upgrades any. So uv reads the pins of a project that
@@ -274,7 +280,7 @@ class _Member:
     before: _MemberBeforeUpdate
     declarations: list[Declaration]
     locked_as_written: RecordedVersions | None
-    policy: ManagerPolicy[Declaration]
+    policy: MarkerPolicy[Declaration]
 
     @property
     def updatable_pins(self) -> list[Declaration]:
@@ -292,7 +298,7 @@ class _Member:
         return [
             declaration
             for declaration in self.declarations
-            if declaration in bounded or (declaration.narrowable and self.policy.keeps_the_version(declaration))
+            if declaration in bounded or (is_narrowable(declaration) and self.policy.keeps_the_version(declaration))
         ]
 
     @property
@@ -340,7 +346,7 @@ class _LockUpdate:
     lock_as_written_succeeded: bool
 
     @property
-    def policies(self) -> dict[PythonDependencyToml, ManagerPolicy[Declaration]]:
+    def policies(self) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
         """Return the policy each member's markers are judged by."""
         return {member.before.file: member.policy for member in self.members}
 
@@ -499,7 +505,7 @@ def _log_new_pins(moved_pins: Mapping[Declaration, PinnedDependency], log: Logge
 
 def update_scripts(
     scripts: Iterable[InlineScript], log: Logger
-) -> dict[PythonDependencyToml, ManagerPolicy[Declaration]]:
+) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
     """Update each script on its own, and return the policy each script's markers are judged by.
 
     A script with an unreadable lock is left as it is.

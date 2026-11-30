@@ -7,7 +7,7 @@ from unittest.mock import Mock, call, patch
 from mutation_time.mutation import kills
 from update_time.domain import file_type
 from update_time.domain.dependency import DependencyVersion, ImageNotLookedUp
-from update_time.domain.directive import Consequence, ImageNotLookedUpReason, Reason
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.io.log import Logger
 from update_time.manifests import dockerfile as dockerfile_manifest
 from update_time.primitives.location import Location
@@ -271,7 +271,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         mock_dockerfile = self.updated_file("ARG MINOR=14\n# update-time: set[stale-after=0]\nFROM python:3.$MINOR\n")
         mock_dockerfile.write_text.assert_not_called()
         self.requests.assert_not_called()
-        reason = ImageNotLookedUpReason(ImageNotLookedUp.VERSION_ACROSS_LINES, Consequence.STALENESS_NEVER_CHECKED)
+        reason = CauseAndConsequence(ImageNotLookedUp.VERSION_ACROSS_LINES, Consequence.STALENESS_NEVER_CHECKED)
         self.assert_redundant_directive_logged(reason, "python", Location(mock_dockerfile, 3), "set[stale-after=0]")
 
     def test_digest_beside_a_build_argument_is_left_alone_and_reported(self):
@@ -433,7 +433,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         mock_dockerfile = self.updated_file(dockerfile.format("3.14"))
         mock_dockerfile.write_text.assert_called_once_with(dockerfile.format("3.15"))
         location = Location(mock_dockerfile, 3)
-        self.assert_redundant_directive_logged(Reason.NO_HASH_PIN, "python", location, "allow[hash-drift]")
+        self.assert_redundant_directive_logged(Cause.NO_HASH_PIN, "python", location, "allow[hash-drift]")
 
     def test_redundant_cooldown_names_the_cooldown_directive_alone(self):
         """Test that the warning names the `cooldown` directive, leaving out one on the same line that does apply."""
@@ -441,7 +441,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         marker = self.marker_line("set[cooldown=30] allow[hash-drift]")
         mock_dockerfile = self.updated_file(marker + self.reference(f"ghcr.io/owner/python:3.14@{DIGEST1}"))
         self.assert_redundant_directive_logged(
-            Reason.NO_COOLDOWN_DATES, "ghcr.io/owner/python", Location(mock_dockerfile, 2), "set[cooldown=30]"
+            Cause.NO_COOLDOWN_DATES, "ghcr.io/owner/python", Location(mock_dockerfile, 2), "set[cooldown=30]"
         )
 
     @override
@@ -458,11 +458,11 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
             "set[vulnerability-level=high]",
         )
         cases = {
-            "ignore[yanked]": ("ignore[yanked]", Reason.NO_YANK_CONCEPT, updated),
-            "ignore[update,yanked]": ("ignore[yanked]", Reason.NO_YANK_CONCEPT, ()),
-            **{directive: (directive, Reason.NO_VULNERABILITY_REPORTS, updated) for directive in vulnerable},
+            "ignore[yanked]": ("ignore[yanked]", Cause.NO_YANK_CONCEPT, updated),
+            "ignore[update,yanked]": ("ignore[yanked]", Cause.NO_YANK_CONCEPT, ()),
+            **{directive: (directive, Cause.NO_VULNERABILITY_REPORTS, updated) for directive in vulnerable},
             **{
-                f"ignore[update] {directive}": (directive, Reason.NO_VULNERABILITY_REPORTS, ())
+                f"ignore[update] {directive}": (directive, Cause.NO_VULNERABILITY_REPORTS, ())
                 for directive in vulnerable
             },
         }

@@ -23,8 +23,8 @@ from update_time.domain.dependency import (
     Yank,
     every_project,
 )
-from update_time.domain.directive import Reason
 from update_time.domain.marker import NO_MARKER, Marker, Scope
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.source import Source, every_dependency
 from update_time.domain.staleness import STALE_AFTER
@@ -72,7 +72,7 @@ class _RedundancyCase:
     """
 
     marker: Marker
-    reason: Reason
+    cause: Cause
     capability: Callable[[NewVersionGetter], Source]
 
 
@@ -105,21 +105,21 @@ def _with_an_ecosystem(get_new_version: NewVersionGetter) -> Source:
 _REDUNDANT_DIRECTIVES: Final[MappingProxyType[str, _RedundancyCase]] = MappingProxyType(
     {
         "ignore[yanked]": _RedundancyCase(
-            marker=Marker(ignored_scopes=Scope.YANKED), reason=Reason.NO_YANK_CONCEPT, capability=_with_a_yank_getter
+            marker=Marker(ignored_scopes=Scope.YANKED), cause=Cause.NO_YANK_CONCEPT, capability=_with_a_yank_getter
         ),
         "ignore[archived]": _RedundancyCase(
             marker=Marker(ignored_scopes=Scope.ARCHIVED),
-            reason=Reason.NO_ARCHIVAL_SIGNAL,
+            cause=Cause.NO_ARCHIVAL_SIGNAL,
             capability=_with_a_project_getter_declaring_archival,
         ),
         "set[vulnerability-level=none]": _RedundancyCase(
-            marker=VULNERABILITY_LEVEL_NONE, reason=Reason.NO_VULNERABILITY_REPORTS, capability=_with_an_ecosystem
+            marker=VULNERABILITY_LEVEL_NONE, cause=Cause.NO_VULNERABILITY_REPORTS, capability=_with_an_ecosystem
         ),
         "set[stale-after=90]": _RedundancyCase(
-            marker=STALE_AFTER_90, reason=Reason.NO_STALENESS_DATES, capability=_dating_every_dependency
+            marker=STALE_AFTER_90, cause=Cause.NO_STALENESS_DATES, capability=_dating_every_dependency
         ),
         "set[cooldown=30]": _RedundancyCase(
-            marker=COOLDOWN_30, reason=Reason.NO_COOLDOWN_DATES, capability=_dating_every_dependency
+            marker=COOLDOWN_30, cause=Cause.NO_COOLDOWN_DATES, capability=_dating_every_dependency
         ),
     }
 )
@@ -309,7 +309,7 @@ class LatestVersionTest(MockLoggerTestCase):
             with self.subTest(directive=directive):
                 self.assertEqual(self.latest_version(case.marker), DependencyVersion(version="3.15"))
                 reference = self.reference(marker=case.marker)
-                self.logger.redundant_directive.assert_called_once_with(reference, directive, case.reason)
+                self.logger.redundant_directive.assert_called_once_with(reference, directive, case.cause)
 
     def test_no_redundant_directive_when_the_source_can_apply_it(self):
         """Test that a directive is not reported when the source has the capability the directive needs."""
@@ -333,7 +333,7 @@ class LatestVersionTest(MockLoggerTestCase):
         source = Source(new_version=new_version_getter("3.15"), dates_versions_of=dates_the_releases_of)
         for directive in ("set[cooldown=30]", "set[stale-after=90]"):
             case = _REDUNDANT_DIRECTIVES[directive]
-            reported = call(self.reference("python", case.marker), directive, case.reason)
+            reported = call(self.reference("python", case.marker), directive, case.cause)
             for dependency, expected in (("node", []), ("python", [reported])):
                 with self.subTest(directive=directive, dependency=dependency):
                     latest_version(self.reference(dependency, case.marker), source, self.logger)
@@ -344,7 +344,7 @@ class LatestVersionTest(MockLoggerTestCase):
         marker = Marker(allowed_scopes=Scope.FLOATING_PIN, raw="allow[floating-pin]")
         latest = self.latest_version(marker)
         self.logger.redundant_directive.assert_called_once_with(
-            self.reference(marker=marker), "allow[floating-pin]", Reason.PIN_NOT_FLOATING
+            self.reference(marker=marker), "allow[floating-pin]", Cause.PIN_NOT_FLOATING
         )
         self.assertEqual(latest, DependencyVersion(version="3.15"))
 
@@ -367,7 +367,9 @@ class LatestVersionTest(MockLoggerTestCase):
         marker = Marker(ignored_scopes=Scope.UPDATE, allowed_scopes=Scope.FLOATING_PIN)
         self.assertIsNone(self.latest_version(marker, mock_new_version_getter(floating)))
         self.logger.redundant_directive.assert_called_once_with(
-            self.reference(marker=marker), "allow[floating-pin]", Reason.NEVER_PINNED
+            self.reference(marker=marker),
+            "allow[floating-pin]",
+            CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.NEVER_PINNED),
         )
 
     @kills.replace(

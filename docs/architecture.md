@@ -34,7 +34,6 @@ flowchart TD
   references --> formats
   references --> io
   references --> markers
-  references --> package_managers
   references --> primitives
   references --> sources
   sources --> domain

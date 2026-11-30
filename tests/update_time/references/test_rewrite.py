@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING, Final
 from update_time.domain.bound import NO_BOUND, Verb
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, FloatingPin, PinnedDependency, Yank
-from update_time.domain.directive import Reason
 from update_time.domain.marker import NO_MARKER, Marker, Scope, Threshold
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind, Reference
 from update_time.domain.source import Source
 from update_time.primitives.line import located_lines
@@ -320,7 +320,7 @@ class UpdateReferencesTest(MockLoggerTestCase):
                 hash_pin=DIGEST1, marker=Marker(ignored_scopes=Scope.UPDATE, allowed_scopes=Scope.HASH_DRIFT)
             ),
             "allow[hash-drift]",
-            Reason.DRIFT_NEVER_ADOPTED,
+            CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.DRIFT_NEVER_ADOPTED),
         )
 
     def test_a_marker_passes_its_bound_to_the_source(self):

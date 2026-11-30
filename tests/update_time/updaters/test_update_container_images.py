@@ -6,7 +6,6 @@ from unittest.mock import ANY, Mock, patch
 
 from mutation_time.mutation import kills
 from update_time.domain.dependency import FloatingPin, ImageNotLookedUp
-from update_time.domain.directive import Consequence, ImageNotLookedUpReason
 from update_time.domain.file_type import (
     CIRCLE_CI_CONFIGS,
     DEVCONTAINER_CONFIGS,
@@ -14,6 +13,7 @@ from update_time.domain.file_type import (
     GITLAB_CI_CONFIG,
     HELM_CHARTS,
 )
+from update_time.domain.redundancy import CauseAndConsequence, Consequence
 from update_time.formats import yaml
 from update_time.io.log import Logger
 from update_time.manifests import devcontainer_json
@@ -282,7 +282,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
     @kills.delete(
         _why_the_pin_never_floats,
         "if image_not_looked_up is not None:\n"
-        "        return ImageNotLookedUpReason(image_not_looked_up, Consequence.TAG_NEVER_PINNED)\n"
+        "        return CauseAndConsequence(image_not_looked_up, Consequence.TAG_NEVER_PINNED)\n"
         "    ",
         "the warning names a pin that does not float, where it should name the image the file does not pull",
     )
@@ -293,7 +293,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         mock_manifest = self.updated_file(f"services:\n  api:\n    build: .\n    image: acme/api:dev  {marker}\n")
         mock_manifest.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            ImageNotLookedUpReason(ImageNotLookedUp.BUILT_IMAGE, Consequence.TAG_NEVER_PINNED),
+            CauseAndConsequence(ImageNotLookedUp.BUILT_IMAGE, Consequence.TAG_NEVER_PINNED),
             "acme/api",
             Location(mock_manifest, 4),
             "allow[floating-pin]",
@@ -306,7 +306,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         mock_manifest = self.updated_file(f"services:\n  api:\n    build: .\n    image: acme/api:1.2.3  {marker}\n")
         mock_manifest.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            ImageNotLookedUpReason(ImageNotLookedUp.BUILT_IMAGE, Consequence.DIGEST_NEVER_CHECKED),
+            CauseAndConsequence(ImageNotLookedUp.BUILT_IMAGE, Consequence.DIGEST_NEVER_CHECKED),
             "acme/api",
             Location(mock_manifest, 4),
             "allow[hash-drift]",
@@ -326,7 +326,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         mock_manifest = self.updated_file(f"services:\n  api:\n    build: .\n    image: acme/api:1.2.3  {marker}\n")
         mock_manifest.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            ImageNotLookedUpReason(ImageNotLookedUp.BUILT_IMAGE, Consequence.NEVER_UPDATED),
+            CauseAndConsequence(ImageNotLookedUp.BUILT_IMAGE, Consequence.NEVER_UPDATED),
             "acme/api",
             Location(mock_manifest, 4),
             "allow[update>=1]",

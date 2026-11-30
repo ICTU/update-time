@@ -4,9 +4,9 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Final
 
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Scope
-from update_time.package_managers.policy import ManagerPolicy
+from update_time.domain.marker_policy import MarkerPolicy
+from update_time.domain.redundancy import Cause, bound_decides_nothing
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from update_time.manifests.package_json import PackageJson
 
 
-def _unchecked_scopes(declaration: Declaration) -> dict[Scope, Reason]:
+def _unchecked_scopes(declaration: Declaration) -> dict[Scope, Cause]:
     """Return each warning scope that Update-time leaves unchecked for the declaration, with the reason.
 
     The npm registry does not signal archival, so that scope is always among them. Where the declaration does not
@@ -24,33 +24,32 @@ def _unchecked_scopes(declaration: Declaration) -> dict[Scope, Reason]:
     the catalog's entry instead.
     """
     if declaration.names_a_release:
-        return {Scope.ARCHIVED: Reason.NO_ARCHIVAL_SIGNAL}
+        return {Scope.ARCHIVED: Cause.NO_ARCHIVAL_SIGNAL}
     if declaration.catalog is not None:
-        return ManagerPolicy.every_warning_scope(Reason.CHECKED_AT_THE_CATALOG)
-    return ManagerPolicy.every_warning_scope(Reason.NO_NPM_RELEASE)
+        return MarkerPolicy.every_warning_scope(Cause.CHECKED_AT_THE_CATALOG)
+    return MarkerPolicy.every_warning_scope(Cause.NO_NPM_RELEASE)
 
 
 # npm, pnpm, yarn, and bun move a dependency within the range its package.json declares, whatever a marker says.
-MARKER_POLICY: Final[ManagerPolicy[Declaration]] = ManagerPolicy(
-    hold_back_redundancy=lambda _declaration: Reason.MANAGER_RESOLVES_THE_VERSION,
-    bound_redundancy=lambda _declaration: Reason.BOUND_DECIDES_NOTHING,
-    cooldown_redundancy=Reason.COOLDOWN_PER_RUN,
+MARKER_POLICY: Final[MarkerPolicy[Declaration]] = MarkerPolicy(
+    hold_back_redundancy=lambda _declaration: Cause.MANAGER_RESOLVES_THE_VERSION,
+    bound_redundancy=lambda _declaration: bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION),
     unchecked_scopes=_unchecked_scopes,
 )
 
 # The policy for the markers of a package.json whose project does not have a lock file.
-NO_LOCK_FILE_POLICY: Final[ManagerPolicy[Declaration]] = MARKER_POLICY.policy_for_files_left_as_they_are(
-    Reason.NO_LOCK_FILE_LEFT, Reason.NO_LOCK_FILE_KEPT
+NO_LOCK_FILE_POLICY: Final[MarkerPolicy[Declaration]] = MARKER_POLICY.policy_for_files_left_as_they_are(
+    Cause.NO_LOCK_FILE
 )
 
 # The policy for the markers of a package.json whose project is locked in a binary lock that Update-time cannot read.
-BINARY_LOCK_POLICY: Final[ManagerPolicy[Declaration]] = MARKER_POLICY.policy_for_files_left_as_they_are(
-    Reason.BINARY_LOCK_LEFT, Reason.BINARY_LOCK_KEPT
+BINARY_LOCK_POLICY: Final[MarkerPolicy[Declaration]] = MARKER_POLICY.policy_for_files_left_as_they_are(
+    Cause.BINARY_LOCK
 )
 
 # The policy for the markers of a package.json whose yarn cannot apply a cooldown, such as yarn classic.
-YARN_WITHOUT_A_COOLDOWN_POLICY: Final[ManagerPolicy[Declaration]] = MARKER_POLICY.policy_for_files_left_as_they_are(
-    Reason.YARN_WITHOUT_A_COOLDOWN_LEFT, Reason.YARN_WITHOUT_A_COOLDOWN_KEPT
+YARN_WITHOUT_A_COOLDOWN_POLICY: Final[MarkerPolicy[Declaration]] = MARKER_POLICY.policy_for_files_left_as_they_are(
+    Cause.YARN_WITHOUT_A_COOLDOWN
 )
 
 
@@ -59,7 +58,7 @@ class CheckedFile[FileT: PackageJson | CatalogsYaml]:
     """A file to check, as its package manager left it, with the policy its markers are judged by."""
 
     file: FileT
-    policy: ManagerPolicy[Declaration]
+    policy: MarkerPolicy[Declaration]
 
     @cached_property
     def declarations(self) -> list[Declaration]:
@@ -70,10 +69,10 @@ class CheckedFile[FileT: PackageJson | CatalogsYaml]:
         """Return the package.json, with a policy checking a `catalog:` dependency where the catalogs hold its entry."""
         policy = self.policy
 
-        def unchecked_scopes(declaration: Declaration) -> Mapping[Scope, Reason]:
+        def unchecked_scopes(declaration: Declaration) -> Mapping[Scope, Cause]:
             """Return the scopes the policy leaves unchecked, or every one where the catalogs do not hold the entry."""
             if declaration.catalog is not None and catalogs.location_of(declaration) is None:
-                return ManagerPolicy.every_warning_scope(Reason.CATALOG_ENTRY_NOT_FOUND)
+                return MarkerPolicy.every_warning_scope(Cause.CATALOG_ENTRY_NOT_FOUND)
             return policy.unchecked_scopes(declaration)
 
         return CheckedFile(self.file, replace(policy, unchecked_scopes=unchecked_scopes))

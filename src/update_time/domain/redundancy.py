@@ -13,16 +13,13 @@ if TYPE_CHECKING:
 
     from .dependency import ImageNotLookedUp, PinnedDependency
     from .marker import Marker
+    from .reference import Reference
 
 
-# What a reason for a bound adds to the reason for an `ignore[update]` on a file left as it is.
-_A_BOUND_DECIDES_NOTHING: Final[str] = ", so a bound decides nothing"
+class Cause(StrEnum):
+    """What makes a directive redundant, alone or with a consequence, valued with the words the warning reports it in.
 
-
-class Reason(StrEnum):
-    """Why a directive is redundant, valued with the words the warning reports it in.
-
-    `Redundancy` names the two further ways a bound can be redundant, once there is a version to judge it against.
+    `BoundRedundancy` names the two further ways a bound can be redundant, once there is a version to judge it against.
     """
 
     NO_VULNERABILITY_REPORTS = "OSV does not hold advisories for this kind of dependency"
@@ -31,37 +28,25 @@ class Reason(StrEnum):
     NO_YANK_CONCEPT = "this dependency's source does not record a yank"
     NO_ARCHIVAL_SIGNAL = "this dependency's source does not publish an archival signal"
     NO_VERSION_TO_UPDATE = "this requirement does not pin a version to update"
-    BOUND_DECIDES_NOTHING = "the package manager resolves this dependency's version, so a bound decides nothing"
-    BUILD_REQUIREMENT_NOT_LOCKED = "uv does not lock a build requirement, so a bound decides nothing"
+    BUILD_REQUIREMENT_NOT_LOCKED = "uv does not lock a build requirement"
     BUILD_REQUIREMENT_KEPT = "Update-time leaves a build requirement as it is"
-    URL_RATHER_THAN_VERSION = "this requirement names a URL rather than a version, so a bound decides nothing"
-    ENVIRONMENT_MARKER_PIN_LEFT = "Update-time leaves a pin with an environment marker as it is"
-    ENVIRONMENT_MARKER_PIN_KEPT = f"{ENVIRONMENT_MARKER_PIN_LEFT}{_A_BOUND_DECIDES_NOTHING}"
-    UNMANAGED_FILE_LEFT = "Update-time leaves the dependencies of a file uv does not manage as they are"
-    UNMANAGED_FILE_KEPT = f"{UNMANAGED_FILE_LEFT}{_A_BOUND_DECIDES_NOTHING}"
-    NO_LOCK_FILE_LEFT = "Update-time leaves the dependencies of a project without a lock file as they are"
-    NO_LOCK_FILE_KEPT = f"{NO_LOCK_FILE_LEFT}{_A_BOUND_DECIDES_NOTHING}"
-    BINARY_LOCK_LEFT = "Update-time leaves the dependencies of a project with a binary lock as they are"
-    BINARY_LOCK_KEPT = f"{BINARY_LOCK_LEFT}{_A_BOUND_DECIDES_NOTHING}"
-    YARN_WITHOUT_A_COOLDOWN_LEFT = (
+    URL_RATHER_THAN_VERSION = "this requirement names a URL rather than a version"
+    ENVIRONMENT_MARKER_PIN = "Update-time leaves a pin with an environment marker as it is"
+    UNMANAGED_FILE = "Update-time leaves the dependencies of a file uv does not manage as they are"
+    NO_LOCK_FILE = "Update-time leaves the dependencies of a project without a lock file as they are"
+    BINARY_LOCK = "Update-time leaves the dependencies of a project with a binary lock as they are"
+    YARN_WITHOUT_A_COOLDOWN = (
         "Update-time leaves the dependencies of a project whose yarn cannot apply a cooldown as they are"
     )
-    YARN_WITHOUT_A_COOLDOWN_KEPT = f"{YARN_WITHOUT_A_COOLDOWN_LEFT}{_A_BOUND_DECIDES_NOTHING}"
-    MORE_THAN_ONE_MANAGER_LEFT = (
+    MORE_THAN_ONE_MANAGER = (
         "Update-time leaves the dependencies of a project whose files name more than one package manager as they are"
     )
-    MORE_THAN_ONE_MANAGER_KEPT = f"{MORE_THAN_ONE_MANAGER_LEFT}{_A_BOUND_DECIDES_NOTHING}"
-    WORKSPACE_ROOT_OUTSIDE_THE_SCAN_LEFT = (
+    WORKSPACE_ROOT_OUTSIDE_THE_SCAN = (
         "Update-time leaves the dependencies of a workspace whose root lies outside the scan root as they are"
     )
-    WORKSPACE_ROOT_OUTSIDE_THE_SCAN_KEPT = f"{WORKSPACE_ROOT_OUTSIDE_THE_SCAN_LEFT}{_A_BOUND_DECIDES_NOTHING}"
-    BOUND_ON_A_HELD_BACK_UPDATE = "this reference's update is held back, so a bound decides nothing"
-    FOLLOWS_A_BRANCH = (
-        "this reference follows a branch or a floating tag rather than a version, so a bound decides nothing"
-    )
-    PINS_A_COMMIT = "this reference pins a commit rather than a version, so a bound decides nothing"
-    NO_COOLDOWN_FOR_A_COMMIT = "this reference pins a commit rather than a version, so a cooldown holds nothing back"
-    NO_UPDATE_FOR_A_COMMIT = "this reference pins a commit rather than a version, so it is never updated"
+    UPDATE_HELD_BACK = "this reference's update is held back"
+    FOLLOWS_A_BRANCH = "this reference follows a branch or a floating tag rather than a version"
+    PINS_A_COMMIT = "this reference pins a commit rather than a version"
     NO_DRIFT_FOR_A_COMMIT = "this reference pins a commit rather than a tag or branch, so it cannot drift"
     NO_HASH_PIN = "this reference does not carry a hash pin that could drift"
     INTEGRITY_MISMATCH_NEVER_ADOPTED = "Update-time never adopts an integrity hash mismatch"
@@ -94,34 +79,43 @@ class Reason(StrEnum):
     CATALOG_ENTRY_NOT_FOUND = "Update-time does not find a catalog entry that names this dependency's version"
     PIN_NOT_FLOATING = "this reference's pin does not float"
     RANGE_NEVER_PINNED = "this reference names a range, which Update-time never pins"
-    NEVER_PINNED = "this reference's update is held back, so it is never pinned"
-    DRIFT_NEVER_ADOPTED = "this reference's update is held back, so its drift is never adopted"
     ASKS_FOR_THE_DEFAULT = "Update-time does this by default"
 
 
 class Consequence(StrEnum):
-    """What Update-time never does for a reference whose image it does not look up, in the words reported."""
+    """What follows from a cause for a directive, in the words reported."""
 
     TAG_NEVER_PINNED = "its tag is never pinned"
     DIGEST_NEVER_CHECKED = "its digest is never checked for drift"
     STALENESS_NEVER_CHECKED = "its staleness is never checked"
     ARCHIVAL_NEVER_CHECKED = "its archival is never checked"
     NEVER_UPDATED = "it is never updated"
+    BOUND_DECIDES_NOTHING = "a bound decides nothing"
+    COOLDOWN_HOLDS_NOTHING_BACK = "a cooldown holds nothing back"
+    NEVER_PINNED = "it is never pinned"
+    DRIFT_NEVER_ADOPTED = "its drift is never adopted"
 
 
 @dataclass(frozen=True)
-class ImageNotLookedUpReason:
-    """Why a directive is redundant on a reference whose image Update-time does not look up: cause and consequence."""
+class CauseAndConsequence:
+    """Why a directive is redundant, told as a cause and what follows from it for the directive."""
 
-    cause: ImageNotLookedUp
+    cause: ImageNotLookedUp | Cause
     consequence: Consequence
 
     def __str__(self) -> str:
-        """Return the reason in the words the warning reports it in."""
+        """Return the cause and its consequence in the words the warning reports them in."""
         return f"{self.cause}, so {self.consequence}"
 
 
-type RedundancyReason = Reason | ImageNotLookedUpReason
+# Why a directive is redundant: a cause, alone or with what follows from it.
+type Reason = Cause | CauseAndConsequence
+
+
+def bound_decides_nothing(cause: Cause) -> CauseAndConsequence:
+    """Return why a bound decides nothing, where the cause makes an `ignore[update]` beside it redundant."""
+    return CauseAndConsequence(cause, Consequence.BOUND_DECIDES_NOTHING)
+
 
 # Whether the source can apply a directive to the pinned dependency.
 type _AppliesDirective = Callable[[Source, PinnedDependency], bool]
@@ -133,7 +127,7 @@ class _Directive:
 
     `scope` is what the directive steers (see `Marker.directive_for`).
     `is_applied_by` tells whether a source can apply the directive to the pinned dependency.
-    `reason` is why it cannot, and `without_a_version` why the directive does not hold anything back for a reference
+    `cause` is why it cannot, and `without_a_version` why the directive does not hold anything back for a reference
     that does not pin a version. It is None where such a reference still steers something with the directive.
     `consequence` is what Update-time never does for a reference whose image it does not look up. It is None where the
     source cannot apply the directive either way.
@@ -141,15 +135,15 @@ class _Directive:
 
     scope: Scope
     is_applied_by: _AppliesDirective
-    reason: Reason
-    without_a_version: Reason | None = None
+    cause: Cause
+    without_a_version: Cause | None = None
     consequence: Consequence | None = None
 
-    def reason_given(self, image_not_looked_up: ImageNotLookedUp | None) -> RedundancyReason:
+    def reason_given(self, image_not_looked_up: ImageNotLookedUp | None) -> Reason:
         """Return why the source cannot apply the directive, naming why the image was not looked up where it was not."""
         if image_not_looked_up is None or self.consequence is None:
-            return self.reason
-        return ImageNotLookedUpReason(image_not_looked_up, self.consequence)
+            return self.cause
+        return CauseAndConsequence(image_not_looked_up, self.consequence)
 
 
 # These are the directives a source may be unable to apply. A pass over them reports their warnings in this order.
@@ -159,32 +153,32 @@ DIRECTIVES: Final[tuple[_Directive, ...]] = (
     _Directive(
         scope=Scope.YANKED,
         is_applied_by=Source.reports_yanks,
-        reason=Reason.NO_YANK_CONCEPT,
-        without_a_version=Reason.NO_VERSION_TO_CHECK_FOR_A_YANK,
+        cause=Cause.NO_YANK_CONCEPT,
+        without_a_version=Cause.NO_VERSION_TO_CHECK_FOR_A_YANK,
     ),
     _Directive(
         scope=Scope.VULNERABLE,
         is_applied_by=Source.reports_vulnerabilities,
-        reason=Reason.NO_VULNERABILITY_REPORTS,
-        without_a_version=Reason.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
+        cause=Cause.NO_VULNERABILITY_REPORTS,
+        without_a_version=Cause.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
     ),
     _Directive(
         scope=Scope.ARCHIVED,
         is_applied_by=Source.reports_archival,
-        reason=Reason.NO_ARCHIVAL_SIGNAL,
+        cause=Cause.NO_ARCHIVAL_SIGNAL,
         consequence=Consequence.ARCHIVAL_NEVER_CHECKED,
     ),
     _Directive(
         scope=Scope.COOLDOWN,
         is_applied_by=Source.reports_publication_dates,
-        reason=Reason.NO_COOLDOWN_DATES,
-        without_a_version=Reason.NO_VERSION_TO_UPDATE,
+        cause=Cause.NO_COOLDOWN_DATES,
+        without_a_version=Cause.NO_VERSION_TO_UPDATE,
         consequence=Consequence.NEVER_UPDATED,
     ),
     _Directive(
         scope=Scope.STALE,
         is_applied_by=Source.reports_publication_dates,
-        reason=Reason.NO_STALENESS_DATES,
+        cause=Cause.NO_STALENESS_DATES,
         consequence=Consequence.STALENESS_NEVER_CHECKED,
     ),
 )
@@ -196,11 +190,14 @@ WARNING_DIRECTIVES: Final[tuple[_Directive, ...]] = tuple(
 
 # A held-back update makes each opt-in redundant, for the reason given beside the scope it opts into.
 _HELD_BACK_OPT_INS: Final[MappingProxyType[Scope, Reason]] = MappingProxyType(
-    {Scope.FLOATING_PIN: Reason.NEVER_PINNED, Scope.HASH_DRIFT: Reason.DRIFT_NEVER_ADOPTED}
+    {
+        Scope.FLOATING_PIN: CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.NEVER_PINNED),
+        Scope.HASH_DRIFT: CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.DRIFT_NEVER_ADOPTED),
+    }
 )
 
 
-def opt_in_redundancy(marker: Marker, scope: Scope, reason: RedundancyReason | None) -> RedundancyReason | None:
+def opt_in_redundancy(marker: Marker, scope: Scope, reason: Reason | None) -> Reason | None:
     """Return why the marker's opt-in to the scope is redundant, or None where the opt-in decides something.
 
     The reference's own `reason` wins, so removing a hold-back never changes it. Without one, the opt-in is redundant
@@ -211,3 +208,8 @@ def opt_in_redundancy(marker: Marker, scope: Scope, reason: RedundancyReason | N
     if reason is not None or not marker.ignores(Scope.UPDATE):
         return reason
     return _HELD_BACK_OPT_INS[scope]
+
+
+def hash_drift_redundancy(reference: Reference) -> Cause | None:
+    """Return why the reference has nothing to drift, or None where it has a place for a hash pin."""
+    return None if reference.can_hold_a_hash_pin else Cause.NO_HASH_PIN

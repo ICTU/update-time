@@ -4,15 +4,21 @@ from typing import TYPE_CHECKING
 
 from update_time.domain.bound import BLOCK_ALL_UPDATES
 from update_time.domain.dependency import NO_PROJECT, NO_VERSION, DependencyVersion, Project, Unserved
-from update_time.domain.directive import DIRECTIVES, Consequence, ImageNotLookedUpReason, Reason
 from update_time.domain.marker import Scope
+from update_time.domain.redundancy import (
+    DIRECTIVES,
+    Cause,
+    CauseAndConsequence,
+    Consequence,
+    hash_drift_redundancy,
+)
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.staleness import STALE_AFTER, release_judged_alike, stale_release, staleness_is_checked
 from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 
 if TYPE_CHECKING:
     from update_time.domain.dependency import DependencyName, ImageNotLookedUp, ProjectGetter
-    from update_time.domain.directive import RedundancyReason
+    from update_time.domain.redundancy import Reason
     from update_time.domain.source import Source
     from update_time.io.log import Logger
 
@@ -49,7 +55,7 @@ def _warn_about_redundant_update_directives(
     """Warn about the marker's bound and `ignore[update]` where they decide nothing, as on an image never updated."""
     marker = reference.marker
     if never_updated is not None:
-        reason = ImageNotLookedUpReason(never_updated, Consequence.NEVER_UPDATED)
+        reason = CauseAndConsequence(never_updated, Consequence.NEVER_UPDATED)
         for directive in filter(None, (marker.scope_directive(Scope.UPDATE), marker.version_bound_directive)):
             log.redundant_directive(reference, directive, reason)
     else:
@@ -164,23 +170,21 @@ def report_yank(resolved: ResolvedReference, log: Logger) -> None:
         log.redundant_ignore(resolved, Scope.YANKED, directive, resolved.version.version)
 
 
-def _why_the_pin_never_floats(
-    latest: DependencyVersion, image_not_looked_up: ImageNotLookedUp | None
-) -> RedundancyReason | None:
+def _why_the_pin_never_floats(latest: DependencyVersion, image_not_looked_up: ImageNotLookedUp | None) -> Reason | None:
     """Return why the reference's pin never floats, or None where it may float."""
     if image_not_looked_up is not None:
-        return ImageNotLookedUpReason(image_not_looked_up, Consequence.TAG_NEVER_PINNED)
-    return None if latest.floating is not None else Reason.PIN_NOT_FLOATING
+        return CauseAndConsequence(image_not_looked_up, Consequence.TAG_NEVER_PINNED)
+    return None if latest.floating is not None else Cause.PIN_NOT_FLOATING
 
 
-def _why_drift_is_never_adopted(reference: Reference, source: Source) -> RedundancyReason | None:
+def _why_drift_is_never_adopted(reference: Reference, source: Source) -> Reason | None:
     """Return why the reference cannot adopt drift, whatever its marker says, or None where it can."""
     if not source.adopts_hash_drift:
-        return Reason.INTEGRITY_MISMATCH_NEVER_ADOPTED
-    if not reference.can_hold_a_hash_pin:
-        return Reason.NO_HASH_PIN
+        return Cause.INTEGRITY_MISMATCH_NEVER_ADOPTED
+    if (no_hash_pin := hash_drift_redundancy(reference)) is not None:
+        return no_hash_pin
     if (image_not_looked_up := source.why_image_not_looked_up(reference.pinned)) is not None:
-        return ImageNotLookedUpReason(image_not_looked_up, Consequence.DIGEST_NEVER_CHECKED)
+        return CauseAndConsequence(image_not_looked_up, Consequence.DIGEST_NEVER_CHECKED)
     return None
 
 

@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from unittest.mock import _Call  # simplint: ignore[private-import-path] # no public call type
 
     from update_time.domain.dependency import Yank
-    from update_time.domain.directive import RedundancyReason
+    from update_time.domain.redundancy import Reason
     from update_time.domain.reference import DriftedPin
     from update_time.io.log import FileContent
     from update_time.primitives.command import Command
@@ -497,7 +497,7 @@ class LoggingTestCase(CacheClearingTestCase):
 
     def assert_redundant_directive_logged(
         self,
-        reason: RedundancyReason | str,
+        reason: Reason | str,
         dependency: str,
         location: Location,
         directive: str = ANY,

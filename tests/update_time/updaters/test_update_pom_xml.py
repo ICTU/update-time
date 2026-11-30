@@ -12,8 +12,8 @@ from mutation_time.mutation import kills
 from update_time.domain.bound import BoundRedundancy, Verb
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import NO_CHANGES, Changes, Project, Release
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Marker, Scope, Threshold
+from update_time.domain.redundancy import Cause
 from update_time.domain.reference import Reference
 from update_time.io.log import (
     Logger,
@@ -40,10 +40,10 @@ from update_time.manifests.pom_xml import (
 from update_time.package_managers.maven import reactor as reactor_module
 from update_time.package_managers.maven import versions_plugin
 from update_time.package_managers.maven.marker_policy import (
+    _not_on_maven_central,
     _report_archived_scopes_without_a_github_repository,
     _report_redundant_directives,
     _report_scopes_checked_at_the_managing_declaration,
-    _report_scopes_on_artefacts_maven_central_does_not_serve,
     report_markers,
 )
 from update_time.package_managers.maven.version_range import _Boundary, _complement, _Interval, _tighter
@@ -436,19 +436,19 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         """Assert that guava's marker was recognised and reported as redundant, not as holding the update back."""
         self.assert_recognised_marker_logged(GUAVA, location, marker)
         self.assert_no_ignored_logged()
-        self.assert_redundant_directive_logged(Reason.VERSION_HELD_ELSEWHERE, GUAVA, location, directive)
+        self.assert_redundant_directive_logged(Cause.VERSION_HELD_ELSEWHERE, GUAVA, location, directive)
 
     def test_an_ignored_update_beside_a_bound_on_a_parents_property_is_redundant(self, mock_run: Mock, mock_glob: Mock):
         """Test that a marker ignoring the update and setting a bound is reported as a redundant `ignore[update]`."""
         pom = self.find_pom_versioned_by_a_parent(mock_run, mock_glob, "ignore[update] allow[update<34]")
         _update_pom_xmls()
-        self.assert_redundant_directive_logged(Reason.VERSION_HELD_ELSEWHERE, GUAVA, Location(pom, 6), "ignore[update]")
+        self.assert_redundant_directive_logged(Cause.VERSION_HELD_ELSEWHERE, GUAVA, Location(pom, 6), "ignore[update]")
 
     def test_a_marker_on_a_dependency_without_a_version_is_redundant(self, mock_run: Mock, mock_glob: Mock):
         """Test that a marker steering the update of a version the parent pom manages is redundant here."""
-        unversioned = _marked_at_its_element(guava_element(None), "ignore[update]")
+        unversioned = _pom_marking_unversioned_guava("ignore[update]")
         managed_guava = effective_dependency_element(GUAVA, "33.0.0-jre", line=5, managed_at=(PARENT_POM_ID, 12))
-        pom = self.updated_pom(mock_run, mock_glob, pom_declaring(unversioned), effective_pom_declaring(managed_guava))
+        pom = self.updated_pom(mock_run, mock_glob, unversioned, effective_pom_declaring(managed_guava))
         self.assert_reported_as_held_elsewhere(Location(pom, 3), Marker(ignored_scopes=Scope.UPDATE), "ignore[update]")
 
     @kills.delete(
@@ -459,16 +459,16 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
     )
     @kills.replace(
         versions_plugin.reason_the_marker_steers_nothing,
-        "Reason.PLUGIN_NOT_UPDATED if declaration.literal_plugin_version else Reason.VERSION_HELD_ELSEWHERE",
-        "Reason.VERSION_HELD_ELSEWHERE",
+        "Cause.PLUGIN_NOT_UPDATED if declaration.literal_plugin_version else Cause.VERSION_HELD_ELSEWHERE",
+        "Cause.VERSION_HELD_ELSEWHERE",
         "a marker on a plugin's literal version is said to steer a version held elsewhere",
         case="a literal version",
     )
     def test_a_marker_on_a_plugin_maven_does_not_update_is_redundant(self, mock_run: Mock, mock_glob: Mock):
         """Test that a marker steering a plugin's update is redundant where Maven does not update its version."""
         cases = {
-            "a literal version": ("3.5.0", Reason.PLUGIN_NOT_UPDATED),
-            "a parent's property": ("${parent.surefire.version}", Reason.VERSION_HELD_ELSEWHERE),
+            "a literal version": ("3.5.0", Cause.PLUGIN_NOT_UPDATED),
+            "a parent's property": ("${parent.surefire.version}", Cause.VERSION_HELD_ELSEWHERE),
         }
         for case, (version, reason) in cases.items():
             with self.subTest(case=case):
@@ -503,24 +503,26 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
 
     @kills.replace(
         _report_redundant_directives,
-        "declaration, yanked, Reason",
-        "declaration, declaration.marker.raw, Reason",
+        "declaration, yanked, Cause",
+        "declaration, declaration.marker.raw, Cause",
         "the warning quotes every item of the marker, so it calls an `ignore[update]` beside the yank redundant",
     )
     def test_the_yanked_scope_is_reported_as_redundant(self, mock_run: Mock, mock_glob: Mock):
         """Test that the `yanked` scope is reported as redundant, named alone beside another item."""
         pom = self.updated_pom(mock_run, mock_glob, _pom_marking_guava("ignore[update,yanked]"))
-        self.assert_redundant_directive_logged(Reason.NO_YANK_CONCEPT, GUAVA, Location(pom, 6), "ignore[yanked]")
+        self.assert_redundant_directive_logged(Cause.NO_YANK_CONCEPT, GUAVA, Location(pom, 6), "ignore[yanked]")
 
     def test_an_opt_in_is_reported_as_redundant(self, mock_run: Mock, mock_glob: Mock):
-        """Test that each opt-in is reported for the reason it decides nothing."""
-        for directive, reason in {
-            "allow[floating-pin]": Reason.PIN_NOT_FLOATING,
-            "allow[hash-drift]": Reason.NO_HASH_PIN,
-        }.items():
-            with self.subTest(directive=directive):
-                pom = self.updated_pom(mock_run, mock_glob, _pom_marking_guava(directive))
-                self.assert_redundant_directive_logged(reason, GUAVA, Location(pom, 6), directive)
+        """Test that each opt-in is reported for the reason it decides nothing, with or without a version."""
+        cases = {
+            "floating": ("allow[floating-pin]", _pom_marking_guava, 6, Cause.PIN_NOT_FLOATING),
+            "hash drift": ("allow[hash-drift]", _pom_marking_guava, 6, Cause.NO_HASH_PIN),
+            "floating unversioned": ("allow[floating-pin]", _pom_marking_unversioned_guava, 3, Cause.PIN_NOT_FLOATING),
+        }
+        for case, (directive, pom_marking_guava, line, reason) in cases.items():
+            with self.subTest(case=case):
+                pom = self.updated_pom(mock_run, mock_glob, pom_marking_guava(directive))
+                self.assert_redundant_directive_logged(reason, GUAVA, Location(pom, line), directive)
 
     def test_a_scope_on_an_artefact_maven_central_does_not_serve_is_redundant(self, mock_run: Mock, mock_glob: Mock):
         """Test that a scope on an artefact whose listing Maven Central does not serve is reported as redundant."""
@@ -532,7 +534,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
                     patch_get_response(ok=False, status_code=404, reason="Not Found", text=""),
                 ):
                     _update_pom_xmls()
-                self.assert_redundant_directive_logged(Reason.NOT_ON_MAVEN_CENTRAL, GUAVA, Location(pom, 6), directive)
+                self.assert_redundant_directive_logged(Cause.NOT_ON_MAVEN_CENTRAL, GUAVA, Location(pom, 6), directive)
 
     def test_a_vulnerable_scope_on_an_artefact_maven_central_does_not_serve_is_not_redundant(
         self, mock_run: Mock, mock_glob: Mock
@@ -542,7 +544,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         with osv(ADVISORY), patch.object(maven_central, "serves", Mock(return_value=False)):
             _update_pom_xmls()
         self.assert_redundant_directive_logged(
-            Reason.NOT_ON_MAVEN_CENTRAL, GUAVA, Location(pom, 6), "set[stale-after=0]"
+            Cause.NOT_ON_MAVEN_CENTRAL, GUAVA, Location(pom, 6), "set[stale-after=0]"
         )
 
     def test_an_archived_scope_on_an_artefact_without_a_github_repository_is_redundant(
@@ -552,7 +554,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         pom = self.find_marked_pom(mock_run, mock_glob, "ignore[archived]")
         with self.maven_central_answering(_POM_OUTSIDE_GITHUB):
             _update_pom_xmls()
-        self.assert_redundant_directive_logged(Reason.NO_GITHUB_REPOSITORY, GUAVA, Location(pom, 6), "ignore[archived]")
+        self.assert_redundant_directive_logged(Cause.NO_GITHUB_REPOSITORY, GUAVA, Location(pom, 6), "ignore[archived]")
 
     @contextlib.contextmanager
     def maven_central_answering(self, pom: str, *, archived: bool = False) -> Generator[Mock]:
@@ -574,14 +576,9 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             _update_pom_xmls()
         self.assertIn(maven_central_pom_url(GUAVA, "33.0.0-jre"), requested_urls(mock_get))
         self.assert_none_logged(
-            message_of(Logger.redundant_directive), "redundant archived scope", reason=Reason.NO_GITHUB_REPOSITORY
+            message_of(Logger.redundant_directive), "redundant archived scope", reason=Cause.NO_GITHUB_REPOSITORY
         )
 
-    @kills.delete(
-        _report_scopes_on_artefacts_maven_central_does_not_serve,
-        "directives and ",
-        "Maven Central is asked whether it serves every artefact, whatever its marker carries",
-    )
     @kills.delete(
         _report_archived_scopes_without_a_github_repository,
         "archived and ",
@@ -616,7 +613,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         pom = self.find_unresolved_pom(mock_run, mock_glob, "set[vulnerability-level=high]")
         _update_pom_xmls()
         self.assert_redundant_directive_logged(
-            Reason.NO_RESOLVED_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
+            Cause.NO_RESOLVED_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
             GUAVA,
             Location(pom, 7),
             "set[vulnerability-level=high]",
@@ -870,7 +867,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
                 with patch.object(maven_central, "serves", Mock(return_value=False)):
                     _update_pom_xmls()
                 self.assert_redundant_directive_logged(
-                    Reason.CHECKED_AT_THE_MANAGING_DECLARATION, GUAVA, Location(child_pom, 5), directive
+                    Cause.CHECKED_AT_THE_MANAGING_DECLARATION, GUAVA, Location(child_pom, 5), directive
                 )
 
     def find_child_leaving_its_version(self, mock_run: Mock, mock_glob: Mock, directives: str) -> Mock:
@@ -1446,7 +1443,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         """Test that a bound on a pom whose versions plugin names rules of its own holds nothing back."""
         pom = self.find_pom_naming_rules_of_its_own(mock_run, mock_glob, "ignore[update>=34]")
         _update_pom_xmls()
-        self.assert_redundant_directive_logged(Reason.RULES_OF_THE_POM, GUAVA, Location(pom, 6), "ignore[update>=34]")
+        self.assert_redundant_directive_logged(Cause.RULES_OF_THE_POM, GUAVA, Location(pom, 6), "ignore[update>=34]")
         self.assert_none_logged(message_of(Logger.held_back), "range held back")
 
     def find_pom_naming_rules_of_its_own(self, mock_run: Mock, mock_glob: Mock, directives: str) -> Mock:
@@ -1454,18 +1451,12 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         effective_pom = _effective_pom_building(build_element(_VERSIONS_NAMING_RULES))
         return self.find_pom(mock_run, mock_glob, _pom_marking_guava(directives), effective_pom)
 
-    @kills.replace(
-        _report_scopes_on_artefacts_maven_central_does_not_serve,
-        "pom_names_rules=pom_names_rules) is None",
-        "pom_names_rules=False) is None",
-        "a cooldown in a pom naming rules of its own is reported twice, once for each reason",
-    )
     def test_a_cooldown_where_the_pom_names_rules_of_its_own_is_redundant_once(self, mock_run: Mock, mock_glob: Mock):
         """Test that a cooldown on an artefact Maven Central does not serve, in a pom naming rules, warns once."""
         pom = self.find_pom_naming_rules_of_its_own(mock_run, mock_glob, "set[cooldown=30]")
         with patch.object(maven_central, "serves", Mock(return_value=False)):
             _update_pom_xmls()
-        self.assert_redundant_directive_logged(Reason.RULES_OF_THE_POM, GUAVA, Location(pom, 6), "set[cooldown=30]")
+        self.assert_redundant_directive_logged(Cause.RULES_OF_THE_POM, GUAVA, Location(pom, 6), "set[cooldown=30]")
 
     def test_a_marker_on_a_version_maven_leaves_holds_back_nothing(self, mock_run: Mock, mock_glob: Mock):
         """Test that a marker on a version Maven does not update leaves the artefact to the cooldown."""
@@ -1608,6 +1599,11 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         versioned_declarations,
         " and is_resolved(declaration.dependency)",
         "the repository is asked which versions to hold back for coordinates holding a parent's property",
+    )
+    @kills.delete(
+        _not_on_maven_central,
+        "is_resolved(declaration.dependency) and ",
+        "Maven Central is asked whether it serves coordinates holding a parent's property, to judge a cooldown",
     )
     def test_coordinates_without_an_effective_pom_are_not_asked_about(self, mock_run: Mock, mock_glob: Mock):
         """Test that every check passes over a dependency whose group the parent declares, without an effective pom."""
@@ -2277,9 +2273,9 @@ def _stale_release(version: str = "33.0.0-jre") -> Generator[None]:
         yield
 
 
-def _marked_at_its_element(element: str, directives: str) -> str:
-    """Return the element with a marker carrying the directives at the end of its opening tag's line."""
-    return element.replace(">\n", f">  <!-- update-time: {directives} -->\n", 1)
+def _pom_marking_unversioned_guava(directives: str) -> str:
+    """Return a pom declaring guava without a version, with a marker carrying the directives on line 3."""
+    return pom_declaring(_marked_at_its_element(guava_element(None), directives))
 
 
 def _artefacts_asked(mock: Mock) -> list[str]:
@@ -2322,6 +2318,11 @@ def _child_declaring_in_a_profile(dependency: str, managed: str = "") -> str:
     Without managed dependencies, guava starts on line 10, its `<artifactId>` on line 12.
     """
     return pom_declaring(coordinates=SCANNED_POM_COORDINATES, profiles=profiles_element(dependency, managed=managed))
+
+
+def _marked_at_its_element(element: str, directives: str) -> str:
+    """Return the element with a marker carrying the directives at the end of its opening tag's line."""
+    return element.replace(">\n", f">  <!-- update-time: {directives} -->\n", 1)
 
 
 def _maven_run(command: Command, directory: Path = _PROJECT) -> _Call:

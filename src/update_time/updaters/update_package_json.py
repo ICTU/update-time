@@ -6,29 +6,28 @@ Check the catalogs of the pnpm-workspace.yaml and .yarnrc.yml files as well.
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
-from update_time.domain.directive import Reason
 from update_time.domain.file_type import PACKAGE_JSON, PNPM_WORKSPACE_YAML, YARNRC_YML
+from update_time.domain.redundancy import Cause
 from update_time.io.filesystem import glob_for
 from update_time.io.log import FileContent, NotRunCause, get_logger
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.package_json import PackageJson
-from update_time.markers.report import report_marker
+from update_time.markers.report import report_marker, report_markers, warn_about_redundant_directives
 from update_time.package_managers.node.manager_choice import SUPPORTED_MANAGERS, manager_choice
 from update_time.package_managers.node.marker_policy import MARKER_POLICY, CheckedFile
 from update_time.package_managers.node.pnpm_workspace import update_pnpm_workspace
 from update_time.package_managers.node.yarn import yarnrc_policy
-from update_time.package_managers.policy import report_markers
 from update_time.primitives.text import prose_list
-from update_time.references.delegated import warn_about_delegated_checks, warn_about_redundant_directives
+from update_time.references.delegated import warn_about_delegated_checks
 from update_time.sources.npmjs import SOURCE
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from update_time.domain.marker_policy import MarkerPolicy
     from update_time.io.log import Logger
     from update_time.manifests.npm_declaration import Declaration
-    from update_time.package_managers.policy import ManagerPolicy
 
 _LOG: Final[Logger] = get_logger("package.json")
 
@@ -71,7 +70,7 @@ def _update_package_jsons() -> None:
 
 
 def _checked_workspace_files(
-    catalog_policies: dict[Path, ManagerPolicy[Declaration]],
+    catalog_policies: dict[Path, MarkerPolicy[Declaration]],
 ) -> list[CheckedFile[CatalogsYaml]]:
     """Return each file holding catalogs to check, with its policy, warning about each that cannot be read."""
     files: list[CheckedFile[CatalogsYaml]] = []
@@ -100,7 +99,7 @@ def _report_undeclared_references(files: list[PackageJson]) -> None:
             marker = reference.marker
             report_marker(reference, _LOG, steers_the_update=False)
             if marker.invalid_item is None and marker.raw:
-                _LOG.redundant_directive(reference, marker.raw, Reason.UNDECLARED_DEPENDENCY)
+                _LOG.redundant_directive(reference, marker.raw, Cause.UNDECLARED_DEPENDENCY)
 
 
 if __name__ == "__main__":

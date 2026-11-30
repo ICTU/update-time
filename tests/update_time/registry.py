@@ -9,10 +9,10 @@ from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
 from mutation_time.mutation import kills
-from update_time.domain import directive as directive_module
+from update_time.domain import redundancy
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, FloatingPin, ImageNotLookedUp, Unserved
-from update_time.domain.directive import Consequence, ImageNotLookedUpReason, Reason
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind
 from update_time.domain.source import Source
 from update_time.primitives.location import Location
@@ -117,15 +117,15 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         case="ignore[archived]",
     )
     @kills.replace(
-        directive_module,
-        "Reason.NO_STALENESS_DATES,",
-        "Reason.NO_COOLDOWN_DATES,",
+        redundancy,
+        "Cause.NO_STALENESS_DATES,",
+        "Cause.NO_COOLDOWN_DATES,",
         "a staleness threshold on an image off Docker Hub is reported as a cooldown that has no dates",
         case="set[stale-after=90]",
     )
     def test_marker_outside_docker_hub_is_reported_as_redundant(self) -> None:
         """Test that a staleness threshold or `ignore[archived]` on an image off Docker Hub is redundant."""
-        cases = {"set[stale-after=90]": Reason.NO_STALENESS_DATES, "ignore[archived]": Reason.NO_ARCHIVAL_SIGNAL}
+        cases = {"set[stale-after=90]": Cause.NO_STALENESS_DATES, "ignore[archived]": Cause.NO_ARCHIVAL_SIGNAL}
         for directive, reason in cases.items():
             with self.subTest(directive=directive):
                 self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST2))
@@ -144,7 +144,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         mock_file = self.updated_file(marker + self.reference(f"python:3.14@{DIGEST1}"))
         mock_file.write_text.assert_called_once_with(marker + self.reference(f"python:3.15@{DIGEST2}"))
         self.assert_redundant_directive_logged(
-            Reason.PIN_NOT_FLOATING, "python", Location(mock_file, 2), "allow[floating-pin]"
+            Cause.PIN_NOT_FLOATING, "python", Location(mock_file, 2), "allow[floating-pin]"
         )
 
     def test_stale_image_names_the_newest_tag(self) -> None:
@@ -527,7 +527,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         case="ignore[update]",
     )
     @kills.delete(
-        directive_module,
+        redundancy,
         "consequence=Consequence.ARCHIVAL_NEVER_CHECKED,",
         "an `ignore[archived]` on an image never looked up is blamed on its source rather than on the variable",
         case="ignore[archived]",
@@ -539,7 +539,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         case="ignore[archived]",
     )
     @kills.delete(
-        directive_module,
+        redundancy,
         "consequence=Consequence.NEVER_UPDATED,",
         "a cooldown on an image never looked up is blamed on its source rather than on the variable",
         case="set[cooldown=30]",
@@ -559,7 +559,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
             with self.subTest(directive=directive):
                 mock_file = self.updated_file(self.marker_line(directive) + self.reference("app:${TAG}"))
                 mock_file.write_text.assert_not_called()
-                reason = ImageNotLookedUpReason(ImageNotLookedUp.THROUGH_A_VARIABLE, consequence)
+                reason = CauseAndConsequence(ImageNotLookedUp.THROUGH_A_VARIABLE, consequence)
                 self.assert_redundant_directive_logged(reason, "app", Location(mock_file, 2), directive)
                 self.assert_no_ignored_logged()
                 through_a_variable = ImageNotLookedUp.THROUGH_A_VARIABLE

@@ -13,7 +13,7 @@ from update_time.domain.dependency import (
     Project,
     Release,
 )
-from update_time.domain.directive import Reason
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind
 from update_time.manifests import pre_commit_config
 from update_time.primitives import digest
@@ -289,7 +289,9 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
         config_file = _scanned_config(mock_glob, config(f"rev: {COMMIT_SHA1}  # update-time: ignore[update]\n"))
         config_file.write_text.assert_not_called()
         location = Location(config_file, 3)
-        self.assert_redundant_directive_logged(Reason.NO_UPDATE_FOR_A_COMMIT, self.HOOK, location, "ignore[update]")
+        self.assert_redundant_directive_logged(
+            CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.NEVER_UPDATED), self.HOOK, location, "ignore[update]"
+        )
         self.assert_no_ignored_logged()
 
     def test_no_sha_available_leaves_rev_alone(self, mock_glob: Mock, mock_get_latest_version: Mock):
@@ -431,7 +433,7 @@ class UpdatePreCommitConfigsThroughTheSourceTest(LoggingTestCase):
         """Test that `set[vulnerability-level=none]` on a pre-commit hook naming a branch is reported once."""
         config_file = _scanned_config(mock_glob, config("rev: main  # update-time: set[vulnerability-level=none]\n"))
         self.assert_redundant_directive_logged(
-            Reason.NO_VULNERABILITY_REPORTS,
+            Cause.NO_VULNERABILITY_REPORTS,
             "pre-commit/pre-commit-hooks",
             Location(config_file, 3),
             "set[vulnerability-level=none]",

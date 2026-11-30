@@ -5,12 +5,11 @@ from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Marker, Scope
+from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.io.log import FileContent, Logger
-from update_time.manifests.python_dependency_toml import Declaration
 from update_time.package_managers.uv.lock import _LockUpdate, _Member, _with_cutoff
-from update_time.package_managers.uv.marker_policy import _unkept_lock_bound_redundancy
+from update_time.package_managers.uv.marker_policy import _bound_redundancy, _unkept_lock_bound_redundancy
 from update_time.package_managers.uv.workspace import _sourcing_files
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
@@ -31,6 +30,8 @@ from .uv_lock import LOCK_FAILS, NO_SOLUTION, UvLockTestCase, locked_package, uv
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from update_time.domain.redundancy import Reason
 
 # The script at the root of the scan, and the lock uv writes beside it.
 _SCRIPT: Final[Path] = SCAN_ROOT / "tool.py"
@@ -297,7 +298,7 @@ class ScriptRedundantDirectiveTest(_ScriptLockTestCase):
         }
         self.files_after_update(run, get, glob, files, _script_lock("1.0"))
         self.assert_redundant_directive_logged(
-            Reason.COOLDOWN_PER_RUN, "package", Location(_SCRIPT, 4), "set[cooldown=30]"
+            Cause.COOLDOWN_PER_RUN, "package", Location(_SCRIPT, 4), "set[cooldown=30]"
         )
 
     def test_an_ignore_update_on_a_dependency_without_an_exact_pin_is_reported_where_the_script_had_no_lock(
@@ -309,26 +310,26 @@ class ScriptRedundantDirectiveTest(_ScriptLockTestCase):
             run, get, glob, {_SCRIPT: contents}, _script_lock("1.0"), lock_as_written=_script_lock("1.0")
         )
         self.assert_redundant_directive_logged(
-            Reason.MANAGER_RESOLVES_THE_VERSION, "package", Location(_SCRIPT, 4), "ignore[update]"
+            Cause.MANAGER_RESOLVES_THE_VERSION, "package", Location(_SCRIPT, 4), "ignore[update]"
         )
 
     @kills.delete(
         _unkept_lock_bound_redundancy,
-        "if declaration.pins_a_version else Reason.BOUND_DECIDES_NOTHING",
+        "if declaration.pins_a_version else bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION)",
         "a bound on a range in a script without a lock goes unreported, though the run removes its lock",
         case="specifier bound",
     )
     @kills.replace(
         _Member.bounded_declarations,
         "if self.policy.bound_redundancy(declaration) is None]",
-        "if declaration.narrowable]",
+        "if is_narrowable(declaration)]",
         "a bound on a range narrows the lock the run removes, and is judged at the version that lock records",
         case="specifier bound",
     )
     @kills.replace(
-        Declaration.unnarrowable_reason,
-        "Reason.URL_RATHER_THAN_VERSION",
-        "Reason.BOUND_DECIDES_NOTHING",
+        _bound_redundancy,
+        "Cause.URL_RATHER_THAN_VERSION",
+        "Cause.MANAGER_RESOLVES_THE_VERSION",
         "a bound on a direct URL in a script is reported as if uv resolved the version",
         case="bound on a direct URL",
     )
@@ -337,9 +338,19 @@ class ScriptRedundantDirectiveTest(_ScriptLockTestCase):
     ):
         """Test that a bound on a range narrows nothing, and is reported as deciding nothing alone, as the lock goes."""
         url = "other @ https://example.com/other-1.0.tar.gz"
-        cases = {
-            "specifier bound": ("package>=0.9", "allow[update>=1]", "package", Reason.BOUND_DECIDES_NOTHING),
-            "bound on a direct URL": (url, "allow[update<2]", "other", Reason.URL_RATHER_THAN_VERSION),
+        cases: dict[str, tuple[str, str, str, Reason]] = {
+            "specifier bound": (
+                "package>=0.9",
+                "allow[update>=1]",
+                "package",
+                bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION),
+            ),
+            "bound on a direct URL": (
+                url,
+                "allow[update<2]",
+                "other",
+                bound_decides_nothing(Cause.URL_RATHER_THAN_VERSION),
+            ),
         }
         for case, (spec, bound, dependency, reason) in cases.items():
             with self.subTest(case):

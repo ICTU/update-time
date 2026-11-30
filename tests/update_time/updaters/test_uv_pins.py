@@ -5,8 +5,8 @@ from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 from update_time.domain.dependency import Yank
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Scope
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.formats.toml import parse_document
 from update_time.io.log import (
     Logger,
@@ -323,9 +323,9 @@ class RedundantDirectiveTest(PythonDependencyTomlTestCase):
 
     def test_a_scope_needing_a_version_is_redundant_without_an_exact_pin(self, get: Mock):
         """Test that a scope whose check needs a version reports that the dependency pins none."""
-        vulnerable = Reason.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY
+        vulnerable = Cause.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY
         for directive, reason in {
-            "ignore[yanked]": Reason.NO_VERSION_TO_CHECK_FOR_A_YANK,
+            "ignore[yanked]": Cause.NO_VERSION_TO_CHECK_FOR_A_YANK,
             "set[vulnerability-level=none]": vulnerable,
             f"ignore[vulnerable={VULNERABILITY.advisory}]": vulnerable,
             "set[vulnerability-level=high]": vulnerable,
@@ -347,7 +347,7 @@ class RedundantDirectiveTest(PythonDependencyTomlTestCase):
                 file = self.dependency_toml_file(spec, marker="set[cooldown=30]")
                 self.check_dependencies(get, file)
                 self.assert_redundant_directive_logged(
-                    Reason.COOLDOWN_PER_RUN, "package", Location(file.path, 2), "set[cooldown=30]"
+                    Cause.COOLDOWN_PER_RUN, "package", Location(file.path, 2), "set[cooldown=30]"
                 )
 
     def test_an_ignore_update_is_reported_when_it_keeps_no_pin(self, get: Mock):
@@ -355,7 +355,7 @@ class RedundantDirectiveTest(PythonDependencyTomlTestCase):
         file = self.dependency_toml_file("package>=1.0", marker="ignore[update]")
         self.check_dependencies(get, file)
         self.assert_redundant_directive_logged(
-            Reason.MANAGER_RESOLVES_THE_VERSION, "package", Location(file.path, 2), "ignore[update]"
+            Cause.MANAGER_RESOLVES_THE_VERSION, "package", Location(file.path, 2), "ignore[update]"
         )
 
     def test_an_ignore_update_keeping_an_unserved_pin_is_not_reported(self, get: Mock):
@@ -365,7 +365,7 @@ class RedundantDirectiveTest(PythonDependencyTomlTestCase):
         )
         self.check_dependencies(get, file)
         self.assert_redundant_directive_logged(
-            Reason.MANAGER_RESOLVES_THE_VERSION, "other", Location(file.path, 2), "ignore[update]"
+            Cause.MANAGER_RESOLVES_THE_VERSION, "other", Location(file.path, 2), "ignore[update]"
         )
 
     def test_a_scope_is_reported_for_a_dependency_pypi_serves_no_release_for(self, get: Mock):
@@ -376,7 +376,7 @@ class RedundantDirectiveTest(PythonDependencyTomlTestCase):
                     file = self.file_holding(contents)
                     self.check_dependencies(get, file)
                     self.assert_redundant_directive_logged(
-                        Reason.NO_PYPI_RELEASE, "local", Location(file.path, 2), directive
+                        Cause.NO_PYPI_RELEASE, "local", Location(file.path, 2), directive
                     )
 
     @staticmethod
@@ -390,9 +390,9 @@ class RedundantDirectiveTest(PythonDependencyTomlTestCase):
     def test_an_opt_in_directive_is_reported(self, get: Mock):
         """Test that each opt-in is reported for the reason it decides nothing, on an exact pin and on a range."""
         cases = {
-            "floating pin on an exact pin": ("package==1.0", "allow[floating-pin]", Reason.PIN_NOT_FLOATING),
-            "floating pin on a range": ("package>=1.0", "allow[floating-pin]", Reason.RANGE_NEVER_PINNED),
-            "hash drift on an exact pin": ("package==1.0", "allow[hash-drift]", Reason.NO_HASH_PIN),
+            "floating pin on an exact pin": ("package==1.0", "allow[floating-pin]", Cause.PIN_NOT_FLOATING),
+            "floating pin on a range": ("package>=1.0", "allow[floating-pin]", Cause.RANGE_NEVER_PINNED),
+            "hash drift on an exact pin": ("package==1.0", "allow[hash-drift]", Cause.NO_HASH_PIN),
         }
         for case, (spec, directive, reason) in cases.items():
             with self.subTest(case=case):
@@ -406,18 +406,22 @@ class RedundantDirectiveTest(PythonDependencyTomlTestCase):
         self.check_dependencies(get, file)
         redundant = message_of(Logger.redundant_directive)
         fields: _Fields = {"dependency": "package", "location": Location(file.path, 2)}
-        self.assert_logged_among_others(redundant, directive="allow[hash-drift]", reason=Reason.NO_HASH_PIN, **fields)
+        self.assert_logged_among_others(redundant, directive="allow[hash-drift]", reason=Cause.NO_HASH_PIN, **fields)
         self.assert_logged_among_others(
-            redundant, directive="ignore[update]", reason=Reason.MANAGER_RESOLVES_THE_VERSION, **fields
+            redundant, directive="ignore[update]", reason=Cause.MANAGER_RESOLVES_THE_VERSION, **fields
         )
-        self.assert_none_logged(redundant, "update held back", reason=Reason.DRIFT_NEVER_ADOPTED)
+        self.assert_none_logged(
+            redundant,
+            "update held back",
+            reason=CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.DRIFT_NEVER_ADOPTED),
+        )
 
     def test_a_marker_reports_for_the_declaration_it_steers_and_no_other(self, get: Mock):
         """Test that a marker on one declaration's line leaves the dependency declared below it unreported."""
         file = self.file_holding(pyproject_per_line("package>=1.0", "other>=1.0", marker="ignore[yanked]"))
         self.check_dependencies(get, file)
         self.assert_redundant_directive_logged(
-            Reason.NO_VERSION_TO_CHECK_FOR_A_YANK, "package", Location(file.path, 3), "ignore[yanked]"
+            Cause.NO_VERSION_TO_CHECK_FOR_A_YANK, "package", Location(file.path, 3), "ignore[yanked]"
         )
 
 

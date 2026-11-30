@@ -11,8 +11,8 @@ from packaging.specifiers import SpecifierSet
 
 from mutation_time.mutation import kills
 from update_time.domain.bound import BoundRedundancy
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Marker, Scope, Threshold
+from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.io.log import (
     Logger,
     NotRunCause,
@@ -26,9 +26,6 @@ from update_time.io.log import (
 from update_time.lock_files.uv_lock import UvLock, _lowest, _project_dependencies, _versions_of
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_toml import PyprojectToml
-from update_time.manifests.python_dependency_toml import Declaration
-from update_time.package_managers.policy import ManagerPolicy
-from update_time.package_managers.uv import marker_policy
 from update_time.package_managers.uv.lock import (
     _LockBeforeUpdate,
     _LockTarget,
@@ -37,11 +34,19 @@ from update_time.package_managers.uv.lock import (
     _read_workspace,
     _update_together,
 )
+from update_time.package_managers.uv.marker_policy import (
+    _bound_redundancy,
+    _current_version_redundancy,
+    _hold_back_redundancy,
+    _versions_locked_for,
+    current_version,
+    kept_lock_policy,
+)
 from update_time.package_managers.uv.uv import (
     _LOG,
     _ManagerNames,
     _warn_about_the_managers,
-    decision,
+    policy_for_a_project_left_as_it_is,
     settings_hold_exclude_newer,
 )
 from update_time.primitives.location import Location
@@ -71,6 +76,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
     from mutation_time.mutation import Registration
+    from update_time.domain.redundancy import Reason
     from update_time.primitives.command import Command
     from update_time.sources.pypi import _ReleaseMetadata  # simplint: ignore[private-import-path] # annotates with it
 
@@ -236,7 +242,7 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         )
 
     @kills.replace(
-        marker_policy._versions_locked_for,
+        _versions_locked_for,
         "by_name.get(normalized_python_name(declaration.dependency), [])",
         "by_name.get(declaration.dependency, [])",
         "a declaration that spells its name its own way misses the version the uv.lock recorded",
@@ -1075,13 +1081,13 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         self.assertEqual(dict(left), files)
 
     @kills.delete_statement(
-        decision,
+        policy_for_a_project_left_as_it_is,
         '_LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.NOT_A_UV_PROJECT, UvLock.beside(root).path)',
         "a pyproject.toml that uv does not run for, though it declares dependencies, goes unreported",
         case="neither a uv.lock nor a [tool.uv] table",
     )
     @kills.delete_statement(
-        decision,
+        policy_for_a_project_left_as_it_is,
         '_LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.MARKED_UNMANAGED, root)',
         "a pyproject.toml whose [tool.uv] table sets managed = false goes unreported",
         case="a [tool.uv] table that sets managed = false",
@@ -1373,35 +1379,35 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
     def assert_cooldown_per_run_logged(self) -> None:
         """Assert that the `set[cooldown=30]` on the dependency `pyproject()` declares was warned about as redundant."""
         self.assert_redundant_directive_logged(
-            Reason.COOLDOWN_PER_RUN, "package", Location(PYPROJECT_TOML, 2), "set[cooldown=30]"
+            Cause.COOLDOWN_PER_RUN, "package", Location(PYPROJECT_TOML, 2), "set[cooldown=30]"
         )
 
     @kills.replace(
-        Declaration.unnarrowable_reason,
-        "Reason.BUILD_REQUIREMENT_NOT_LOCKED",
-        "Reason.BOUND_DECIDES_NOTHING",
+        _bound_redundancy,
+        "Cause.BUILD_REQUIREMENT_NOT_LOCKED",
+        "Cause.MANAGER_RESOLVES_THE_VERSION",
         "a bound Update-time does not narrow for a build requirement is reported as if uv resolved the version",
         case="build requirement",
     )
     @kills.replace(
-        Declaration.unnarrowable_reason,
-        "Reason.URL_RATHER_THAN_VERSION",
-        "Reason.BOUND_DECIDES_NOTHING",
+        _bound_redundancy,
+        "Cause.URL_RATHER_THAN_VERSION",
+        "Cause.MANAGER_RESOLVES_THE_VERSION",
         "a bound Update-time does not narrow for a direct URL is reported as if uv resolved the version",
         case="direct URL",
     )
     @kills.replace(
-        Declaration.unnarrowable_reason,
-        "Reason.ENVIRONMENT_MARKER_PIN_KEPT",
-        "Reason.BOUND_DECIDES_NOTHING",
+        _bound_redundancy,
+        "Cause.ENVIRONMENT_MARKER_PIN",
+        "Cause.MANAGER_RESOLVES_THE_VERSION",
         "a bound Update-time does not narrow for a pin with an environment marker is reported as if uv resolved the "
         "version",
         case="exact pin with an environment marker",
     )
     @kills.replace(
-        Declaration.unnarrowable_reason,
-        "Reason.BOUND_ON_A_HELD_BACK_UPDATE",
-        "Reason.BOUND_DECIDES_NOTHING",
+        _bound_redundancy,
+        "Cause.UPDATE_HELD_BACK",
+        "Cause.MANAGER_RESOLVES_THE_VERSION",
         "a bound Update-time does not narrow for a pin whose update is held back is reported as if uv resolved the "
         "version",
         case="exact pin beside an ignore[update]",
@@ -1415,25 +1421,30 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
             '[build-system]\nrequires = ["hatchling>=1.0"]  # update-time: allow[update<2]\n'
         )
         url = "other @ https://example.com/other-1.0.tar.gz"
-        cases = {
-            "build requirement": (build_requirement, "hatchling", 4, Reason.BUILD_REQUIREMENT_NOT_LOCKED),
+        cases: dict[str, tuple[str, str, int, Reason]] = {
+            "build requirement": (
+                build_requirement,
+                "hatchling",
+                4,
+                bound_decides_nothing(Cause.BUILD_REQUIREMENT_NOT_LOCKED),
+            ),
             "direct URL": (
                 pyproject_per_line(url, "package>=0.9", marker="allow[update<2]"),
                 "other",
                 3,
-                Reason.URL_RATHER_THAN_VERSION,
+                bound_decides_nothing(Cause.URL_RATHER_THAN_VERSION),
             ),
             "exact pin with an environment marker": (
                 pyproject_per_line("other==1.0; python_version < '3.13'", marker="allow[update<2]"),
                 "other",
                 3,
-                Reason.ENVIRONMENT_MARKER_PIN_KEPT,
+                bound_decides_nothing(Cause.ENVIRONMENT_MARKER_PIN),
             ),
             "exact pin beside an ignore[update]": (
                 pyproject_per_line("other==1.0", marker="ignore[update] allow[update<2]"),
                 "other",
                 3,
-                Reason.BOUND_ON_A_HELD_BACK_UPDATE,
+                bound_decides_nothing(Cause.UPDATE_HELD_BACK),
             ),
         }
         for case, (contents, dependency, line, reason) in cases.items():
@@ -1446,36 +1457,25 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
                 )
 
     @kills.replace(
-        marker_policy,
-        "Reason.UNMANAGED_FILE_LEFT, Reason.UNMANAGED_FILE_KEPT",
-        "Reason.UNMANAGED_FILE_KEPT, Reason.UNMANAGED_FILE_LEFT",
-        "a directive steering the update in a file uv does not manage is reported for the other one's reason",
-        case="ignore[update]",
+        policy_for_a_project_left_as_it_is,
+        "return UNMANAGED_FILE_POLICY",
+        "return MARKER_POLICY",
+        "the markers of a file uv does not manage are judged as if it declared nothing to resolve",
     )
-    @kills.replace(
-        marker_policy,
-        "UNMANAGED_FILE_KEPT",
-        "UNMANAGED_FILE_LEFT",
-        "a bound in a file uv does not manage is said to leave the dependency as it is",
-        case="allow[update<2]",
-    )
-    def test_a_directive_steering_the_update_in_a_file_uv_does_not_manage_is_reported(
-        self, run: Mock, get: Mock, glob: Mock
-    ):
-        """Test that an `ignore[update]` and a bound in a file uv does not manage are reported."""
-        cases = {"ignore[update]": Reason.UNMANAGED_FILE_LEFT, "allow[update<2]": Reason.UNMANAGED_FILE_KEPT}
-        for directive, reason in cases.items():
-            with self.subTest(directive=directive):
-                contents = pyproject("package==1.0", marker=directive)
-                left = self.files_after_update(run, get, glob, {PYPROJECT_TOML: contents}, None)
-                self.assertEqual(dict(left), {PYPROJECT_TOML: contents})
-                self.assert_redundant_directive_logged(reason, "package", Location(PYPROJECT_TOML, 2), directive)
-                self.assert_no_ignored_logged()
+    def test_an_ignore_update_in_a_file_uv_does_not_manage_is_reported(self, run: Mock, get: Mock, glob: Mock):
+        """Test that an `ignore[update]` in a file uv does not manage is reported."""
+        contents = pyproject("package==1.0", marker="ignore[update]")
+        left = self.files_after_update(run, get, glob, {PYPROJECT_TOML: contents}, None)
+        self.assertEqual(dict(left), {PYPROJECT_TOML: contents})
+        self.assert_redundant_directive_logged(
+            Cause.UNMANAGED_FILE, "package", Location(PYPROJECT_TOML, 2), "ignore[update]"
+        )
+        self.assert_no_ignored_logged()
 
     @kills.replace(
-        decision,
-        "else Decision.UNMANAGED",
-        "else Decision.NOTHING_TO_RESOLVE",
+        policy_for_a_project_left_as_it_is,
+        "else UNMANAGED_FILE_POLICY",
+        "else MARKER_POLICY",
         "the markers of a file pdm manages are judged as if uv ran for it",
     )
     def test_a_directive_steering_the_update_in_a_file_pdm_manages_is_reported(self, run: Mock, get: Mock, glob: Mock):
@@ -1488,80 +1488,53 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
                 message_of(Logger.manager_cannot_run),
                 {"location": Location(PYPROJECT_TOML), "manager": "pdm", "reason": _unsupported_manager_reason("uv")},
             ),
-            (message_of(Logger.redundant_directive), _redundant_update_fields(Reason.UNMANAGED_FILE_LEFT)),
+            (message_of(Logger.redundant_directive), _redundant_update_fields(Cause.UNMANAGED_FILE)),
         )
         self.assert_no_ignored_logged()
 
-    @kills.replace(
-        ManagerPolicy.policy_for_more_than_one_manager,
-        "Reason.MORE_THAN_ONE_MANAGER_LEFT, Reason.MORE_THAN_ONE_MANAGER_KEPT",
-        "Reason.MORE_THAN_ONE_MANAGER_KEPT, Reason.MORE_THAN_ONE_MANAGER_LEFT",
-        "a directive steering the update beside the lock files of two managers gets the other one's reason",
-        case="ignore[update]",
+    @kills.delete(
+        policy_for_a_project_left_as_it_is,
+        "MARKER_POLICY.policy_for_more_than_one_manager if len(managers) > 1 else ",
+        "the markers of a file beside the lock files of two managers are judged as if another manager managed it",
     )
-    @kills.replace(
-        ManagerPolicy.policy_for_more_than_one_manager,
-        "MORE_THAN_ONE_MANAGER_KEPT",
-        "MORE_THAN_ONE_MANAGER_LEFT",
-        "a bound beside the lock files of two managers is said to leave the dependency as it is",
-        case="allow[update<2]",
-    )
-    def test_a_directive_steering_the_update_in_a_file_whose_lock_files_name_more_than_one_manager_is_reported(
+    def test_an_ignore_update_in_a_file_whose_lock_files_name_more_than_one_manager_is_reported(
         self, run: Mock, get: Mock, glob: Mock
     ):
-        """Test that an `ignore[update]` and a bound beside a uv.lock and a poetry.lock follow the warning on both."""
+        """Test that an `ignore[update]` beside a uv.lock and a poetry.lock follows the warning about both."""
         several_managers: _Fields = {
             "location": Location(PYPROJECT_TOML),
             "manager": "uv",
             "reason": _python_managers_reason([_UV_LOCK, _POETRY_LOCK], []),
         }
-        cases = {
-            "ignore[update]": Reason.MORE_THAN_ONE_MANAGER_LEFT,
-            "allow[update<2]": Reason.MORE_THAN_ONE_MANAGER_KEPT,
+        files = {
+            PYPROJECT_TOML: pyproject("package==1.0", marker="ignore[update]"),
+            _UV_LOCK: _uv_lock("1.0"),
+            _POETRY_LOCK: "",
         }
-        for directive, reason in cases.items():
-            with self.subTest(directive=directive):
-                files = {
-                    PYPROJECT_TOML: pyproject("package==1.0", marker=directive),
-                    _UV_LOCK: _uv_lock("1.0"),
-                    _POETRY_LOCK: "",
-                }
-                self.assertEqual(dict(self.files_after_update(run, get, glob, files, None)), files)
-                self.assert_warnings_logged(
-                    (message_of(Logger.manager_cannot_run), several_managers),
-                    (message_of(Logger.redundant_directive), _redundant_update_fields(reason, directive)),
-                )
-                self.assert_no_ignored_logged()
+        self.assertEqual(dict(self.files_after_update(run, get, glob, files, None)), files)
+        self.assert_warnings_logged(
+            (message_of(Logger.manager_cannot_run), several_managers),
+            (message_of(Logger.redundant_directive), _redundant_update_fields(Cause.MORE_THAN_ONE_MANAGER)),
+        )
+        self.assert_no_ignored_logged()
 
     @kills.replace(
-        ManagerPolicy.policy_for_a_workspace_root_outside_the_scan,
-        "Reason.WORKSPACE_ROOT_OUTSIDE_THE_SCAN_LEFT, Reason.WORKSPACE_ROOT_OUTSIDE_THE_SCAN_KEPT",
-        "Reason.WORKSPACE_ROOT_OUTSIDE_THE_SCAN_KEPT, Reason.WORKSPACE_ROOT_OUTSIDE_THE_SCAN_LEFT",
-        "a directive steering the update in a member whose root lies outside the scan gets the other one's reason",
-        case="ignore[update]",
+        policy_for_a_project_left_as_it_is,
+        "return MARKER_POLICY.policy_for_a_workspace_root_outside_the_scan",
+        "return UNMANAGED_FILE_POLICY",
+        "the markers of a member whose workspace root lies outside the scan are judged as if uv did not manage it",
     )
-    @kills.replace(
-        ManagerPolicy.policy_for_a_workspace_root_outside_the_scan,
-        "WORKSPACE_ROOT_OUTSIDE_THE_SCAN_KEPT",
-        "WORKSPACE_ROOT_OUTSIDE_THE_SCAN_LEFT",
-        "a bound in a member whose root lies outside the scan is said to leave the dependency as it is",
-        case="allow[update<2]",
-    )
-    def test_a_directive_steering_the_update_of_a_member_whose_workspace_root_lies_outside_the_scan_is_reported(
+    def test_an_ignore_update_in_a_member_whose_workspace_root_lies_outside_the_scan_is_reported(
         self, run: Mock, get: Mock, glob: Mock
     ):
-        """Test that a directive steering the update is reported in a member whose root lies outside the scan."""
-        cases = {
-            "ignore[update]": Reason.WORKSPACE_ROOT_OUTSIDE_THE_SCAN_LEFT,
-            "allow[update<2]": Reason.WORKSPACE_ROOT_OUTSIDE_THE_SCAN_KEPT,
-        }
-        for directive, reason in cases.items():
-            with self.subTest(directive=directive), _scan_from_the_member():
-                files = _workspace_above_the_scan(pyproject("package==1.0", marker=directive))
-                left = self.files_after_update(run, get, glob, files, None, discovered=[_MEMBER])
-                self.assertEqual(dict(left), files)
-                self.assert_redundant_directive_logged(reason, "package", Location(_MEMBER, 2), directive)
-                self.assert_no_ignored_logged()
+        """Test that an `ignore[update]` is reported in a member whose root lies outside the scan."""
+        with _scan_from_the_member():
+            files = _workspace_above_the_scan(pyproject("package==1.0", marker="ignore[update]"))
+            self.assertEqual(dict(self.files_after_update(run, get, glob, files, None, discovered=[_MEMBER])), files)
+            self.assert_redundant_directive_logged(
+                Cause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, "package", Location(_MEMBER, 2), "ignore[update]"
+            )
+            self.assert_no_ignored_logged()
 
     @kills.replace(
         warn_about_pins,
@@ -1575,13 +1548,11 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         member = pyproject("other>=1.0", marker="ignore[archived]")
         files = {PYPROJECT_TOML: _ROOT_SOURCING_OTHER, _MEMBER: member, _UV_LOCK: lock_text}
         self.files_after_update(run, get, glob, files, lock_text, discovered=[_MEMBER])
-        self.assert_redundant_directive_logged(
-            Reason.NO_PYPI_RELEASE, "other", Location(_MEMBER, 2), "ignore[archived]"
-        )
+        self.assert_redundant_directive_logged(Cause.NO_PYPI_RELEASE, "other", Location(_MEMBER, 2), "ignore[archived]")
 
     @kills.force_false(
-        marker_policy.kept_lock_policy,
-        "not declaration.updatable and hold_back_redundancy(declaration) is None",
+        kept_lock_policy,
+        "declaration.marker.ignores(Scope.UPDATE) and hold_back_redundancy(declaration) is None",
         "a bound beside an `ignore[update]` keeping the locked version goes unreported, though it decides nothing",
     )
     def test_a_bound_beside_an_ignore_update_keeping_the_locked_version_is_reported_as_deciding_nothing(
@@ -1592,11 +1563,11 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         self.files_after_update(run, get, glob, {PYPROJECT_TOML: contents, _UV_LOCK: _uv_lock("1.0")}, _uv_lock("1.0"))
         self.assertEqual(self.text_locked_with_upgrade(), contents.replace("package>=0.9", "package==1.0,>=0.9"))
         self.assert_redundant_directive_logged(
-            Reason.BOUND_ON_A_HELD_BACK_UPDATE, "package", Location(PYPROJECT_TOML, 2), "allow[update<2]"
+            bound_decides_nothing(Cause.UPDATE_HELD_BACK), "package", Location(PYPROJECT_TOML, 2), "allow[update<2]"
         )
 
     @kills.delete(
-        marker_policy.kept_lock_policy,
+        kept_lock_policy,
         " and hold_back_redundancy(declaration) is None",
         "a bound beside an `ignore[update]` that keeps nothing is reported, and narrows the lock no longer",
     )
@@ -1609,17 +1580,17 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         self.files_after_update(run, get, glob, files, _LOCK_WITHOUT_THE_PACKAGE)
         self.assertEqual(self.text_locked_with_upgrade(), contents.replace("package>=0.9", "package<2,>=0.9"))
         self.assert_redundant_directive_logged(
-            Reason.NO_LOCKED_VERSION, "package", Location(PYPROJECT_TOML, 2), "ignore[update]"
+            Cause.NO_LOCKED_VERSION, "package", Location(PYPROJECT_TOML, 2), "ignore[update]"
         )
 
     @kills.delete(
-        marker_policy.kept_lock_policy,
-        " or not declaration.narrowable",
+        kept_lock_policy,
+        " or not is_narrowable(declaration)",
         "an `ignore[update]` reads as keeping a version that uv does not lock by a specifier",
         case="direct URL",
     )
     @kills.force_false(
-        marker_policy._hold_back_redundancy,
+        _hold_back_redundancy,
         "declaration.build_requirement",
         "an `ignore[update]` on a pinned build requirement goes unreported, though Update-time leaves that pin",
         case="pinned build requirement",
@@ -1637,14 +1608,14 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
                 _uv_lock("1.0"),
                 "package",
                 4,
-                Reason.BUILD_REQUIREMENT_KEPT,
+                Cause.BUILD_REQUIREMENT_KEPT,
             ),
             "direct URL": (
                 pyproject_per_line(url, marker="ignore[update]"),
                 _uv_lock("1.0", "other"),
                 "other",
                 3,
-                Reason.MANAGER_RESOLVES_THE_VERSION,
+                Cause.MANAGER_RESOLVES_THE_VERSION,
             ),
         }
         for case, (contents, lock_text, dependency, line, reason) in cases.items():
@@ -1656,8 +1627,8 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
                 self.assert_no_ignored_logged()
 
     @kills.delete(
-        marker_policy._hold_back_redundancy,
-        "Reason.ENVIRONMENT_MARKER_PIN_LEFT if declaration.environment_marker else ",
+        _hold_back_redundancy,
+        "Cause.ENVIRONMENT_MARKER_PIN if declaration.environment_marker else ",
         "an `ignore[update]` on a pin with an environment marker goes unreported, though the pin stays anyway",
     )
     def test_an_ignore_update_on_a_pin_with_an_environment_marker_is_reported_and_the_pin_left_as_it_is(
@@ -1667,9 +1638,7 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         contents = pyproject("package==1.0; python_version < '3.13'", marker="ignore[update]")
         self.files_after_update(run, get, glob, {PYPROJECT_TOML: contents, _UV_LOCK: _uv_lock("1.0")}, _uv_lock("1.1"))
         location = Location(PYPROJECT_TOML, 2)
-        self.assert_redundant_directive_logged(
-            Reason.ENVIRONMENT_MARKER_PIN_LEFT, "package", location, "ignore[update]"
-        )
+        self.assert_redundant_directive_logged(Cause.ENVIRONMENT_MARKER_PIN, "package", location, "ignore[update]")
         message = message_of(Logger.pin_with_environment_marker_left_as_is)
         self.assert_logged(message, dependency="package", location=location)
         self.assert_no_ignored_logged()
@@ -1688,19 +1657,19 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
                 self.assert_cooldown_per_run_logged()
 
     @kills.replace(
-        marker_policy.current_version,
+        current_version,
         'return versions.pop() if len(versions) == 1 else ""',
         'return versions.pop() if versions else ""',
         "an `ignore[update]` holds a dependency on one of the versions it is locked at, and moves it off the rest",
     )
     @kills.replace(
-        marker_policy._current_version_redundancy,
-        "return Reason.SEVERAL_LOCKED_VERSIONS if several else",
-        "return Reason.NO_LOCKED_VERSION if several else",
+        _current_version_redundancy,
+        "return Cause.SEVERAL_LOCKED_VERSIONS if several else",
+        "return Cause.NO_LOCKED_VERSION if several else",
         "a directive on a dependency locked at several versions is reported as if none were locked",
     )
     @kills.replace(
-        marker_policy.kept_lock_policy,
+        kept_lock_policy,
         "return None\n        return _current_version_redundancy(declaration, locked_as_written)",
         "return None\n        return None",
         "a level bound without a version to anchor at, the lock recording several, goes unreported",
@@ -1716,11 +1685,11 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         self.files_after_update(run, get, glob, files, forked, lock_as_written=forked)
         self.assertEqual(self.text_locked_with_upgrade(), contents)
         self.assert_redundant_directive_logged(
-            Reason.SEVERAL_LOCKED_VERSIONS, "package", Location(PYPROJECT_TOML, 2), directive
+            Cause.SEVERAL_LOCKED_VERSIONS, "package", Location(PYPROJECT_TOML, 2), directive
         )
 
     @kills.replace(
-        marker_policy.current_version,
+        current_version,
         "if declaration.current_version:",
         "if False:",
         "a bound on an exact pin narrows nothing where the lock records the package at several versions",
@@ -1754,7 +1723,7 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         "without uv, a directive is judged by a lock uv did not write for the files as they are",
     )
     @kills.replace(
-        marker_policy.kept_lock_policy,
+        kept_lock_policy,
         "if (reason := MARKER_POLICY.bound_redundancy(declaration)) or locked_as_written is None:",
         "if reason := MARKER_POLICY.bound_redundancy(declaration):",
         "without uv, a bound beside an `ignore[update]` is reported as if the lock kept a version for it",
@@ -1769,9 +1738,9 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         self.assert_tool_not_on_path_logged(PYPROJECT_TOML, "uv")
 
 
-def _redundant_update_fields(reason: Reason, directive: str = "ignore[update]") -> _Fields:
+def _redundant_update_fields(cause: Cause, directive: str = "ignore[update]") -> _Fields:
     """Return the fields of the warning that the directive on the dependency `pyproject()` declares is redundant."""
-    return {"directive": directive, "dependency": "package", "location": Location(PYPROJECT_TOML, 2), "reason": reason}
+    return {"directive": directive, "dependency": "package", "location": Location(PYPROJECT_TOML, 2), "reason": cause}
 
 
 @patch("update_time.package_managers.uv.lock.configure_cooldown", Mock())

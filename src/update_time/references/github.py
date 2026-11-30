@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 from packaging.version import Version
 
 from update_time.domain.dependency import DependencyVersion, Unserved, is_valid
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Scope
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.domain.reference import DriftKind, RefKind
 from update_time.domain.source import Source, every_dependency
 from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
@@ -169,7 +169,7 @@ class PinUpdater:
         log = self.logger
         report_directives_the_source_cannot_apply(reference, self.source, log)
         report_project_checks(reference, log, project)
-        pin_does_not_float = Reason.PIN_NOT_FLOATING if names_a_commit else None
+        pin_does_not_float = Cause.PIN_NOT_FLOATING if names_a_commit else None
         warn_if_the_opt_in_is_redundant(reference, Scope.FLOATING_PIN, pin_does_not_float, log)
 
     def _ref_pin(self, reference: Reference, commit_sha: _CommitSha) -> DependencyVersion | None:
@@ -242,21 +242,30 @@ class PinUpdater:
             warn_if_the_bound_is_redundant(replace(reference, current_version=pin.version), log)
             return
         if names_a_commit and (cooldown := marker.cooldown_directive):
-            log.redundant_directive(reference, cooldown, Reason.NO_COOLDOWN_FOR_A_COMMIT)
-        no_drift = Reason.NO_DRIFT_FOR_A_COMMIT if names_a_commit else None
+            log.redundant_directive(
+                reference, cooldown, CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.COOLDOWN_HOLDS_NOTHING_BACK)
+            )
+        no_drift = Cause.NO_DRIFT_FOR_A_COMMIT if names_a_commit else None
         warn_if_the_opt_in_is_redundant(reference, Scope.HASH_DRIFT, no_drift, log)
         if bound := marker.version_bound_directive:
-            reason = Reason.PINS_A_COMMIT if names_a_commit else Reason.FOLLOWS_A_BRANCH
-            log.redundant_directive(reference, bound, reason)
+            log.redundant_directive(
+                reference,
+                bound,
+                bound_decides_nothing(Cause.PINS_A_COMMIT)
+                if names_a_commit
+                else bound_decides_nothing(Cause.FOLLOWS_A_BRANCH),
+            )
         if self.source.reports_vulnerabilities(reference.pinned) and (
             vulnerable := marker.directive_for(Scope.VULNERABLE)
         ):
-            log.redundant_directive(reference, vulnerable, Reason.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY)
+            log.redundant_directive(reference, vulnerable, Cause.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY)
 
     def _warn_if_the_hold_back_is_redundant(self, reference: Reference, commit_sha: _CommitSha) -> None:
         """Warn about an `ignore[update]` on a bare full commit SHA, which Update-time never updates."""
         if commit_sha is _CommitSha.FULL and (hold_back := reference.marker.scope_directive(Scope.UPDATE)):
-            self.logger.redundant_directive(reference, hold_back, Reason.NO_UPDATE_FOR_A_COMMIT)
+            self.logger.redundant_directive(
+                reference, hold_back, CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.NEVER_UPDATED)
+            )
 
     @property
     def source(self) -> Source:

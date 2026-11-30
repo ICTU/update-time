@@ -6,8 +6,8 @@ from unittest.mock import ANY, Mock, patch
 from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import Yank
-from update_time.domain.directive import Reason
 from update_time.domain.marker import Scope
+from update_time.domain.redundancy import Cause
 from update_time.io.log import Logger
 from update_time.primitives.location import Location
 from update_time.references.resolve import _archival_alone
@@ -123,7 +123,7 @@ class UpdateJsdelivrsTest(LoggingTestCase):
         mock_conf = self.update(_conf(_entry(f"{_URL}  # update-time: allow[hash-drift]", _INTEGRITY)), mock_glob)
         mock_conf.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            Reason.INTEGRITY_MISMATCH_NEVER_ADOPTED, "clipboard", Location(mock_conf, 3), "allow[hash-drift]"
+            Cause.INTEGRITY_MISMATCH_NEVER_ADOPTED, "clipboard", Location(mock_conf, 3), "allow[hash-drift]"
         )
 
     def test_line_between_the_url_and_its_hash_is_left_untouched(self, mock_get: Mock, mock_glob: Mock):

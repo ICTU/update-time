@@ -2,24 +2,25 @@
 
 from typing import TYPE_CHECKING
 
+from update_time.markers.report import warn_about_redundant_directives
 from update_time.package_managers.uv.marker_policy import MARKER_POLICY
 from update_time.package_managers.uv.uv import pypi_served
 from update_time.package_managers.uv.workspace import declarations_of
-from update_time.references.delegated import warn_about_delegated_checks, warn_about_redundant_directives
+from update_time.references.delegated import warn_about_delegated_checks
 from update_time.sources.pypi import SOURCE
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
+    from update_time.domain.marker_policy import MarkerPolicy
     from update_time.io.log import Logger
     from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
-    from update_time.package_managers.policy import ManagerPolicy
 
 
 def warn_about_pins(
     files: Iterable[PythonDependencyToml],
     log: Logger,
-    policies: Mapping[PythonDependencyToml, ManagerPolicy[Declaration]],
+    policies: Mapping[PythonDependencyToml, MarkerPolicy[Declaration]],
 ) -> None:
     """Run every check over the dependencies PyPI serves a release for, and report every marker over them all.
 

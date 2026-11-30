@@ -2,9 +2,9 @@
 
 from typing import TYPE_CHECKING, Final
 
-from update_time.domain.directive import Reason
 from update_time.domain.file_type import POM_XML
 from update_time.domain.marker import Scope
+from update_time.domain.redundancy import Cause
 from update_time.formats.xml import FORMAT
 from update_time.io.filesystem import glob_for
 from update_time.io.log import get_logger
@@ -71,13 +71,11 @@ def _update_pom_xml(pom_xml: Path, scanned_poms: Mapping[str, Path], reactor: Re
         return
     # Two declarations of one artefact naming one property share that property's line, which makes them equal.
     distinct = unique(resolved)
-    pom_names_rules = names_rules_of_its_own(effective_pom)
-    report_markers(distinct, pom_names_rules=pom_names_rules)
+    report_markers(distinct, pom_names_rules=names_rules_of_its_own(effective_pom))
     report_new_versions(before, after, resolved)
     resolvable = with_resolved_coordinates(distinct)
     declared = without_versions_left_to(resolvable, scanned_poms)
-    left_to_a_managing_declaration = [declaration for declaration in resolvable if declaration not in declared]
-    report_redundant_scopes(declared, left_to_a_managing_declaration, pom_names_rules=pom_names_rules)
+    report_redundant_scopes(declared, [declaration for declaration in resolvable if declaration not in declared])
     warn_about_projects(declared, maven_central.project, _LOG)
     _warn_about_vulnerabilities(declared)
 
@@ -95,7 +93,7 @@ def _warn_about_vulnerabilities(declared: list[Declaration]) -> None:
         elif declaration.resolved_by_effective_pom and (
             vulnerable := declaration.marker.directive_for(Scope.VULNERABLE)
         ):
-            _LOG.redundant_directive(declaration, vulnerable, Reason.NO_RESOLVED_VERSION_TO_CHECK_FOR_A_VULNERABILITY)
+            _LOG.redundant_directive(declaration, vulnerable, Cause.NO_RESOLVED_VERSION_TO_CHECK_FOR_A_VULNERABILITY)
     warn_about_pinned_versions(resolved, _LOG, maven_central.SOURCE)
 
 
