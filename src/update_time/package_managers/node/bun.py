@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Final
 
 from update_time.formats.toml import load
 from update_time.io.log import FileContent, get_logger
-from update_time.lock_files.bun_lock import locked_versions
+from update_time.lock_files.bun_lock import BUN_LOCK, BunLock
 from update_time.manifests.package_json import PackageJson
 from update_time.primitives.command import Command
 from update_time.primitives.timestamp import SECONDS_PER_DAY
@@ -15,6 +15,7 @@ from update_time.primitives.timestamp import SECONDS_PER_DAY
 from .package_manager import (
     CooldownArguments,
     ManagerCooldown,
+    ManagerLock,
     PackageManager,
     catalogs_of,
     package_json_workspace_root,
@@ -26,7 +27,6 @@ if TYPE_CHECKING:
 
 
 _LOG: Final[Logger] = get_logger("package.json")
-_BUN_LOCK: Final[str] = "bun.lock"  # The lock bun writes as text, which Update-time reads
 _BUN_BINARY_LOCK: Final[str] = (
     "bun.lockb"  # The lock bun wrote before version 1.2, and still writes where a project asks for it
 )
@@ -38,9 +38,9 @@ _INSTALL_NOT_A_TABLE: Final[str] = "its install is not a table"
 
 def _bun_locked_versions(directory: Path) -> LockedVersions:
     """Return the top-level versions that the bun.lock in the directory records, or warn why it can't."""
-    lock = directory / _BUN_LOCK
+    lock = directory / BUN_LOCK
     try:
-        return locked_versions(lock)
+        return BunLock.read(lock).versions()
     except (OSError, ValueError) as error:
         _LOG.unreadable_file(lock, error, FileContent.LOCKED_VERSIONS)
         return {}
@@ -88,13 +88,13 @@ BUN: Final[PackageManager] = PackageManager(
     update=Command("bun", "update", "-r"),
     # bun keeps one lock at the workspace root, and locks a project outside a workspace in the project's own directory.
     find_workspace_root=package_json_workspace_root,
-    lock_files=(_BUN_LOCK,),
-    binary_lock=_BUN_BINARY_LOCK,
+    lock=ManagerLock(
+        files=(BUN_LOCK,), binary=_BUN_BINARY_LOCK, versions=_bun_locked_versions, read_lock=BunLock.readable
+    ),
     workspace_file=None,
     cooldown=ManagerCooldown(
         setting=_bun_cooldown_setting,
         arguments=lambda days: CooldownArguments((f"--minimum-release-age={days * SECONDS_PER_DAY}",)),
     ),
-    locked_versions=_bun_locked_versions,
     catalogs=lambda root: catalogs_of(PackageJson.readable(root / "package.json")),
 )

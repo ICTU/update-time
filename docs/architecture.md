@@ -12,6 +12,7 @@ flowchart TD
   io --> primitives
   lock_files --> domain
   lock_files --> formats
+  lock_files --> io
   lock_files --> manifests
   lock_files --> primitives
   manifests --> domain
@@ -145,6 +146,9 @@ flowchart TD
 ```mermaid
 flowchart TD
   bun_lock --> locked_versions
+  package_lock_json --> locked_versions
+  pnpm_lock_yaml --> locked_versions
+  yarn_lock --> locked_versions
   compiled_requirements_txt
   uv_lock
 ```
@@ -213,9 +217,11 @@ flowchart TD
   manager_choice --> package_manager
   manager_choice --> pnpm
   manager_choice --> yarn
+  npm --> list_output
   npm --> package_manager
   package_manager --> marker_policy
   package_manager --> project_update
+  pnpm --> list_output
   pnpm --> package_manager
   pnpm_workspace --> manager_choice
   pnpm_workspace --> marker_policy

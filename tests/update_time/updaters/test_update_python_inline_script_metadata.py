@@ -194,42 +194,20 @@ class ScriptLockTest(_ScriptLockTestCase):
 
     @kills.replace(
         _scripts,
-        "except (OSError, UnicodeDecodeError) as error:",
-        "except OSError as error:",
-        "a .py file that is not UTF-8 stops the update of every script",
-        raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
-        case="a .py file that is not UTF-8",
-    )
-    @kills.replace(
-        _scripts,
-        "except (OSError, UnicodeDecodeError) as error:",
-        "except UnicodeDecodeError as error:",
-        "a .py file without read permission stops the update of every script",
-        raises="PermissionError: [Errno 13] Permission denied: '/other.py'",
-        case="a .py file without read permission",
-    )
-    @kills.replace(
-        _scripts,
-        "_LOG.unreadable_file(path, error, FileContent.INLINE_SCRIPT_METADATA)",
-        "_ = error",
-        "the run skips an unreadable .py file without a word",
-        case="a .py file without read permission",
+        "FileContent.INLINE_SCRIPT_METADATA",
+        "FileContent.DEPENDENCIES",
+        "the warning about an unreadable .py file names another content than the inline script metadata",
     )
     def test_a_py_file_that_cannot_be_read_is_reported_and_skipped(self, run: Mock, get: Mock, glob: Mock):
         """Test that a .py file the run cannot read is reported, and that uv locks the other scripts alone."""
         other = SCAN_ROOT / "other.py"
-        for case, error in {
-            "a .py file without read permission": PermissionError(13, "Permission denied", str(other)),
-            "a .py file that is not UTF-8": UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
-        }.items():
-            with self.subTest(case):
-                run.reset_mock()
-                files = FakeFiles({other: script("package==1.0"), _SCRIPT: script("package==1.0")})
-                files.read_errors[other] = error
-                left = self.files_after_update(run, get, glob, files, _script_lock("1.1"), discovered=[other, _SCRIPT])
-                self.assertEqual(left[_SCRIPT], script("package==1.1"))
-                self.assertEqual({command[3] for command in uv_locks(run)}, {str(_SCRIPT)})
-                self.assert_unreadable_file_logged(other, FileContent.INLINE_SCRIPT_METADATA, error)
+        error = PermissionError(13, "Permission denied", str(other))
+        files = FakeFiles({other: script("package==1.0"), _SCRIPT: script("package==1.0")})
+        files.read_errors[other] = error
+        left = self.files_after_update(run, get, glob, files, _script_lock("1.1"), discovered=[other, _SCRIPT])
+        self.assertEqual(left[_SCRIPT], script("package==1.1"))
+        self.assertEqual({command[3] for command in uv_locks(run)}, {str(_SCRIPT)})
+        self.assert_unreadable_file_logged(other, FileContent.INLINE_SCRIPT_METADATA, error)
 
     def test_without_an_earlier_lock_a_dependency_without_an_exact_pin_gets_no_new_version(
         self, run: Mock, get: Mock, glob: Mock
@@ -258,8 +236,8 @@ class ScriptLockTest(_ScriptLockTestCase):
 
     @kills.replace(
         _scripts,
-        "if carries_a_block:\n            _LOG.path(path)",
-        "_LOG.path(path)\n        if carries_a_block:",
+        "and has_block(text):",
+        ":",
         "every .py file is logged as checked, whether or not it carries a script block",
     )
     def test_skip_py_file_without_script_block(self, run: Mock, get: Mock, glob: Mock):

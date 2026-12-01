@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Final
 from packaging.version import InvalidVersion, Version
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
 # A version string is an arbitrary version or tag, as a file spells it, such as `3.14.2` or `v1`.
 type VersionString = str
@@ -31,6 +31,14 @@ class _VersionScheme[Key: (Version, _SemverKey)]:
     """A scheme that orders versions, by the key it gives each version it reads."""
 
     order: Callable[[VersionString], Key | None]
+
+    def lowest(self, versions: Sequence[VersionString]) -> VersionString:
+        """Return the lowest of the versions, the first where the scheme does not order them."""
+        lowest, *others = versions
+        for version in others:
+            if self.is_downgrade(lowest, version):
+                lowest = version
+        return lowest
 
     def is_downgrade(self, version: VersionString, new_version: VersionString) -> bool:
         """Return whether the scheme orders the new version below the version, where it reads both."""

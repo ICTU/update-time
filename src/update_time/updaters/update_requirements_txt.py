@@ -10,8 +10,9 @@ from update_time.domain.file_type import REQUIREMENTS_TXT
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.name import normalized_python_name
 from update_time.domain.redundancy import Cause
+from update_time.io.file import readable_text
 from update_time.io.filesystem import glob_for, is_scanned
-from update_time.io.log import get_logger
+from update_time.io.log import FileContent, get_logger
 from update_time.lock_files.compiled_requirements_txt import CompiledBy, CompiledRequirementsTxt, is_compiled
 from update_time.manifests.requirements_txt import (
     EXACT_PIN_REFERENCE,
@@ -102,12 +103,22 @@ def _sources(compiled: CompiledRequirementsTxt) -> tuple[list[Path], list[str]]:
             missing.append(source_name)
         else:
             sources.append(source)
-    if compiled_source := next((source for source in sources if is_compiled(source)), None):
+    readable = {
+        source: is_compiled_source for source in sources if (is_compiled_source := _is_compiled(source)) is not None
+    }
+    if compiled_source := next((source for source in readable if readable[source]), None):
         _LOG.compiled_source_unsupported(compiled.path, compiled_source)
         return [], missing
+    sources = list(readable)
     if sources and (reason := compiled.unrecompilable) is not None:
         _LOG.compiled_file_left_as_it_is(compiled.path, sources, reason)
     return sources, missing
+
+
+def _is_compiled(requirements_txt: Path) -> bool | None:
+    """Return whether the requirements file is compiled, or None where it cannot be read, after warning why."""
+    contents = readable_text(requirements_txt, _LOG, FileContent.DEPENDENCIES)
+    return None if contents is None else is_compiled(requirements_txt, contents)
 
 
 def _update_pins(requirements_txt: Path, compiler: RequirementsCompiler | None) -> None:
@@ -135,7 +146,9 @@ def _update_requirements_txts() -> None:
     compiled_files: list[CompiledRequirementsTxt] = []
     pins_from_missing_sources: list[Reference] = []
     for requirements_txt in set(glob_for(REQUIREMENTS_TXT)):
-        if not is_compiled(requirements_txt):
+        if (is_compiled_file := _is_compiled(requirements_txt)) is None:
+            continue
+        if not is_compiled_file:
             plain_files[requirements_txt] = None
             continue
         compiled = CompiledRequirementsTxt.read(requirements_txt)

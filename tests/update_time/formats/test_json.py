@@ -1,8 +1,34 @@
-"""Unit tests for finding where a JSON document declares an entry."""
+"""Unit tests for telling the objects of a JSON document from other values, and finding where it declares an entry."""
 
 import unittest
 
-from update_time.formats.json import entry_offset
+from mutation_time.mutation import kills
+from update_time.formats.json import entry_offset, member_objects
+
+
+class MemberObjectsTest(unittest.TestCase):
+    """Unit tests for the members of an object whose members are all objects."""
+
+    @kills.force_false(
+        member_objects,
+        "not is_object(value)",
+        "a value other than an object is read as an object of objects",
+        case="a value that is not an object",
+        raises="AttributeError: 'list' object has no attribute 'items'",
+    )
+    @kills.replace(
+        member_objects,
+        "if len(members) == len(value) else None",
+        "if True else None",
+        "an object with a member other than an object is read as one without that member",
+        case="a member that is not an object",
+    )
+    def test_the_members_of_an_object_of_objects(self):
+        """Test that an object of objects gives its members, and that any other value gives none."""
+        self.assertEqual(member_objects({"a": {"version": "1.0"}}), {"a": {"version": "1.0"}})
+        for case, value in {"a value that is not an object": [], "a member that is not an object": {"a": None}}.items():
+            with self.subTest(case):
+                self.assertIsNone(member_objects(value))
 
 
 class EntryOffsetTest(unittest.TestCase):

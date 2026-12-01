@@ -3,6 +3,8 @@
 from typing import TYPE_CHECKING, Final
 
 from update_time.domain.file_type import INLINE_SCRIPT_METADATA
+from update_time.formats.inline_script_metadata import has_block
+from update_time.io.file import readable_text
 from update_time.io.filesystem import glob_for
 from update_time.io.log import FileContent, get_logger
 from update_time.manifests.inline_script import InlineScript
@@ -25,15 +27,9 @@ def _scripts() -> list[InlineScript]:
     """Return the .py files carrying a `# /// script` block, each logged as checked, and warn about unreadable ones."""
     scripts = []
     for path in glob_for(INLINE_SCRIPT_METADATA):
-        script = InlineScript(path)
-        try:
-            carries_a_block = script.has_metadata_block()
-        except (OSError, UnicodeDecodeError) as error:
-            _LOG.unreadable_file(path, error, FileContent.INLINE_SCRIPT_METADATA)
-            continue
-        if carries_a_block:
+        if (text := readable_text(path, _LOG, FileContent.INLINE_SCRIPT_METADATA)) and has_block(text):
             _LOG.path(path)
-            scripts.append(script)
+            scripts.append(InlineScript(path))
     return scripts
 
 

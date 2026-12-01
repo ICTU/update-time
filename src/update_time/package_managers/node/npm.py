@@ -2,21 +2,26 @@
 
 import posixpath
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Final
 
-from update_time.io.process import run
-from update_time.lock_files.locked_versions import ROOT_PROJECT, listed_versions
+from update_time.formats.json import is_object
+from update_time.io.process import json_output
+from update_time.lock_files.locked_versions import ROOT_PROJECT
+from update_time.lock_files.package_lock_json import PACKAGE_LOCK, SHRINKWRAP, PackageLock
 from update_time.primitives.command import Command
 
+from .list_output import listed_dependencies, listed_versions
 from .package_manager import (
     ConfiguredCooldown,
     CooldownArguments,
     ManagerCooldown,
+    ManagerLock,
     PackageManager,
     package_json_workspace_root,
 )
 
 if TYPE_CHECKING:
+    from update_time.formats.json import JSON
     from update_time.lock_files.locked_versions import LockedVersions
 
 
@@ -25,20 +30,25 @@ _NPM_LIST: Final[Command] = Command("npm", "list", "--json", "--depth=0", *_COMM
 
 
 def _npm_locked_versions(directory: Path) -> LockedVersions:
-    """Return the top-level versions that `npm list` reports in the directory, per project.
+    """Return the top-level versions that `npm list` reports in the directory, per project, or none it can read."""
+    return json_output(_NPM_LIST, directory, _npm_projects) or {}
+
+
+def _npm_projects(listed: JSON) -> LockedVersions:
+    """Return the top-level versions that the output of `npm list` reports, per project.
 
     In a workspace, npm lists each member as a dependency of the root, with the member's dependencies nested in its
     entry. The entry resolves the member to its directory, relative to the folder holding the member's link: the
-    root's `node_modules`, or `node_modules/@scope` for a member named `@scope/b`.
+    root's `node_modules`, or `node_modules/@scope` for a member named `@scope/b`. Raise a `ValueError` where the
+    output does not list the dependencies as objects.
     """
-    listed = cast("dict", run(_NPM_LIST, directory).json)  # npm prints an object, an error included
-    dependencies = listed.get("dependencies", {})
+    dependencies = listed_dependencies(listed.get("dependencies", {}) if is_object(listed) else None)
     projects = {ROOT_PROJECT: listed_versions(dependencies)}
     for name, info in dependencies.items():
-        if (resolved := info.get("resolved", "")).startswith("file:"):
+        if isinstance(resolved := info.get("resolved"), str) and resolved.startswith("file:"):
             link_folder = posixpath.dirname(f"node_modules/{name}")
             member = posixpath.normpath(posixpath.join(link_folder, resolved.removeprefix("file:")))
-            projects[Path(member)] = listed_versions(info.get("dependencies", {}))
+            projects[Path(member)] = listed_versions(listed_dependencies(info.get("dependencies", {})))
     return projects
 
 
@@ -46,8 +56,11 @@ NPM: Final[PackageManager] = PackageManager(
     name="npm",
     update=Command("npm", "update", "--save", *_COMMON_NPM_OPTIONS),
     find_workspace_root=package_json_workspace_root,
-    lock_files=("package-lock.json", "npm-shrinkwrap.json"),  # The first is the one npm writes where neither exists.
-    binary_lock=None,
+    lock=ManagerLock(
+        files=(PACKAGE_LOCK, SHRINKWRAP),
+        versions=_npm_locked_versions,
+        read_lock=PackageLock.readable,
+    ),
     workspace_file=None,
     cooldown=ManagerCooldown(
         setting=ConfiguredCooldown(
@@ -60,6 +73,5 @@ NPM: Final[PackageManager] = PackageManager(
         ).setting,
         arguments=lambda days: CooldownArguments((f"--min-release-age={days}",)),
     ),
-    locked_versions=_npm_locked_versions,
     catalogs=None,  # npm has no catalogs
 )

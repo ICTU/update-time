@@ -13,6 +13,7 @@ from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequenc
 from update_time.domain.vulnerability import IGNORE_VULNERABILITIES, VULNERABILITY_LEVEL
 from update_time.io.filesystem import _EXCLUDE_PATHS
 from update_time.io.log import (
+    FileContent,
     Logger,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _finding,
@@ -31,6 +32,7 @@ from update_time.updaters.update_requirements_txt import (
     _check_pinned_versions,
     _marker_policy,
     _pins_by_source,
+    _sources,
     _update_requirements_txts,
 )
 
@@ -962,18 +964,36 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         discovered: Iterable[Path] = (_COMPILED,),
         directories: Iterable[Path] = (),
         responses: list | None = None,
+        read_errors: Mapping[Path, Exception] | None = None,
     ) -> FakeFiles:
         """Run the update over the files, PyPI giving the responses, and return the files the run left.
 
-        Without responses, PyPI offers flask 1.1 over 1.0.
+        Without responses, PyPI offers flask 1.1 over 1.0. Reading a file named in the read errors raises its error.
         """
         fake_files = FakeFiles(files, directories=directories)
+        fake_files.read_errors = dict(read_errors or {})
         self.mock_recompile.reset_mock()  # So a case of a table sees only the recompiles its own run asked for
         rglob.return_value = list(discovered)
         get.side_effect = self.pypi("1.0", "1.1", bump=True) if responses is None else responses
         with fake_files.patched():
             _update_requirements_txts()
         return fake_files
+
+    @kills.replace(
+        _update_requirements_txts,
+        "if (is_compiled_file := _is_compiled(requirements_txt)) is None:\n            continue",
+        "is_compiled_file = _is_compiled(requirements_txt)",
+        "an unreadable requirements file is updated as a plain one",
+        raises="PermissionError: [Errno 13] Permission denied: 'requirements-test.txt'",
+    )
+    def test_a_requirements_file_that_cannot_be_read_is_reported_and_skipped(self, mock_rglob: Mock, mock_get: Mock):
+        """Test that a requirements file the run cannot read is reported, and that the other file is updated."""
+        plain, other = _ROOT / "requirements-dev.txt", _ROOT / "requirements-test.txt"
+        error = PermissionError(13, "Permission denied", other.name)
+        files = {plain: "flask==1.0\n", other: "flask==1.0\n"}
+        left = self.run_update(mock_rglob, mock_get, files, discovered=[other, plain], read_errors={other: error})
+        self.assertEqual((left[plain], left[other]), ("flask==1.1\n", "flask==1.0\n"))
+        self.assert_unreadable_file_logged(other, FileContent.DEPENDENCIES, error)
 
     def test_a_compiled_file_update_time_cannot_recompile_is_left_as_it_is_with_the_reason(
         self, mock_rglob: Mock, mock_get: Mock
@@ -1325,6 +1345,25 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         self.assert_logged_among_others(
             message_of(Logger.source_not_found), location=Location(_COMPILED), source=Location(missing)
         )
+
+    @kills.delete(
+        _sources,
+        "sources = list(readable)",
+        "a compiled file is recompiled from a source the run cannot read",
+        raises="PermissionError: [Errno 13] Permission denied: 'other.in'",
+    )
+    def test_a_source_that_cannot_be_read_is_reported_and_its_compiled_file_not_recompiled(
+        self, mock_rglob: Mock, mock_get: Mock
+    ):
+        """Test that a source the run cannot read is reported, the other source bumped, and the file not recompiled."""
+        other = _ROOT / "other.in"
+        compiled = f"{requirements_compiled_by_uv('base.in')}    #   -r other.in\n"
+        error = PermissionError(13, "Permission denied", other.name)
+        files = {_COMPILED: compiled, _SOURCE: "flask==1.0\n", other: "flask==1.0\n"}
+        left = self.run_update(mock_rglob, mock_get, files, read_errors={other: error})
+        self.assertEqual((left[_SOURCE], left[other]), ("flask==1.1\n", "flask==1.0\n"))
+        self.mock_recompile.assert_not_called()
+        self.assert_unreadable_file_logged(other, FileContent.DEPENDENCIES, error)
 
     def test_a_source_is_updated_once(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a source two compiled files name, or that the scan finds as well, is read and bumped once."""

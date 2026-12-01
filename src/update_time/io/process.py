@@ -9,12 +9,15 @@ from pathlib import Path
 from signal import Signals
 from typing import TYPE_CHECKING, Final
 
+from update_time.formats.json import json_value
 from update_time.primitives.command import Command, Result
 
 from .log import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
+
+    from update_time.formats.json import JSON
 
     from .log import Logger
 
@@ -24,6 +27,20 @@ _LOG: Final[Logger] = get_logger("process")
 def is_installed(executable: str) -> bool:
     """Return whether the executable is on the path."""
     return shutil.which(executable) is not None
+
+
+def json_output[T](command: Command, cwd: Path, read: Callable[[JSON], T]) -> T | None:
+    """Return what the reader reads from the command's JSON output, or None where it cannot, after warning why.
+
+    Output that is empty, as that of a failed command can be, reads as an empty object. The reader raises a
+    `ValueError` where the output does not have the shape it reads.
+    """
+    stdout = run(command, cwd).stdout
+    try:
+        return read(json_value(stdout) if stdout.strip() else {})
+    except ValueError as error:
+        _LOG.command_output_unreadable(command, error)
+        return None
 
 
 def run(command: Command, cwd: Path | None = None, environment: Mapping[str, str] | None = None) -> Result:

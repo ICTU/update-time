@@ -1,7 +1,6 @@
 """An external command, and the outcome of running it."""
 
 from dataclasses import dataclass
-from json import loads
 from typing import Self
 
 
@@ -59,11 +58,6 @@ class Result:
     def error(self) -> str:
         """Return the first line the command printed on stderr, or else on stdout, where a failed run says why."""
         return next(iter((self.stderr or self.stdout).strip().splitlines()), "")
-
-    @property
-    def json(self) -> dict | list:
-        """Return the stdout parsed as JSON, or an empty dict when the command produced no output."""
-        return loads(self.stdout) if self.stdout.strip() else {}
 
     @property
     def ok(self) -> bool:

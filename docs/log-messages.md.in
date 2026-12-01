@@ -193,6 +193,10 @@ The dependency's source declares it archived: its maintainer does not expect to 
 
 GitHub answered about a repository without saying whether it is archived, so Update-time does not check the dependency for archival.
 
+@@command-output-unreadable@@
+
+Update-time could not read what a command printed, such as output that is not JSON. The line names the command and the error. Update-time goes on without what it read the output for. For `npm list` and `pnpm list`, it does not report the versions npm or pnpm moved. See [npm, pnpm, yarn, and bun dependencies › What versions are updated?](../README.md#what-versions-are-updated-1).
+
 @@command-stderr@@
 
 A command Update-time ran wrote to stderr. The lines below the message hold what it wrote. The command decides whether that is an error, a warning, or a notice.
@@ -225,13 +229,16 @@ A directory passed to `--exclude-path` does not exist, so it excludes nothing. T
 
 Update-time could not read a file, so it goes on without what it looked for in the file. The line names the file, what Update-time looked for, and the error. What Update-time goes without depends on the file:
 
+- For a lock file read for the dependencies it links to members of the workspace, Update-time checks each dependency against the npm registry. See [npm, pnpm, yarn, and bun dependencies › Stale dependencies](../README.md#stale-dependencies-1).
 - For a `bun.lock`, Update-time does not report the versions bun moved in it. See [npm, pnpm, yarn, and bun dependencies › What versions are updated?](../README.md#what-versions-are-updated-1).
 - For a `bunfig.toml`, Update-time does not take the file to set a cooldown, and passes bun its own. See [npm, pnpm, yarn, and bun dependencies › Cooldown](../README.md#cooldown-1).
 - For a `pnpm-workspace.yaml` or a `.yarnrc.yml`, Update-time does not check the entries of the catalogs in it. See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1).
 - For a `package.json` with dependencies to update, Update-time skips the file.
 - For a `package.json` whose `packageManager` field may name a package manager, Update-time does not know which one the field names. See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1).
 - For a `package.json` that may declare a Node engine, Update-time does not find the engine.
-- For a `*.py` file, Update-time does not find the inline script metadata it may carry, and goes on with the other files. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
+- For a file whose references Update-time updates itself, such as a Dockerfile, a workflow, or a `requirements.txt`, Update-time leaves the file as it is, and goes on with the other files. See [Updating](../README.md#-updating).
+- For a source of a compiled requirements file, Update-time leaves the compiled file as it is, and updates the other sources. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
+- For a `*.py` file, Update-time does not find the inline script metadata it may carry, and goes on with the other files. See [Updating](../README.md#-updating).
 - For a `pyproject.toml`, Update-time updates the `.python-version` entry as if the project did not declare a `requires-python`. See [Node engine version and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
 
 @@forced-outside-git-repository@@

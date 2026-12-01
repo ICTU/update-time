@@ -32,12 +32,10 @@ class RunTests(LoggingTestCase):
     """Unit tests for the run function and its Result."""
 
     def test_the_result_of_a_clean_exit_holds_what_the_command_wrote(self, mock_run: Mock):
-        """Test that a clean exit is ok, and that its result holds the command's stdout, stderr, and JSON output."""
+        """Test that a clean exit is ok, and that its result holds the command's stdout and stderr."""
         for case, (stdout, stderr, attribute, expected) in {
             "the stdout": ("output", "", "stdout", "output"),
             "the stderr without its trailing newline": ("", "boom\n", "stderr", "boom"),
-            "the stdout parsed as JSON": ('{"a": 1}', "", "json", {"a": 1}),
-            "no output parsed as an empty dict": ("", "", "json", {}),
             "an ok result without output": ("", "", "ok", True),
         }.items():
             with self.subTest(case=case):
@@ -71,7 +69,7 @@ class RunTests(LoggingTestCase):
         error = subprocess.CalledProcessError(returncode=1, cmd="", output='{"pkg": {}}', stderr="[WARN] deprecated\n")
         mock_run.side_effect = error
         result = run(Command("pnpm", "outdated"))
-        self.assertEqual(result.json, {"pkg": {}})
+        self.assertEqual(result.stdout, '{"pkg": {}}')
         self.assertTrue(result.ok)
         self.mock_log.assert_not_called()
 

@@ -266,6 +266,10 @@ class LayeringTest(unittest.TestCase):
             with self.subTest(module=module):
                 assert_passes(files.should_not().depend_on_files().in_path(f"*/update_time/io/{module}"))
 
+    def test_lock_files_use_no_io_but_reading_a_file(self):
+        """Test that the lock files use `io/file.py` alone of io, so reading a lock does not log, fetch, or run."""
+        self.assert_uses_one_io_module("lock_files", "file.py")
+
     def test_markers_use_no_io_but_the_logger(self):
         """Test that the markers use `io/log.py` alone of io, so a marker warns but reads, fetches, and runs nothing."""
         self.assert_uses_one_io_module("markers", "log.py")

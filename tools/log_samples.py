@@ -364,6 +364,10 @@ def _redundant_package_json_markers(log: Logger, capture: _Capture) -> None:
     )
     capture.block("@@REDUNDANT_UNSERVED_NPM_DEPENDENCY_WARNING@@")
 
+    member = reference("a", Location(Path("packages/b/package.json"), 3))
+    log.redundant_directive(member, "set[stale-after=0]", Cause.WORKSPACE_MEMBER)
+    capture.block("@@REDUNDANT_WORKSPACE_MEMBER_WARNING@@")
+
     undeclared = reference("lodash", Location(Path("package.json"), 9))
     log.redundant_directive(undeclared, "set[stale-after=0]", Cause.UNDECLARED_DEPENDENCY)
     capture.block("@@REDUNDANT_UNDECLARED_DEPENDENCY_WARNING@@")
@@ -549,6 +553,8 @@ def _warning_project_samples(log: Logger) -> None:
         "yarn", Path(), "Usage Error: Parse error when loading .yarnrc.yml; please check it's proper Yaml"
     )
     log.command_stderr(Command("pnpm", "update", "-r"), " WARN  deprecated inflight@1.0.6")
+    npm_list = Command("npm", "list", "--json", "--depth=0", "--include=dev", "--silent", "--package-lock-only")
+    log.command_output_unreadable(npm_list, ValueError("Expecting value: line 1 column 1 (char 0)"))
 
 
 def _warning_fetch_samples(log: Logger) -> None:

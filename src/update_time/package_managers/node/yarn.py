@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Final
 
 from update_time.io.log import get_logger
 from update_time.io.process import run, tool_version
+from update_time.lock_files.yarn_lock import YARN_LOCK, read_lock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.primitives.command import Command
 from update_time.primitives.timestamp import MINUTES_PER_DAY
@@ -15,6 +16,7 @@ from .marker_policy import MARKER_POLICY, YARN_WITHOUT_A_COOLDOWN_POLICY
 from .package_manager import (
     CooldownArguments,
     ManagerCooldown,
+    ManagerLock,
     PackageManager,
     catalogs_of,
     package_json_workspace_root,
@@ -149,8 +151,7 @@ YARN: Final[PackageManager] = PackageManager(
     # lock without installing.
     update=Command("yarn", "up", "-R", "--mode=update-lockfile"),
     find_workspace_root=package_json_workspace_root,
-    lock_files=("yarn.lock",),
-    binary_lock=None,
+    lock=ManagerLock(files=(YARN_LOCK,), versions=_yarn_locked_versions, read_lock=read_lock),
     workspace_file=None,
     cooldown=ManagerCooldown(
         setting=_yarn_cooldown_setting,
@@ -158,7 +159,6 @@ YARN: Final[PackageManager] = PackageManager(
             environment={"YARN_NPM_MINIMAL_AGE_GATE": str(days * MINUTES_PER_DAY)}
         ),
     ),
-    locked_versions=_yarn_locked_versions,
     catalogs=lambda root: catalogs_of(CatalogsYaml.readable(root / _YARNRC)),
     updated_packages=_every_locked_package,
     version_policy=_yarn_version_policy,

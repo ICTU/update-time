@@ -63,7 +63,8 @@ def _update_package_jsons() -> None:
         else:
             checked_package_json = manager.update_package_json(file)
         if checked_package_json is not None:
-            supported.append(checked_package_json.judged_by(manager.checked_catalogs(checked_package_json.file)))
+            judged = checked_package_json.judged_by(manager.checked_catalogs(checked_package_json.file))
+            supported.append(judged.linked_to(manager.workspace_of(package_json.parent).links(judged)))
     catalog_policies |= {path: yarnrc_policy(path, supported) for path in glob_for(YARNRC_YML)}
     _warn_about_dependencies([*supported, *_checked_workspace_files(catalog_policies)])
     _report_undeclared_references([each.file for each in supported])
@@ -86,9 +87,7 @@ def _warn_about_dependencies(files: Sequence[CheckedFile[PackageJson] | CheckedF
     for file in files:
         report_markers(file.declarations, _LOG, file.policy)
         warn_about_redundant_directives(file.declarations, _LOG, file.policy)
-    registry_declarations = [
-        declaration for file in files for declaration in file.declarations if declaration.names_a_release
-    ]
+    registry_declarations = [declaration for file in files for declaration in file.registry_declarations]
     warn_about_delegated_checks(registry_declarations, _LOG, SOURCE)
 
 

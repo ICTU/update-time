@@ -156,7 +156,6 @@ Return the public names each module yields that no module other than the one def
 Return the record's risk level, or no level at all when it reports none Update-time can read.
 Return the root listing entry for the name, one with no file to fetch when the name maps to no text.
 Return the script's metadata block as the TOML it comments out, or None when the file carries no block.
-Return the stdout parsed as JSON, or an empty dict when the command produced no output.
 Return the tag's version without its `v` prefix, leaving a tag that names no version as it is.
 Return the tree listing entry for the path, a directory below the tree when it maps to no text.
 Return the version parsed, or the lowest there is when the source spells it as no version at all.

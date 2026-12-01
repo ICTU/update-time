@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Fixed
+
+- Leave a `package.json` dependency that the lock file links to a member of the workspace, such as `"react-server": "*"`, out of the npm registry checks, rather than warning about a package of the same name on the registry. Closes [#592](https://github.com/ICTU/update-time/issues/592).
 
 ## 0.0.63 - 2026-11-20
 

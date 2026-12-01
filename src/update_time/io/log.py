@@ -270,6 +270,7 @@ class FileContent(StrEnum):
     """What Update-time looks for in a file it reads, as the warning that it cannot read the file names it."""
 
     LOCKED_VERSIONS = "the versions it locks"
+    WORKSPACE_LINKS = "the dependencies it links to members of the workspace"
     CATALOGS = "the catalogs it holds"
     BUN_COOLDOWN = "whether it sets a cooldown for bun"
     DEPENDENCY_LINES = "the lines declaring its dependencies"
@@ -277,6 +278,7 @@ class FileContent(StrEnum):
     NODE_ENGINE = "the Node engine it declares"
     INLINE_SCRIPT_METADATA = "the inline script metadata it carries"
     REQUIRES_PYTHON = "the requires-python it declares"
+    DEPENDENCIES = "the dependencies it declares"
 
 
 class Logger:
@@ -1181,6 +1183,11 @@ class Logger:
         `[WARN]`, or just a notice (e.g. a pnpm deprecation).
         """
         return {"command": command, "stderr": stderr}
+
+    @_warning("Could not read the output of %(command)s (%(error)s)", "command-output-unreadable")
+    def command_output_unreadable(self, command: Command, error: ValueError) -> _Fields:
+        """Warn that a command printed output Update-time cannot read, so it goes on without what the output says."""
+        return {"command": command, "error": str(error)}
 
 
 def _locked_version(version: VersionString) -> str:
