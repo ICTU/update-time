@@ -17,7 +17,7 @@ from rich.style import Style
 from rich.text import Text
 from rich.theme import Theme
 
-from update_time.domain.dependency import NO_CHANGES
+from update_time.domain.changelog import NO_CHANGES
 from update_time.formats.html import text as html_to_text
 from update_time.formats.restructured_text import text as rst_to_text
 from update_time.primitives.digest import SHA256_DIGEST
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from markdown_it.token import Token
     from rich.console import ConsoleOptions, ConsoleRenderable, RenderResult
 
-    from update_time.domain.dependency import Changes
+    from update_time.domain.changelog import Changes
     from update_time.primitives.location import Location
 
 

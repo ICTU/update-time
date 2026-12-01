@@ -2,15 +2,17 @@
 
 from typing import TYPE_CHECKING
 
-from update_time.domain.dependency import normalized_python_name
+from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
-from update_time.domain.version_scheme import PEP_440
+from update_time.domain.version import PEP_440
 from update_time.sources.pypi import SOURCE
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from update_time.domain.dependency import DependencyName, PinnedDependency, VersionString
+    from update_time.domain.dependency import PinnedDependency
+    from update_time.domain.name import DependencyName
+    from update_time.domain.version import VersionString
     from update_time.io.log import Logger
     from update_time.primitives.location import Location
 

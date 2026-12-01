@@ -1,11 +1,14 @@
 """Rewrite the references in files with the line-rewrite engine, one file or every file of a kind."""
 
+from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING
 
+from update_time.domain.dependency import tag_of
 from update_time.formats.yaml import FORMAT, read
 from update_time.io.file import rewrite_file
 from update_time.io.filesystem import glob_for
-from update_time.sources.oci import ImagesNotPulled, image_source
+from update_time.sources.oci import image_source
 
 from .rewrite import update_references_in_lines
 
@@ -14,8 +17,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from update_time.domain.dependency import ImageNotLookedUp
+    from update_time.domain.dependency import PinnedDependency
     from update_time.domain.file_type import FileType
+    from update_time.domain.image import ImageNotLookedUp
     from update_time.domain.reference import Reference
     from update_time.domain.source import Source
     from update_time.formats.yaml import Document
@@ -36,8 +40,27 @@ def update_yaml_files(
         if (document := read(path)) is None:
             logger.invalid_file(path, FORMAT)
         else:
-            tag_source = image_source(ImagesNotPulled(find_images(document), reason))
+            tag_source = image_source(_ImagesNotPulled(images=find_images(document), reason=reason))
             update_file(path, regexp, source=tag_source, logger=logger)
+
+
+@dataclass(  # simplint: ignore[dataclass-slots] # its cached property needs the instance's __dict__
+    frozen=True, kw_only=True
+)
+class _ImagesNotPulled:
+    """Which images a file does not pull, and why."""
+
+    images: set[str]
+    reason: ImageNotLookedUp
+
+    def __call__(self, pinned: PinnedDependency) -> ImageNotLookedUp | None:
+        """Return the reason when the reference is among the images, or None when it is not."""
+        return self.reason if f"{pinned.name}{tag_of(pinned.version)}" in self._without_digests else None
+
+    @cached_property
+    def _without_digests(self) -> frozenset[str]:
+        """Return the images without their digests, since a reference is matched by name and tag."""
+        return frozenset(image.partition("@")[0] for image in self.images)
 
 
 def update_file(

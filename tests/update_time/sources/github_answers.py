@@ -10,7 +10,10 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 import requests
 
-from update_time.domain.dependency import NO_CHANGES, Changes, DependencyVersion, Project, ProjectGetter, every_project
+from update_time.domain.changelog import NO_CHANGES, Changes
+from update_time.domain.dependency import DependencyVersion
+from update_time.domain.project import Project, ProjectGetter, every_project
+from update_time.sources.github.api import GITHUB_API, PER_PAGE
 
 from tests.http_mocks import json_response, mock_response, patching_get, requested_urls
 from tests.update_time.fixtures import COMMIT_SHA, COMMIT_SHA2, FRESH_DATE, STALE_DATE
@@ -19,12 +22,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import datetime
 
+    from update_time.domain.github_repository import GitHubRepository
     from update_time.formats.json import JSON
-    from update_time.sources.github import GitHubRepository
 
 
-# The GitHub REST API's per-repository base URL.
-_GITHUB_API: Final[str] = "https://api.github.com/repos"
 # The host these tests serve a repository's files at, one URL per file name.
 _RAW: Final[str] = "https://raw"
 # The host these tests serve a repository's trees at, one URL per directory name.
@@ -35,12 +36,12 @@ _PAGE: Final[str] = "https://page"
 
 def releases_url(repository: str) -> str:
     """Return the URL GitHub serves the repository's releases at."""
-    return f"{repository_url(repository)}/releases?per_page=100"
+    return f"{repository_url(repository)}/releases?per_page={PER_PAGE}"
 
 
 def repository_url(repository: GitHubRepository | str) -> str:
     """Return the URL GitHub serves the repository itself at, such as whether it is archived."""
-    return f"{_GITHUB_API}/{repository}"
+    return f"{GITHUB_API}/{repository}"
 
 
 def contents_url(repository: GitHubRepository | str, directory: str = "") -> str:
@@ -252,7 +253,7 @@ class GitHubProjectMixin(unittest.TestCase):
         super().setUp()
         self.get_project = Mock(return_value=Project())
         patcher = patch(
-            "update_time.references.github.project", ProjectGetter(self.get_project, declares_archival=every_project)
+            "update_time.references.git_ref.project", ProjectGetter(self.get_project, declares_archival=every_project)
         )
         self.addCleanup(patcher.stop)
         patcher.start()

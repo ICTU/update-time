@@ -9,8 +9,10 @@ from unittest.mock import Mock
 import requests
 
 from mutation_time.mutation import kills
+from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.dependency import Archival, ArchivedSubject, Project, Release
+from update_time.domain.project import Project
+from update_time.domain.release import Release
 from update_time.io.log import Logger
 from update_time.manifests import pom_xml
 from update_time.sources import maven_central

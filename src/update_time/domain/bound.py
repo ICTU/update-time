@@ -1,4 +1,4 @@
-"""The bound on which versions a reference may update to, and the contract every source implements to resolve one."""
+"""A reference's bound on the versions it may update to, and the getter that resolves a new version within one."""
 
 import enum
 import re
@@ -9,18 +9,14 @@ from typing import TYPE_CHECKING, Final
 from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 
-from .dependency import (
-    DASHED_SNAPSHOT,
-    MAIN_VERSION,
-    VERSION_NUMBERS,
-    DependencyVersion,
-    PinnedDependency,
-    VersionString,
-    is_valid,
-)
+from .dependency import DependencyVersion, PinnedDependency
+from .image_tag import DASHED_SNAPSHOT, ImageTag
+from .version import MAIN_VERSION, VERSION_NUMBERS, is_valid
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
+
+    from .version import VersionString
 
 # A getter of the version to update a pinned dependency to. The bound limits the candidates by version, and the
 # cooldown in days limits them by age.
@@ -32,8 +28,6 @@ _SENTINEL_VERSION: Final[Version] = Version("9" * 18)
 
 _MAIN_VERSION_COMPONENT: Final[re.Pattern[str]] = re.compile(MAIN_VERSION)
 
-_DASHED_SNAPSHOT: Final[re.Pattern[str]] = re.compile(DASHED_SNAPSHOT)
-
 # A version's first numbers end at a qualifier PEP 440 cannot read, such as the `.Final` of `4.1.100.Final` or the
 # `_7` of `21.0.4_7-jdk`.
 _NUMBERS: Final[re.Pattern[str]] = re.compile(VERSION_NUMBERS)
@@ -44,8 +38,8 @@ def _parse_version(version: VersionString) -> Version | None:
 
     An image tag naming a date with dashes reads as the date without them, as its candidates read.
     """
-    if (snapshot := _DASHED_SNAPSHOT.match(version)) is not None:
-        return Version(snapshot.group("version").replace("-", ""))
+    if DASHED_SNAPSHOT.match(version) is not None:
+        return ImageTag(name=version).version
     if is_valid(version):
         return Version(version)
     if (component := _MAIN_VERSION_COMPONENT.search(version)) is not None and is_valid(component.group()):

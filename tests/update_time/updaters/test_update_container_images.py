@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, override
 from unittest.mock import ANY, Mock, patch
 
 from mutation_time.mutation import kills
-from update_time.domain.dependency import FloatingPin, ImageNotLookedUp
+from update_time.domain.dependency import FloatingPin
 from update_time.domain.file_type import (
     CIRCLE_CI_CONFIGS,
     DEVCONTAINER_CONFIGS,
@@ -13,6 +13,7 @@ from update_time.domain.file_type import (
     GITLAB_CI_CONFIG,
     HELM_CHARTS,
 )
+from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.redundancy import CauseAndConsequence, Consequence
 from update_time.formats import yaml
 from update_time.io.log import Logger

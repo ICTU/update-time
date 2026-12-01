@@ -5,22 +5,24 @@ from typing import TYPE_CHECKING
 
 from update_time.primitives.lookup import LookedUp
 
-from .dependency import NO_CHANGES, DependencyVersion, ImageNotLookedUp
+from .changelog import NO_CHANGES
+from .dependency import DependencyVersion
+from .image import ImageNotLookedUp
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from .bound import NewVersionGetter
+    from .changelog import ChangesGetter
     from .dependency import (
-        ChangesGetter,
-        DependencyName,
         PinnedDependency,
-        ProjectGetter,
         PublicationDateGetter,
-        VersionString,
-        YankGetter,
     )
+    from .name import DependencyName
+    from .project import ProjectGetter
+    from .version import VersionString
     from .vulnerability import Ecosystem
+    from .yank import YankGetter
 
 
 def every_dependency(_pinned: PinnedDependency) -> bool:

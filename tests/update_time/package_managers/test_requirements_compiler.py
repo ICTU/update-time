@@ -8,7 +8,7 @@ from unittest.mock import DEFAULT, Mock
 from mutation_time.mutation import kills
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.version_scheme import _pep_440_order
+from update_time.domain.version import _pep_440_order
 from update_time.io.log import Logger, ToolFailure, ToolTask, _bound_reason
 from update_time.io.process import result_or_failure
 from update_time.lock_files import compiled_requirements_txt
@@ -16,7 +16,7 @@ from update_time.lock_files.compiled_requirements_txt import CompiledRequirement
 from update_time.package_managers import pip_tools
 from update_time.package_managers.moved_versions import log_moved_versions
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
-from update_time.package_managers.uv.uv import UvPipCompile
+from update_time.package_managers.uv.requirements_compiler import UvPipCompile
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.updaters.update_requirements_txt import _compiler_for

@@ -3,23 +3,22 @@
 from unittest.mock import Mock, call, patch
 
 from mutation_time.mutation import kills
+from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.bound import NO_BOUND, Verb, VersionBound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
-    Archival,
-    ArchivedSubject,
     DependencyVersion,
     PinnedDependency,
-    Project,
-    Release,
 )
+from update_time.domain.project import Project
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind
+from update_time.domain.release import Release
 from update_time.manifests import pre_commit_config
 from update_time.primitives import digest
 from update_time.primitives.location import Location
-from update_time.references.github import PinUpdater
-from update_time.sources.github import _named_commit
+from update_time.references.git_ref import PinUpdater
+from update_time.sources.github.refs import _named_commit
 from update_time.updaters.update_pre_commit_config import _update_pre_commit_configs, _updated_lines
 
 from tests.file_mocks import mock_path
@@ -41,7 +40,7 @@ from tests.update_time.sources.github_answers import (
 
 # GitHub does not list any tags, so a reference keeps the version its tag names.
 @patch_get_response([])
-@patch("update_time.references.github.get_latest_version", autospec=True)
+@patch("update_time.references.git_ref.get_latest_version", autospec=True)
 @patch("pathlib.Path.glob")
 class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
     """Unit tests for the update pre-commit configs function."""

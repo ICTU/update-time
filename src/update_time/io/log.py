@@ -35,21 +35,21 @@ if TYPE_CHECKING:
 
     from requests import Response
 
+    from update_time.domain.archival import Archival
     from update_time.domain.bound import BoundRedundancy
     from update_time.domain.dependency import (
-        Archival,
         DependencyVersion,
         FloatingPin,
-        ImageNotLookedUp,
-        Release,
         Unserved,
-        VersionString,
-        Yank,
     )
+    from update_time.domain.image import ImageNotLookedUp
     from update_time.domain.marker import Marker, Threshold
     from update_time.domain.redundancy import Reason
     from update_time.domain.reference import DriftedPin, Reference, RefKind, ResolvedReference
+    from update_time.domain.release import Release
+    from update_time.domain.version import VersionString
     from update_time.domain.vulnerability import Vulnerability
+    from update_time.domain.yank import Yank
     from update_time.primitives.command import Command
 
 

@@ -5,9 +5,9 @@ from unittest.mock import ANY, Mock, patch
 
 from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.dependency import Yank
 from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause
+from update_time.domain.yank import Yank
 from update_time.io.log import Logger
 from update_time.primitives.location import Location
 from update_time.references.resolve import _archival_alone

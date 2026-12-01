@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from .bound import BoundRedundancy, VersionBound
-    from .dependency import VersionString
+    from .version import VersionString
 
 
 class Scope(Flag):

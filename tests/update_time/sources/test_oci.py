@@ -8,26 +8,30 @@ from unittest.mock import Mock
 import requests
 
 from mutation_time.mutation import kills
-from update_time.domain import dependency
 from update_time.domain.bound import NO_BOUND, Verb
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
     DependencyVersion,
     FloatingPin,
-    ImageNotLookedUp,
     PinnedDependency,
-    Release,
     Unserved,
 )
+from update_time.domain.image import ImageNotLookedUp
+from update_time.domain.release import Release
 from update_time.io.log import _UNDATED_TAG
 from update_time.sources import oci
 from update_time.sources.docker_hub import _MAX_TAG_LISTING_PAGES, _TAG_LISTING_PAGE_SIZE
 from update_time.sources.oci import (
     _MAX_FLOATING_TAG_PROBES,
-    ImagesNotPulled,
-    _is_docker_hub_image,
+    _get_tag,
+    _manifest_digest,
+    _project,
+    _refuses_the_repository,
     _registry_token,
-    _Tag,
+    _resolved_tag,
+    _tag_names,
+    _unpinned_floating_tag,
+    _walked_floating_tag,
     image_source,
 )
 
@@ -64,94 +68,22 @@ if TYPE_CHECKING:
 _PYTHON_TAG_NAMES_URL: Final[str] = "https://registry-1.docker.io/v2/library/python/tags/list?n=1000"
 
 
-class IsDockerHubImageTest(unittest.TestCase):
-    """Unit tests for distinguishing Docker Hub images from other-registry references."""
-
-    def test_docker_hub_images(self):
-        """Test that images without a registry host, or with an explicit Docker Hub host, are Docker Hub images."""
-        for image in ("python", "library/ubuntu", "cimg/go", "docker.io/library/redis", "index.docker.io/org/app"):
-            with self.subTest(image=image):
-                self.assertTrue(_is_docker_hub_image(image))
-
-    def test_other_registry_images(self):
-        """Test that images with a registry host as their first path component are not Docker Hub images."""
-        for image in ("registry.gitlab.com/group/image", "gcr.io/proj/image", "localhost:5000/i", "Host/image"):
-            with self.subTest(image=image):
-                self.assertFalse(_is_docker_hub_image(image))
-
-
-class TagTest(unittest.TestCase):
-    """Unit tests for tags."""
-
-    @kills.replace(
-        oci._Tag.version,
-        r'r"+\1"',
-        r'r".\1"',
-        "a build number is read as a version component, so 26.0.2_10 sorts above 26.0.2.1_1",
-        case="26.0.2_10-jre below 26.0.2.1_1-jre",
-    )
-    @kills.delete(
-        oci._Tag._sort_key,
-        "len(self.sortable_suffix_version.release),",
-        "a more precise spelling of a suffix's version does not sort above it, so alpine2.3 stays off alpine2.3.0",
-        case="python1.3.0-alpine2.3 below python1.3.0-alpine2.3.0",
-    )
-    def test_sort_tag(self):
-        """Test that a tag sorts below one with a more precise suffix version, or with a higher build number."""
-        lower_and_higher = (("python1.3.0-alpine2.3", "python1.3.0-alpine2.3.0"), ("26.0.2_10-jre", "26.0.2.1_1-jre"))
-        for lower, higher in lower_and_higher:
-            with self.subTest(f"{lower} below {higher}"):
-                self.assertLess(_Tag(name=lower), _Tag(name=higher))
-
-
 @patch_environ()
-class ImagesNotPulledTest(RegistryRequestsMixin, unittest.TestCase):
-    """Unit tests for the getter that leaves the references to an image the file does not pull as they are."""
+class ImageSourceNotPulledTest(RegistryRequestsMixin, unittest.TestCase):
+    """Unit tests for the source dating a reference to an image the file does not pull."""
 
-    # How a file writes a reference to an image it does not pull: one naming a tag, one naming none, and one naming a
-    # digest beside its tag.
-    NOT_PULLED = ("ubuntu-2204:2024.01.1", "default", f"acme/api:1.2.3@{DIGEST}")
     REASON = ImageNotLookedUp.MACHINE_EXECUTOR_IMAGE
 
-    @kills.replace(
-        ImagesNotPulled.__call__,
-        'f"{pinned.name}{tag_of(pinned.version)}" in self._without_digests',
-        'pinned.name in {i.partition(":")[0] for i in self._without_digests}',
-        "a reference is matched on its name alone, so every tag of an image not pulled is left alone",
-    )
-    def test_a_reference_not_pulled_is_not_looked_up_where_another_is(self):
-        """Test that the source says why it does not look up a reference not pulled, and looks up one pulled."""
-        self.assertEqual(self.why_not_looked_up("ubuntu-2204", "2024.01.1"), self.REASON)
-        self.assertIsNone(self.why_not_looked_up("python", "3.14"))
-        self.assertIsNone(self.why_not_looked_up("ubuntu-2204", "2024.04.1"))
-
-    def why_not_looked_up(self, image: str, tag: str) -> ImageNotLookedUp | None:
-        """Return why the getter's source does not look the reference's image up, or None where it does."""
-        return self.source().why_image_not_looked_up(PinnedDependency(image, tag))
-
-    def source(self) -> Source:
-        """Return a source excluding those references, as an updater builds it from what its file declares."""
-        return image_source(ImagesNotPulled(set(self.NOT_PULLED), self.REASON))
-
-    def test_a_reference_not_pulled_naming_no_tag_is_not_looked_up(self):
-        """Test that an entry listed without a tag matches the reference that names none."""
-        self.assertEqual(self.why_not_looked_up("default", ""), self.REASON)
-
-    @kills.delete(
-        ImagesNotPulled,
-        'image.partition("@")[0] for image in ',
-        "an entry's digest survives into the match, so the image is looked up",
-    )
-    def test_an_entry_naming_a_digest_matches_the_reference_by_its_tag(self):
-        """Test that an entry listed with a digest beside its tag matches the reference naming that tag."""
-        self.assertEqual(self.why_not_looked_up("acme/api", "1.2.3"), self.REASON)
-
     def test_a_reference_not_pulled_is_dated_by_nothing(self):
-        """Test that the getter does not date the versions of a reference not pulled."""
+        """Test that the source does not date the versions of a reference not pulled."""
         self.assertFalse(self.source().reports_publication_dates(PinnedDependency("ubuntu-2204", "2024.01.1")))
 
+    def source(self) -> Source:
+        """Return a source that does not look up `ubuntu-2204`, as an updater builds it from what its file declares."""
+        return image_source(lambda pinned: self.REASON if pinned.name == "ubuntu-2204" else None)
+
     def test_a_reference_pulled_is_dated_by_docker_hub(self):
-        """Test that a reference the getter resolves on Docker Hub is dated, since Docker Hub dates its tags."""
+        """Test that a reference the source resolves on Docker Hub is dated, since Docker Hub dates its tags."""
         self.assertTrue(self.source().reports_publication_dates(PinnedDependency("python", "3.14")))
 
 
@@ -170,7 +102,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assert_could_not_fetch_logged(_PYTHON_TAG_NAMES_URL, status=HTTPStatus.SERVICE_UNAVAILABLE)
 
     @kills.replace(
-        oci._tag_names,
+        _tag_names,
         "if response is None:\n            break",
         "if response is None:\n            return LookedUp(None, absent=True)",
         "a tag names request that fails in transport reads as a repository the registry does not serve",
@@ -183,7 +115,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertIsNone(latest.unserved)
 
     @kills.delete(
-        oci._refuses_the_repository,
+        _refuses_the_repository,
         " and _AUTHORIZATION_REFUSED not in challenge",
         "an expired or invalid token reads as a repository the registry does not serve, and goes unwarned",
     )
@@ -244,71 +176,6 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         latest = get_latest_tag("up_to_date", "1.0")
         self.assertEqual(latest.version, "1.0")
         self.assertEqual(DIGEST, latest.sha)
-
-    @kills.replace(
-        oci._Tag.suffix_label,
-        "self._suffix_tag.suffix",
-        '""',
-        "a suffix's remainder is dropped from its label, so a slim reference drifts onto the fat image",
-        case="a suffix that drops the remainder",
-    )
-    @kills.replace(
-        oci._Tag._date_spelling,
-        '_DATE_SPELLING_PATTERN.sub("0", cast("re.Match[str]", self._match).group("version"))',
-        '""',
-        "every snapshot spells its date the same way, so a reference on a date moves onto a timestamp",
-        case="a dashed date for an undashed one",
-    )
-    @kills.replace(
-        oci._Tag._date_spelling,
-        'cast("re.Match[str]", self._match).group("version")',
-        "str(self.version)",
-        "a snapshot's date spelling is read from its parsed version, so an undashed date moves onto a dashed one",
-        case="a dashed date for an undashed one",
-    )
-    @kills.replace(
-        dependency,
-        r'r"(?:-|$)(?P<suffix>',
-        r'r"-?(?P<suffix>',
-        "a date is read from the first eight of a longer run of digits, so a tag naming an hour moves to another",
-        case="digits running past a date",
-    )
-    @kills.replace(
-        oci,
-        r'r"_(\d+)$"',
-        r'r"_(\w+)$"',
-        "a prerelease label after an underscore is read as a build number, so a reference moves onto a prerelease",
-        case="a prerelease after an underscore",
-    )
-    @kills.replace(
-        oci._Tag.is_candidate_for,
-        "if self.version is None:\n            return False",
-        "if False:\n            return False",
-        "a listed tag without a version ends the run with a traceback",
-        raises="AttributeError: 'NoneType' object has no attribute 'is_prerelease'",
-        case="an unparsable version",
-    )
-    @kills.replace(
-        oci._Tag.suffix_label,
-        "return (self._suffix_tag.prefix, self._suffix_tag.suffix)",
-        'return ("", self._suffix_tag.suffix)',
-        "a suffix's label is dropped from it, so an alpine reference moves onto a debian image",
-        case="another suffix label",
-    )
-    def test_which_listed_tags_leave_the_reference_as_it_is(self):
-        """Test which listed tags leave the reference on the tag it already names."""
-        cases = {
-            "an unparsable version": ("invalid-version", "1.3", "1.2.invalid"),
-            "a prerelease after an underscore": ("underscored-prerelease", "1.3", "1.4_rc1"),
-            "another suffix label": ("other-suffix-label", "3.14.6-alpine3.23", "3.15.0-debian12"),
-            "a suffix that drops the remainder": ("suffix-remainder", "3.14.6-alpine3.19-slim", "3.15.0-alpine3.19"),
-            "a dashed date for an undashed one": ("debian", "bookworm-20240110", "bookworm-2024-01-11"),
-            "digits running past a date": ("nightly", "nightly-2026080312", "nightly-2026080412"),
-        }
-        for case, (image, current_tag, listed_tag) in cases.items():
-            with self.subTest(case=case):
-                self.requests.side_effect = mock_docker_registry(docker_tag(listed_tag, DIGEST))
-                self.assertEqual(get_latest_tag(image, current_tag).version, current_tag)
 
     def test_new_version_available(self):
         """Test that the new tag is returned if it's newer, its push date as its publication date."""
@@ -399,31 +266,6 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         url = "https://registry-1.docker.io/v2/library/manifest_not_found/manifests/2.2"
         self.assert_could_not_fetch_logged(url, status=HTTPStatus.NOT_FOUND)
 
-    @kills.force_none(
-        oci._Tag._is_dated_snapshot,
-        "_DASHED_SNAPSHOT",
-        "a timestamp is read as a release, so a release pin moves onto it",
-    )
-    def test_dated_snapshot_tag_is_no_candidate_for_a_release(self):
-        """Test that a tag naming a date and a time loses to a release tag it sorts above."""
-        self.requests.side_effect = mock_docker_registry(
-            docker_tag("2026-02-12-23-06-03", DIGEST1), docker_tag("3.25.0", DIGEST2)
-        )
-        self.assertEqual(get_latest_tag("timestamped", "3.24.1").version, "3.25.0")
-
-    @kills.append(oci._Tag.version, 'r"+', "b", "a build number is compared as text, so build 10 sorts below build 9")
-    def test_tag_with_a_build_number_is_a_candidate(self):
-        """Test that a tag spelling its version with a build number, such as `26.0.2_10-jre`, updates a reference."""
-        self.requests.side_effect = mock_docker_registry(
-            docker_tag("26-jre", DIGEST1, tag_last_pushed=FRESH_DATE),
-            docker_tag("26.0.2.1_1-jre", DIGEST1, tag_last_pushed=FRESH_DATE),
-            docker_tag("26.0.2_10-jre", DIGEST2),
-            docker_tag("26.0.2_9-jre", DIGEST3),
-        )
-        latest = get_latest_tag("eclipse-temurin", "25-jre")
-        self.assertEqual(latest.version, "26.0.2_10-jre")
-        self.assertEqual(latest.sha, DIGEST2)
-
     def test_cooldown_decides_eligibility(self):
         """Test that a tag is held back or adopted according to the cooldown the getter is passed."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.4", DIGEST, tag_last_pushed=days_ago(10)))
@@ -461,70 +303,6 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         latest = get_latest_tag("debian", "bookworm-20240110")
         self.assertEqual(latest.version, "bookworm-20250101")
         self.assertEqual(latest.sha, DIGEST2)
-
-    @kills.replace(
-        dependency,
-        r'rf"(?P<prefix>.+-)(?P<version>\d{{8}})',
-        r'rf"(?P<prefix>).+-(?P<version>\d{{8}})',
-        "a snapshot's prefix leaves out its label, so the reference crosses to another line",
-        case="a date",
-    )
-    @kills.replace(
-        dependency,
-        r'(?P<version>\d{{8}}){_LABEL_AFTER_A_DATE}"',
-        r'(?P<version>\d{{8}})(?P<suffix>)$"',
-        "a date is read only where it ends the tag, so a slim snapshot is not read as one",
-        case="a date with a label after it",
-    )
-    @kills.replace(
-        dependency,
-        r'rf"(?P<prefix>(?:.+-)?)(?P<version>\d{{4}}-',
-        r'rf"(?P<prefix>)(?:.+-)?(?P<version>\d{{4}}-',
-        "a dashed date's prefix leaves out its label, so the reference crosses to another line",
-        case="a labelled dashed date",
-    )
-    @kills.replace(
-        dependency,
-        r'(?:-\d{{2}}-\d{{2}}-\d{{2}})?){_LABEL_AFTER_A_DATE}"',
-        r'(?:-\d{{2}}-\d{{2}}-\d{{2}})?)(?P<suffix>)"',
-        "a dashed date is read wherever it starts the tag, so a slim reference drifts onto the fat image",
-        case="a dashed date with a label after it",
-    )
-    @kills.delete(
-        dependency,
-        r"(?:-\d{{2}}-\d{{2}}-\d{{2}})?",
-        "a timestamp is read as a date with a label after it, so the reference moves onto another day's build",
-        case="a timestamp",
-    )
-    def test_dated_snapshot_moves_to_the_newest_snapshot_under_its_own_labels(self):
-        """Test that a dated snapshot moves to the newest snapshot under its own labels, whatever other labels hold."""
-        cases = {
-            "a date": ("debian", "bookworm-20240110", "bookworm-20250101", "trixie-20260803"),
-            "a date with a label after it": (
-                "debian",
-                "trixie-20260803-slim",
-                "trixie-20261005-slim",
-                "trixie-20261020",
-            ),
-            "a labelled dashed date": ("jupyter/base-notebook", "x86_64-2023-10-19", "x86_64-2023-10-20", "2023-10-21"),
-            "a dashed date with a label after it": (
-                "jupyter/base-notebook",
-                "2023-10-19-slim",
-                "2023-10-20-slim",
-                "2023-10-21",
-            ),
-            "a timestamp": ("gitpod/workspace-full", "2025-11-14-10-05-32", "2026-02-12-23-06-03", "x86_64-2026-03-01"),
-        }
-        for case, (image, current_tag, sibling_tag, other_labels_tag) in cases.items():
-            with self.subTest(case=case):
-                self.requests.side_effect = mock_docker_registry(
-                    docker_tag(other_labels_tag, DIGEST3),
-                    docker_tag(sibling_tag, DIGEST2),
-                    docker_tag(current_tag, DIGEST1),
-                )
-                latest = get_latest_tag(image, current_tag)
-                self.assertEqual(latest.version, sibling_tag)
-                self.assertEqual(latest.sha, DIGEST2)
 
     def test_listing_read_once_for_two_references(self):
         """Test that a second reference to one image is dated by the listing the first one already read."""
@@ -606,7 +384,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertEqual(tags_call.kwargs["headers"], {})  # No Authorization header for an anonymous registry.
 
     @kills.replace(
-        oci._resolved_tag,
+        _resolved_tag,
         "lambda candidate: candidate.name == current.name,",
         "lambda candidate: False,",
         "a rate-limited push date leaves the reference unpinned, holding back its own tag as well",
@@ -650,7 +428,7 @@ def _registry_answering_tag_names_with(answer: Mock) -> RequestStub:
 
 def _newest_release(image: str) -> Release | None:
     """Return the image's newest release, as the source reports it about the image."""
-    return oci._project(image).newest
+    return _project(image).newest
 
 
 def _registry_serving_one_digest(*names: str, pushed: datetime | None = PAST_COOLDOWN_DATE) -> RequestStub:
@@ -718,7 +496,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertEqual(len(listings), _MAX_TAG_LISTING_PAGES)
 
     @kills.append(
-        oci._unpinned_floating_tag,
+        _unpinned_floating_tag,
         "if reason in (FloatingPin.NOT_LISTED, FloatingPin.NO_MANIFEST",
         ", FloatingPin.NOT_AMONG_EXAMINED",
         "a listing cut short before reaching the tag leaves the image's newest release off the reference",
@@ -747,7 +525,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.requests.side_effect = _registry_serving_one_digest(*aliases)
         self.assertEqual(get_latest_tag("wordpress", "latest").version, "7.1.0")
 
-    @kills.uncache(oci._get_tag, "a tag named more than once in a scan is resolved once per reference")
+    @kills.uncache(_get_tag, "a tag named more than once in a scan is resolved once per reference")
     def test_repeating_a_reference_costs_no_request(self):
         """Test that a tag resolved a second time asks the registry for nothing, everything it reads being cached."""
         self.requests.side_effect = mock_docker_registry(docker_tag("12.14", DIGEST), docker_tag("12.15", DIGEST))
@@ -790,12 +568,12 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertIsNone(latest.unserved)
 
     @kills.delete(
-        oci._resolved_tag,
+        _resolved_tag,
         "sha=tag.digest, ",
         "a tag naming neither a version nor a channel is left without the digest that would pin it",
     )
     @kills.append(
-        oci._resolved_tag,
+        _resolved_tag,
         "return DependencyVersion(version=current.name, sha=tag.digest, publication=tag.pushed",
         ", unserved=Unserved.VERSION",
         "a tag naming neither a version nor a channel is dated by no release, whatever the registry serves",
@@ -810,7 +588,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertIsNone(latest.unserved)
 
     @kills.delete(
-        oci._resolved_tag,
+        _resolved_tag,
         ", unserved=Unserved.VERSION",
         "a tag the registry serves no manifest for is dated by the image's newest release",
     )
@@ -858,7 +636,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assert_could_not_fetch_logged(url, status=HTTPStatus.SERVICE_UNAVAILABLE)
 
     @kills.replace(
-        oci._walked_floating_tag,
+        _walked_floating_tag,
         """for candidate in ordered[:_MAX_FLOATING_TAG_PROBES]:
         if _manifest_digest(image, candidate.name) == digest:
             return DependencyVersion(version=candidate.name, sha=digest, floating=FloatingPin.RESOLVED)""",
@@ -900,7 +678,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertEqual(len(manifests), _MAX_FLOATING_TAG_PROBES + 1)
 
     @kills.uncache(
-        oci._manifest_digest, "a walked candidate has its manifest read once per reference naming the floating tag"
+        _manifest_digest, "a walked candidate has its manifest read once per reference naming the floating tag"
     )
     def test_the_digest_of_a_walked_candidate_is_read_once(self):
         """Test that a second reference to one floating tag off Docker Hub re-reads none of the walk's manifests."""

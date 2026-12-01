@@ -34,6 +34,11 @@ from update_time.package_managers.uv.lock import (
     _read_workspace,
     _update_together,
 )
+from update_time.package_managers.uv.manager_choice import (
+    _ManagerNames,
+    _warn_about_the_managers,
+    policy_for_a_project_left_as_it_is,
+)
 from update_time.package_managers.uv.marker_policy import (
     _bound_redundancy,
     _current_version_redundancy,
@@ -42,13 +47,7 @@ from update_time.package_managers.uv.marker_policy import (
     current_version,
     kept_lock_policy,
 )
-from update_time.package_managers.uv.uv import (
-    _LOG,
-    _ManagerNames,
-    _warn_about_the_managers,
-    policy_for_a_project_left_as_it_is,
-    settings_hold_exclude_newer,
-)
+from update_time.package_managers.uv.uv import _LOG, settings_hold_exclude_newer
 from update_time.primitives.location import Location
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
 from update_time.updaters.uv_pins import warn_about_pins
@@ -271,7 +270,7 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
 
     @kills.replace(
         _LockUpdate._report_new_pins,
-        "served = pypi_served(moved_pins)",
+        "served = declarations_naming_a_release(moved_pins)",
         "served = list(moved_pins)",
         "a pin uv resolves from elsewhere than PyPI is reported, and its changelog asked of PyPI",
     )

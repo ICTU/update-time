@@ -5,8 +5,9 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, ClassVar
 
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.dependency import is_valid, normalized_python_name
+from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import combined_marker
+from update_time.domain.version import is_valid
 from update_time.io.log import ToolFailure, ToolTask, get_logger
 from update_time.io.process import is_installed, run
 from update_time.lock_files import compiled_requirements_txt
@@ -19,8 +20,9 @@ from .moved_versions import by_package, log_moved_versions
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from update_time.domain.dependency import DependencyName, PinnedDependency
+    from update_time.domain.dependency import PinnedDependency
     from update_time.domain.marker import Marker
+    from update_time.domain.name import DependencyName
     from update_time.domain.reference import Reference
     from update_time.io.log import Logger
     from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt

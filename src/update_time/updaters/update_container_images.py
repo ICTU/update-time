@@ -3,7 +3,6 @@
 from itertools import chain
 from typing import TYPE_CHECKING, Final
 
-from update_time.domain.dependency import ImageNotLookedUp
 from update_time.domain.file_type import (
     CIRCLE_CI_CONFIGS,
     DEVCONTAINER_CONFIGS,
@@ -11,6 +10,7 @@ from update_time.domain.file_type import (
     GITLAB_CI_CONFIG,
     HELM_CHARTS,
 )
+from update_time.domain.image import ImageNotLookedUp
 from update_time.io.filesystem import glob_for
 from update_time.io.log import get_logger
 from update_time.manifests.circle_ci_config import machine_images

@@ -16,22 +16,20 @@ from requests import Response
 from rich.logging import RichHandler
 
 from mutation_time.mutation import kills
+from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.bound import BoundRedundancy, Verb
+from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.dependency import (
-    NO_CHANGES,
-    Archival,
-    ArchivedSubject,
-    Changes,
     DependencyVersion,
     FloatingPin,
-    ImageNotLookedUp,
-    Release,
     Unserved,
-    Yank,
 )
+from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.redundancy import Cause, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind, Reference, RefKind
+from update_time.domain.release import Release
+from update_time.domain.yank import Yank
 from update_time.io import log
 from update_time.io.console import CHANGES, NOTE
 from update_time.io.log import (

@@ -22,7 +22,7 @@ from update_time.io.process import Processes
 from update_time.primitives.command import Command
 from update_time.sources.docker_hub import TOKEN_VARIABLE as DOCKER_HUB_TOKEN_VARIABLE
 from update_time.sources.docker_hub import USERNAME_VARIABLE
-from update_time.sources.github import TOKEN_VARIABLE as GITHUB_TOKEN_VARIABLE
+from update_time.sources.github.api import TOKEN_VARIABLE as GITHUB_TOKEN_VARIABLE
 
 if TYPE_CHECKING:
     from argparse import Namespace

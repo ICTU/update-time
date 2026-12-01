@@ -8,37 +8,30 @@ from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
 from packaging.utils import parse_sdist_filename, parse_wheel_filename
 from packaging.version import Version
 
-from update_time.domain.changelog import get_version_changes_from_changelog
+from update_time.domain.archival import Archival
+from update_time.domain.changelog import NO_CHANGES, Changes, get_version_changes_from_changelog
 from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import (
-    NO_CHANGES,
-    Archival,
-    Changes,
-    DependencyName,
     DependencyVersion,
     PinnedDependency,
-    Project,
-    ProjectGetter,
-    Release,
-    Yank,
-    every_project,
-    is_valid,
-    normalized_python_name,
 )
+from update_time.domain.github_repository import GitHubRepository
+from update_time.domain.name import normalized_python_name
+from update_time.domain.project import Project, ProjectGetter, every_project
+from update_time.domain.release import Release
 from update_time.domain.source import Source, every_dependency
+from update_time.domain.version import is_valid
 from update_time.domain.vulnerability import Ecosystem
-from update_time.domain.yank import with_yank_state
+from update_time.domain.yank import Yank
 from update_time.formats.markdown import is_content_type, is_file
 from update_time.io.fetch import fetch, fetch_json
 from update_time.io.log import get_logger
 from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import newest_timestamp, parse_timestamp
 
-from .github import (
-    GitHubRepository,
+from .github.changelog import (
     changes_from_changelog_file,
     changes_from_release,
-    github_repository,
     github_to_raw,
 )
 
@@ -46,7 +39,8 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from update_time.domain.bound import VersionBound
-    from update_time.domain.dependency import VersionString
+    from update_time.domain.name import DependencyName
+    from update_time.domain.version import VersionString
     from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("pypi")
@@ -229,7 +223,7 @@ def _get_latest_version(pinned: PinnedDependency, version_bound: VersionBound, c
         current_version,
         cooldown_days,
     )
-    return with_yank_state(latest, current_version, partial(_yank_state, package))
+    return latest.with_yank_state(current_version, partial(_yank_state, package))
 
 
 def _yank_state(package: str, version: str) -> Yank | None:
@@ -295,12 +289,12 @@ def _get_changes(package: str, version: str) -> Changes:
             return changelog
     repository_urls = [url for _, url in sorted(urls.items(), key=lambda item: _repository_rank(item[0]))]
     for url in repository_urls:
-        if changelog := changes_from_release(github_repository(url), package, version):
+        if changelog := changes_from_release(GitHubRepository.from_url(url), package, version):
             return changelog
     if changelog := _changelog_from_description(info, package, version):
         return changelog
     for url in repository_urls:
-        if changelog := changes_from_changelog_file(github_repository(url), version):
+        if changelog := changes_from_changelog_file(GitHubRepository.from_url(url), version):
             return changelog
     return NO_CHANGES
 
@@ -350,7 +344,9 @@ def _changelog_from_github_url_in_description(description: str, package: str, ve
     repository can hold a release tagged with the version asked for, whose notes describe that project's release.
     """
     for match in _GITHUB_URL_RE.finditer(description):
-        if (repository := github_repository(match.group())) is not None and _names_the_package(repository, package):
+        if (repository := GitHubRepository.from_url(match.group())) is not None and _names_the_package(
+            repository, package
+        ):
             return changes_from_release(repository, package, version)
     return NO_CHANGES
 

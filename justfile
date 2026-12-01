@@ -212,7 +212,7 @@ py *args: install-py-dependencies
 py-help:
     @echo "\nRun Python with src on the PYTHONPATH, so the package can be imported without installing it. Pass a"
     @echo "snippet with -c, or a lone - to read a script from stdin:"
-    @echo "\n    just py -c \"from update_time.sources.github import github_to_raw as raw; print(raw('https://github.com/org/repo/blob/main/CHANGELOG.md'))\""
+    @echo "\n    just py -c \"from update_time.sources.github.changelog import github_to_raw as raw; print(raw('https://github.com/org/repo/blob/main/CHANGELOG.md'))\""
     @echo "\n    just py - <<'EOF'"
     @echo "    from update_time.sources.npmjs import _get_changes"
     @echo "    print(_get_changes('react-grid-layout', '2.2.4'))"

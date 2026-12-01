@@ -8,13 +8,16 @@ from typing import TYPE_CHECKING
 import requests
 
 from mutation_time.mutation import kills
+from update_time.domain.archival import Archival
 from update_time.domain.bound import NO_BOUND, Verb
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.dependency import Archival, PinnedDependency, Release, Yank
+from update_time.domain.dependency import PinnedDependency
+from update_time.domain.release import Release
+from update_time.domain.yank import Yank
 from update_time.formats.markdown import is_file as is_markdown_file
 from update_time.io.log import _UNFETCHED_METADATA, Logger
-from update_time.sources import github
-from update_time.sources.github import (
+from update_time.sources.github import changelog as changelog_module
+from update_time.sources.github.changelog import (
     _changes_from_files,
     _changes_from_tree,
     _is_changelog_file,
@@ -564,7 +567,7 @@ class GetChangesTest(LoggingTestCase):
         _get_changes,
         "if changelog := _changelog_from_description(info, package, version):",
         "for url in repository_urls:\n"
-        "        if changelog := changes_from_changelog_file(github_repository(url), version):\n"
+        "        if changelog := changes_from_changelog_file(GitHubRepository.from_url(url), version):\n"
         "            return changelog\n"
         "    ",
         "a package whose description holds the changes reports the repository file's instead, at a request extra",
@@ -606,28 +609,31 @@ class GetChangesTest(LoggingTestCase):
         self.assert_root_listed(mock_get, "theskumar/python-dotenv")
 
     @kills.delete(
-        github,
+        changelog_module,
         ', "history", "news", "releases"',
         "a repository naming its changelog file `history`, `news`, or `releases` does not report changes",
         case="history.txt",
     )
     @kills.delete(
-        github,
+        changelog_module,
         '"changes", ',
         "a repository naming its changelog file `changes` does not report changes",
         case="CHANGES.rst",
     )
     @kills.delete(
-        github,
+        changelog_module,
         '"history", ',
         "a repository naming its changelog file `history` does not report changes",
         case="history.txt",
     )
     @kills.delete(
-        github, '"news", ', "a repository naming its changelog file `news` does not report changes", case="News"
+        changelog_module,
+        '"news", ',
+        "a repository naming its changelog file `news` does not report changes",
+        case="News",
     )
     @kills.delete(
-        github,
+        changelog_module,
         ', "releases"',
         "a repository naming its changelog file `releases` does not report changes",
         case="RELEASES.RST",

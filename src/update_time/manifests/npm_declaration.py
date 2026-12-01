@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Final, NamedTuple, TypeGuard
 from update_time.domain.reference import Reference
 
 if TYPE_CHECKING:
-    from update_time.domain.dependency import DependencyName
     from update_time.domain.marker import Marker
+    from update_time.domain.name import DependencyName
     from update_time.formats.json import JSON
     from update_time.primitives.location import Location
 

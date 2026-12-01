@@ -11,11 +11,14 @@ import requests
 
 from mutation_time.mutation import kills
 from update_time.domain.bound import NO_BOUND, BoundRedundancy, Verb, VersionBound
+from update_time.domain.changelog import Changes
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.dependency import Changes, DependencyVersion, PinnedDependency, Project, Release, Unserved
+from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
 from update_time.domain.marker import Scope
+from update_time.domain.project import Project
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.domain.reference import DriftedPin, DriftKind, RefKind
+from update_time.domain.release import Release
 from update_time.io.log import (
     Logger,
     _bound_reason,
@@ -23,8 +26,13 @@ from update_time.io.log import (
 )
 from update_time.manifests import github_workflow
 from update_time.primitives.location import Location
-from update_time.references.github import PinUpdater
-from update_time.sources import github
+from update_time.references.git_ref import PinUpdater
+from update_time.sources.github import refs
+from update_time.sources.github.api import PER_PAGE, github_json
+from update_time.sources.github.commits import get_commit
+from update_time.sources.github.refs import _looked_up_tag, _newest_on_the_line, is_tag, newest_commit_past_cooldown
+from update_time.sources.github.tags import highest_version_at
+from update_time.sources.github.versions import version_at_tag
 from update_time.updaters.update_github_action import _update_github_actions
 
 from tests.file_mocks import mock_path
@@ -119,7 +127,7 @@ def _patch_github_with_a_fresh_release() -> ContextDecorator:
 
 
 @no_vulnerabilities()
-@patch("update_time.references.github.get_latest_version", autospec=True)
+@patch("update_time.references.git_ref.get_latest_version", autospec=True)
 # GitHub does not list any tags, so a reference keeps the version its tag names.
 @patch_get_response([])
 @patch("pathlib.Path.glob")
@@ -342,7 +350,7 @@ class UpdateGitHubActionsTest(GitHubProjectMixin, LoggingTestCase):
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()
 
-    @patch("update_time.references.github.project")
+    @patch("update_time.references.git_ref.project")
     def test_a_local_action_is_passed_over(self, mock_project: Mock, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that an action in the repository itself names no GitHub repository, so none is asked about."""
         _scanned_workflow(mock_glob, "uses: ./.github/actions/build\n").write_text.assert_not_called()
@@ -372,7 +380,7 @@ def _drifted(
 
 def _commits_url(ref: str, dependency: str = "actions/checkout") -> str:
     """Return the URL the GitHub API serves the commit the ref names at."""
-    return f"https://api.github.com/repos/{dependency}/commits/{ref}"
+    return f"{repository_url(dependency)}/commits/{ref}"
 
 
 @no_vulnerabilities()
@@ -553,9 +561,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         "reference.current_sha and ",
         "a reference to a branch that is not in the repository is left as it is without an error",
     )
-    @kills.delete(
-        github._get_commit, "_NO_COMMIT_BY_THAT_NAME,", "an unknown branch is warned about as a refused request"
-    )
+    @kills.delete(get_commit, "_NO_COMMIT_BY_THAT_NAME,", "an unknown branch is warned about as a refused request")
     @patch_github(releases=[], tags=[], commit=github_unknown_ref("pinned"))
     def test_branch_whose_commit_cannot_be_fetched_is_left_alone_and_reported_as_an_error(self, mock_glob: Mock):
         """Test that a branch GitHub does not know is left as it is, the reason logged as an error and not warned."""
@@ -574,18 +580,18 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         self.assertEqual(github_commit_listing_queries(), [{"sha": ["main"], "per_page": ["1"]}])
 
     @kills.delete(
-        github.newest_commit_past_cooldown,
+        newest_commit_past_cooldown,
         ", page.reason",
         "a branch whose commit listing is not JSON is left as it is without saying why",
         case="page that is not JSON",
     )
     @kills.uncache(
-        github._github_json,
+        github_json,
         "a GitHub answer that is not JSON is warned about once for every caller that reads it",
         case="page that is not JSON",
     )
     @kills.delete(
-        github.newest_commit_past_cooldown,
+        newest_commit_past_cooldown,
         ", _BEYOND_THE_COMMITS_EXAMINED",
         "a branch whose line runs past the pages examined is left as it is without saying why",
         case="line beyond the pages examined",
@@ -619,21 +625,21 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         self.assert_unpinned_ref_logged("actions/checkout", "stable-2024", location, reason, ref=RefKind.REF)
 
     @kills.replace(
-        github._looked_up_tag,
+        _looked_up_tag,
         "return False",
         "return True",
         "a branch in a repository with a full page of tags is followed as a tag",
         case="a full page of tags",
     )
     @kills.force_false(
-        github.is_tag,
-        "len(tags) < _PER_PAGE",
+        is_tag,
+        "len(tags) < PER_PAGE",
         "a branch in a repository whose tags fit on one page is looked up as a tag as well",
         case="no tags",
     )
     def test_pinned_branch_still_at_its_commit_is_left_alone(self, mock_glob: Mock):
         """Test that a branch still at its pinned commit is left alone, looked up as a tag only past a full page."""
-        lookup = "https://api.github.com/repos/actions/checkout/git/ref/tags/main"
+        lookup = f"{repository_url('actions/checkout')}/git/ref/tags/main"
         for case, (tags, lookups) in {
             "no tags": ([], []),
             "a full page of tags": (_FULL_PAGE_OF_TAGS, [lookup]),
@@ -665,14 +671,14 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
                 self.assert_drift_logged(_drifted(workflow_yml, new_sha=COMMIT_SHA3))
 
     @kills.delete(
-        github._newest_on_the_line,
+        _newest_on_the_line,
         " if parents else None",
         "a branch whose whole history is fresh ends the run rather than being held back",
         raises="IndexError: list index out of range",
         case="every commit fresh",
     )
     @kills.replace(
-        github._newest_on_the_line,
+        _newest_on_the_line,
         "parents[0]",
         "parents[-1]",
         "a branch is followed into a branch it merged, and moves onto a merged commit older than the cooldown",
@@ -718,7 +724,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
                 workflow_yml.write_text.assert_not_called()
                 self.assert_no_warnings_logged()
                 self.assert_no_info_logged()
-                compare = f"https://api.github.com/repos/actions/checkout/compare/{COMMIT_SHA1}...{COMMIT_SHA3}"
+                compare = f"{repository_url('actions/checkout')}/compare/{COMMIT_SHA1}...{COMMIT_SHA3}"
                 self.assertEqual(github_requests("compare"), [f"{compare}?per_page=1"])
 
     @kills.delete_statement(
@@ -748,7 +754,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         self.assert_could_not_fetch_logged(status=HTTPStatus.FORBIDDEN)
 
     @kills.delete(
-        github, ', "diverged"', "a branch force-pushed past its pin is held there silently, its drift unreported"
+        refs, ', "diverged"', "a branch force-pushed past its pin is held there silently, its drift unreported"
     )
     @patch_github(
         releases=[],
@@ -1414,7 +1420,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
                 )
 
     @kills.delete(
-        github._highest_version_at,
+        highest_version_at,
         " or ()",
         "a branch whose repository's tags cannot be listed ends the run rather than being pinned as the branch",
         raises="TypeError: 'NoneType' object is not iterable",
@@ -1427,7 +1433,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         self.assert_pinned_logged("actions/checkout", "main", COMMIT_SHA2, Location(workflow_yml, 1))
 
     @kills.delete(
-        github.version_at_tag,
+        version_at_tag,
         " or ()",
         "a version tag whose repository's tags cannot be listed ends the run rather than being left as it is",
         raises="TypeError: 'NoneType' object is not iterable",
@@ -1437,7 +1443,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         """Test that a reference to a version tag is left as it is when the repository's tags cannot be listed."""
         _scanned_workflow(mock_glob, "uses: actions/checkout@v4\n").write_text.assert_not_called()
         self.assertEqual(len(github_requests("tags")), 1)
-        tags = f"{repository_url('actions/checkout')}/tags?per_page=100"
+        tags = f"{repository_url('actions/checkout')}/tags?per_page={PER_PAGE}"
         self.assert_could_not_fetch_logged(releases_url("actions/checkout"), tags)
         self.assert_no_info_logged()
 

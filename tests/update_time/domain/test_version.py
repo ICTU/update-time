@@ -1,9 +1,9 @@
-"""Unit tests for the version scheme module."""
+"""Unit tests for the version module."""
 
 import unittest
 
 from mutation_time.mutation import kills
-from update_time.domain.version_scheme import SEMVER, _semver_order
+from update_time.domain.version import SEMVER, _semver_order, is_valid
 
 
 class SemverTest(unittest.TestCase):
@@ -64,3 +64,19 @@ class SemverTest(unittest.TestCase):
         for case, (version, new_version, downgrade) in cases.items():
             with self.subTest(case):
                 self.assertEqual(SEMVER.is_downgrade(version, new_version), downgrade)
+
+
+class IsValidTest(unittest.TestCase):
+    """Unit tests for the is_valid version checker."""
+
+    def test_is_valid(self):
+        """Test that a valid version is reported as valid."""
+        self.assertTrue(is_valid("1.0"))
+
+    def test_is_invalid(self):
+        """Test that an invalid version is reported as invalid."""
+        self.assertFalse(is_valid("nope-1.0"))
+
+    def test_v_prefix_is_allowed(self):
+        """Test that a version with a v-prefix is valid."""
+        self.assertTrue(is_valid("v1.0"))

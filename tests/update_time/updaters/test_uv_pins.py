@@ -4,9 +4,9 @@ from typing import TYPE_CHECKING, ClassVar, Final
 from unittest.mock import Mock
 
 from mutation_time.mutation import kills
-from update_time.domain.dependency import Yank
 from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
+from update_time.domain.yank import Yank
 from update_time.formats.toml import parse_document
 from update_time.io.log import (
     Logger,

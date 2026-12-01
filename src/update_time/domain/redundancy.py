@@ -11,7 +11,8 @@ from .source import Source
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .dependency import ImageNotLookedUp, PinnedDependency
+    from .dependency import PinnedDependency
+    from .image import ImageNotLookedUp
     from .marker import Marker
     from .reference import Reference
 

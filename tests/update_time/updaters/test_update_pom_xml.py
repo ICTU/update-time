@@ -10,11 +10,13 @@ from unittest.mock import Mock, call, patch
 
 from mutation_time.mutation import kills
 from update_time.domain.bound import BoundRedundancy, Verb
+from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.dependency import NO_CHANGES, Changes, Project, Release
 from update_time.domain.marker import Marker, Scope, Threshold
+from update_time.domain.project import Project
 from update_time.domain.redundancy import Cause
 from update_time.domain.reference import Reference
+from update_time.domain.release import Release
 from update_time.io.log import (
     Logger,
     NotRunCause,
@@ -40,6 +42,7 @@ from update_time.manifests.pom_xml import (
 from update_time.package_managers.maven import reactor as reactor_module
 from update_time.package_managers.maven import versions_plugin
 from update_time.package_managers.maven.marker_policy import (
+    _marker_policy,
     _not_on_maven_central,
     _report_archived_scopes_without_a_github_repository,
     _report_redundant_directives,
@@ -107,7 +110,8 @@ if TYPE_CHECKING:
         _patch,  # simplint: ignore[private-import-path] # no public patcher type
     )
 
-    from update_time.domain.dependency import ChangesGetter, PublicationDateGetter
+    from update_time.domain.changelog import ChangesGetter
+    from update_time.domain.dependency import PublicationDateGetter
     from update_time.domain.source import Source
 
 
@@ -458,7 +462,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         case="a parent's property",
     )
     @kills.replace(
-        versions_plugin.reason_the_marker_steers_nothing,
+        _marker_policy,
         "Cause.PLUGIN_NOT_UPDATED if declaration.literal_plugin_version else Cause.VERSION_HELD_ELSEWHERE",
         "Cause.VERSION_HELD_ELSEWHERE",
         "a marker on a plugin's literal version is said to steer a version held elsewhere",

@@ -11,8 +11,11 @@ from functools import cache, partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Final
 
+from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.cooldown import within_cooldown
-from update_time.domain.dependency import NO_CHANGES, Changes, Project, ProjectGetter, Release, every_project
+from update_time.domain.github_repository import GitHubRepository
+from update_time.domain.project import Project, ProjectGetter, every_project
+from update_time.domain.release import Release
 from update_time.domain.source import Source
 from update_time.domain.vulnerability import Ecosystem
 from update_time.formats.xml import FORMAT, parse
@@ -23,19 +26,18 @@ from update_time.manifests.pom_xml import coordinates, is_resolved, parent, scm_
 from update_time.primitives.iterables import unique
 from update_time.primitives.lookup import LookedUp
 
-from .github import (
-    GitHubRepository,
-    archival,
+from .github.changelog import (
     changes_from_changelog_file,
     changes_from_tagged_release,
-    github_repository,
     release_tags,
 )
+from .github.project import archival
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from update_time.domain.dependency import DependencyName, VersionString
+    from update_time.domain.name import DependencyName
+    from update_time.domain.version import VersionString
     from update_time.formats.xml import XmlElement
     from update_time.io.log import Logger
 
@@ -157,7 +159,7 @@ def _parent_pom(pom: XmlElement) -> LookedUp[XmlElement]:
 def _named_repository(pom: XmlElement, artefact: DependencyName) -> LookedUp[GitHubRepository]:
     """Return the GitHub repository the pom names for the artefact, absent where it names none."""
     for url in source_urls(pom, artefact):
-        if (repository := github_repository(url)) is not None and is_resolved(str(repository)):
+        if (repository := GitHubRepository.from_url(url)) is not None and is_resolved(str(repository)):
             return LookedUp(repository)
     return LookedUp(None, absent=True)
 

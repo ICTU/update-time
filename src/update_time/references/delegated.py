@@ -11,8 +11,9 @@ from .vulnerability import warn_about_vulnerable_dependencies
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from update_time.domain.dependency import ProjectGetter, YankGetter
+    from update_time.domain.project import ProjectGetter
     from update_time.domain.source import Source
+    from update_time.domain.yank import YankGetter
     from update_time.io.log import Logger
 
 

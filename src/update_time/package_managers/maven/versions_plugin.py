@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Final
 from update_time.domain.bound import NO_BOUND
 from update_time.domain.dependency import DependencyVersion
 from update_time.domain.marker import Scope
-from update_time.domain.redundancy import Cause
 from update_time.domain.reference import Reference
 from update_time.io.log import get_logger
 from update_time.manifests.pom_xml import (
@@ -33,7 +32,8 @@ from .version_range import maven_range
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-    from update_time.domain.dependency import DependencyName, VersionString
+    from update_time.domain.name import DependencyName
+    from update_time.domain.version import VersionString
     from update_time.formats.xml import XmlElement
     from update_time.io.log import Logger
 
@@ -41,7 +41,7 @@ _LOG: Final[Logger] = get_logger("pom.xml")
 
 # Numbers separated by dots, such as the `2.4.0` a version starts with. The versions plugin reads the patterns built
 # from it as Java regexes. Python's `\d` matches any Unicode digit and Java's matches 0 to 9 alone, so `[0-9]` keeps
-# both reading these patterns the same, where `update_time.domain.dependency.VERSION_NUMBERS` would not.
+# both reading these patterns the same, where `update_time.domain.version.VERSION_NUMBERS` would not.
 _NUMBER: Final[str] = r"[0-9]+(\.[0-9]+)*"
 
 # The qualifier of a pre-release. Maven reads an `a`, `b`, or `m` followed directly by a number as `alpha`, `beta`,
@@ -265,13 +265,6 @@ def _overrides_the_option(name: str, setting: PluginSetting) -> bool:
 def names_rules_of_its_own(effective_pom: XmlElement | None) -> bool:
     """Return whether the pom's versions plugin configuration names rules that replace Update-time's rule set."""
     return any(_OVERRIDING_SETTINGS[name] == OverrideConsequence.RULES for name in _overrides(effective_pom))
-
-
-def reason_the_marker_steers_nothing(declaration: Declaration, *, pom_names_rules: bool) -> Cause | None:
-    """Return why the declaration's marker steers nothing of what Maven adopts, or None where it does."""
-    if not declaration.maven_updates_the_version:
-        return Cause.PLUGIN_NOT_UPDATED if declaration.literal_plugin_version else Cause.VERSION_HELD_ELSEWHERE
-    return Cause.RULES_OF_THE_POM if pom_names_rules else None
 
 
 def report_new_versions(before: list[Declaration], after: list[Declaration], resolved: list[Declaration]) -> None:

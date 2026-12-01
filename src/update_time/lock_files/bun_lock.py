@@ -7,7 +7,8 @@ from update_time.formats.yaml import Document, read
 from update_time.manifests.package_json import DEPENDENCY_SECTIONS
 
 if TYPE_CHECKING:
-    from update_time.domain.dependency import DependencyName, VersionString
+    from update_time.domain.name import DependencyName
+    from update_time.domain.version import VersionString
 
     from .locked_versions import LockedVersions
 

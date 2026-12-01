@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING, Final
 from mutation_time.mutation import kills
 from update_time.domain.bound import NO_BOUND
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved, Yank
+from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
+from update_time.domain.yank import Yank
 from update_time.io.log import Logger
 from update_time.sources.jsdelivr import version_getter
 

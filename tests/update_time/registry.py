@@ -11,7 +11,8 @@ from urllib.parse import parse_qs, urlparse
 from mutation_time.mutation import kills
 from update_time.domain import redundancy
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.dependency import DependencyVersion, FloatingPin, ImageNotLookedUp, Unserved
+from update_time.domain.dependency import DependencyVersion, FloatingPin, Unserved
+from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind
 from update_time.domain.source import Source
@@ -111,7 +112,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     @kills.replace(
         oci,
-        "declares_archival=_is_docker_hub_image",
+        "declares_archival=_on_docker_hub",
         "declares_archival=bool",
         "an `ignore[archived]` on an image off Docker Hub decides nothing without being reported",
         case="ignore[archived]",
@@ -173,7 +174,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     @kills.replace(
         oci,
-        "@partial(ProjectGetter, declares_archival=_is_docker_hub_image)",
+        "@partial(ProjectGetter, declares_archival=_on_docker_hub)",
         "@ProjectGetter",
         "an `ignore[archived]` on an active image is also reported as lacking an archival signal",
     )

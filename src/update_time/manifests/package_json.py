@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
     from pathlib import Path
 
-    from update_time.domain.dependency import DependencyName
+    from update_time.domain.name import DependencyName
 
     from .npm_declaration import Declaration
 

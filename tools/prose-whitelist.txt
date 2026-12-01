@@ -18,7 +18,6 @@ A constraint on the versions a reference may update to: keep the candidates it m
 A declaration pinning no exact version has none to replace, so its spec comes back as it was.
 A dependency a file declares, and where the file says its release comes from.
 A dependency and the version a file pins it to, which is what a source is asked about.
-A dependency's name and versions, and what a source resolves for one.
 A file location needs no entry: it reuses Rich's built-in `repr.filename`.
 A file with no upload time is passed over, and so is one whose name holds no version, such as the `.egg` and `.exe` files PyPI stopped accepting.
 A flag rather than a plain enum, so the scopes a marker steers combine into one value: `Scope.STALE` is one scope and `Scope.STALE | Scope.YANKED` two.
@@ -36,7 +35,6 @@ A problem you hit and fixed yourself needs no narration, at whatever step it hap
 A question left out of one type's section is invisible in prose review, so it is checked here, and so is each internal link, since an anchor that no heading provides fails no other check and shows up only when a reader clicks it.
 A raw file host labels every file it serves `text/plain`, so the URL's own extension answers where the content type does not.
 A reference a marker keeps floating is left as it is.
-A reference is on Docker Hub when it uses an explicit Docker Hub host (e.g. `docker.io/library/redis`) or no registry host at all.
 A reference naming no repository asks GitHub nothing.
 A reference naming no tag equals `latest`, so it resolves the way a floating tag does.
 A reference that named no version gains the `:` attaching a tag to the image's name.
@@ -293,7 +291,6 @@ The advisory the updater tests pin django to a vulnerable version for, and what 
 The attribute a decorated test carries, holding the mutations it registers.
 The bases a framework finds by scanning rather than by importing: `unittest` discovers a test case, fixit a rule.
 The bound an `ignore[update]` expresses: the complement of `NO_BOUND`, dropping every version.
-The bound on which versions a reference may update to, and the contract every source implements to resolve one.
 The changes of a version no changelog records, which no markup is written in.
 The characters a Python distribution's name treats as one and the same separator (see `normalized_python_name`).
 The characters a version holds, and the lookahead that requires it to end its specifier: nothing a version or a wildcard could go on with may follow, and no comma introducing a second specifier, which PEP 440 lets space precede.
@@ -340,7 +337,6 @@ The prefix is `!`, so `!!python/object` still reaches no constructor and the loa
 The project status PEP 792 defines for a project that expects no further release.
 The reason the source published, empty when it published none.
 The registry serves no manifest, so there is no digest to pin.
-The release the cooldown held back dates it.
 The repository publishes no releases.
 The risk levels an advisory can report, least severe first.
 The run sees the sentinels named and no others, so what holds the decorated test back is what the test asked for rather than what a `just mutate` run set.

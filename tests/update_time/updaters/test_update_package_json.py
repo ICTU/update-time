@@ -15,9 +15,9 @@ from urllib.parse import urlparse
 
 from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.dependency import Yank
 from update_time.domain.marker import Marker, Scope, Threshold
 from update_time.domain.redundancy import Cause, bound_decides_nothing
+from update_time.domain.yank import Yank
 from update_time.io.log import (
     FileContent,
     Logger,
@@ -1993,14 +1993,6 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                     **not_run("npm", NotRunCause.NO_LOCK_FILE, workspace_root / "package-lock.json"),
                 )
 
-    @kills.replace(
-        _declares_member,
-        "return not excluded and",
-        "return True or",
-        "a directory below a workspace root that does not declare it a member is updated against the root's lock",
-        raises="StopIteration",
-        case="left out of the root's workspaces",
-    )
     @kills.delete(
         _declares_member,
         "not excluded and ",

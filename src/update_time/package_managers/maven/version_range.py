@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from packaging.specifiers import Specifier
 
     from update_time.domain.bound import VersionBound
-    from update_time.domain.dependency import VersionString
+    from update_time.domain.version import VersionString
 
 
 def maven_range(bound: VersionBound, current_version: VersionString) -> str | None:

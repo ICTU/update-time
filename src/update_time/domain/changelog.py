@@ -1,13 +1,43 @@
-"""The changes a changelog records for one version."""
+"""A version's changes, and how sources find them in a changelog."""
 
 import re
-from typing import Final
+from typing import TYPE_CHECKING, Final, Self
 
 from update_time.formats.html import is_anchor
 from update_time.formats.markdown import heading, is_fence
 from update_time.formats.markdown import without_link_targets as without_markdown_link_targets
 from update_time.formats.restructured_text import heading_underline, is_label
 from update_time.formats.restructured_text import without_link_targets as without_restructured_text_link_targets
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from .name import DependencyName
+    from .version import VersionString
+
+# What a source's changelog records for a version.
+type ChangesGetter = Callable[[DependencyName, VersionString], Changes]
+
+
+class Changes(str):
+    """A version's changes as a changelog records them, with the markup they are in and the page they come from."""
+
+    __slots__ = ("markdown", "url")
+
+    markdown: bool
+    url: str
+
+    def __new__(cls, changes: str, *, markdown: bool, url: str) -> Self:
+        """Create the changes."""
+        instance = super().__new__(cls, changes)
+        instance.markdown = markdown
+        instance.url = url
+        return instance
+
+
+# The changes of a version no changelog records, which no markup is written in.
+NO_CHANGES: Final[Changes] = Changes("", markdown=False, url="")
+
 
 # The version a changelog names at the head of a section.
 _VERSION: Final[re.Pattern[str]] = re.compile(r"\d+(?:\.\d+)+")

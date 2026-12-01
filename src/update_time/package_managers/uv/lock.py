@@ -6,12 +6,14 @@ from itertools import chain
 from typing import TYPE_CHECKING, Final, Self
 
 from update_time.domain.cooldown import COOLDOWN, cooldown_cutoff
-from update_time.domain.dependency import DependencyVersion, PinnedDependency, normalized_python_name
+from update_time.domain.dependency import DependencyVersion, PinnedDependency
+from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
-from update_time.domain.version_scheme import PEP_440
+from update_time.domain.version import PEP_440
 from update_time.io.log import ToolFailure, ToolTask
 from update_time.io.process import is_installed, run
 from update_time.lock_files.uv_lock import RecordedVersions, UvLock
+from update_time.manifests.python_dependency_toml import declarations_naming_a_release
 from update_time.markers.report import warn_if_the_bound_is_redundant
 from update_time.package_managers.moved_versions import log_moved_versions, log_new_version
 from update_time.primitives.command import Command
@@ -27,7 +29,6 @@ from .uv import (
     EXCLUDE_NEWER_OPTION,
     EXCLUDE_NEWER_SETTING,
     configure_cooldown,
-    pypi_served,
     settings_hold_exclude_newer,
 )
 from .workspace import by_workspace
@@ -309,7 +310,11 @@ class _Member:
     @property
     def reportable_declarations(self) -> list[Declaration]:
         """Return the declarations uv locks in the file that PyPI serves a release for."""
-        return [declaration for declaration in pypi_served(self.declarations) if not declaration.build_requirement]
+        return [
+            declaration
+            for declaration in declarations_naming_a_release(self.declarations)
+            if not declaration.build_requirement
+        ]
 
     @property
     def bounds(self) -> dict[Declaration, str]:
@@ -475,7 +480,7 @@ class _LockUpdate:
         log = self.before.log
         for member in self.members:
             moved_pins = self._moved_pins(member)
-            served = pypi_served(moved_pins)
+            served = declarations_naming_a_release(moved_pins)
             _log_new_pins({declaration: moved_pins[declaration] for declaration in served}, log)
             for declaration, pin in moved_pins.items():
                 if declaration not in served:

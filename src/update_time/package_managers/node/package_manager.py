@@ -21,8 +21,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from update_time.domain.dependency import DependencyName
     from update_time.domain.marker_policy import MarkerPolicy
+    from update_time.domain.name import DependencyName
     from update_time.io.log import Logger
     from update_time.lock_files.locked_versions import LockedVersions
     from update_time.manifests.catalogs_yaml import CatalogsYaml

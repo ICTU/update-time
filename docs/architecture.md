@@ -1,6 +1,6 @@
 # Architecture
 
-The package has a folder per layer. An arrow points from a layer to a layer it imports. The architecture tests in `tests/update_time/test_architecture.py` let a layer import only the layers ranked before it. Run `just architecture` to regenerate this document.
+The package has a folder per layer. An arrow points from a layer to a layer it imports. The architecture tests in `tests/update_time/test_architecture.py` let a layer import only the layers ranked before it. Each layer, and each package below a layer, gets a diagram of its modules too. There, an arrow points from a module to another module that it imports, and a package below the layer is one node. Run `just architecture` to regenerate this document.
 
 ```mermaid
 flowchart TD
@@ -51,4 +51,265 @@ flowchart TD
   updaters --> primitives
   updaters --> references
   updaters --> sources
+```
+
+## The `domain` layer
+
+```mermaid
+flowchart TD
+  bound --> dependency
+  bound --> image_tag
+  bound --> version
+  changelog --> name
+  changelog --> version
+  cooldown --> dependency
+  cooldown --> release
+  cooldown --> version
+  dependency --> changelog
+  dependency --> name
+  dependency --> release
+  dependency --> version
+  dependency --> yank
+  dependency_type --> file_type
+  github_repository --> name
+  image --> name
+  image_tag --> dependency
+  image_tag --> version
+  marker --> bound
+  marker --> version
+  marker_policy --> marker
+  marker_policy --> redundancy
+  marker_policy --> reference
+  project --> archival
+  project --> name
+  project --> release
+  redundancy --> dependency
+  redundancy --> image
+  redundancy --> marker
+  redundancy --> reference
+  redundancy --> source
+  reference --> cooldown
+  reference --> dependency
+  reference --> marker
+  reference --> name
+  reference --> project
+  reference --> staleness
+  reference --> version
+  reference --> vulnerability
+  release --> version
+  source --> bound
+  source --> changelog
+  source --> dependency
+  source --> image
+  source --> name
+  source --> project
+  source --> version
+  source --> vulnerability
+  source --> yank
+  staleness --> project
+  staleness --> release
+  yank --> name
+  yank --> version
+```
+
+## The `formats` layer
+
+```mermaid
+flowchart TD
+  html
+  inline_script_metadata
+  json
+  markdown
+  restructured_text
+  toml
+  xml
+  yaml
+```
+
+## The `io` layer
+
+```mermaid
+flowchart TD
+  cli --> filesystem
+  cli --> log
+  fetch --> log
+  file --> log
+  filesystem --> log
+  log --> console
+  network --> log
+  process --> log
+```
+
+## The `lock_files` layer
+
+```mermaid
+flowchart TD
+  bun_lock --> locked_versions
+  compiled_requirements_txt
+  uv_lock
+```
+
+## The `manifests` layer
+
+```mermaid
+flowchart TD
+  catalogs_yaml --> npm_declaration
+  devcontainer_json --> image_reference
+  dockerfile --> image_reference
+  inline_script --> python_dependency_toml
+  package_json --> npm_declaration
+  pyproject_toml --> pyproject_config
+  pyproject_toml --> python_dependency_toml
+  pyproject_toml --> python_version
+  python_dependency_toml --> pyproject_config
+  yaml_image --> image_reference
+  circle_ci_config
+  docker_compose
+  github_workflow
+  pom_xml
+  pre_commit_config
+  requirements_txt
+  sphinx_config
+```
+
+## The `markers` layer
+
+```mermaid
+flowchart TD
+  parser
+  report
+```
+
+## The `package_managers` layer
+
+```mermaid
+flowchart TD
+  pip_tools --> requirements_compiler
+  requirements_compiler --> moved_versions
+  uv --> moved_versions
+  uv --> requirements_compiler
+  maven
+  node
+```
+
+## The `package_managers/maven` package
+
+```mermaid
+flowchart TD
+  marker_policy --> versions_plugin
+  reactor --> plugins
+  reactor --> versions_plugin
+  versions_plugin --> plugins
+  versions_plugin --> version_range
+```
+
+## The `package_managers/node` package
+
+```mermaid
+flowchart TD
+  bun --> package_manager
+  manager_choice --> bun
+  manager_choice --> npm
+  manager_choice --> package_manager
+  manager_choice --> pnpm
+  manager_choice --> yarn
+  npm --> package_manager
+  package_manager --> marker_policy
+  package_manager --> project_update
+  pnpm --> package_manager
+  pnpm_workspace --> manager_choice
+  pnpm_workspace --> marker_policy
+  pnpm_workspace --> pnpm
+  yarn --> marker_policy
+  yarn --> package_manager
+```
+
+## The `package_managers/uv` package
+
+```mermaid
+flowchart TD
+  lock --> marker_policy
+  lock --> uv
+  lock --> workspace
+  manager_choice --> marker_policy
+  manager_choice --> workspace
+  marker_policy --> workspace
+  requirements_compiler --> uv
+```
+
+## The `primitives` layer
+
+```mermaid
+flowchart TD
+  line --> location
+  command
+  digest
+  environment
+  iterables
+  lookup
+  text
+  timestamp
+```
+
+## The `references` layer
+
+```mermaid
+flowchart TD
+  delegated --> resolve
+  delegated --> vulnerability
+  file --> rewrite
+  git_ref --> drift
+  git_ref --> resolve
+  rewrite --> drift
+  rewrite --> match
+  rewrite --> resolve
+  vulnerability --> match
+```
+
+## The `sources` layer
+
+```mermaid
+flowchart TD
+  jsdelivr --> npmjs
+  maven_central --> github
+  npmjs --> github
+  oci --> docker_hub
+  pypi --> github
+  osv
+```
+
+## The `sources/github` package
+
+```mermaid
+flowchart TD
+  changelog --> api
+  changelog --> tags
+  commits --> api
+  project --> api
+  project --> tags
+  refs --> api
+  refs --> commits
+  refs --> tags
+  tags --> api
+  tags --> commits
+  versions --> tags
+```
+
+## The `updaters` layer
+
+```mermaid
+flowchart TD
+  update_pyproject_toml --> uv_pins
+  update_python_inline_script_metadata --> uv_pins
+  update
+  update_container_images
+  update_dockerfile_base_image
+  update_github_action
+  update_jsdelivr
+  update_node_engine
+  update_package_json
+  update_pom_xml
+  update_pre_commit_config
+  update_python_version_file
+  update_requirements_txt
 ```

@@ -19,21 +19,20 @@ from packaging.version import InvalidVersion
 from requests import Response
 from rich.text import Text
 
+from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
-    Archival,
-    ArchivedSubject,
     DependencyVersion,
     FloatingPin,
-    ImageNotLookedUp,
-    Release,
-    Yank,
 )
+from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.marker import Marker, Scope, Threshold
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.domain.reference import DriftedPin, DriftKind, RefKind
+from update_time.domain.release import Release
 from update_time.domain.staleness import STALE_AFTER
+from update_time.domain.yank import Yank
 from update_time.io.console import MESSAGE_NAME, named_message, undelimited
 from update_time.io.log import FileContent, Logger, NotRunCause, ReactorCause, ToolFailure, ToolTask
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable

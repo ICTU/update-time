@@ -3,8 +3,8 @@
 from collections import defaultdict
 from typing import TYPE_CHECKING, Final
 
-from update_time.domain.dependency import ImageNotLookedUp
 from update_time.domain.file_type import DOCKERFILES
+from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.source import Source
 from update_time.io.file import rewrite_file
 from update_time.io.filesystem import glob_for

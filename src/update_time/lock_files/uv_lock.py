@@ -5,14 +5,15 @@ from itertools import chain
 from typing import TYPE_CHECKING, Self
 
 from update_time.domain.dependency import PinnedDependency
-from update_time.domain.version_scheme import PEP_440
+from update_time.domain.version import PEP_440
 from update_time.formats.toml import read
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
 
-    from update_time.domain.dependency import DependencyName, VersionString
+    from update_time.domain.name import DependencyName
+    from update_time.domain.version import VersionString
 
 # Each version a lock records for each dependency, in the lock's order.
 type RecordedVersions = dict[DependencyName, list[VersionString]]

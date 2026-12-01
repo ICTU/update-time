@@ -13,7 +13,6 @@ from tools.rename import (
     _PROSE_ROOTS,
     _AttributeRenamer,
     _InPlaceRenameCommand,
-    _is_module,
     _prose,
     _prose_files,
     _ReferenceFinder,
@@ -305,11 +304,6 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.rename(_DEFINES, old="file0.old", new="new"), 0)
         self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call("def new():\n    pass\n")])
 
-    @kills.delete(
-        _is_module,
-        '.removesuffix("/__init__")',
-        "the rename reports that none of the files given defines a name from a package's `__init__.py`",
-    )
     def test_a_name_the_init_of_a_package_defines_is_renamed_there(self):
         """Test that a method the `__init__.py` of a package defines is renamed there."""
         defines = "class Helper:\n    def {}(self):\n        pass\n"

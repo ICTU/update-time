@@ -14,7 +14,9 @@ from typing import Final
 
 from rich.console import Console
 
-from update_time.domain.dependency import Changes, DependencyVersion, Release
+from update_time.domain.changelog import Changes
+from update_time.domain.dependency import DependencyVersion
+from update_time.domain.release import Release
 from update_time.domain.staleness import STALE_AFTER
 from update_time.io.console import LOG_THEME
 from update_time.io.log import Logger, configure_logging
