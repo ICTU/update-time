@@ -92,7 +92,7 @@ Run with `--log-level DEBUG` to see which of these variables are set. The log na
 
 ## 🔄 Updating
 
-Update-time scans your repository for references. A *reference* is one occurrence of a dependency in a file, such as `FROM python:3.12` in a Dockerfile or `humanize==4.15.0` in a `requirements.txt`. Each reference has a *dependency type*, such as Docker images or Python dependencies. The dependency type decides which files Update-time looks in. It also decides the *source* that Update-time asks for versions, such as Docker Hub or PyPI. Update-time warns about a file it cannot read, and goes on with the other files.
+Update-time scans your repository for references. A *reference* is one occurrence of a dependency in a file, such as `FROM python:3.12` in a Dockerfile or `humanize==4.15.0` in a `requirements.txt`. Each reference has a *dependency type*, such as Docker images or Python dependencies. The dependency type decides which files Update-time looks in. It also decides the *source* that Update-time asks for versions, such as Docker Hub or PyPI.
 
 Update-time updates each version pin to the newest version that its source offers. It waits until that version is older than the cooldown. It also adds a hash pin wherever the reference can hold one.
 
@@ -879,8 +879,6 @@ Update-time keeps the lock of a script or of a uv workspace up to date with the 
 
 Where uv cannot resolve the dependencies of a `pyproject.toml` or a script, Update-time leaves the pins and the lock of its workspace, or of the script, as they were. A registry uv cannot reach is such a case, and so is a pin on a version younger than the [cooldown](#cooldown). Update-time logs uv's error at `WARNING`, and reports at `ERROR` which file's dependencies it did not update. Where uv is not on the path, Update-time does not run it, and says so in that report.
 
-Where Update-time cannot read the `uv.lock` of a workspace, or the lock of a script, it reports that at `ERROR`, and leaves the workspace or the script as it was. Where it cannot write a `pyproject.toml` or a script at all, it reports that at `ERROR`, and leaves the dependencies of the file's workspace, or of the script, as they were. Where it cannot give a file back the text it held before the run, or cannot remove a lock it created, it reports that at `ERROR` too, and goes on with the other files.
-
 #### What dependencies are updated?
 
 Update-time reads the dependency arrays a `pyproject.toml` declares. Those are the `dependencies` array under `[project]`, one array per extra under `optional-dependencies`, and one per group under `dependency-groups`. It also reads uv's legacy `[tool.uv] dev-dependencies`, and the `requires` array under `[build-system]`. Update-time checks the build requirements under `[build-system]`, but leaves their pins as they are, since uv does not lock them.
@@ -1007,7 +1005,7 @@ Update-time does not run the managers either where the root of the project's wor
 
 Where npm, pnpm, yarn, or bun is not on the path, Update-time still checks the dependencies, and reports the missing package manager at `ERROR`.
 
-A workspace can name the versions of its dependencies once, in a catalog at its root. bun keeps its catalogs in the root's `package.json`: the unnamed catalog under `workspaces.catalog` and a named one under `workspaces.catalogs.<name>`, or else at the top level, as `catalog` and `catalogs`. pnpm keeps them in `pnpm-workspace.yaml`, under `catalog` and `catalogs.<name>`, and yarn keeps them in `.yarnrc.yml`, under the same keys. Update-time warns about a `pnpm-workspace.yaml` or a `.yarnrc.yml` that it cannot read.
+A workspace can name the versions of its dependencies once, in a catalog at its root. bun keeps its catalogs in the root's `package.json`: the unnamed catalog under `workspaces.catalog` and a named one under `workspaces.catalogs.<name>`, or else at the top level, as `catalog` and `catalogs`. pnpm keeps them in `pnpm-workspace.yaml`, under `catalog` and `catalogs.<name>`, and yarn keeps them in `.yarnrc.yml`, under the same keys.
 
 #### What dependencies are updated?
 
@@ -1027,9 +1025,7 @@ pnpm and bun rewrite the range of a catalog entry as they rewrite the range of a
 
 npm, pnpm, yarn, and bun move the dependencies of a workspace's members along with those of its root. So Update-time runs them for the root alone, and reports each member's new versions at the member's `package.json`. It reports at `DEBUG` which run updates a member.
 
-Where Update-time cannot read a `bun.lock`, or what `npm list` or `pnpm list` prints, it warns, and does not report the versions the package manager moved.
-
-Where yarn fails, Update-time reports at `ERROR` what yarn printed, since yarn reports its errors on stdout.
+Where npm, pnpm, yarn, or bun fails to update a project, Update-time reports at `ERROR` which `package.json` it did not update, and does not report a new version for it. Where yarn fails, Update-time also reports at `ERROR` what yarn printed, since yarn reports its errors on stdout.
 
 See the documentation of [npm update](https://docs.npmjs.com/cli/v12/commands/npm-update), [pnpm update](https://pnpm.io/cli/update), [yarn up](https://yarnpkg.com/cli/up), and [bun update](https://bun.sh/docs/cli/update) for the finer points of how each manager resolves versions.
 
@@ -1043,7 +1039,7 @@ For npm, Update-time passes the cooldown via npm's `min-release-age` option, als
 
 For pnpm, Update-time passes the cooldown via pnpm's `minimumReleaseAge` setting. If your project already configures `minimumReleaseAge` (in `pnpm-workspace.yaml`), Update-time leaves that in place instead of overriding it.
 
-For bun, Update-time passes the cooldown via bun's `--minimum-release-age` option, measured in seconds. If the `bunfig.toml` of the workspace root, or your global `.bunfig.toml`, sets `minimumReleaseAge` under `[install]`, Update-time leaves that in place instead of overriding it. bun reads the global one in `$XDG_CONFIG_HOME` where that holds an absolute path, and in your home directory otherwise. Where Update-time cannot read a `bunfig.toml`, it warns, and does not take it to set a cooldown.
+For bun, Update-time passes the cooldown via bun's `--minimum-release-age` option, measured in seconds. If the `bunfig.toml` of the workspace root, or your global `.bunfig.toml`, sets `minimumReleaseAge` under `[install]`, Update-time leaves that in place instead of overriding it. bun reads the global one in `$XDG_CONFIG_HOME` where that holds an absolute path, and in your home directory otherwise.
 
 For yarn, Update-time passes the cooldown via yarn's `npmMinimalAgeGate` setting, in the `YARN_NPM_MINIMAL_AGE_GATE` environment variable, measured in minutes. If a `.yarnrc.yml` of the project or of your home directory sets `npmMinimalAgeGate`, or the environment does, Update-time leaves that in place instead of overriding it.
 
@@ -1053,7 +1049,7 @@ Where the lock file holds a version younger than the cooldown, npm, yarn, and bu
 
 Update-time checks each dependency and each entry of a catalog against its newest release on the npm registry, and reports the stale ones. It checks a `catalog:` dependency at the catalog's entry. It skips a dependency that doesn't resolve to a registry release: one given as a git, file, link, workspace, or GitHub-shorthand reference, and one the lock file links to a member of the workspace.
 
-A package manager can link a dependency to a member of its workspace instead of fetching it from the registry. Say the member `packages/a` is named `a` and has version `0.1.0`. npm and yarn then link `"a": "*"` to that member, while `"a": "^3.0.0"` still fetches `a` from the registry. Update-time reads from the lock file which dependencies the package manager linked, and checks the others. It checks every dependency where it cannot read a lock file at the workspace root, or where that root lies outside the scan.
+A package manager can link a dependency to a member of its workspace instead of fetching it from the registry. Say the member `packages/a` is named `a` and has version `0.1.0`. npm and yarn then link `"a": "*"` to that member, while `"a": "^3.0.0"` still fetches `a` from the registry. Update-time reads from the lock file which dependencies the package manager linked, and checks the others. It checks every dependency where the workspace root lies outside the scan.
 
 A dependency's marker can set a threshold of its own, such as `set[stale-after=90]`, or silence the warning with `set[stale-after=0]` (see [Markers](#markers-1)).
 
@@ -1122,7 +1118,7 @@ Update-time delegates updating Maven dependencies to Maven. Maven runs over each
 
 Where the project does not ship a wrapper and `mvn` is not on the path, Update-time still checks each pom, and reports the missing Maven at `ERROR`.
 
-Once Maven cannot read a pom of the reactor, Update-time runs Maven over none of the reactor's poms, but still checks them. A module that declares a dependency without its version breaks the reactor, for example, when the BOM managing that version drops the dependency. The error names the cause where Update-time can tell it: a pom that Update-time updated, a pom that does not parse, or the reactor as the scan found it.
+Once Maven cannot read a pom of the reactor, Update-time runs Maven over none of the reactor's poms, but still checks them. A module that declares a dependency without its version breaks the reactor, for example, when the BOM managing that version drops the dependency. The error names the cause where Update-time can tell it: a pom that Update-time updated, a pom that cannot be read or does not parse, or the reactor as the scan found it.
 
 To keep the update, declare the version the module lacks. Otherwise, revert the pom and hold the update back with a [marker](#markers-2).
 

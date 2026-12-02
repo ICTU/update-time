@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Self, override
 
 from update_time.formats.yaml import Document
-from update_time.io.file import File
+from update_time.io.file import File, read_text
 
 from .locked_versions import WorkspaceLinks, project_folder, yaml_lock
 
@@ -27,14 +27,13 @@ def read_lock(lock: Path, report: Callable[[Path, OSError | ValueError], None]) 
 class _ClassicYarnLock(File):
     """A yarn.lock of yarn 1 and the descriptors it resolves to a release, such as `left-pad@^1.3.0`."""
 
-    path: Path
     descriptors: frozenset[str]
 
     @override
     @classmethod
     def read(cls, path: Path) -> Self:
         """Return the yarn.lock at the path, which names the descriptors of each entry on a line that starts it."""
-        entry_lines = [line for line in path.read_text().splitlines() if line[:1] not in ("", " ", "#")]
+        entry_lines = [line for line in read_text(path).splitlines() if line[:1] not in ("", " ", "#")]
         descriptors = (each.strip().strip('"') for line in entry_lines for each in line.removesuffix(":").split(","))
         return cls(path=path, descriptors=frozenset(descriptors))
 
@@ -58,8 +57,8 @@ def _is_classic(path: Path) -> bool:
     # The line yarn 1 writes at the top of its lock. Modern yarn writes YAML instead, which yarn 1's lock is not.
     classic_header: str = "# yarn lockfile v1"
     try:
-        return classic_header in path.read_text()
-    except OSError:
+        return classic_header in read_text(path)
+    except OSError, ValueError:
         return False  # Reading the lock as modern yarn's meets the same error and reports it
 
 
@@ -67,7 +66,6 @@ def _is_classic(path: Path) -> bool:
 class _YarnLock(File):
     """A yarn.lock and the packages it resolves, each keyed by the descriptors that resolve to it."""
 
-    path: Path
     entries: Document
 
     @override

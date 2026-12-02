@@ -341,14 +341,6 @@ WARNING Archived dependency aioredis in docs/requirements.txt:12: the project wa
 
 The dependency's source declares it archived: its maintainer does not expect to publish another release. Update-time still updates it to its newest release. To keep using it without the warning, mark it `ignore[archived]`. See [Archived dependencies](../README.md#️-archived-dependencies).
 
-### archived-flag-missing
-
-```console
-WARNING Could not read whether GitHub archived actions/checkout: its repository endpoint answered without the archived flag (archived-flag-missing)
-```
-
-GitHub answered about a repository without saying whether it is archived, so Update-time does not check the dependency for archival.
-
 ### command-output-unreadable
 
 ```console
@@ -429,10 +421,13 @@ Update-time could not read a file, so it goes on without what it looked for in t
 - For a `package.json` with dependencies to update, Update-time skips the file.
 - For a `package.json` whose `packageManager` field may name a package manager, Update-time does not know which one the field names. See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1).
 - For a `package.json` that may declare a Node engine, Update-time does not find the engine.
-- For a file whose references Update-time updates itself, such as a Dockerfile, a workflow, or a `requirements.txt`, Update-time leaves the file as it is, and goes on with the other files. See [Updating](../README.md#-updating).
+- For a file whose references Update-time updates itself, such as a Dockerfile, a workflow, or a `requirements.txt`, Update-time leaves the file as it is, and goes on with the other files.
+- For a compiled requirements file read back after its recompile, Update-time does not report the versions the recompile moved in it.
 - For a source of a compiled requirements file, Update-time leaves the compiled file as it is, and updates the other sources. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
-- For a `*.py` file, Update-time does not find the inline script metadata it may carry, and goes on with the other files. See [Updating](../README.md#-updating).
-- For a `pyproject.toml`, Update-time updates the `.python-version` entry as if the project did not declare a `requires-python`. See [Node engine version and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
+- For a `*.py` file, Update-time does not find the inline script metadata it may carry, and goes on with the other files.
+- For a `pyproject.toml` read for the dependencies it declares, Update-time skips the file.
+- For a `pom.xml`, Update-time skips the file, and does not run Maven over any pom of its reactor.
+- For a `pyproject.toml` read for its `requires-python`, Update-time updates the `.python-version` entry as if the project did not declare a `requires-python`. See [Node engine version and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
 
 ### forced-outside-git-repository
 
@@ -493,10 +488,10 @@ Update-time cannot read an item of a reference's marker, such as a mistyped scop
 ### invalid-response
 
 ```console
-WARNING Could not read https://pypi.org/pypi/humanize/json: it is not valid JSON (invalid-response)
+WARNING Could not read https://pypi.org/pypi/humanize/json: the response is not valid JSON (invalid-response)
 ```
 
-A source answered a request with a body that does not parse as the format the line names, so Update-time goes on without the answer. Where Maven Central served a pom that is not valid XML, Update-time cannot read from it the GitHub repository of the dependency, and does not check the dependency for archival. See [Maven dependencies › Archived dependencies](../README.md#archived-dependencies-2).
+A source answered a request with a body that Update-time cannot read, so Update-time goes on without the answer. The line names the reason: the body is not valid JSON, lacks a value, or holds a value of the wrong type. Where Maven Central served a pom that is not valid XML, Update-time cannot read from it the GitHub repository of the dependency, and does not check the dependency for archival. See [Maven dependencies › Archived dependencies](../README.md#archived-dependencies-2).
 
 ### manager-cannot-run
 
@@ -688,15 +683,19 @@ A reference's hash pin drifted, but its source did not say when what it now poin
 ERROR Could not give uv.lock back the text it held before the run ([Errno 13] Permission denied: 'uv.lock') (file-not-restored)
 ```
 
-After an update failed, Update-time could not give a file it rewrote back the text the file held before the run. The line names the error. Revert the file yourself. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
+A write or an update failed, and Update-time could not give a file it wrote back the text the file held before the run. The line names the error. Revert the file yourself.
 
 ### file-not-written
 
 ```console
-ERROR Could not write pyproject.toml ([Errno 13] Permission denied: 'pyproject.toml'), so the dependencies uv locks together with it are not updated (file-not-written)
+ERROR Could not write docs/requirements.txt ([Errno 28] No space left on device), so it keeps the pins it held before the recompile (file-not-written)
 ```
 
-Update-time could not write a `pyproject.toml` or a script, so it left the dependencies uv locks together with it as they were. The line names the error, such as a missing permission. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
+Update-time could not write a file, so the file keeps the text it held. The line names the error, such as a missing permission or a full disk. What else that means depends on the file:
+
+- For a file whose references Update-time updates itself, such as a Dockerfile or a workflow, the new versions and pins logged for the file before this line did not land in it.
+- For a `pyproject.toml` or a script, Update-time leaves the dependencies uv locks together with it as they were.
+- For the source of a compiled requirements file, the source lacks the line saying that Update-time manages the cooldown. Later runs then leave the cutoff in the compiled file's header as it is, as they do for a cutoff you set. Add the line yourself to have Update-time manage the cutoff again. See [Python dependencies › Cooldown](../README.md#cooldown).
 
 ### github-rate-limit-used-up
 
@@ -706,21 +705,13 @@ ERROR GitHub's API rate limit of 60 requests is used up until 2026-10-17 15:42 U
 
 The run used up the rate limit GitHub gives a client, so Update-time cannot ask GitHub anything until the time the line names. Where `GITHUB_TOKEN` is not set, the line advises setting it to raise the limit. See [Increasing rate limits](../README.md#increasing-rate-limits).
 
-### invalid-xml-after-update
-
-```console
-ERROR Could not read pom.xml after updating it: it is not valid XML (invalid-xml-after-update)
-```
-
-Maven rewrote a pom into XML that does not parse, so Update-time cannot read what changed. Review the pom's diff, and revert the pom where Maven broke it. See [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).
-
 ### lock-not-read
 
 ```console
 ERROR Could not read uv.lock ([Errno 13] Permission denied: 'uv.lock'), so the dependencies it locks are not updated (lock-not-read)
 ```
 
-Update-time could not read the `uv.lock` of a workspace, or the lock of a script, so it left the workspace or the script as it was. The line names the error. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
+Update-time could not read the `uv.lock` of a workspace, or the lock of a script, so it left the workspace or the script as it was. The line names the error.
 
 ### lock-not-removed
 
@@ -728,7 +719,15 @@ Update-time could not read the `uv.lock` of a workspace, or the lock of a script
 ERROR Could not remove tool.py.lock, which the run created ([Errno 13] Permission denied: 'tool.py.lock') (lock-not-removed)
 ```
 
-The run created a lock for a script, or for a `pyproject.toml` without a `uv.lock`, and Update-time could not remove that lock afterwards. The line names the error. Remove the lock yourself. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
+The run created a lock for a script, or for a `pyproject.toml` without a `uv.lock`, and Update-time could not remove that lock afterwards. The line names the error. Remove the lock yourself.
+
+### pom-unreadable-after-update
+
+```console
+ERROR Could not read pom.xml after updating it: it is not valid XML (pom-unreadable-after-update)
+```
+
+Update-time could not read a pom after Maven updated it, so it cannot tell what changed. The line names the error. Where the pom is not valid XML, Maven rewrote it into XML that does not parse: review the pom's diff, and revert the pom where Maven broke it. See [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).
 
 ### reactor-unreadable
 
@@ -740,6 +739,7 @@ Maven cannot read a reactor, so Update-time does not run Maven over the poms the
 
 - Since Update-time updated a pom: that update broke the reactor. Revert the pom and hold the update back with a marker, or fix what Maven reports. Where Maven found this in its run over the reactor's last pom, the line does not count the poms left.
 - Since a pom does not parse: fix the pom the line names.
+- Since a pom cannot be read: the warning about that pom names the error.
 - As the scan found it: the project's poms break the reactor as they are. Maven's own error says why.
 - No cause: Maven read the reactor earlier in the run, and the latest run that read it changed none of its poms. Maven's own error says why it can no longer read the reactor.
 
@@ -769,7 +769,7 @@ ERROR Could not recompile docs/requirements.txt: uv pip compile failed (tool-fai
 
 A tool did not do its task for a file, and the line says how it failed:
 
-- The tool failed, and Update-time logs the tool's own error above this line. Where uv could not lock a `pyproject.toml` or a script, Update-time left its pins and its lock as they were. A pin on a version younger than the cooldown, or a registry uv cannot reach, causes this. Where uv or pip-compile could not recompile a requirements file, Update-time left the file as it was.
+- The tool failed, and Update-time logs the tool's own error above this line, where the tool printed one. npm can fail without printing anything. Where npm, pnpm, yarn, or bun could not update a `package.json`, Update-time does not report a new version for it. Where uv could not lock a `pyproject.toml` or a script, Update-time left its pins and its lock as they were. A pin on a version younger than the cooldown, or a registry uv cannot reach, causes this. Where uv or pip-compile could not recompile a requirements file, Update-time left the file as it was.
 - The tool is not on the path, so Update-time did not run it. Where the tool is a package manager, such as uv, npm, or Maven, Update-time still checks the dependencies. Where it is the tool that compiled a requirements file, uv or pip-compile, Update-time did not recompile the file. Install the tool and run Update-time again.
 
 See [Python dependencies › What files are updated?](../README.md#what-files-are-updated), [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1), and [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).

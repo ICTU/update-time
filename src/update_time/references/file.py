@@ -5,9 +5,10 @@ from functools import cached_property
 from typing import TYPE_CHECKING
 
 from update_time.domain.dependency import tag_of
-from update_time.formats.yaml import FORMAT, read
-from update_time.io.file import rewrite_file
+from update_time.formats.yaml import FORMAT, parse
+from update_time.io.file import readable_text, rewrite_file
 from update_time.io.filesystem import glob_for
+from update_time.io.log import FileContent
 from update_time.sources.oci import image_source
 
 from .rewrite import update_references_in_lines
@@ -37,7 +38,9 @@ def update_yaml_files(
 ) -> None:
     """Update the images in the files of this kind, leaving the ones `find_images` reads from each file unchanged."""
     for path in glob_for(file_type):
-        if (document := read(path)) is None:
+        if (text := readable_text(path, logger, FileContent.DEPENDENCIES)) is None:
+            continue
+        if (document := parse(text)) is None:
             logger.invalid_file(path, FORMAT)
         else:
             tag_source = image_source(_ImagesNotPulled(images=find_images(document), reason=reason))

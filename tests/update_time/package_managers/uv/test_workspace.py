@@ -5,7 +5,6 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
-from update_time.formats.toml import read
 from update_time.io.log import Logger
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_config import UvWorkspace
@@ -76,7 +75,7 @@ class WorkspaceTableTest(unittest.TestCase):
         case="a workspace that is not a table",
     )
     @kills.delete(
-        read,
+        pyproject_config.read,
         ", ValueError",
         "a pyproject.toml that is not valid TOML stops the walk up the tree with a traceback",
         raises="tomllib.TOMLDecodeError: Expected '=' after a key in a key/value pair (at line 1, column 6)",

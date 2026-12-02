@@ -251,6 +251,7 @@ class ReactorCause(StrEnum):
     AS_FOUND = " as the scan found it"
     UPDATED_POM = " since Update-time updated %(pom)s"
     UNPARSABLE_POM = " since %(pom)s does not parse"
+    UNREADABLE_POM = " since %(pom)s cannot be read"
 
 
 class NotRunCause(StrEnum):
@@ -279,6 +280,15 @@ class FileContent(StrEnum):
     INLINE_SCRIPT_METADATA = "the inline script metadata it carries"
     REQUIRES_PYTHON = "the requires-python it declares"
     DEPENDENCIES = "the dependencies it declares"
+
+
+class WriteFailureConsequence(StrEnum):
+    """What follows where Update-time cannot write a file, as the error names it after the file."""
+
+    LOCKED_TOGETHER = "the dependencies uv locks together with it are not updated"
+    COMPILED_PINS = "it keeps the pins it held before the recompile"
+    COMPILED_CUTOFF = "later runs leave the cutoff the compiled file's header records as it is"
+    REFERENCES = "it keeps the references it held before the run"
 
 
 class Logger:
@@ -1002,13 +1012,10 @@ class Logger:
         """Log that Update-time leaves an exact pin with an environment marker, such as `; python_version < '3.13'`."""
         return self._reference_fields(reference)
 
-    @_error(
-        "Could not write %(location)s (%(error)s), so the dependencies uv locks together with it are not updated",
-        "file-not-written",
-    )
-    def file_not_written(self, path: Path, error: OSError) -> _Fields:
-        """Log that a file uv locks cannot be written, so the files uv locks together keep the dependencies they had."""
-        return self._file_fields(path, error=str(error))
+    @_error("Could not write %(location)s (%(error)s), so %(consequence)s", "file-not-written")
+    def file_not_written(self, path: Path, error: OSError, consequence: WriteFailureConsequence) -> _Fields:
+        """Log that a file cannot be written, so what the consequence names stays as it was."""
+        return self._file_fields(path, error=str(error), consequence=consequence)
 
     @_warning(
         "Could not read %(version)r, the version %(location)s pins %(dependency)s to; not upgrading it",
@@ -1044,10 +1051,10 @@ class Logger:
         """Warn that a file does not parse."""
         return self._file_fields(path, format=file_format)
 
-    @_error("Could not read %(location)s after updating it: it is not valid XML", "invalid-xml-after-update")
-    def invalid_xml_after_update(self, path: Path) -> _Fields:
-        """Report that the file an updater rewrote cannot be parsed, so its update failed rather than being skipped."""
-        return self._file_fields(path)
+    @_error("Could not read %(location)s after updating it: %(error)s", "pom-unreadable-after-update")
+    def pom_unreadable_after_update(self, path: Path, error: OSError | ValueError) -> _Fields:
+        """Report that the pom Maven rewrote cannot be read, so its update failed rather than being skipped."""
+        return self._file_fields(path, error=str(error))
 
     @_warning(
         _effective_pom_unused(
@@ -1121,10 +1128,10 @@ class Logger:
         """Log that a repository does not serve a version listing for an artefact."""
         return {"url": url, "reason": reason}
 
-    @_warning("Could not read %(url)s: it is not valid %(format)s", "invalid-response")
-    def invalid_response(self, url: str, response_format: str) -> _Fields:
-        """Warn that a source answered a request with a body that does not parse as the format it should have."""
-        return {"url": url, "format": response_format}
+    @_warning("Could not read %(url)s: %(reason)s", "invalid-response")
+    def invalid_response(self, url: str, reason: str) -> _Fields:
+        """Warn that a source answered a request with a body that Update-time cannot read."""
+        return {"url": url, "reason": reason}
 
     @_error(
         "GitHub's API rate limit of %(limit)s requests%(holder)s is used up until %(reset)s%(advice)s",
@@ -1139,15 +1146,6 @@ class Logger:
     def unreadable_github_rate_limit(self, error: KeyError | ValueError) -> _Fields:
         """Log that GitHub's rate-limit headers could not be read."""
         return {"error": str(error)}
-
-    @_warning(
-        "Could not read whether GitHub archived %(repository)s: its repository endpoint answered without the "
-        "archived flag",
-        "archived-flag-missing",
-    )
-    def unreadable_archival(self, repository: str) -> _Fields:
-        """Warn that GitHub answered about the repository without an archived flag to read."""
-        return {"repository": repository}
 
     @_debug("Version of %(executable)s in %(directory)s: %(version)s", "tool-version")
     def tool_version(self, executable: str, directory: Path, version: str) -> _Fields:
@@ -1285,7 +1283,7 @@ def _reactor_clauses(cause: ReactorCause, poms: int, pom: Path | None) -> dict[s
     """
     counted = (
         f"its {_poms(poms, 'other')}"
-        if cause in {ReactorCause.AS_FOUND, ReactorCause.UNPARSABLE_POM}
+        if cause in {ReactorCause.AS_FOUND, ReactorCause.UNPARSABLE_POM, ReactorCause.UNREADABLE_POM}
         else f"the {_poms(poms)} left in it"
     )
     fix = "; revert that pom and hold the update that broke the reactor back with a marker, or fix what Maven reports"

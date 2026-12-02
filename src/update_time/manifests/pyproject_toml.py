@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from typing import Final, override
 
 from update_time.domain.reference import Reference
-from update_time.formats.toml import dumps, line_of, nested_value, read_document, set_nested_value
+from update_time.formats.toml import dumps, line_of, load_document, nested_value, set_nested_value
+from update_time.io.file import read_text
 from update_time.primitives.location import Location
 
 from .pyproject_config import parse
@@ -34,14 +35,14 @@ class PyprojectToml(PythonDependencyToml):
 
         The trailing comment is returned verbatim, with its leading `#`, or empty when there is none.
         """
-        return nested_value(read_document(self.path), "tool", table, key)
+        return nested_value(load_document(read_text(self.path)), "tool", table, key)
 
     def set_tool_key(self, table: str, key: str, value: str, *, comment: str = "") -> bool:
         """Set `[tool.<table>] <key> = value` (with an optional trailing comment), write the file back, and return True.
 
         Return False, leaving the file as it is, when its `tool` or `tool.<table>` is not a table.
         """
-        document = read_document(self.path)
+        document = load_document(read_text(self.path))
         if not set_nested_value(document, "tool", table, key, value=value, comment=comment):
             return False
         self.write(dumps(document))

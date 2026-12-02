@@ -8,7 +8,7 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
 from update_time.domain.yank import Yank
 from update_time.io.log import Logger
-from update_time.sources.jsdelivr import version_getter
+from update_time.sources.jsdelivr import integrity_hash, version_getter
 
 from tests.http_mocks import mock_response, patch_get, unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
@@ -130,18 +130,22 @@ class GetLatestVersionTest(LoggingTestCase):
         self.assertEqual(_get_latest_version("clipboard", "1.0", _FILENAME).version, "1.0")
         self.assert_invalid_json_logged(url)
 
-    def test_integrity_listing_that_is_not_json_keeps_current(self, mock_get: Mock):
-        """Test that a jsDelivr file listing that is not JSON is warned about, leaving the version unchanged."""
+    @kills.replace(
+        integrity_hash,
+        "body=_FileListingJSON",
+        "body=dict",
+        "a file listing jsDelivr answers without its files ends the run with a traceback",
+        raises="KeyError: 'files'",
+    )
+    def test_integrity_listing_without_files_keeps_current(self, mock_get: Mock):
+        """Test that a jsDelivr file listing without its files is warned about, leaving the version unchanged."""
         url = "https://data.jsdelivr.com/v1/packages/npm/clipboard@1.1?structure=flat"
-        mock_get.side_effect = [
-            jsdelivr_versions("1.1", "1.0"),
-            npm_registry({"1.1": _ELIGIBLE}),
-            unparsable_response(ok=True, url=url),
-        ]
+        listing = mock_response({"default": _FILENAME}, url=url)
+        mock_get.side_effect = [jsdelivr_versions("1.1", "1.0"), npm_registry({"1.1": _ELIGIBLE}), listing]
         latest_version = _get_latest_version("clipboard", "1.0", _FILENAME)
         self.assertEqual(latest_version.version, "1.0")
         self.assertEqual(latest_version.sha, "")
-        self.assert_invalid_json_logged(url, among_others=True)
+        self.assert_invalid_response_logged(url, 'the response lacks a value at ["files"]', among_others=True)
 
     def test_hashes_referenced_file_not_package_default(self, mock_get: Mock):
         """Test that the referenced file's hash is used, even when the package default isn't a listed file."""

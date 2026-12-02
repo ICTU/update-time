@@ -234,7 +234,6 @@ Test that a scope whose check needs a version reports that the requirement pins 
 Test that a second identifier behind a comma is reported as an invalid item, naming no advisory.
 Test that a section in the details chapter naming no declared dependency type is reported.
 Test that a snapshot tag the registry serves no manifest for keeps its tag, with no digest to pin it.
-Test that a tag naming a Python object is refused, so reading a file constructs no arbitrary object.
 Test that a tag such as `dev-2024` the registry serves no manifest for is dated by no release.
 Test that a timed-out request yields no release, and is reported as a timeout.
 Test that a token response carrying no token degrades to anonymous access rather than crashing.

@@ -9,6 +9,7 @@ from update_time.domain.dependency import PinnedDependency
 from update_time.domain.file_type import FileType
 from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.source import Source
+from update_time.io.log import FileContent
 from update_time.references import file
 from update_time.references.file import _ImagesNotPulled, update_file, update_yaml_files
 
@@ -31,7 +32,7 @@ class UpdateFileTest(unittest.TestCase):
         update_file(
             mock_file, IMAGE_REGEXP, mount_regexp, source=Source(new_version=new_version_getter("9.9")), logger=Mock()
         )
-        mock_file.read_text.assert_called_once_with()
+        mock_file.read_text.assert_called_once_with(newline="")
         mock_file.write_text.assert_called_once_with("image: python:9.9\nmount: redis:9.9\n")
 
 
@@ -76,6 +77,31 @@ class UpdateYamlFilesTest(unittest.TestCase):
                 reason=ImageNotLookedUp.BUILT_IMAGE,
                 logger=logger,
             )
+
+    @kills.replace(
+        file.update_yaml_files,
+        "FileContent.DEPENDENCIES)) is None:\n            continue",
+        "FileContent.DEPENDENCIES)) is None:\n            return",
+        "a file that cannot be read ends the walk, so the files after it are never updated",
+    )
+    @kills.replace(
+        file.update_yaml_files,
+        "(text := readable_text(path, logger, FileContent.DEPENDENCIES))",
+        '(text := path.read_text(newline=""))',
+        "a file that cannot be read stops the updater that walks the files",
+        raises="PermissionError: [Errno 13] Permission denied: 'docker-compose.yml'",
+    )
+    def test_file_that_cannot_be_read_is_reported_and_skipped(self, mock_glob: Mock):
+        """Test that a file the walk cannot read is reported and left as it is, and the walk goes on."""
+        unreadable_file = mock_path("image: python:3.14\n")
+        denied = unreadable_file.read_text.side_effect = PermissionError(13, "Permission denied", "docker-compose.yml")
+        next_file = mock_path("image: python:3.14\n")
+        mock_glob.return_value = [unreadable_file, next_file]
+        logger = Mock()
+        self.update(logger, new_version_getter("3.15"))
+        unreadable_file.write_text.assert_not_called()
+        next_file.write_text.assert_called_once_with("image: python:3.15\n")
+        logger.unreadable_file.assert_called_once_with(unreadable_file, denied, FileContent.DEPENDENCIES)
 
 
 class ImagesNotPulledTest(unittest.TestCase):

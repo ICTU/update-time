@@ -97,7 +97,7 @@ class _Info(TypedDict):
     # PyPI answers null for a package that posts a description without saying what markup it wrote it in.
     description_content_type: NotRequired[str | None]
     # PyPI answers null for a package that declares no project URLs.
-    project_urls: dict[str, str] | None
+    project_urls: NotRequired[dict[str, str] | None]
     yanked: NotRequired[bool]
 
 
@@ -145,7 +145,7 @@ class _ProjectStatusJSON(TypedDict):
     """The status PEP 792 lets a project declare, with the reason published beside it."""
 
     status: NotRequired[str]
-    reason: NotRequired[str]
+    reason: NotRequired[str | None]
 
 
 # A project as PyPI's Index API lists it: its versions, its distribution files, and its status.
@@ -154,7 +154,7 @@ _ProjectIndexJSON = TypedDict(
     {
         "versions": NotRequired[list[str]],
         "files": NotRequired[list[_IndexFileJSON]],
-        "project-status": NotRequired[_ProjectStatusJSON],
+        "project-status": NotRequired[_ProjectStatusJSON | None],
     },
 )
 

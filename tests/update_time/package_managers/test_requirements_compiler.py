@@ -1,5 +1,6 @@
 """Unit tests for recompiling a requirements file that uv or pip-compile compiled."""
 
+import errno
 from pathlib import Path
 from subprocess import CalledProcessError  # nosec
 from typing import TYPE_CHECKING, Final, override
@@ -9,7 +10,7 @@ from mutation_time.mutation import kills
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.version import _pep_440_order
-from update_time.io.log import Logger, ToolFailure, ToolTask, _bound_reason
+from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, WriteFailureConsequence, _bound_reason
 from update_time.io.process import result_or_failure
 from update_time.lock_files import compiled_requirements_txt
 from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
@@ -22,7 +23,7 @@ from update_time.primitives.location import Location
 from update_time.updaters.update_requirements_txt import _compiler_for
 
 from tests.environment import patch_environ
-from tests.file_mocks import FakeFiles
+from tests.file_mocks import FULL_DISK, FakeFiles
 from tests.http_mocks import patch_get
 from tests.process_mocks import SUBPROCESS_RUN_OPTIONS
 from tests.update_time.io.log_fields import published_version
@@ -36,7 +37,7 @@ from tests.update_time.sources.pypi_answers import PYPI_OLD_UPLOAD, pypi_release
 from .uv_settings import CONFIGURED_EXCLUDE_NEWER, UNREADABLE_SETTINGS, UvSettingsTestCase, unreadable_settings_fields
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 # The line Update-time writes into a source to say it manages the `exclude-newer` the compiled file records.
 _UV_MANAGED_BY_COMMENT_LINE: Final[str] = (
@@ -90,13 +91,42 @@ class RecompileTest(UvSettingsTestCase):
         settings = Command(*_UV_TOOL, *header, "--show-settings")
         self.mock_run.assert_any_call(settings, **SUBPROCESS_RUN_OPTIONS, cwd=_ROOT)
 
-    def recompile(self, files: Mapping[Path, str], compiled: Path = _COMPILED) -> FakeFiles:
-        """Recompile the compiled file among the files, and return the files the recompile left."""
-        fake_files = FakeFiles(files)
+    def recompile(
+        self,
+        files: Mapping[Path, str],
+        compiled: Path = _COMPILED,
+        failing_writes: Sequence[OSError] = (),
+        failing_read_after_recompile: OSError | None = None,
+    ) -> FakeFiles:
+        """Recompile the compiled file among the files, and return the files the recompile left.
+
+        A failing read after the recompile raises the error on each read of the compiled file once the tool has run.
+        """
+        fake_files = FakeFiles(files, failing_writes=failing_writes)
+        if failing_read_after_recompile is not None:
+
+            def make_the_compiled_file_unreadable(command: Command, **options: object) -> Mock:
+                if _is_the_recompile(command):
+                    fake_files.read_errors[compiled] = failing_read_after_recompile
+                return self.run_tool(command, **options)
+
+            self.mock_run.side_effect = make_the_compiled_file_unreadable
         self.mock_run.reset_mock()  # So a case of a table sees only the processes its own recompile started
         with fake_files.patched():
             _compiler_for(CompiledRequirementsTxt.read(compiled)).recompile()
         return fake_files
+
+    @override
+    def run_tool(self, command: Command, /, **_options: object) -> Mock:
+        """Answer `--show-settings` and `pip config list` with the settings the test sets, the rest with a stub."""
+        if command[:3] == ("pip", "config", "list"):
+            if isinstance(self.pip_config, BaseException):
+                raise self.pip_config
+            return Mock(stdout=self.pip_config, stderr="")
+        if "--show-settings" not in command:
+            return DEFAULT
+        exclude_newer = CONFIGURED_EXCLUDE_NEWER if "--exclude-newer" in command else self.configured_exclude_newer
+        return self.uv_settings(exclude_newer)
 
     def assert_recompiled(self, *options: str, command: tuple[str, ...] = _UV_COMMAND, cwd: Path = _ROOT) -> None:
         """Assert that the tool ran the command the header records, quietly and with the options, in the directory."""
@@ -142,11 +172,6 @@ class RecompileTest(UvSettingsTestCase):
         self.recompile({_COMPILED: requirements_compiled_by_uv("base.in", output="other.txt"), _SOURCE: "flask==1.0\n"})
         self.mock_run.assert_not_called()
 
-    @kills.delete_statement(
-        RequirementsCompiler._recompiled,
-        "compiled.path.write_text(result.stdout)",
-        "a file compiled to standard output keeps its old pins, though uv printed new ones",
-    )
     def test_a_file_uv_compiled_to_standard_output_becomes_what_uv_prints(self):
         """Test that uv recompiles a file it printed, in the file's directory, and that what it prints is the file."""
         compiled = requirements_compiled_by_uv("base.in", output=None)
@@ -168,17 +193,34 @@ class RecompileTest(UvSettingsTestCase):
 
         self.mock_run.side_effect = print_the_contents
 
-    @override
-    def run_tool(self, command: Command, /, **_options: object) -> Mock:
-        """Answer `--show-settings` and `pip config list` with the settings the test sets, the rest with a stub."""
-        if command[:3] == ("pip", "config", "list"):
-            if isinstance(self.pip_config, BaseException):
-                raise self.pip_config
-            return Mock(stdout=self.pip_config, stderr="")
-        if "--show-settings" not in command:
-            return DEFAULT
-        exclude_newer = CONFIGURED_EXCLUDE_NEWER if "--exclude-newer" in command else self.configured_exclude_newer
-        return self.uv_settings(exclude_newer)
+    @kills.replace(
+        RequirementsCompiler._write_compiled,
+        "result is WriteResult.WRITTEN",
+        "result is not WriteResult.NOT_RESTORED",
+        "a compiled file whose write fails gets its source a managed-by comment for a header it never held",
+    )
+    def test_a_compiled_file_whose_write_fails_keeps_its_text_and_is_reported(self):
+        """Test that a compiled file whose write fails partway, as on a full disk, keeps its text and is reported."""
+        compiled = requirements_compiled_by_uv("base.in", output=None)
+        self.have_uv_print(f"{compiled}werkzeug==3.1\n    # via flask\n")
+        files = self.recompile({_COMPILED: compiled, _SOURCE: "flask==1.0\n"}, failing_writes=[FULL_DISK])
+        self.assertEqual(files[_COMPILED], compiled)
+        self.assertEqual(files[_SOURCE], "flask==1.0\n")
+        self.assert_file_not_written_logged(_COMPILED, FULL_DISK, WriteFailureConsequence.COMPILED_PINS)
+
+    @kills.replace(
+        RequirementsCompiler._write_compiled,
+        "result is WriteResult.WRITTEN",
+        "result is not WriteResult.NOT_WRITTEN",
+        "a compiled file whose write-back fails gets its source a managed-by comment for a header it never held",
+    )
+    def test_a_compiled_file_whose_write_back_fails_as_well_is_reported_as_not_restored(self):
+        """Test that a compiled file whose write and write-back fail is reported as not restored, and nothing else."""
+        compiled = requirements_compiled_by_uv("base.in", output=None)
+        self.have_uv_print(f"{compiled}werkzeug==3.1\n    # via flask\n")
+        self.recompile({_COMPILED: compiled, _SOURCE: "flask==1.0\n"}, failing_writes=[FULL_DISK, FULL_DISK])
+        self.assert_no_info_logged()
+        self.assert_file_not_restored_logged(_COMPILED, FULL_DISK)
 
     @patch_environ({COOLDOWN.name: "14"})
     def test_the_cooldown_is_passed_and_the_managed_by_comment_written_where_the_header_records_no_exclude_newer(self):
@@ -193,6 +235,69 @@ class RecompileTest(UvSettingsTestCase):
             cooldown="14 days",
             setting="uv exclude-newer",
         )
+
+    @kills.replace(
+        RequirementsCompiler._write_managed_by_comment,
+        'new_text = f"{line}{line_ending(text)}{text}"',
+        'new_text = f"{line}\\n{text}"',
+        "the managed-by comment ends in a line feed in a source with CRLF line endings",
+    )
+    def test_the_managed_by_comment_takes_the_line_endings_of_its_source(self):
+        """Test that the managed-by comment ends in the line ending of the source it goes into, such as CRLF."""
+        files = self.recompile({_COMPILED: requirements_compiled_by_uv("base.in"), _SOURCE: "flask==1.0\r\n"})
+        self.assertEqual(files[_SOURCE], f"{_UV_MANAGED_BY_COMMENT_LINE}\r\nflask==1.0\r\n")
+
+    @kills.replace(
+        RequirementsCompiler._write_managed_by_comment,
+        "is WriteResult.WRITTEN",
+        "is not WriteResult.NOT_RESTORED",
+        "a source whose managed-by comment fails to be written is reported to manage the cooldown",
+    )
+    def test_a_source_whose_managed_by_comment_fails_to_be_written_keeps_its_text_and_is_reported(self):
+        """Test that a source whose managed-by comment fails to be written keeps its text, and is reported instead."""
+        files = self.recompile(
+            {_COMPILED: requirements_compiled_by_uv("base.in"), _SOURCE: "flask==1.0\n"}, failing_writes=[FULL_DISK]
+        )
+        self.assertEqual(files[_SOURCE], "flask==1.0\n")
+        self.assert_no_info_logged()
+        self.assert_file_not_written_logged(_SOURCE, FULL_DISK, WriteFailureConsequence.COMPILED_CUTOFF)
+
+    @kills.replace(
+        RequirementsCompiler._write_managed_by_comment,
+        "is WriteResult.WRITTEN",
+        "is not WriteResult.NOT_WRITTEN",
+        "a source whose write-back fails is reported to manage the cooldown",
+    )
+    def test_a_source_whose_write_back_fails_as_well_is_reported_as_not_restored(self):
+        """Test that a source whose comment write and write-back fail is reported as not restored, and nothing else."""
+        self.recompile(
+            {_COMPILED: requirements_compiled_by_uv("base.in"), _SOURCE: "flask==1.0\n"},
+            failing_writes=[FULL_DISK, FULL_DISK],
+        )
+        self.assert_no_info_logged()
+        self.assert_file_not_restored_logged(_SOURCE, FULL_DISK)
+
+    @kills.replace(
+        RequirementsCompiler._report_moved_versions,
+        "readable(self.compiled.path, report)",
+        "readable(self.compiled.path)",
+        "a compiled file that cannot be read back after the recompile goes unreported",
+    )
+    @kills.replace(
+        RequirementsCompiler._report_moved_versions,
+        "readable(self.compiled.path, report)",
+        "read(self.compiled.path)",
+        "a compiled file that cannot be read back after the recompile stops the run",
+        raises="PermissionError: [Errno 13] Permission denied",
+    )
+    def test_a_compiled_file_that_cannot_be_read_after_the_recompile_is_warned_about(self):
+        """Test that a compiled file the run cannot read back after the recompile is warned about, and nothing else."""
+        compiled = requirements_compiled_by_uv("base.in") + _TRANSITIVE_PIN
+        denied = PermissionError(errno.EACCES, "Permission denied")
+        source = f"{_UV_MANAGED_BY_COMMENT_LINE}\nflask==1.0\n"
+        self.recompile({_COMPILED: compiled, _SOURCE: source}, failing_read_after_recompile=denied)
+        self.assert_no_info_logged()
+        self.assert_unreadable_file_logged(_COMPILED, FileContent.LOCKED_VERSIONS, denied)
 
     @patch_environ({COOLDOWN.name: "14"})
     def test_pip_compile_gets_the_cooldown_and_the_managed_by_comment_written_where_the_header_records_no_cutoff(self):
@@ -536,14 +641,8 @@ class RecompileTest(UvSettingsTestCase):
     )
     @kills.replace(
         RequirementsCompiler._recompiled,
-        "if not result.succeeded:\n"
-        "            return False\n"
-        "        if compiled.writes_to_standard_output:\n"
-        "            compiled.path.write_text(result.stdout)\n",
-        "if compiled.writes_to_standard_output:\n"
-        "            compiled.path.write_text(result.stdout)\n"
-        "        if not result.succeeded:\n"
-        "            return False\n",
+        "if not result.succeeded:\n            return False\n",
+        "if not result.succeeded:\n            self._write_compiled(result.stdout)\n            return False\n",
         "a failed recompile to standard output empties the file",
         case="uv pip compile to standard output",
     )
@@ -685,8 +784,8 @@ class RecompileTest(UvSettingsTestCase):
 
     @kills.replace(
         RequirementsCompiler._recompiled,
-        "for source in compiled.sources)",
-        "for source in compiled.sources[:1])",
+        "for text in texts.values())",
+        "for text in list(texts.values())[:1])",
         "a managed-by comment in a source other than the first is missed, so the cooldown stops being applied",
     )
     @patch_environ({COOLDOWN.name: "14"})

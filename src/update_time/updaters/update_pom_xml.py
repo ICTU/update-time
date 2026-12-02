@@ -7,10 +7,10 @@ from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause
 from update_time.formats.xml import FORMAT
 from update_time.io.filesystem import glob_for
-from update_time.io.log import get_logger
+from update_time.io.log import FileContent, get_logger
 from update_time.manifests.pom_xml import (
     Declaration,
-    declarations,
+    PomXml,
     fully_resolved,
     pom_name,
     with_resolved_coordinates,
@@ -54,17 +54,14 @@ def _update_pom_xml(pom_xml: Path, scanned_poms: Mapping[str, Path], reactor: Re
     Which those are is read off the pom before and after the run, rather than from Maven's own report, which names
     no line to report a change at.
     """
-    before = declarations(pom_xml)
-    if before is None:
-        _LOG.invalid_file(pom_xml, FORMAT)  # The pom cannot be read, so Maven is not run on it either.
-        return
+    if (pom := PomXml.readable(pom_xml, _report_unreadable_pom)) is None:
+        return  # Maven is not run on a pom that cannot be read or does not parse either.
+    before = pom.declarations()
     effective_pom = reactor.update(pom_xml)
     report_options_the_pom_overrides(pom_xml, effective_pom)
-    after = declarations(pom_xml)
-    resolved = declarations(pom_xml, effective_pom)
-    if after is None or resolved is None:
-        _LOG.invalid_xml_after_update(pom_xml)  # Maven rewrote the pom into something that does not parse.
+    if (updated_pom := PomXml.readable(pom_xml, _LOG.pom_unreadable_after_update)) is None:
         return
+    after, resolved = updated_pom.declarations(), updated_pom.declarations(effective_pom)
     if len(before) != len(after):
         # The two readings pair up declaration by declaration, which a reading of another length cannot do.
         _LOG.declarations_changed(pom_xml, len(before), len(after))
@@ -78,6 +75,14 @@ def _update_pom_xml(pom_xml: Path, scanned_poms: Mapping[str, Path], reactor: Re
     report_redundant_scopes(declared, [declaration for declaration in resolvable if declaration not in declared])
     warn_about_projects(declared, maven_central.project, _LOG)
     _warn_about_vulnerabilities(declared)
+
+
+def _report_unreadable_pom(pom_xml: Path, error: OSError | ValueError) -> None:
+    """Warn that the pom cannot be read, or that its XML does not parse."""
+    if isinstance(error, OSError):
+        _LOG.unreadable_file(pom_xml, error, FileContent.DEPENDENCIES)
+    else:
+        _LOG.invalid_file(pom_xml, FORMAT)
 
 
 def _warn_about_vulnerabilities(declared: list[Declaration]) -> None:

@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Final, Self, cast
 
 from update_time.domain.name import normalized_python_name
 from update_time.formats import toml
+from update_time.formats.toml import load
+from update_time.io.file import read_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -107,8 +109,39 @@ class _UvTable:
 
 def read(path: Path) -> PyprojectConfig:
     """Return the file's config, or an empty one where it can't be read, isn't valid TOML, or isn't well formed."""
-    table = toml.read(path)
-    return (None if table is None else from_table(table)) or PyprojectConfig()
+    try:
+        table = load(read_text(path))
+    except OSError, ValueError:
+        return PyprojectConfig()
+    return from_table(table) or PyprojectConfig()
+
+
+@dataclass(frozen=True)
+class PyprojectConfig:
+    """The config of a pyproject.toml or of inline script metadata.
+
+    `uv_dependency_arrays` are the arrays of dependency specs that uv resolves, in the order the config is read in.
+    `build_requirements` holds the `[build-system] requires` array, where the config declares one. `tools` names the
+    tables under `[tool]`.
+    """
+
+    uv_dependency_arrays: tuple[_DependencyArray, ...] = ()
+    build_requirements: tuple[_DependencyArray, ...] = ()
+    requires_python: str | None = None
+    dynamic: tuple[str, ...] = ()
+    tools: frozenset[str] = frozenset()
+    uv: _UvTable = field(default_factory=_UvTable)
+
+    @property
+    def dependency_arrays(self) -> tuple[_DependencyArray, ...]:
+        """Return every array of dependency specs: the ones uv resolves, and then the build requirements."""
+        return (*self.uv_dependency_arrays, *self.build_requirements)
+
+    @property
+    def declares_a_dependency(self) -> bool:
+        """Return whether the config declares a dependency uv resolves, in an array or through the build backend."""
+        in_an_array = any(array.items for array in self.uv_dependency_arrays)
+        return in_an_array or any(name in self.dynamic for name in _DYNAMIC_DEPENDENCY_FIELDS)
 
 
 def from_table(table: Mapping) -> PyprojectConfig | None:
@@ -191,34 +224,6 @@ def _declared_per_key(table: Mapping, keys: _Keys) -> list[tuple[_Keys, TOML]]:
 def _build_requirements(table: Mapping) -> list[tuple[_Keys, TOML]]:
     """Return the `[build-system] requires` array, with the keys leading to it, or nothing where it is not declared."""
     return _declared(table, ("build-system", "requires"))
-
-
-@dataclass(frozen=True)
-class PyprojectConfig:
-    """The config of a pyproject.toml or of inline script metadata.
-
-    `uv_dependency_arrays` are the arrays of dependency specs that uv resolves, in the order the config is read in.
-    `build_requirements` holds the `[build-system] requires` array, where the config declares one. `tools` names the
-    tables under `[tool]`.
-    """
-
-    uv_dependency_arrays: tuple[_DependencyArray, ...] = ()
-    build_requirements: tuple[_DependencyArray, ...] = ()
-    requires_python: str | None = None
-    dynamic: tuple[str, ...] = ()
-    tools: frozenset[str] = frozenset()
-    uv: _UvTable = field(default_factory=_UvTable)
-
-    @property
-    def dependency_arrays(self) -> tuple[_DependencyArray, ...]:
-        """Return every array of dependency specs: the ones uv resolves, and then the build requirements."""
-        return (*self.uv_dependency_arrays, *self.build_requirements)
-
-    @property
-    def declares_a_dependency(self) -> bool:
-        """Return whether the config declares a dependency uv resolves, in an array or through the build backend."""
-        in_an_array = any(array.items for array in self.uv_dependency_arrays)
-        return in_an_array or any(name in self.dynamic for name in _DYNAMIC_DEPENDENCY_FIELDS)
 
 
 def parse(toml_text: str) -> PyprojectConfig | None:

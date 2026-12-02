@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from update_time.formats.toml import load
+from update_time.io.file import read_text
 from update_time.io.log import FileContent, get_logger
 from update_time.lock_files.bun_lock import BUN_LOCK, BunLock
 from update_time.manifests.package_json import PackageJson
@@ -69,7 +70,7 @@ def _global_bunfig_sets_a_cooldown() -> bool:
 def _bunfig_sets_a_cooldown(bunfig: Path) -> bool:
     """Return whether the bunfig.toml sets a cooldown, warning where it exists and cannot be read."""
     try:
-        install = load(bunfig).get("install", {})
+        install = load(read_text(bunfig)).get("install", {})
     except FileNotFoundError:
         return False
     except (OSError, ValueError) as error:

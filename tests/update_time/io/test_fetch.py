@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 import requests
 
 from mutation_time.mutation import kills
-from update_time.io.fetch import _failure_reason, fetch, fetch_json, next_page_url
+from update_time.io.fetch import _failure_reason, fetch, fetch_json, json_body, next_page_url
 from update_time.io.log import Logger, get_logger
 from update_time.primitives.lookup import LookedUp
 
@@ -134,6 +134,19 @@ class FetchJsonTest(LoggingTestCase):
             LookedUp(None, "the response is not valid JSON"),
         )
         self.assert_invalid_json_logged("https://example.org")
+
+    @kills.replace(
+        json_body,
+        "if problem := shape_problem(value, body):",
+        'if problem := "":',
+        "the source gets a body of another shape than it reads, and ends the run",
+    )
+    @patch_get_response(["value"], ok=True, url="https://example.org")
+    def test_a_body_of_another_shape_than_its_body_type_gives_its_reason_and_is_logged_once(self):
+        """Test that a JSON body of another shape than its body type declares gives the reason, and logs a warning."""
+        reason = "the response is of the wrong type"
+        self.assertEqual(fetch_json("https://example.org", _LOG, body=dict[str, str]), LookedUp(None, reason))
+        self.assert_invalid_response_logged("https://example.org", reason)
 
 
 class FailureReasonTest(unittest.TestCase):

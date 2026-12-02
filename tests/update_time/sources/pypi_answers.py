@@ -37,8 +37,13 @@ def pypi_release(
     project URLs models the null PyPI answers for a package that declares none.
     """
     urls = [{"upload_time_iso_8601": upload_time}] if upload_time else []
-    info = {"description": description, "yanked": yanked, "project_urls": project_urls}
-    return mock_response({"info": info, "urls": urls})
+    info: dict[str, JSON] = {"description": description, "yanked": yanked, "project_urls": project_urls}
+    return mock_response(release_metadata(info, urls))
+
+
+def release_metadata(info: Mapping[str, JSON], urls: Sequence[Mapping[str, JSON]] = ()) -> dict[str, JSON]:
+    """Return the metadata PyPI serves for a release with the info and the distribution files."""
+    return {"info": dict(info), "urls": [dict(url) for url in urls]}
 
 
 # The upload times of the PyPI release metadata the uv updater tests answer with, with a changelog URL and without one.

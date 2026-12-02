@@ -2,20 +2,22 @@
 
 from datetime import UTC, datetime
 from logging import ERROR
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from mutation_time.mutation import kills
+from update_time.domain.github_repository import GitHubRepository
 from update_time.io.log import Logger
 from update_time.primitives.timestamp import utc_date_and_time
 from update_time.sources.github.api import (
     GITHUB_API,
     _log_used_up_rate_limit,
     _report_used_up_rate_limit,
+    listing,
     look_up_github,
 )
 
 from tests.environment import patch_environ
-from tests.http_mocks import mock_response, patch_get
+from tests.http_mocks import mock_response, patch_get, patch_get_response
 from tests.update_time.base_test_cases import CacheClearingTestCase, LoggingTestCase
 from tests.update_time.io.log_messages import message_of
 
@@ -129,3 +131,27 @@ class GitHubRateLimitTest(LoggingTestCase):
                 mock_get.return_value = self.refused_response(overrides)
                 look_up_github(f"{GITHUB_API}/owner/repository")
                 self.assert_logged(message_of(Logger.unreadable_github_rate_limit), error=error)
+
+
+class ListingTest(LoggingTestCase):
+    """Unit tests for the listings the GitHub API serves."""
+
+    @kills.replace(
+        listing,
+        "body=body",
+        "body=list",
+        "a listing leaves its items unchecked, so a source reading an item of another shape ends the run",
+    )
+    @patch_get_response([{"name": "v1"}, {}], url=f"{GITHUB_API}/owner/repo/tags")
+    def test_a_listing_with_an_item_of_another_shape_is_warned_about_and_lists_nothing(self):
+        """Test that a listing holding an item of another shape than the item type is warned about, listing nothing."""
+        self.assertIsNone(listing(GitHubRepository("owner", "repo"), "tags", body=list[_Item]))
+        self.assert_invalid_response_logged(
+            f"{GITHUB_API}/owner/repo/tags", 'the response lacks a value at [1]["name"]'
+        )
+
+
+class _Item(TypedDict):
+    """An item of a listing, with the key it requires."""
+
+    name: str

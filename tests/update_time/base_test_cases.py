@@ -28,6 +28,7 @@ from update_time.io.log import (
     Logger,
     ToolFailure,
     ToolTask,
+    WriteFailureConsequence,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
     _finding,
@@ -331,7 +332,11 @@ class LoggingTestCase(CacheClearingTestCase):
 
     def assert_invalid_json_logged(self, url: str, *, among_others: bool = False) -> None:
         """Assert that an answer that is not JSON was reported, naming the URL, as the run's only warning by default."""
-        self._assert_reported(message_of(Logger.invalid_response), among_others=among_others, url=url, format="JSON")
+        self.assert_invalid_response_logged(url, "the response is not valid JSON", among_others=among_others)
+
+    def assert_invalid_response_logged(self, url: str, reason: str, *, among_others: bool = False) -> None:
+        """Assert that an unreadable answer was reported with the reason, as the run's only warning by default."""
+        self._assert_reported(message_of(Logger.invalid_response), among_others=among_others, url=url, reason=reason)
 
     def assert_unpinned_floating_tag_logged(
         self, dependency: str, version: str, location: Location, reason: FloatingPin, looked_up: str = ""
@@ -700,6 +705,16 @@ class LoggingTestCase(CacheClearingTestCase):
             message_of(Logger.unreadable_file), content=content, location=Location(path), error=str(error)
         )
 
+    def assert_file_not_written_logged(self, path: Path, error: OSError, consequence: WriteFailureConsequence) -> None:
+        """Assert that a file that could not be written was the run's only error, naming the error and what it left."""
+        self.assert_error_logged(
+            message_of(Logger.file_not_written), location=Location(path), error=str(error), consequence=consequence
+        )
+
+    def assert_file_not_restored_logged(self, path: Path, error: OSError) -> None:
+        """Assert that a file that could not get its old text back was the run's only error, naming the error."""
+        self.assert_error_logged(message_of(Logger.file_not_restored), location=Location(path), error=str(error))
+
     def assert_tool_not_on_path_logged(self, path: Path, executable: str) -> None:
         """Assert that an executable missing from the path was logged at error, for the update of the file."""
         self.assert_error_logged(
@@ -725,8 +740,8 @@ class LoggingTestCase(CacheClearingTestCase):
         """Assert that a single 'command wrote to stderr' warning was logged, optionally for a given command/stderr."""
         self.assert_logged(message_of(Logger.command_stderr), command=command, stderr=stderr)
 
-    def assert_uv_dependencies_not_updated_logged(self, path: Path, tool: str) -> None:
-        """Assert that the file's dependencies were reported as not updated, because the uv command failed."""
+    def assert_dependencies_not_updated_logged(self, path: Path, tool: str) -> None:
+        """Assert that the file's dependencies were reported as not updated, because the tool updating them failed."""
         self.assert_error_logged(
             message_of(Logger.tool_failed),
             location=Location(path),

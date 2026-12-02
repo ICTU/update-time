@@ -8,12 +8,13 @@ https://peps.python.org/pep-0723/.
 import re
 from typing import Final
 
-# The pattern PEP 723 gives for a metadata block of type `script`, with the groups that only group made non-capturing.
+# The pattern PEP 723 gives for a metadata block of type `script`, with the groups that only group made non-capturing,
+# and a carriage return allowed where a line ends, which `$` does not match before.
 _BLOCK: Final[re.Pattern[str]] = re.compile(
     r"""
-    ^\#\ ///\ script$\s  # the opening line
+    ^\#\ ///\ script\r?$\s  # the opening line
     (?P<content>(?:^\#(?:|\ .*)$\s)+)  # the commented lines that follow it
-    ^\#\ ///$  # the closing line
+    ^\#\ ///\r?$  # the closing line
     """,
     re.MULTILINE | re.VERBOSE,
 )

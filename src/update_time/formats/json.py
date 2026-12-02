@@ -1,13 +1,16 @@
-"""Read a JSON document whole, tell its objects and arrays from other values, and find where it declares an entry.
+"""Read a JSON document whole, tell its objects and arrays apart, check its shape, and find where it declares an entry.
 
 Note: `import json` below resolves to the standard library's module, not this one — imports are absolute.
 """
 
 import json
-from typing import TYPE_CHECKING, Final, TypeIs
+from collections.abc import Mapping, Sequence
+from types import UnionType
+from typing import TYPE_CHECKING, Final, TypeAliasType, TypeIs, get_args, get_origin, get_type_hints, is_typeddict
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator
+    from types import GenericAlias
 
 # What reads one JSON value and reports where it ends, and the characters JSON ignores between two values.
 _DECODER: Final[json.JSONDecoder] = json.JSONDecoder()
@@ -18,6 +21,11 @@ FORMAT: Final[str] = "JSON"
 type JSON = Mapping[str, JSON] | Sequence[JSON] | str | int | float | bool | None
 # A JSON object: the names of its members, and their values.
 type JSONObject = Mapping[str, JSON]
+# The keys and the indices that lead from a document to one of its values, one per level.
+type JSONPath = tuple[str | int, ...]
+# What a type declares a JSON value to be: a class such as a TypedDict, a generic such as `dict[str, str]`, a union, or
+# a type alias naming one of those.
+type _Shape = type | GenericAlias | UnionType | TypeAliasType
 
 
 def json_object(text: str) -> JSONObject:
@@ -47,9 +55,80 @@ def member_objects(value: JSON) -> dict[str, JSONObject] | None:
     return members if len(members) == len(value) else None
 
 
+def shape_problem(value: JSON, shape: _Shape, path: JSONPath = ()) -> str:
+    """Return what keeps the value at the path from having the shape the type declares, or "" where it has it."""
+    shape = shape.__value__ if isinstance(shape, TypeAliasType) else shape
+    origin = get_origin(shape)
+    if is_typeddict(shape):
+        return _object_problem(value, shape, path) if is_object(value) else _wrong_type(path)
+    if origin in {dict, Mapping}:
+        member_shape = get_args(shape)[1]
+        return (
+            _members_problem(((*item, member_shape) for item in value.items()), path)
+            if is_object(value)
+            else _wrong_type(path)
+        )
+    if origin in {list, Sequence}:
+        item_shape = get_args(shape)[0]
+        return (
+            _members_problem(((*item, item_shape) for item in enumerate(value)), path)
+            if is_array(value)
+            else _wrong_type(path)
+        )
+    if origin is UnionType:
+        return _union_problem(value, get_args(shape), path)
+    if isinstance(shape, type):
+        return "" if _is_of(value, shape) else _wrong_type(path)
+    unknown_form = f"the shape check does not know the type form {shape!r}"
+    raise TypeError(unknown_form)
+
+
+def _object_problem(value: JSONObject, shape: _Shape, path: JSONPath) -> str:
+    """Return what keeps the object at the path from having the keys and the values the TypedDict declares."""
+    required: frozenset[str] = getattr(shape, "__required_keys__", frozenset())
+    if missing := sorted(required - value.keys()):
+        return f"lacks a value at {_location((*path, missing[0]))}"
+    fields = get_type_hints(shape)
+    return _members_problem(((key, item, fields[key]) for key, item in value.items() if key in fields), path)
+
+
+def _location(path: JSONPath) -> str:
+    """Return the path of keys and indices to a value in brackets, as JavaScript and Python spell a lookup."""
+    return "".join(f"[{json.dumps(step, ensure_ascii=False)}]" for step in path)
+
+
+def _wrong_type(path: JSONPath) -> str:
+    """Return that the value at the path, the whole document where the path is empty, is of another type."""
+    return f"holds a value of the wrong type at {_location(path)}" if path else "is of the wrong type"
+
+
+def _members_problem(members: Iterable[tuple[str | int, JSON, _Shape]], path: JSONPath) -> str:
+    """Return what keeps the first member below the path from having the shape given beside it, or "" for none."""
+    return next((problem for key, item, shape in members if (problem := shape_problem(item, shape, (*path, key)))), "")
+
+
 def is_array(value: JSON) -> TypeIs[Sequence[JSON]]:
     """Return whether the value is a JSON array rather than another kind of value."""
     return isinstance(value, list)
+
+
+def _union_problem(value: JSON, members: tuple[_Shape, ...], path: JSONPath) -> str:
+    """Return what keeps the value from having the shape of any member, or "" where it has the shape of one.
+
+    A member of another kind than the value, such as a string for an object, reports the wrong type at the path. So
+    the problem of a member of the value's own kind, found below the path, says where the value goes wrong.
+    """
+    problems = [shape_problem(value, member, path) for member in members]
+    if "" in problems:
+        return ""
+    wrong_type = _wrong_type(path)
+    return next((problem for problem in problems if problem != wrong_type), wrong_type)
+
+
+def _is_of(value: JSON, shape: type) -> bool:
+    """Return whether the value is of the class, where a float takes a whole number as well."""
+    # JSON writes a whole number without a fraction, so Python reads a float that happens to be whole as an int.
+    return type(value) is shape or (shape is float and type(value) is int)
 
 
 def entry_offset(contents: str, *keys: str) -> int | None:

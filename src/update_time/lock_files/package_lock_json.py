@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Self, override
 
 from update_time.formats.json import JSONObject, json_object, member_objects
-from update_time.io.file import File
+from update_time.io.file import File, read_text
 
 from .locked_versions import WorkspaceLinks, project_folder
 
@@ -22,7 +22,6 @@ PACKAGE_LOCK, SHRINKWRAP = "package-lock.json", "npm-shrinkwrap.json"
 class PackageLock(File):
     """A package-lock.json and the packages it installs, keyed by their folder."""
 
-    path: Path
     packages: Mapping[str, JSONObject]
 
     @override
@@ -31,7 +30,7 @@ class PackageLock(File):
         """Return the lock at the path, raising a `ValueError` where it does not hold the JSON npm writes."""
         # Why a lock holding an object of another shape, such as `{"packages": []}`, cannot be read as one.
         packages_not_objects: str = "its packages are not objects"
-        if (packages := member_objects(json_object(path.read_text()).get("packages", {}))) is None:
+        if (packages := member_objects(json_object(read_text(path)).get("packages", {}))) is None:
             raise ValueError(packages_not_objects)
         return cls(path=path, packages=packages)
 

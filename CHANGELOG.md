@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Fixed
 
+- Warn about a Docker Compose file or CircleCI config that cannot be read, and go on with the other files, rather than stopping the update of the container images. See [#551](https://github.com/ICTU/update-time/issues/551).
+- Warn about a `yarn.lock` that is not UTF-8, rather than stopping the update of the `package.json` files. See [#551](https://github.com/ICTU/update-time/issues/551).
+- Report a `pyproject.toml` or a `pom.xml` that cannot be read as unreadable, rather than as not valid TOML or XML. See [#551](https://github.com/ICTU/update-time/issues/551).
+- Keep the CRLF line endings of a file Update-time writes, such as a Dockerfile, a `pyproject.toml`, or the source of a compiled requirements file, rather than turning them into line feeds. See [#551](https://github.com/ICTU/update-time/issues/551).
+- Give a file Update-time fails to write, as on a full disk, back the text it held, and report it at `ERROR`, rather than leaving it partly written and stopping the updater. See [#551](https://github.com/ICTU/update-time/issues/551).
+- Warn about a compiled requirements file that cannot be read back after its recompile, rather than stopping the updater. See [#551](https://github.com/ICTU/update-time/issues/551).
+- Report at `ERROR` a `package.json` whose npm, pnpm, yarn, or bun update fails, as a failed `uv lock` is reported, rather than logging nothing where npm fails silently. See [#551](https://github.com/ICTU/update-time/issues/551).
+- Warn about an answer from a source that lacks a value or holds a value of the wrong type, and go on without it, rather than stopping the updater for every reference of that dependency type. See [#551](https://github.com/ICTU/update-time/issues/551).
 - Leave a `package.json` dependency that the lock file links to a member of the workspace, such as `"react-server": "*"`, out of the npm registry checks, rather than warning about a package of the same name on the registry. Closes [#592](https://github.com/ICTU/update-time/issues/592).
 
 ## 0.0.63 - 2026-11-20

@@ -1,33 +1,40 @@
-"""Unit tests for reading and rewriting files, with file I/O mocked."""
+"""Unit tests for reading and writing files, with file I/O mocked."""
 
-import unittest
-from typing import TYPE_CHECKING
-from unittest.mock import Mock
+import errno
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
 
 from mutation_time.mutation import kills
-from update_time.io.file import readable_text, rewrite_file
-from update_time.io.log import FileContent, Logger
+from update_time.io.file import (
+    WriteResult,
+    _holds,
+    _write_back,
+    overwrite,
+    readable_text,
+    rewrite_file,
+)
+from update_time.io.log import FileContent, Logger, WriteFailureConsequence, get_logger
 
-from tests.file_mocks import mock_path
+from tests.file_mocks import FULL_DISK, FakeFiles
+from tests.update_time.base_test_cases import LoggingTestCase
 
 if TYPE_CHECKING:
     from update_time.primitives.line import Line
 
+_LOG: Final[Logger] = get_logger("file")
+_DOCKERFILE: Final[Path] = Path("Dockerfile")
 
-class RewriteFileTest(unittest.TestCase):
+
+class RewriteFileTest(LoggingTestCase):
     """Unit tests for `rewrite_file`'s read/transform/write cycle."""
 
     def test_crlf_line_endings_preserved(self):
         """Test that a file's CRLF line endings survive a rewrite."""
-        mock_file = mock_path("first\r\nsecond\r\n")
-        rewrite_file(mock_file, _rewrite_second_line, Mock())
-        mock_file.write_text.assert_called_once_with("first\r\nthird\r\n")
+        self.assertEqual(_rewritten_text("first\r\nsecond\r\n"), "first\r\nthird\r\n")
 
     def test_missing_final_newline_preserved(self):
         """Test that a file without a final newline does not gain one in a rewrite."""
-        mock_file = mock_path("first\nsecond")
-        rewrite_file(mock_file, _rewrite_second_line, Mock())
-        mock_file.write_text.assert_called_once_with("first\nthird")
+        self.assertEqual(_rewritten_text("first\nsecond"), "first\nthird")
 
     @kills.replace(
         readable_text,
@@ -66,14 +73,110 @@ class RewriteFileTest(unittest.TestCase):
             "a file that is not UTF-8": UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
         }.items():
             with self.subTest(case):
-                mock_file = mock_path("first\nsecond\n")
-                mock_file.read_text.side_effect = error
-                logger = Mock(spec=Logger)
-                self.assertEqual(rewrite_file(mock_file, _rewrite_second_line, logger), [])
-                mock_file.write_text.assert_not_called()
-                logger.unreadable_file.assert_called_once_with(mock_file, error, FileContent.DEPENDENCIES)
+                files = FakeFiles({_DOCKERFILE: "first\nsecond\n"})
+                files.read_errors[_DOCKERFILE] = error
+                with files.patched():
+                    self.assertEqual(rewrite_file(_DOCKERFILE, _rewrite_second_line, _LOG), [])
+                self.assertEqual(files.written_paths, [])
+                self.assert_unreadable_file_logged(_DOCKERFILE, FileContent.DEPENDENCIES, error)
+
+    @kills.replace(
+        rewrite_file,
+        "return located_lines(path, old_lines)",
+        "return located_lines(path, new_lines)",
+        "a failed rewrite has the yank and vulnerability checks judge versions the file does not hold",
+        case="a write that fails partway, as on a full disk",
+    )
+    @kills.replace(
+        _write_back,
+        "if not _holds(path, old_text):",
+        "if True:",
+        "a file that a write failed to change is written back, and reported as not restored where that fails too",
+        case="a write that fails at once, as on a read-only file",
+    )
+    @kills.replace(
+        _holds,
+        "return read_text(path) == text",
+        "return path.read_text() == text",
+        "a file with CRLF line endings that a write failed to change reads as changed, and is reported as not restored",
+        case="a write that fails at once, on a file with CRLF line endings",
+    )
+    def test_a_file_whose_write_fails_keeps_its_text_and_is_reported(self):
+        """Test that a file whose rewrite fails keeps its text and lines and is reported."""
+        lf, crlf = "first\nsecond\n", "first\r\nsecond\r\n"
+        denied = PermissionError(errno.EACCES, "Permission denied")
+        for case, (text, files, error) in {
+            "a write that fails partway, as on a full disk": (
+                lf,
+                FakeFiles({_DOCKERFILE: lf}, failing_writes=[FULL_DISK]),
+                FULL_DISK,
+            ),
+            "a write that fails at once, as on a read-only file": (lf, _read_only(lf, denied), denied),
+            "a write that fails at once, on a file with CRLF line endings": (crlf, _read_only(crlf, denied), denied),
+        }.items():
+            with self.subTest(case):
+                with files.patched():
+                    lines = rewrite_file(_DOCKERFILE, _rewrite_second_line, _LOG)
+                self.assertEqual(files[_DOCKERFILE], text)
+                self.assertEqual([line.text for line in lines], text.splitlines(keepends=True))
+                self.assert_file_not_written_logged(_DOCKERFILE, error, WriteFailureConsequence.REFERENCES)
+
+    @kills.replace(
+        rewrite_file,
+        "old_lines)\n    return []",
+        "old_lines)\n    return located_lines(path, old_lines)",
+        "a file whose write-back fails has the yank and vulnerability checks judge versions it no longer holds",
+    )
+    @kills.replace(
+        _write_back,
+        "return WriteResult.NOT_RESTORED",
+        "return WriteResult.NOT_WRITTEN",
+        "a failed write-back reads as a failed write that left the file as it was",
+    )
+    def test_a_file_whose_write_back_fails_as_well_is_reported_as_not_restored(self):
+        """Test that a file whose rewrite and write-back both fail is reported as not restored, and has no lines."""
+        with FakeFiles({_DOCKERFILE: "first\nsecond\n"}, failing_writes=[FULL_DISK, FULL_DISK]).patched():
+            lines = rewrite_file(_DOCKERFILE, _rewrite_second_line, _LOG)
+        self.assertEqual(lines, [])
+        self.assert_file_not_restored_logged(_DOCKERFILE, FULL_DISK)
+
+
+def _rewritten_text(text: str) -> str:
+    """Return the text of a file holding the text after a rewrite of its second line."""
+    files = FakeFiles({_DOCKERFILE: text})
+    with files.patched():
+        rewrite_file(_DOCKERFILE, _rewrite_second_line, _LOG)
+    return files[_DOCKERFILE]
 
 
 def _rewrite_second_line(lines: list[Line]) -> list[str]:
     """Return the lines with `second` replaced by `third`, standing in for a transform that rewrites a reference."""
     return [line.text.replace("second", "third") for line in lines]
+
+
+def _read_only(text: str, error: OSError) -> FakeFiles:
+    """Return files holding a Dockerfile with the text, which raises the error when written to."""
+    files = FakeFiles({_DOCKERFILE: text})
+    files.write_errors[_DOCKERFILE] = error
+    return files
+
+
+class OverwriteTest(LoggingTestCase):
+    """Unit tests for `overwrite`."""
+
+    @kills.replace(
+        _holds,
+        "except OSError, UnicodeDecodeError:",
+        "except OSError:",
+        "a write that cuts a character in two stops the updater instead of writing the old text back",
+        raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc3 in position 0: unexpected end of data",
+    )
+    def test_a_file_that_no_longer_reads_as_text_after_a_failed_write_gets_its_old_text_back(self):
+        """Test that a file the failed write left unreadable, as when it cut a character in two, is written back."""
+        files = FakeFiles({_DOCKERFILE: "old\n"}, failing_writes=[FULL_DISK])
+        files.read_errors[_DOCKERFILE] = UnicodeDecodeError("utf-8", b"\xc3", 0, 1, "unexpected end of data")
+        with files.patched():
+            result = overwrite(_DOCKERFILE, "old\n", "new\n", _LOG, WriteFailureConsequence.REFERENCES)
+        self.assertIs(result, WriteResult.NOT_WRITTEN)
+        self.assertEqual(files[_DOCKERFILE], "old\n")
+        self.assert_file_not_written_logged(_DOCKERFILE, FULL_DISK, WriteFailureConsequence.REFERENCES)

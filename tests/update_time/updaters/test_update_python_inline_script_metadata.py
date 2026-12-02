@@ -230,7 +230,7 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertEqual(left[_SCRIPT], contents)
         get.assert_not_called()
         self.assert_command_stderr_logged(stderr=NO_SOLUTION)
-        self.assert_uv_dependencies_not_updated_logged(_SCRIPT, "uv lock")
+        self.assert_dependencies_not_updated_logged(_SCRIPT, "uv lock")
         self.assert_path_logged_first(_SCRIPT)
         self.assert_recognised_marker_logged("package", Location(_SCRIPT, 4), Marker(ignored_scopes=Scope.UPDATE))
 

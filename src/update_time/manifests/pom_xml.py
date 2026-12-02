@@ -5,11 +5,12 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Final, Self, cast, override
 
 from update_time.domain.dependency import PinnedDependency
 from update_time.domain.reference import Reference
-from update_time.formats.xml import read, read_document
+from update_time.formats.xml import FORMAT, parse_document
+from update_time.io.file import File, read_bytes
 from update_time.markers.parser import parse_marker
 from update_time.primitives.line import Line
 from update_time.primitives.location import Location
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 
     from update_time.domain.marker import Marker
     from update_time.domain.name import DependencyName
-    from update_time.formats.xml import XmlElement
+    from update_time.formats.xml import XmlDocument, XmlElement
 
 # An element naming one of the pom's properties rather than holding its own value, such as `${spring.version}`.
 _PROPERTY_REFERENCE: Final[re.Pattern[str]] = re.compile(r"\$\{(?P<name>[^}]+)\}")
@@ -142,7 +143,7 @@ def pom_name(path: Path) -> str:
     The name is the pom's `groupId:artifactId:version` as written. The pom may leave its group and its version to its
     `<parent>` element, but never its artifact.
     """
-    project = read(path)
+    project = read_xml(path)
     if project is None or project.child("artifactId") is None:
         return ""
     parent_element = project.child("parent")
@@ -150,157 +151,46 @@ def pom_name(path: Path) -> str:
     return ":".join(parts) if all(parts) else ""
 
 
-def module_directories(path: Path) -> list[Path]:
-    """Return the directory of each module the pom's own `<modules>` element lists.
-
-    A profile's modules are left out, since they join the reactor only where Maven activates that profile.
-    """
-    project = read(path)
-    listed = None if project is None else project.child("modules")
-    return [] if listed is None else [_module_directory(path.parent / module.text) for module in listed.children]
-
-
-def _module_directory(module: Path) -> Path:
-    """Return the module's directory, whether the path names that directory or its pom, with each `..` collapsed."""
-    normalized = Path(os.path.normpath(module))
-    return normalized.parent if normalized.name == _POM_XML else normalized
+def read_xml(path: Path) -> XmlElement | None:
+    """Return the root element of the file's XML, or None where the file cannot be read or does not parse."""
+    return None if (pom := PomXml.readable(path)) is None else pom.document.root
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _InputLocation:
-    """The pom and the line that Maven's verbose effective pom names after an element, or neither where it names none.
+class PomXml(File):
+    """A pom.xml and its XML document."""
 
-    The pom is named `groupId:artifactId:version`, as the pom writes its coordinates.
-    """
+    document: XmlDocument
 
-    pom_name: str = ""
-    line: int = 0
+    @override
+    @classmethod
+    def read(cls, path: Path) -> Self:
+        """Return the pom at the path, raising a `ValueError` where its XML does not parse."""
+        if (document := parse_document(read_bytes(path))) is None:
+            msg = f"it is not valid {FORMAT}"
+            raise ValueError(msg)
+        return cls(path=path, document=document)
 
+    def declarations(self, effective_pom: XmlElement | None = None) -> list[Declaration]:
+        """Return a declaration of each dependency and plugin the pom declares.
 
-# The management sections list a `<version>` element per artefact. This keys each by the artefact's tag and name.
-type _Management = dict[tuple[str, DependencyName], XmlElement]
-
-
-def plugin_settings(effective_pom: XmlElement, plugin: DependencyName) -> dict[str, PluginSetting]:
-    """Return each setting of the configuration Maven applies to the plugin's goals run from the command line."""
-    entry = _plugin_entry(effective_pom, plugin)
-    configuration = None if entry is None else _command_line_configuration(entry)
-    settings = () if configuration is None else configuration.children
-    return {
-        setting.tag: PluginSetting(_first_input_location(setting), setting.text, not (setting.text or setting.children))
-        for setting in settings
-    }
-
-
-def _plugin_entry(effective_pom: XmlElement, plugin: DependencyName) -> XmlElement | None:
-    """Return the plugin's own entry in the effective pom, or else its managed entry, where it has either.
-
-    The effective pom gives the own entry what the managed entry and the parents contribute, so Maven applies the own
-    entry alone.
-    """
-    build = effective_pom.child("build")
-    management = None if build is None else build.child("pluginManagement")
-    sections = (
-        None if build is None else build.child("plugins"),
-        None if management is None else management.child("plugins"),
-    )
-    entries = (
-        entry
-        for section in sections
-        if section is not None
-        for entry in section.children
-        if _entry_artefact(entry, _ARTEFACT_ELEMENTS["plugin"]) == plugin
-    )
-    return next(entries, None)
-
-
-def _entry_artefact(entry: XmlElement, default_group: str) -> DependencyName:
-    """Return the artefact an entry of the effective pom names, in the default group where it names none."""
-    return _artefact(_coordinate(entry, "groupId") or default_group, _coordinate(entry, "artifactId"))
-
-
-def _command_line_configuration(plugin: XmlElement) -> XmlElement | None:
-    """Return the configuration Maven applies to the plugin's goals run from the command line, if any.
-
-    That is the configuration of the plugin's execution for the command line where it has one, which the effective pom
-    gives what the plugin's own configuration contributes, and the plugin's own configuration otherwise.
-    """
-    executions = plugin.child("executions")
-    command_line = next(
-        (
-            execution
-            for execution in (() if executions is None else executions.children)
-            if _coordinate(execution, "id") == _COMMAND_LINE_EXECUTION
-        ),
-        None,
-    )
-    return (plugin if command_line is None else command_line).child("configuration")
-
-
-@dataclass(frozen=True)
-class PluginSetting:
-    """Where a pom sets a setting of a plugin's configuration, and what the setting holds."""
-
-    set_at: _InputLocation
-    text: str
-    is_empty: bool
-
-
-def _first_input_location(element: XmlElement) -> _InputLocation:
-    """Return the input location of the element, or else the first one Maven writes inside it.
-
-    Maven locates an element holding a value, so an element holding others is located where the first of them is.
-    """
-    if (own := _input_location(element)).pom_name or not element.children:
-        return own
-    return _first_input_location(element.children[0])
-
-
-def _input_location(element: XmlElement | None) -> _InputLocation:
-    """Return the input location Maven writes after the element."""
-    input_location = _INPUT_LOCATION.fullmatch(element.comment) if element else None
-    if input_location is None:
-        return _InputLocation()
-    return _InputLocation(pom_name=input_location["pom"], line=int(input_location["line"]))
-
-
-# The execution whose configuration Maven applies to the goals run from the command line.
-_COMMAND_LINE_EXECUTION: Final[str] = "default-cli"
-
-
-def has_input_locations(effective_pom: XmlElement) -> bool:
-    """Return whether the effective pom names the pom declaring each element, as Maven writes it when verbose."""
-    return bool(_effective_pom_name(effective_pom))
-
-
-def _effective_pom_name(effective_pom: XmlElement) -> str:
-    """Return the name the effective pom's input locations give the scanned pom, or an empty name where they give none.
-
-    A project never inherits its own `<artifactId>`, so the input location of that element names the scanned pom.
-    """
-    return _input_location(effective_pom.child("artifactId")).pom_name
-
-
-def with_resolved_coordinates(declared: list[Declaration]) -> list[Declaration]:
-    """Return the declarations whose coordinates resolve, since a repository serves nothing under the others."""
-    return [declaration for declaration in declared if is_resolved(declaration.dependency)]
-
-
-def without_versions_left_to(declared: list[Declaration], poms: Mapping[str, Path]) -> list[Declaration]:
-    """Return the declarations, except those that leave their version to one of the poms."""
-    managing_poms = {declaration.version_managed_at.pom_name for declaration in declared} & poms.keys()
-    managed_versions = {pom: _managed_versions(poms[pom]) for pom in managing_poms}
-    return [declaration for declaration in declared if not _left_to(declaration, managed_versions)]
-
-
-def _managed_versions(path: Path) -> dict[_ArtifactAtLine, str]:
-    """Return the versions the pom declares, keyed by where each sits and resolved with the pom's own properties."""
-    project = read(path)
-    if project is None:
-        return {}
-    property_elements = _resolvable_elements(project)
-    own_versions = _own_versions(project, property_elements)
-    return {at: _interpolated(version.text, property_elements) for at, version in own_versions.items()}
+        An element that does not name its artifact is left out, and so is a dependency that does not name its group. A
+        plugin that does not name its group is in Maven's default plugin group. Maven's effective pom, where one is
+        given, supplies the coordinates and the version the pom leaves to Maven to resolve.
+        """
+        project = self.document.root
+        property_elements = _resolvable_elements(project)
+        effective_artefacts = _effective_artefacts(effective_pom, project)
+        declared = (
+            _declaration(self.path, element, property_elements, effective_artefacts, default_group)
+            for tag, default_group in _ARTEFACT_ELEMENTS.items()
+            for element in project.descendants(tag)
+        )
+        return [
+            replace(declaration, marker=_marker(self.document.lines, declaration.location))
+            for declaration in declared
+            if declaration is not None
+        ]
 
 
 def _resolvable_elements(project: XmlElement) -> dict[str, XmlElement]:
@@ -309,80 +199,6 @@ def _resolvable_elements(project: XmlElement) -> dict[str, XmlElement]:
         f"project.{tag}": element for tag in _COORDINATE_TAGS if (element := project.child(tag)) is not None
     }
     return _property_elements(project) | own_coordinates
-
-
-def _own_versions(project: XmlElement, property_elements: dict[str, XmlElement]) -> dict[_ArtifactAtLine, XmlElement]:
-    """Return the `<version>` element of each dependency and plugin declaring one, keyed by where that element sits."""
-    return {
-        _ArtifactAtLine(artifact=_interpolated(artifact.text, property_elements), line=version.line): version
-        for tag in _ARTEFACT_ELEMENTS
-        for element in project.descendants(tag)
-        if (artifact := element.child("artifactId")) is not None and (version := element.child("version")) is not None
-    }
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _ArtifactAtLine:
-    """An `<artifactId>` text and the line of that element or of its `<version>`, which an input location names.
-
-    The line alone is not enough, since two dependencies can be declared on one line.
-    """
-
-    artifact: str
-    line: int
-
-
-def _interpolated(text: str, property_elements: dict[str, XmlElement]) -> str:
-    """Return the text with each `${name}` it holds replaced by the text of the element declaring that property."""
-    return _substituted(text, {name: element.text for name, element in property_elements.items()})
-
-
-def _left_to(declaration: Declaration, managed_versions: Mapping[str, dict[_ArtifactAtLine, str]]) -> bool:
-    """Return whether one of the poms manages the declaration's version, and resolves it to that version itself.
-
-    The versions differ where the declaring pom overrides a property that the managed version names.
-    """
-    managed_at = declaration.version_managed_at
-    _, artifact = coordinates(declaration.dependency)
-    managed = managed_versions.get(managed_at.pom_name, {}).get(
-        _ArtifactAtLine(artifact=artifact, line=managed_at.line)
-    )
-    return managed == declaration.current_version
-
-
-def leaves_coordinates_unresolved(path: Path) -> bool:
-    """Return whether the pom declares a dependency or plugin by a group or an artifact it does not resolve itself."""
-    return not all(is_resolved(declaration.dependency) for declaration in _artefact_declarations(path))
-
-
-def _artefact_declarations(path: Path, effective_pom: XmlElement | None = None) -> list[Declaration]:
-    """Return the pom's declarations, or an empty list where its XML does not parse."""
-    return declarations(path, effective_pom) or []
-
-
-def declarations(path: Path, effective_pom: XmlElement | None = None) -> list[Declaration] | None:
-    """Return a declaration of each dependency and plugin the pom declares, or None where the pom cannot be read.
-
-    An element that does not name its artifact is left out, and so is a dependency that does not name its group. A
-    plugin that does not name its group is in Maven's default plugin group. Maven's effective pom, where one is given,
-    supplies the coordinates and the version the pom leaves to Maven to resolve.
-    """
-    document = read_document(path)
-    if document is None:
-        return None
-    project = document.root
-    property_elements = _resolvable_elements(project)
-    effective_artefacts = _effective_artefacts(effective_pom, project)
-    declared = (
-        _declaration(path, element, property_elements, effective_artefacts, default_group)
-        for tag, default_group in _ARTEFACT_ELEMENTS.items()
-        for element in project.descendants(tag)
-    )
-    return [
-        replace(declaration, marker=_marker(document.lines, declaration.location))
-        for declaration in declared
-        if declaration is not None
-    ]
 
 
 def _effective_artefacts(effective_pom: XmlElement | None, project: XmlElement) -> _EffectiveArtefacts:
@@ -439,6 +255,29 @@ class _EffectiveArtefacts:
         )
 
 
+def _interpolated(text: str, property_elements: dict[str, XmlElement]) -> str:
+    """Return the text with each `${name}` it holds replaced by the text of the element declaring that property."""
+    return _substituted(text, {name: element.text for name, element in property_elements.items()})
+
+
+def _effective_pom_name(effective_pom: XmlElement) -> str:
+    """Return the name the effective pom's input locations give the scanned pom, or an empty name where they give none.
+
+    A project never inherits its own `<artifactId>`, so the input location of that element names the scanned pom.
+    """
+    return _input_location(effective_pom.child("artifactId")).pom_name
+
+
+def _own_versions(project: XmlElement, property_elements: dict[str, XmlElement]) -> dict[_ArtifactAtLine, XmlElement]:
+    """Return the `<version>` element of each dependency and plugin declaring one, keyed by where that element sits."""
+    return {
+        _ArtifactAtLine(artifact=_interpolated(artifact.text, property_elements), line=version.line): version
+        for tag in _ARTEFACT_ELEMENTS
+        for element in project.descendants(tag)
+        if (artifact := element.child("artifactId")) is not None and (version := element.child("version")) is not None
+    }
+
+
 def _management(element: XmlElement) -> _Management:
     """Return the management of the effective pom, or of one of its profiles: each `<version>` its sections list.
 
@@ -473,11 +312,35 @@ def _profile_management(effective_pom: XmlElement, management: _Management) -> d
     return entry_management
 
 
+def _input_location(element: XmlElement | None) -> _InputLocation:
+    """Return the input location Maven writes after the element."""
+    input_location = _INPUT_LOCATION.fullmatch(element.comment) if element else None
+    if input_location is None:
+        return _InputLocation()
+    return _InputLocation(pom_name=input_location["pom"], line=int(input_location["line"]))
+
+
+def _entry_artefact(entry: XmlElement, default_group: str) -> DependencyName:
+    """Return the artefact an entry of the effective pom names, in the default group where it names none."""
+    return _artefact(_coordinate(entry, "groupId") or default_group, _coordinate(entry, "artifactId"))
+
+
 def _artifact_at_line(entry: XmlElement) -> _ArtifactAtLine:
     """Return the `<artifactId>` of an entry of the effective pom, and the line its input location names."""
     return _ArtifactAtLine(
         artifact=_coordinate(entry, "artifactId"), line=_input_location(entry.child("artifactId")).line
     )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ArtifactAtLine:
+    """An `<artifactId>` text and the line of that element or of its `<version>`, which an input location names.
+
+    The line alone is not enough, since two dependencies can be declared on one line.
+    """
+
+    artifact: str
+    line: int
 
 
 def _version_as_left(
@@ -553,6 +416,170 @@ def _element_holding(element: XmlElement, property_elements: dict[str, XmlElemen
     return property_elements.get(named_property["name"], element)
 
 
+def _marker(lines: list[str], location: Location) -> Marker:
+    """Return the marker at the end of the line at the location.
+
+    The line above is left out, because a pom's marker sits on the declaration's own line.
+    """
+    line_number = cast("int", location.line_number)  # A declaration is always located at a line.
+    return parse_marker(Line(lines[line_number - 1], "", location))
+
+
+def module_directories(path: Path) -> list[Path]:
+    """Return the directory of each module the pom's own `<modules>` element lists.
+
+    A profile's modules are left out, since they join the reactor only where Maven activates that profile.
+    """
+    project = read_xml(path)
+    listed = None if project is None else project.child("modules")
+    return [] if listed is None else [_module_directory(path.parent / module.text) for module in listed.children]
+
+
+def _module_directory(module: Path) -> Path:
+    """Return the module's directory, whether the path names that directory or its pom, with each `..` collapsed."""
+    normalized = Path(os.path.normpath(module))
+    return normalized.parent if normalized.name == _POM_XML else normalized
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _InputLocation:
+    """The pom and the line that Maven's verbose effective pom names after an element, or neither where it names none.
+
+    The pom is named `groupId:artifactId:version`, as the pom writes its coordinates.
+    """
+
+    pom_name: str = ""
+    line: int = 0
+
+
+# The management sections list a `<version>` element per artefact. This keys each by the artefact's tag and name.
+type _Management = dict[tuple[str, DependencyName], XmlElement]
+
+
+def plugin_settings(effective_pom: XmlElement, plugin: DependencyName) -> dict[str, PluginSetting]:
+    """Return each setting of the configuration Maven applies to the plugin's goals run from the command line."""
+    entry = _plugin_entry(effective_pom, plugin)
+    configuration = None if entry is None else _command_line_configuration(entry)
+    settings = () if configuration is None else configuration.children
+    return {
+        setting.tag: PluginSetting(_first_input_location(setting), setting.text, not (setting.text or setting.children))
+        for setting in settings
+    }
+
+
+def _plugin_entry(effective_pom: XmlElement, plugin: DependencyName) -> XmlElement | None:
+    """Return the plugin's own entry in the effective pom, or else its managed entry, where it has either.
+
+    The effective pom gives the own entry what the managed entry and the parents contribute, so Maven applies the own
+    entry alone.
+    """
+    build = effective_pom.child("build")
+    management = None if build is None else build.child("pluginManagement")
+    sections = (
+        None if build is None else build.child("plugins"),
+        None if management is None else management.child("plugins"),
+    )
+    entries = (
+        entry
+        for section in sections
+        if section is not None
+        for entry in section.children
+        if _entry_artefact(entry, _ARTEFACT_ELEMENTS["plugin"]) == plugin
+    )
+    return next(entries, None)
+
+
+def _command_line_configuration(plugin: XmlElement) -> XmlElement | None:
+    """Return the configuration Maven applies to the plugin's goals run from the command line, if any.
+
+    That is the configuration of the plugin's execution for the command line where it has one, which the effective pom
+    gives what the plugin's own configuration contributes, and the plugin's own configuration otherwise.
+    """
+    executions = plugin.child("executions")
+    command_line = next(
+        (
+            execution
+            for execution in (() if executions is None else executions.children)
+            if _coordinate(execution, "id") == _COMMAND_LINE_EXECUTION
+        ),
+        None,
+    )
+    return (plugin if command_line is None else command_line).child("configuration")
+
+
+@dataclass(frozen=True)
+class PluginSetting:
+    """Where a pom sets a setting of a plugin's configuration, and what the setting holds."""
+
+    set_at: _InputLocation
+    text: str
+    is_empty: bool
+
+
+def _first_input_location(element: XmlElement) -> _InputLocation:
+    """Return the input location of the element, or else the first one Maven writes inside it.
+
+    Maven locates an element holding a value, so an element holding others is located where the first of them is.
+    """
+    if (own := _input_location(element)).pom_name or not element.children:
+        return own
+    return _first_input_location(element.children[0])
+
+
+# The execution whose configuration Maven applies to the goals run from the command line.
+_COMMAND_LINE_EXECUTION: Final[str] = "default-cli"
+
+
+def has_input_locations(effective_pom: XmlElement) -> bool:
+    """Return whether the effective pom names the pom declaring each element, as Maven writes it when verbose."""
+    return bool(_effective_pom_name(effective_pom))
+
+
+def with_resolved_coordinates(declared: list[Declaration]) -> list[Declaration]:
+    """Return the declarations whose coordinates resolve, since a repository serves nothing under the others."""
+    return [declaration for declaration in declared if is_resolved(declaration.dependency)]
+
+
+def without_versions_left_to(declared: list[Declaration], poms: Mapping[str, Path]) -> list[Declaration]:
+    """Return the declarations, except those that leave their version to one of the poms."""
+    managing_poms = {declaration.version_managed_at.pom_name for declaration in declared} & poms.keys()
+    managed_versions = {pom: _managed_versions(poms[pom]) for pom in managing_poms}
+    return [declaration for declaration in declared if not _left_to(declaration, managed_versions)]
+
+
+def _managed_versions(path: Path) -> dict[_ArtifactAtLine, str]:
+    """Return the versions the pom declares, keyed by where each sits and resolved with the pom's own properties."""
+    project = read_xml(path)
+    if project is None:
+        return {}
+    property_elements = _resolvable_elements(project)
+    own_versions = _own_versions(project, property_elements)
+    return {at: _interpolated(version.text, property_elements) for at, version in own_versions.items()}
+
+
+def _left_to(declaration: Declaration, managed_versions: Mapping[str, dict[_ArtifactAtLine, str]]) -> bool:
+    """Return whether one of the poms manages the declaration's version, and resolves it to that version itself.
+
+    The versions differ where the declaring pom overrides a property that the managed version names.
+    """
+    managed_at = declaration.version_managed_at
+    _, artifact = coordinates(declaration.dependency)
+    managed = managed_versions.get(managed_at.pom_name, {}).get(
+        _ArtifactAtLine(artifact=artifact, line=managed_at.line)
+    )
+    return managed == declaration.current_version
+
+
+def leaves_coordinates_unresolved(path: Path) -> bool:
+    """Return whether the pom declares a dependency or plugin by a group or an artifact it does not resolve itself."""
+    return not all(is_resolved(declaration.dependency) for declaration in _artefact_declarations(path))
+
+
+def _artefact_declarations(path: Path, effective_pom: XmlElement | None = None) -> list[Declaration]:
+    """Return the pom's declarations, or an empty list where it cannot be read or does not parse."""
+    return [] if (pom := PomXml.readable(path)) is None else pom.declarations(effective_pom)
+
+
 @dataclass(frozen=True, kw_only=True)
 class Declaration(Reference):
     """A dependency or plugin a pom declares, its marker, and where the version the declaration leaves out is managed.
@@ -576,15 +603,6 @@ class Declaration(Reference):
         return self.versioned_by_its_pom and not self.literal_plugin_version
 
 
-def _marker(lines: list[str], location: Location) -> Marker:
-    """Return the marker at the end of the line at the location.
-
-    The line above is left out, because a pom's marker sits on the declaration's own line.
-    """
-    line_number = cast("int", location.line_number)  # A declaration is always located at a line.
-    return parse_marker(Line(lines[line_number - 1], "", location))
-
-
 def versioned_declarations(path: Path, effective_pom: XmlElement | None = None) -> list[Declaration]:
     """Return the declaration of each dependency and plugin whose version Maven updates.
 
@@ -600,5 +618,5 @@ def versioned_declarations(path: Path, effective_pom: XmlElement | None = None) 
 
 def properties(path: Path) -> dict[str, str]:
     """Return the value of each property the pom at the path declares, or none where the pom cannot be read."""
-    project = read(path)
+    project = read_xml(path)
     return {} if project is None else _property_values(project)

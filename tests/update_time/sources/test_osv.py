@@ -14,9 +14,12 @@ from update_time.primitives.location import Location
 from update_time.sources.osv import (
     _BATCH_SIZE,
     _RISK_LEVEL_BANDS,
+    _advisory_records,
+    _Affected,
     _entry_names,
     _events_name,
     _in_range,
+    _Record,
     _risk_level,
     _vulnerability,
     get_vulnerabilities,
@@ -131,6 +134,34 @@ class GetVulnerabilitiesTest(LoggingTestCase):
                     [osv_advisory(_ADVISORY, _SUMMARY) | {key: None}],
                     [_expected_vulnerability(_ADVISORY, "")],
                 )
+
+    @kills.replace(
+        _Record,
+        "database_specific: NotRequired[_RecordDatabaseJSON]",
+        "database_specific: NotRequired[dict[str, str]]",
+        "an advisory listing its CWE ids, as GitHub's do, is dropped with a warning",
+    )
+    def test_an_advisory_whose_database_section_holds_a_list_is_read_at_its_level(self, mock_post: Mock):
+        """Test that a list beside the severity in a record's database section, as GHSA's CWE ids, leaves it read."""
+        database_specific = {"severity": "HIGH", "cwe_ids": ["CWE-89"]}
+        self.assert_level(
+            mock_post, osv_advisory(_ADVISORY, _SUMMARY) | {"database_specific": database_specific}, "high"
+        )
+
+    @kills.replace(
+        _advisory_records,
+        'readable_part(record, url, _LOG, shape=_Record, path=("vulns", index))',
+        "record",
+        "an advisory of another shape than a record is read as one",
+    )
+    def test_an_advisory_of_another_shape_is_warned_about_and_the_others_are_reported(self, mock_post: Mock):
+        """Test that one advisory of another shape than a record is passed over, leaving the others reported."""
+        unreadable = osv_advisory(_GHSA, _SUMMARY) | {"summary": 5}
+        self.assert_vulnerabilities(
+            mock_post, [osv_advisory(_ADVISORY, _SUMMARY), unreadable], [_expected_vulnerability(_ADVISORY, "")]
+        )
+        reason = 'the response holds a value of the wrong type at ["vulns"][1]["summary"]'
+        self.assert_invalid_response_logged("https://api.osv.dev/v1/query", reason)
 
     def test_a_vulnerability_reported_twice_is_reported_once_at_its_rated_advisory(self, mock_post: Mock):
         """Test that a vulnerability several databases report is warned about once, at the advisory that rates it."""
@@ -481,6 +512,19 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
         bounded = {"last_known_affected_version_range": "< 3.0.0"}
         mock_post.side_effect = osv_api(_action_advisory(_GHSA, {"introduced": "2.26.11"}, database_specific=bounded))
         self.assertEqual(_action_vulnerabilities("v2.26.10"), [[]])
+
+    @kills.replace(
+        _Affected,
+        "database_specific: NotRequired[_AffectedDatabaseJSON]",
+        "database_specific: NotRequired[dict[str, str]]",
+        "an advisory whose affected entry lists its CWE ids is dropped with a warning",
+    )
+    def test_a_list_beside_the_last_known_affected_version_range_leaves_it_read(self, mock_post: Mock):
+        """Test that a list in an affected entry's database section, as GitHub's CWE ids, leaves the bound read."""
+        bounded = {"last_known_affected_version_range": "< 3.0.0", "cwe_ids": ["CWE-94"]}
+        mock_post.side_effect = osv_api(_action_advisory(_GHSA, {"introduced": "2.26.11"}, database_specific=bounded))
+        self.assertEqual(_action_vulnerabilities("v3.0.0"), [[]])
+        self.assert_no_warnings_logged()
 
     def test_an_open_range_without_a_last_known_affected_version_range_reports_every_later_version(
         self, mock_post: Mock

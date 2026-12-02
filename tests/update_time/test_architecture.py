@@ -243,6 +243,11 @@ class LayeringTest(unittest.TestCase):
         readers = [str(path) for path in _source_modules() if _calls_json(path.read_text())]
         self.assertEqual(readers, ["src/update_time/io/fetch.py"])
 
+    def test_files_are_read_and_written_through_io(self):
+        """Test that `io/file.py` alone reads and writes files, so it alone decides how line endings fare."""
+        modules = [str(path) for path in _source_modules() if _reads_or_writes_a_file(path.read_text())]
+        self.assertEqual(modules, ["src/update_time/io/file.py"])
+
     def test_process_access_goes_through_io(self):
         """Test that no layer but io imports `subprocess`, so every process runs through `io.process`."""
         self.assert_only_io_imports("subprocess")
@@ -319,6 +324,16 @@ def _calls_json(source: str) -> bool:
     """Return whether the source calls a `json()` method, as reading a response's body as JSON does."""
     return any(
         isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "json"
+        for node in syntax_nodes(source)
+    )
+
+
+def _reads_or_writes_a_file(source: str) -> bool:
+    """Return whether the source calls a method that reads or writes a file, such as `Path.read_text`."""
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in {"read_text", "write_text", "read_bytes", "write_bytes"}
         for node in syntax_nodes(source)
     )
 

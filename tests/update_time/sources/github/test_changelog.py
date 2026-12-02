@@ -9,12 +9,13 @@ import requests
 from mutation_time.mutation import kills
 from update_time.domain.github_repository import GitHubRepository
 from update_time.io.log import Logger
-from update_time.sources.github.api import listing
 from update_time.sources.github.changelog import (
     _changelog_file,
     _changes_from_files,
+    _ContentJSON,
     _get_release,
     _list_contents,
+    _list_tree,
     _package_names,
     changes_from_changelog_file,
     changes_from_release,
@@ -27,6 +28,7 @@ from tests.http_mocks import mock_response, patch_get, patch_get_response, reque
 from tests.update_time.base_test_cases import CacheClearingTestCase, LoggingTestCase
 from tests.update_time.io.log_messages import message_of
 from tests.update_time.sources.github_answers import (
+    contents_entry,
     contents_json,
     contents_url,
     file_url,
@@ -240,7 +242,7 @@ class ChangesFromReleaseTest(CacheClearingTestCase):
         raises="KeyError: 'body'",
     )
     @patch_get_response(
-        [{"tag_name": "1.1", "html_url": RELEASE_PAGE, "draft": False, "prerelease": False, "published_at": None}]
+        [{key: value for key, value in github_release_json("1.1", html_url=RELEASE_PAGE).items() if key != "body"}]
     )
     def test_release_without_body(self):
         """Test that the changes are empty when the release GitHub answers carries no body."""
@@ -282,6 +284,27 @@ class ChangesFromChangelogFileTest(LoggingTestCase):
         }
         files = {file_url(name): mock_response(text=self.CHANGELOG) for names in listings.values() for name in names}
         respond_per_url(mock_get, responses | files | dict(answers or {}))
+
+    @kills.replace(
+        _ContentJSON,
+        "git_url: str | None",
+        "git_url: str",
+        "a root listing holding an entry without a git URL, as GitHub's schema allows, is dropped with a warning",
+    )
+    @kills.delete(
+        _list_tree,
+        "git_url is None\n        or ",
+        "a documentation directory without a git URL makes Update-time ask for the tree at `None`",
+        raises="KeyError: 'None?recursive=1'",
+    )
+    @patch_get()
+    def test_a_documentation_directory_without_a_git_url_is_passed_over(self, mock_get: Mock):
+        """Test that a documentation directory GitHub lists with a null `git_url` is passed over, without a warning."""
+        docs = contents_entry("docs", is_file=False) | {"git_url": None}
+        respond_per_url(mock_get, {contents_url(self.MONOREPO): mock_response([docs])})
+        self.assertEqual(changes_from_changelog_file(self.MONOREPO, "1.1"), "")
+        self.assertEqual(requested_urls(mock_get), [contents_url(self.MONOREPO)])
+        self.assert_no_warnings_logged()
 
     @patch_get()
     def test_directory_without_a_changelog_file(self, mock_get: Mock):
@@ -354,15 +377,22 @@ class ChangesFromChangelogFileTest(LoggingTestCase):
                     self.assert_no_warnings_logged()
 
     @kills.delete(
-        listing,
-        " if isinstance(items, list) else ()",
+        _list_contents,
+        " if isinstance(entries, list) else ()",
         "a directory the contents endpoint answers with a file ends the run with a traceback",
         raises="TypeError: string indices must be integers, not 'str'",
+    )
+    @kills.replace(
+        _list_contents,
+        ", _ContentsJSON)",
+        ", list[_ContentJSON])",
+        "the contents endpoint answers a directory with a file, and Update-time warns that it cannot read the answer",
     )
     @patch_get()
     def test_directory_answered_as_a_file(self, mock_get: Mock):
         """Test that a directory GitHub answers with a file leaves the repository's root to supply the changes."""
-        file_json = {"name": "package", "download_url": file_url("package"), "git_url": "https://tree/package"}
+        file_json = contents_entry("package")
         package = contents_url(self.MONOREPO, "packages/package")
         self.create_responses(mock_get, {"": ("CHANGELOG.md",)}, {package: mock_response(file_json)})
         self.assertEqual(changes_from_changelog_file(self.MONOREPO, "1.1", "packages/package"), self.CHANGES)
+        self.assert_no_warnings_logged()

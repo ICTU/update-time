@@ -10,7 +10,7 @@ from update_time.domain.dependency import DependencyVersion, PinnedDependency
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
 from update_time.domain.version import PEP_440
-from update_time.io.log import ToolFailure, ToolTask
+from update_time.io.log import ToolFailure, ToolTask, WriteFailureConsequence
 from update_time.io.process import is_installed, run
 from update_time.lock_files.uv_lock import RecordedVersions, UvLock
 from update_time.manifests.python_dependency_toml import declarations_naming_a_release
@@ -405,7 +405,9 @@ class _LockUpdate:
             try:
                 member.before.file.write_if_changed(rewritten(member))
             except OSError as error:
-                self.before.log.file_not_written(member.before.file.path, error)
+                self.before.log.file_not_written(
+                    member.before.file.path, error, WriteFailureConsequence.LOCKED_TOGETHER
+                )
                 return False
         return True
 

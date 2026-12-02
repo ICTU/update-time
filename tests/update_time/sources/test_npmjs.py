@@ -8,7 +8,13 @@ from mutation_time.mutation import kills
 from update_time.domain.release import Release
 from update_time.domain.yank import Yank
 from update_time.sources import npmjs
-from update_time.sources.npmjs import _get_changes, _newest_release, deprecation, get_publication_datetime
+from update_time.sources.npmjs import (
+    _get_changes,
+    _newest_release,
+    _package_metadata,
+    deprecation,
+    get_publication_datetime,
+)
 
 from tests.http_mocks import (
     mock_response,
@@ -104,6 +110,20 @@ class NpmjsNewestReleaseTest(LoggingTestCase):
         """Test that an unreachable registry yields no release instead of crashing."""
         self.assertIsNone(_newest_release("package"))
 
+    @kills.replace(
+        _package_metadata,
+        "body=_PackageJSON",
+        "body=dict",
+        "a package document dating a version with a number ends the run with a traceback",
+        raises="TypeError: fromisoformat() argument must be str, not int",
+    )
+    @patch_get_response({"time": {"1.0.0": 5}}, url=_package_url("package"))
+    def test_a_time_map_holding_a_number_yields_no_release_and_is_warned_about(self):
+        """Test that a package document dating a version with a number is warned about, its newest release unknown."""
+        self.assertIsNone(_newest_release("package"))
+        reason = 'the response holds a value of the wrong type at ["time"]["1.0.0"]'
+        self.assert_invalid_response_logged(_package_url("package"), reason)
+
 
 class NpmjsDeprecationTest(LoggingTestCase):
     """Unit tests for reading a version's npm deprecation state."""
@@ -155,11 +175,25 @@ class GetChangesRepositoryTest(LoggingTestCase):
         for package, metadata in (
             ("no_repo", {"name": "package"}),  # no `repository` field
             ("no_url", {"repository": {"type": "git"}}),
-            ("url_not_a_string", {"repository": {"url": 42}}),
         ):
             with self.subTest(metadata=metadata), patch_get_response(metadata) as mock_get:
                 self.assertEqual(_get_changes(package, "1.0"), "")
                 self.assertEqual(requested_urls(mock_get), [_version_url(package)])
+                self.assert_no_warnings_logged()
+
+    @kills.replace(
+        _get_changes,
+        "body=_VersionJSON",
+        "body=dict",
+        "a version document whose repository URL is a number ends the run with a traceback",
+        raises="TypeError: expected string or bytes-like object, got 'int'",
+    )
+    @patch_get_response({"repository": {"url": 42}}, url=_version_url("package"))
+    def test_a_repository_url_that_is_not_a_string_is_warned_about(self):
+        """Test that metadata whose repository URL is a number is warned about, and gives an empty changelog."""
+        self.assertEqual(_get_changes("package", "1.0"), "")
+        reason = 'the response holds a value of the wrong type at ["repository"]["url"]'
+        self.assert_invalid_response_logged(_version_url("package"), reason)
 
     @patch_get()
     def test_repository_naming_a_github_repository(self, mock_get: Mock):

@@ -69,7 +69,7 @@ def repository_versions(repository: GitHubRepository) -> list[TaggedVersion] | N
 
 def list_releases(repository: GitHubRepository) -> tuple[_ReleaseJSON, ...] | None:
     """Fetch the GitHub releases for a repository, or None when they couldn't be fetched."""
-    return listing(repository, f"releases?per_page={PER_PAGE}", item=_ReleaseJSON)
+    return listing(repository, f"releases?per_page={PER_PAGE}", body=list[_ReleaseJSON])
 
 
 class _ReleaseJSON(TypedDict):
@@ -86,7 +86,7 @@ class _ReleaseJSON(TypedDict):
 
 def list_tags(repository: GitHubRepository) -> tuple[_TagJSON, ...] | None:
     """Fetch the GitHub tags for a repository, or None when they couldn't be fetched."""
-    return listing(repository, f"tags?per_page={PER_PAGE}", item=_TagJSON)
+    return listing(repository, f"tags?per_page={PER_PAGE}", body=list[_TagJSON])
 
 
 class _TagJSON(TypedDict):

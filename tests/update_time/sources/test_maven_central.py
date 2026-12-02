@@ -255,14 +255,16 @@ class ProjectTest(LoggingTestCase):
         self.assert_could_not_fetch_logged(_GUAVA_POM, status=404, reason="Not Found")
 
     @kills.delete_statement(
-        _pom, "_LOG.invalid_response(url, FORMAT)", "an artefact pom whose XML does not parse goes unreported"
+        _pom,
+        "_LOG.invalid_response(url, parse_failure(FORMAT))",
+        "an artefact pom whose XML does not parse goes unreported",
     )
     def test_a_pom_whose_xml_does_not_parse(self):
         """Test that an artefact whose pom does not parse is warned about, and leaves GitHub unasked."""
         with patch_maven_central(_DATED_LISTING, "<project><scm>", archived=True) as mock_get:
             archival = project(GUAVA).archival
         self.assert_github_unasked(mock_get, archival, _GUAVA_LISTING, _GUAVA_POM)
-        self.assert_logged(message_of(Logger.invalid_response), url=_GUAVA_POM, format="XML")
+        self.assert_invalid_response_logged(_GUAVA_POM, "the response is not valid XML")
 
     @kills.uncache(_pom, "every pom declaring an artefact costs a pom request of its own")
     def test_an_artefact_is_asked_for_its_pom_once_per_run(self):

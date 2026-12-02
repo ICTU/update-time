@@ -18,7 +18,8 @@ from packaging.version import InvalidVersion, Version
 
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.vulnerability import Ecosystem, Vulnerability
-from update_time.io.fetch import fetch_json
+from update_time.formats.json import JSON  # noqa: TC001 # get_type_hints reads it when the check runs
+from update_time.io.fetch import fetch_json, readable_part
 from update_time.io.log import get_logger
 
 if TYPE_CHECKING:
@@ -121,15 +122,42 @@ def _reported_vulnerabilities(query: _Query, version: str) -> list[Vulnerability
 
 @cache
 def _advisory_records(query: _Query) -> list[_Record] | None:
-    """Return the full records of the advisories OSV returns for the query, or None when they can't be read."""
-    answer = fetch_json(f"{_OSV_API}/v1/query", _LOG, body=_QueryAnswerJSON, method="post", json=query.payload).value
-    return None if answer is None else answer.get("vulns", [])
+    """Return the full records of the advisories OSV returns for the query, or None when they can't be read.
+
+    A record of another shape than OSV's schema is warned about and passed over, so the other records are still read.
+    """
+    url = f"{_OSV_API}/v1/query"
+    if (answer := fetch_json(url, _LOG, body=_QueryAnswerJSON, method="post", json=query.payload).value) is None:
+        return None
+    records = (
+        readable_part(record, url, _LOG, shape=_Record, path=("vulns", index))
+        for index, record in enumerate(answer.get("vulns", []))
+    )
+    return [record for record in records if record is not None]
 
 
 class _QueryAnswerJSON(TypedDict):
-    """OSV's answer to a query: the records of the advisories it holds for the query, left out where it holds none."""
+    """OSV's answer to a query: the records of the advisories it holds for the query, left out where it holds none.
 
-    vulns: NotRequired[list[_Record]]
+    Each record is checked on its own, so the answer declares them as any JSON value.
+    """
+
+    vulns: NotRequired[list[JSON]]
+
+
+class _Record(TypedDict):
+    """One database's OSV record: what it is about, how bad its reviewers judged it to be, and what else names it.
+
+    OSV types the `aliases` and `severity` arrays as an array or null, so a database that states neither may state a
+    null rather than leave the field out.
+    """
+
+    id: str
+    aliases: NotRequired[list[str] | None]
+    summary: NotRequired[str]
+    severity: NotRequired[list[_Severity] | None]
+    database_specific: NotRequired[_RecordDatabaseJSON]
+    affected: NotRequired[list[_Affected]]
 
 
 def _folded(vulnerabilities: list[Vulnerability]) -> list[Vulnerability]:
@@ -317,22 +345,27 @@ class _Affected(TypedDict):
     package: NotRequired[_Package]
     versions: NotRequired[list[str]]
     ranges: NotRequired[list[_Range]]
-    database_specific: NotRequired[dict[str, str]]
+    database_specific: NotRequired[_AffectedDatabaseJSON]
 
 
-class _Record(TypedDict):
-    """One database's OSV record: what it is about, how bad its reviewers judged it to be, and what else names it.
+class _AffectedDatabaseJSON(TypedDict):
+    """What the database holding a record adds to one of its affected entries, in a section it fills as it likes.
 
-    OSV types the `aliases` and `severity` arrays as an array or null, so a database that states neither may state a
-    null rather than leave the field out.
+    GitHub states the last affected versions it knows of where a range has no fix. The keys Update-time does not read
+    go unchecked.
     """
 
-    id: str
-    aliases: NotRequired[list[str] | None]
-    summary: NotRequired[str]
-    severity: NotRequired[list[_Severity] | None]
-    database_specific: NotRequired[dict[str, str]]
-    affected: NotRequired[list[_Affected]]
+    last_known_affected_version_range: NotRequired[str]
+
+
+class _RecordDatabaseJSON(TypedDict):
+    """What the database holding a record adds to it, in a section each database fills as it likes.
+
+    GitHub states the level its reviewers gave the vulnerability, upper-case. The keys Update-time does not read, such
+    as GitHub's list of CWE ids, go unchecked.
+    """
+
+    severity: NotRequired[str]
 
 
 # The name OSV gives each ecosystem.

@@ -7,13 +7,13 @@ from mutation_time.mutation import kills
 from update_time.domain.marker import Marker, Threshold
 from update_time.formats.xml import parse
 from update_time.manifests.pom_xml import (
+    PomXml,
     _artefact_declarations,
     _declaration,
     _effective_artefacts,
     _own_versions,
     _resolvable_elements,
     _version_as_left,
-    declarations,
     pom_name,
     versioned_declarations,
 )
@@ -138,9 +138,10 @@ class PropertiesTest(unittest.TestCase):
 class VersionedDeclarationsTest(unittest.TestCase):
     """Unit tests for the declarations of the dependencies and plugins a pom declares a version for."""
 
-    @kills.delete(
+    @kills.replace(
         _artefact_declarations,
-        " or []",
+        "[] if",
+        "None if",
         "an unparsable pom takes the reading of its artefacts down with it",
         raises="TypeError: 'NoneType' object is not iterable",
     )
@@ -203,7 +204,7 @@ class DeclarationsTest(unittest.TestCase):
     )
     def test_a_dependency_is_read_unless_it_misses_its_group_or_artifact(self):
         """Test that a dependency missing its group or artifact is left out, and one missing its version is read."""
-        declared = declarations(mock_path(_POM_WITH_INCOMPLETE_DEPENDENCIES)) or []
+        declared = PomXml.read(mock_path(_POM_WITH_INCOMPLETE_DEPENDENCIES)).declarations()
         self.assertEqual([reference.dependency for reference in declared], ["org.springframework:spring-web", GUAVA])
 
     def test_a_marker_on_the_line_above_a_declaration_is_not_read(self):
@@ -211,7 +212,7 @@ class DeclarationsTest(unittest.TestCase):
         marked_above = guava_element("33.0.0-jre").replace(
             "<version>", "<!-- update-time: set[stale-after=0] -->\n<version>"
         )
-        declared = declarations(mock_path(pom_declaring(marked_above))) or []
+        declared = PomXml.read(mock_path(pom_declaring(marked_above))).declarations()
         self.assertEqual([(reference.dependency, reference.marker) for reference in declared], [(GUAVA, Marker())])
 
     def test_a_marker_is_read_off_the_line_xml_counts(self):
@@ -227,7 +228,7 @@ class DeclarationsTest(unittest.TestCase):
         stale = Marker(stale=Threshold(value=0))
         for case, contents in cases.items():
             with self.subTest(case=case):
-                declared = declarations(mock_path(contents)) or []
+                declared = PomXml.read(mock_path(contents)).declarations()
                 self.assertEqual([(reference.dependency, reference.marker) for reference in declared], [(GUAVA, stale)])
 
     def test_the_pom_is_read_once(self):
@@ -235,7 +236,7 @@ class DeclarationsTest(unittest.TestCase):
         pom = pom_declaring(guava_element("33.0.0-jre"))
         path = mock_path(pom)
         path.read_bytes.side_effect = [pom.encode(), OSError("removed")]
-        declared = declarations(path) or []
+        declared = PomXml.read(path).declarations()
         self.assertEqual([reference.dependency for reference in declared], [GUAVA])
 
     def test_a_pom_in_an_encoding_other_than_utf8_is_read(self):
@@ -247,7 +248,7 @@ class DeclarationsTest(unittest.TestCase):
         path.read_bytes.return_value = pom.encode("iso-8859-1")
         # Reading the file as UTF-8 text fails on the é, as it does for the real file.
         path.read_text.side_effect = UnicodeDecodeError("utf-8", b"\xe9", 0, 1, "invalid continuation byte")
-        declared = declarations(path) or []
+        declared = PomXml.read(path).declarations()
         self.assertEqual([reference.dependency for reference in declared], [GUAVA])
 
     @kills.replace(
@@ -288,7 +289,7 @@ class DeclarationsTest(unittest.TestCase):
         }
         for case, (pom, expected) in cases.items():
             with self.subTest(case=case):
-                declared = declarations(mock_path(pom)) or []
+                declared = PomXml.read(mock_path(pom)).declarations()
                 self.assertEqual([reference.dependency for reference in declared], [expected])
 
     @kills.replace(
@@ -301,19 +302,19 @@ class DeclarationsTest(unittest.TestCase):
         """Test that a version naming a pom property in part reads as that property's value, at its own element."""
         spring = dependency_element("org.springframework", "spring-core", "${spring.major}.1.0")
         pom = pom_declaring(spring, properties=properties_element({"spring.major": "6"}))
-        declared = declarations(mock_path(pom)) or []
+        declared = PomXml.read(mock_path(pom)).declarations()
         versions = [(reference.current_version, reference.location.line_number) for reference in declared]
         self.assertEqual(versions, [("6.1.0", 9)])
 
     def test_a_dependency_resolves_a_property_its_own_profile_declares(self):
         """Test that a dependency in a profile resolves the property it names, among the several that profile holds."""
-        declared = declarations(mock_path(_POM_WITH_A_PROFILE_ONLY_PROPERTY)) or []
+        declared = PomXml.read(mock_path(_POM_WITH_A_PROFILE_ONLY_PROPERTY)).declarations()
         versions = [(reference.current_version, reference.location.line_number) for reference in declared]
         self.assertEqual(versions, [("3.0", 6)])
 
     def test_a_property_a_profile_declares_does_not_override_the_projects_own(self):
         """Test that a dependency resolves to the project's own property, whatever value a profile gives that name."""
-        declared = declarations(mock_path(_POM_WITH_A_PROFILE)) or []
+        declared = PomXml.read(mock_path(_POM_WITH_A_PROFILE)).declarations()
         versions = [(reference.current_version, reference.location.line_number) for reference in declared]
         self.assertEqual(versions, [("6.1.0", 3)])
 
@@ -488,5 +489,5 @@ class ResolvedDependenciesTest(unittest.TestCase):
 
 def _resolved(pom: str, effective_pom: str) -> list[tuple[str, str, int | None]]:
     """Return the name, the resolved version, and the line of each artefact that reading the pom returns."""
-    declared = declarations(mock_path(pom), parse(effective_pom.encode())) or []
+    declared = PomXml.read(mock_path(pom)).declarations(parse(effective_pom.encode()))
     return [(reference.dependency, reference.current_version, reference.location.line_number) for reference in declared]

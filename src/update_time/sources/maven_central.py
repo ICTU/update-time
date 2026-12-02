@@ -19,7 +19,7 @@ from update_time.domain.release import Release
 from update_time.domain.source import Source
 from update_time.domain.vulnerability import Ecosystem
 from update_time.formats.xml import FORMAT, parse
-from update_time.io.fetch import fetch, look_up
+from update_time.io.fetch import fetch, look_up, parse_failure
 from update_time.io.log import get_logger
 from update_time.manifests import pom_xml
 from update_time.manifests.pom_xml import coordinates, is_resolved, parent, scm_urls, source_urls
@@ -174,7 +174,7 @@ def _pom(artefact: DependencyName, version: VersionString) -> XmlElement | None:
         return None
     pom = parse(response.content)
     if pom is None:
-        _LOG.invalid_response(url, FORMAT)
+        _LOG.invalid_response(url, parse_failure(FORMAT))
     return pom
 
 

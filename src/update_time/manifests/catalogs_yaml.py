@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Self, override
 
 from update_time.domain.reference import Reference
 from update_time.formats.yaml import parse
-from update_time.io.file import File
+from update_time.io.file import File, read_text
 from update_time.markers.parser import parse_marker
 from update_time.primitives.line import located_lines
 from update_time.primitives.location import Location
@@ -26,7 +26,6 @@ if TYPE_CHECKING:
 class CatalogsYaml(File):
     """A YAML file holding a workspace's catalogs, such as a pnpm-workspace.yaml: its lines, and their document."""
 
-    path: Path
     lines: list[Line]
     document: Document
 
@@ -34,7 +33,7 @@ class CatalogsYaml(File):
     @override
     def read(cls, path: Path) -> Self:
         """Return the file at the path, raising a `ValueError` where it is not valid YAML."""
-        text = path.read_text()
+        text = read_text(path)
         # Why a file that does not parse cannot be read.
         if (document := parse(text)) is None:
             msg = "it is not valid YAML"
