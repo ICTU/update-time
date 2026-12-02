@@ -95,7 +95,7 @@ class UpdateNodeEnginesTest(RegistryRequestsMixin, LoggingTestCase):
 
     @kills.replace(
         PackageJson.declares_a_node_engine,
-        "return isinstance(engines, dict)",
+        "return is_object(engines)",
         "return engines is not None",
         "a section that is a string is read as one naming the engine, so the file is opened for it",
         case="an engines section that is a string",
@@ -225,7 +225,7 @@ class UpdateNodeEnginesTest(RegistryRequestsMixin, LoggingTestCase):
     )
     @kills.replace(
         _object_at,
-        "level.get(key, {}) if isinstance(level, dict) else None",
+        "level.get(key, {}) if is_object(level) else None",
         "level.get(key, {})",
         "an `update-time` field that is not an object stops the run",
         raises="AttributeError: 'str' object has no attribute 'get'",
@@ -233,7 +233,7 @@ class UpdateNodeEnginesTest(RegistryRequestsMixin, LoggingTestCase):
     )
     @kills.replace(
         _object_at,
-        "return level if isinstance(level, dict) else None",
+        "return level if is_object(level) else None",
         "return level",
         "a section of the `update-time` field that is not an object stops the run",
         raises="AttributeError: 'str' object has no attribute 'get'",

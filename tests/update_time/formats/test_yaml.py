@@ -29,7 +29,7 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(yaml.read(mock_path("")), yaml.Document())
 
     @kills.delete(
-        yaml.parse,
+        yaml._documents,
         ", ValueError",
         "a YAML file holding a date that does not exist stops the run",
         raises="ValueError: month must be in 1..12, not 13",

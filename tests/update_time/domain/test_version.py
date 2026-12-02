@@ -3,7 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
-from update_time.domain.version import SEMVER, _semver_order, is_valid
+from update_time.domain.version import PEP_440, SEMVER, _semver_order, _VersionScheme, is_valid
 
 
 class SemverTest(unittest.TestCase):
@@ -64,6 +64,40 @@ class SemverTest(unittest.TestCase):
         for case, (version, new_version, downgrade) in cases.items():
             with self.subTest(case):
                 self.assertEqual(SEMVER.is_downgrade(version, new_version), downgrade)
+
+
+class LowestTest(unittest.TestCase):
+    """Unit tests for the lowest of several versions."""
+
+    @kills.force_false(
+        _VersionScheme.lowest,
+        "self.is_downgrade(lowest, version)",
+        "the lowest of several versions is the one listed first",
+        case="the lowest listed later",
+    )
+    @kills.force_true(
+        _VersionScheme.lowest,
+        "self.is_downgrade(lowest, version)",
+        "the lowest of several versions is the one listed last",
+        case="the lowest listed first",
+    )
+    @kills.replace(
+        _VersionScheme.lowest,
+        "self.is_downgrade(lowest, version)",
+        "not self.is_downgrade(version, lowest)",
+        "the scheme skips a version it cannot read when it picks the lowest",
+        case="versions the scheme does not order",
+    )
+    def test_the_lowest_is_the_version_the_scheme_orders_below_the_others(self):
+        """Test that the lowest is the version the scheme orders below the others, the first where it orders none."""
+        cases = {
+            "the lowest listed first": (["1.1", "1.4", "1.2"], "1.1"),
+            "the lowest listed later": (["1.4", "1.2", "1.1"], "1.1"),
+            "versions the scheme does not order": (["main", "1.1"], "main"),
+        }
+        for case, (versions, lowest) in cases.items():
+            with self.subTest(case):
+                self.assertEqual(PEP_440.lowest(versions), lowest)
 
 
 class IsValidTest(unittest.TestCase):

@@ -1,22 +1,34 @@
 """pnpm: its commands, its cooldown setting, and how Update-time finds its workspace root, lock, and catalogs."""
 
 import os
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from update_time.formats.json import is_array, is_object
 from update_time.io.filesystem import nearest_path
-from update_time.io.process import run
-from update_time.lock_files.locked_versions import ROOT_PROJECT, listed_versions
+from update_time.io.process import json_output
+from update_time.lock_files.locked_versions import ROOT_PROJECT
+from update_time.lock_files.pnpm_lock_yaml import PNPM_LOCK, PnpmLock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.package_json import DEPENDENCY_SECTIONS
 from update_time.primitives.command import Command
 from update_time.primitives.timestamp import MINUTES_PER_DAY
 
-from .package_manager import ConfiguredCooldown, CooldownArguments, ManagerCooldown, PackageManager, catalogs_of
+from .list_output import listed_dependencies, listed_versions
+from .package_manager import (
+    ConfiguredCooldown,
+    CooldownArguments,
+    ManagerCooldown,
+    ManagerLock,
+    PackageManager,
+    catalogs_of,
+)
 
 if TYPE_CHECKING:
     from update_time.domain.name import DependencyName
     from update_time.domain.version import VersionString
+    from update_time.formats.json import JSON
     from update_time.lock_files.locked_versions import LockedVersions
 
 
@@ -27,20 +39,30 @@ _PNPM_WORKSPACE_FILE: Final[str] = "pnpm-workspace.yaml"
 
 
 def _pnpm_locked_versions(directory: Path) -> LockedVersions:
-    """Return the top-level versions that `pnpm list` reports in the directory, per project.
+    """Return the top-level versions that `pnpm list` reports in the directory, per project, or none it can read."""
+    return json_output(_PNPM_LIST, directory, partial(_pnpm_projects, directory)) or {}
+
+
+def _pnpm_projects(directory: Path, listed: JSON) -> LockedVersions:
+    """Return the top-level versions that the output of `pnpm list` in the directory reports, per project.
 
     At the root of a workspace, pnpm lists each project of the workspace, naming the project's directory as its `path`.
     A project listed without one is the project in the directory. pnpm splits the dependencies of a project over
-    `dependencies`, `devDependencies`, and `optionalDependencies`, unlike npm's single `dependencies` object.
+    `dependencies`, `devDependencies`, and `optionalDependencies`, unlike npm's single `dependencies` object. Raise a
+    `ValueError` where the output lists a project or its dependencies other than as objects.
     """
-    listed = run(_PNPM_LIST, directory).json
+    # Why an array of projects of another shape than pnpm prints cannot be read.
+    not_objects: str = "its projects are not objects"
+    listed_projects = listed if is_array(listed) else []
+    if len(read := [project for project in listed_projects if is_object(project)]) < len(listed_projects):
+        raise ValueError(not_objects)
     projects: LockedVersions = {}
-    for project in listed if isinstance(listed, list) else []:
+    for project in read:
         path = project.get("path")
         listed_path = Path(os.path.relpath(path, directory.resolve())) if isinstance(path, str) else ROOT_PROJECT
         versions: dict[DependencyName, VersionString] = {}
         for section in DEPENDENCY_SECTIONS:
-            versions |= listed_versions(project.get(section, {}))
+            versions |= listed_versions(listed_dependencies(project.get(section, {})))
         projects[listed_path] = versions
     return projects
 
@@ -60,8 +82,11 @@ PNPM: Final[PackageManager] = PackageManager(
     # the declared ranges, like `npm update` does.
     update=Command("pnpm", "update", "-r"),
     find_workspace_root=_pnpm_workspace_root,
-    lock_files=("pnpm-lock.yaml",),
-    binary_lock=None,
+    lock=ManagerLock(
+        files=(PNPM_LOCK,),
+        versions=_pnpm_locked_versions,
+        read_lock=PnpmLock.readable,
+    ),
     workspace_file=_PNPM_WORKSPACE_FILE,
     cooldown=ManagerCooldown(
         setting=ConfiguredCooldown(
@@ -71,6 +96,5 @@ PNPM: Final[PackageManager] = PackageManager(
         ).setting,
         arguments=lambda days: CooldownArguments((f"--config.minimumReleaseAge={days * MINUTES_PER_DAY}",)),
     ),
-    locked_versions=_pnpm_locked_versions,
     catalogs=lambda root: catalogs_of(CatalogsYaml.readable(root / _PNPM_WORKSPACE_FILE)),
 )

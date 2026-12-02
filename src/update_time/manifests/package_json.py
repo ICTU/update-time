@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Final, Self, override
 
 from update_time.domain.marker import Marker
 from update_time.domain.reference import Reference
-from update_time.formats.json import JSON, entry_offset
+from update_time.formats.json import JSON, JSONObject, entry_offset, is_array, is_object, json_object
 from update_time.io.file import File
 from update_time.markers.parser import parse_directives
 from update_time.primitives.location import Location
@@ -59,18 +59,14 @@ class PackageJson(File):
 
     path: Path
     text: str
-    contents: dict
+    contents: JSONObject
 
     @override
     @classmethod
     def read(cls, path: Path) -> Self:
         """Return the package.json at the path, raising a `ValueError` where its JSON is not an object."""
         text = path.read_text()
-        # Why a package.json holding valid JSON other than an object, such as `[]`, cannot be read as one.
-        not_an_object: str = "the JSON is not an object"
-        if not isinstance(contents := json.loads(text), dict):
-            raise ValueError(not_an_object)  # noqa: TRY004 — the error JSON that does not parse raises too
-        return cls(path, text, contents)
+        return cls(path, text, json_object(text))
 
     def node_engine(self) -> Reference:
         """Return the reference to the entry declaring the Node engine, steered by the marker the package.json names.
@@ -98,7 +94,12 @@ class PackageJson(File):
     def declares_a_node_engine(self) -> bool:
         """Return whether the package.json declares a Node engine."""
         engines = self.contents.get(_ENGINES)
-        return isinstance(engines, dict) and NODE_ENGINE in engines
+        return is_object(engines) and NODE_ENGINE in engines
+
+    def package_name(self) -> DependencyName | None:
+        """Return the name of the package the package.json declares, or None where it declares none."""
+        name = self.contents.get("name")
+        return name if isinstance(name, str) else None
 
     def declared_manager(self) -> str:
         """Return the name of the manager the corepack `packageManager` field names, or an empty string if none."""
@@ -116,8 +117,8 @@ class PackageJson(File):
     def workspace_patterns(self) -> list[str]:
         """Return the glob patterns naming the workspace's members, in an array or in the `packages` of an object."""
         workspaces = self.contents.get("workspaces")
-        patterns = workspaces.get("packages") if isinstance(workspaces, dict) else workspaces
-        return [pattern for pattern in patterns if isinstance(pattern, str)] if isinstance(patterns, list) else []
+        patterns = workspaces.get("packages") if is_object(workspaces) else workspaces
+        return [pattern for pattern in patterns if isinstance(pattern, str)] if is_array(patterns) else []
 
     def declarations(self) -> Iterator[Declaration]:
         """Yield a declaration for each entry of the dependency sections and the catalogs.
@@ -134,7 +135,7 @@ class PackageJson(File):
                 location = self._entry_location(*section, name)
                 yield declaration(name, spec, location, _marker(self.contents, section, name))
 
-    def _entries(self, section: _KeyPath) -> dict:
+    def _entries(self, section: _KeyPath) -> JSONObject:
         """Return the entries of the section, or an empty object where a level of its path is not an object."""
         return _object_at(self.contents, section) or {}
 
@@ -153,7 +154,7 @@ class PackageJson(File):
         named_catalogs = (*holder, _NAMED_CATALOGS)
         declared = _object_at(self.contents, named_catalogs) or {}
         marked = _section_markers(self.contents, named_catalogs) or {}
-        yield from ((catalog_name(name), (*named_catalogs, name)) for name in declared | marked)
+        yield from ((catalog_name(name), (*named_catalogs, name)) for name in declared.keys() | marked.keys())
 
     def _catalog_holder(self) -> _KeyPath:
         """Return the path of the object holding the catalogs: `workspaces` where it holds one, else the top level."""
@@ -211,17 +212,18 @@ class PackageJson(File):
         }
 
     def catalogs(self) -> Catalogs:
-        """Return the catalogs the package.json holds."""
+        """Return the catalogs the package.json holds, without the entries whose range is not a string."""
         return Catalogs(
             {
                 CatalogEntry(catalog, name): Reference(name, spec, self._entry_location(*section, name))
                 for catalog, section in self._catalogs()
                 for name, spec in self._entries(section).items()
+                if isinstance(spec, str)
             }
         )
 
 
-def _marker(contents: dict, section: _KeyPath, name: DependencyName) -> Marker:
+def _marker(contents: JSONObject, section: _KeyPath, name: DependencyName) -> Marker:
     """Return the marker the `update-time` field names for the reference, or an empty one where it names none.
 
     The field mirrors the file's sections, so `{"update-time": {"engines": {"node": "ignore"}}}` steers the Node
@@ -237,22 +239,22 @@ def _marker(contents: dict, section: _KeyPath, name: DependencyName) -> Marker:
     return replace(marker, spelling=_field_spelling(contents)) if marker.raw else marker
 
 
-def _field_spelling(contents: dict) -> str:
+def _field_spelling(contents: JSONObject) -> str:
     """Return the `update-time` field as JSON, which spells each marker the field names."""
     return json.dumps(contents[_MARKER_FIELD], ensure_ascii=False)
 
 
-def _object_at(contents: dict, keys: tuple[str, ...]) -> dict | None:
+def _object_at(contents: JSONObject, keys: tuple[str, ...]) -> JSONObject | None:
     """Return the object the keys lead to, or None where a level on their path is not an object.
 
     Where the contents leave a level out, the level reads as an empty object.
     """
     level: JSON = contents
     for key in keys:
-        level = level.get(key, {}) if isinstance(level, dict) else None
-    return level if isinstance(level, dict) else None
+        level = level.get(key, {}) if is_object(level) else None
+    return level if is_object(level) else None
 
 
-def _section_markers(contents: dict, section: _KeyPath) -> dict | None:
+def _section_markers(contents: JSONObject, section: _KeyPath) -> JSONObject | None:
     """Return what the `update-time` field holds for the section, or None where a level on its path is not an object."""
     return _object_at(contents, (_MARKER_FIELD, *section))

@@ -4,9 +4,12 @@ import unittest
 from pathlib import Path
 
 from mutation_time.mutation import kills
-from update_time.lock_files.bun_lock import _entry, _version, _workspace_versions, locked_versions
+from update_time.lock_files.bun_lock import BunLock, _entry, _resolution, _version
+from update_time.lock_files.locked_versions import WorkspaceLinks
+from update_time.manifests.package_json import PackageJson
 
 from tests.file_mocks import mock_path
+from tests.update_time.fixtures import SCAN_ROOT
 
 from .lock_file_contents import bun_lock_contents
 
@@ -15,14 +18,14 @@ class LockedVersionsTest(unittest.TestCase):
     """Unit tests for the versions a bun.lock records for the dependencies of each workspace."""
 
     @kills.append(
-        _workspace_versions,
+        BunLock._entries,
         "for section in DEPENDENCY_SECTIONS",
         "[:1]",
         "the versions bun moved for dev and optional dependencies go unreported",
         case="every dependency section",
     )
     @kills.delete(
-        _workspace_versions,
+        BunLock._entries,
         " if path else None",
         "a root named after a package it depends on gets the versions that package's own dependencies resolve to",
         case="a root named after a package it depends on",
@@ -74,10 +77,10 @@ class LockedVersionsTest(unittest.TestCase):
         }
         for case, (workspaces, packages, expected) in cases.items():
             with self.subTest(case):
-                self.assertEqual(locked_versions(mock_path(bun_lock_contents(workspaces, packages))), expected)
+                self.assertEqual(BunLock.read(mock_path(bun_lock_contents(workspaces, packages))).versions(), expected)
 
     @kills.replace(
-        _version,
+        _resolution,
         "next(iter(package.elements()), Document())",
         "package.elements()[0]",
         "an empty bun.lock entry stops the run",
@@ -85,7 +88,7 @@ class LockedVersionsTest(unittest.TestCase):
         case="an empty entry",
     )
     @kills.replace(
-        _version,
+        _resolution,
         "Document()).string()",
         "Document())._value",
         "a bun.lock entry whose first element is not a string stops the run",
@@ -100,16 +103,16 @@ class LockedVersionsTest(unittest.TestCase):
         for case, entry_without_a_resolution in cases.items():
             with self.subTest(case):
                 contents = lock.replace(entry, entry_without_a_resolution)
-                self.assertEqual(locked_versions(mock_path(contents)), {Path(): {}})
+                self.assertEqual(BunLock.read(mock_path(contents)).versions(), {Path(): {}})
 
     @kills.delete(
-        locked_versions,
+        BunLock.read,
         ' or "lockfileVersion" not in document',
         "a bun.lock holding merge conflict markers reads as a lock that records nothing",
         case="a merge conflict",
     )
     @kills.delete(
-        locked_versions,
+        BunLock.read,
         "document is None or ",
         "a bun.lock that does not parse ends the run with a traceback",
         raises="TypeError: argument of type 'NoneType' is not a container or iterable",
@@ -119,4 +122,21 @@ class LockedVersionsTest(unittest.TestCase):
         """Test that a lock that does not parse, or does not name the version of its format, raises a ValueError."""
         for case, contents in {"not JSON": "{", "a merge conflict": "<<<<<<< HEAD\n{}\n"}.items():
             with self.subTest(case), self.assertRaisesRegex(ValueError, "it does not hold the JSON bun writes"):
-                locked_versions(mock_path(contents))
+                BunLock.read(mock_path(contents)).versions()
+
+
+class LinksTest(unittest.TestCase):
+    """Unit tests for the dependencies a bun.lock links to members of the workspace."""
+
+    @kills.replace(
+        BunLock.links,
+        '"" if folder == Path() else folder.as_posix()',
+        "folder.as_posix()",
+        "a dependency of the workspace root on a member is checked against the npm registry",
+    )
+    def test_a_dependency_of_the_root_on_a_member_is_linked(self):
+        """Test that the root's dependency on a member is linked, as the root's workspace in the lock records it."""
+        workspaces = {"": {"name": "root", "dependencies": {"a": "0.1.0"}}, "packages/a": {"name": "a"}}
+        lock = mock_path(bun_lock_contents(workspaces, {"a": "a@workspace:packages/a"}), SCAN_ROOT, "bun.lock")
+        root = PackageJson(SCAN_ROOT / "package.json", "{}", {})
+        self.assertEqual(BunLock.read(lock).links(root), WorkspaceLinks(frozenset({"a"})))

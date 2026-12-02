@@ -1,10 +1,10 @@
-"""Find where a JSON document declares an entry.
+"""Read a JSON document whole, tell its objects and arrays from other values, and find where it declares an entry.
 
 Note: `import json` below resolves to the standard library's module, not this one — imports are absolute.
 """
 
 import json
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, TypeIs
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
@@ -16,6 +16,40 @@ FORMAT: Final[str] = "JSON"
 
 # Any value of a JSON document: an object, an array, a string, a number, a boolean, or null.
 type JSON = Mapping[str, JSON] | Sequence[JSON] | str | int | float | bool | None
+# A JSON object: the names of its members, and their values.
+type JSONObject = Mapping[str, JSON]
+
+
+def json_object(text: str) -> JSONObject:
+    """Return the object the JSON text holds, raising a `ValueError` where the text holds another value."""
+    # Why valid JSON other than an object, such as `[]`, cannot be read as one.
+    not_an_object: str = "the JSON is not an object"
+    if not is_object(contents := json_value(text)):
+        raise ValueError(not_an_object)
+    return contents
+
+
+def is_object(value: JSON) -> TypeIs[JSONObject]:
+    """Return whether the value is a JSON object rather than another kind of value."""
+    return isinstance(value, dict)
+
+
+def json_value(text: str) -> JSON:
+    """Return the value the JSON text holds, raising a `ValueError` where the text is not JSON."""
+    return json.loads(text)
+
+
+def member_objects(value: JSON) -> dict[str, JSONObject] | None:
+    """Return the members of the object, or None where the value is not an object whose members are all objects."""
+    if not is_object(value):
+        return None
+    members = {name: member for name, member in value.items() if is_object(member)}
+    return members if len(members) == len(value) else None
+
+
+def is_array(value: JSON) -> TypeIs[Sequence[JSON]]:
+    """Return whether the value is a JSON array rather than another kind of value."""
+    return isinstance(value, list)
 
 
 def entry_offset(contents: str, *keys: str) -> int | None:

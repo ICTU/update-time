@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import override
 
-from update_time.formats.inline_script_metadata import has_block, replace_toml_block, toml_block
+from update_time.formats.inline_script_metadata import replace_toml_block, toml_block
 
 from .python_dependency_toml import PythonDependencyToml
 
@@ -11,10 +11,6 @@ from .python_dependency_toml import PythonDependencyToml
 @dataclass(frozen=True)
 class InlineScript(PythonDependencyToml):
     """A Python script that declares its dependencies in a PEP 723 `# /// script` block."""
-
-    def has_metadata_block(self) -> bool:
-        """Return whether the script carries a `# /// script` block, closed or not."""
-        return has_block(self.text())
 
     @override
     def toml(self, contents: str) -> str:

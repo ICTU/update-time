@@ -23,17 +23,19 @@ FORMAT: Final[str] = "TOML"
 
 # Any value of a TOML document: a table, an array, a string, a number, a boolean, a date, or a time.
 type TOML = Mapping[str, TOML] | Sequence[TOML] | str | int | float | bool | date | time
+# A table of a TOML document, which maps each of its keys to a value.
+type TOMLTable = Mapping[str, TOML]
 
 
-def parse(text: str) -> dict | None:
-    """Return the TOML parsed into a dict, or None when the text isn't valid TOML."""
+def parse(text: str) -> TOMLTable | None:
+    """Return the TOML parsed into a table, or None when the text isn't valid TOML."""
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         return None
 
 
-def read(path: Path) -> dict | None:
+def read(path: Path) -> TOMLTable | None:
     """Return the parsed TOML, or None when the file can't be read, isn't UTF-8, or isn't valid TOML."""
     try:
         return load(path)
@@ -41,7 +43,7 @@ def read(path: Path) -> dict | None:
         return None
 
 
-def load(path: Path) -> dict:
+def load(path: Path) -> TOMLTable:
     """Return the parsed TOML, raising an `OSError` or a `ValueError` that says why the file cannot be read as TOML."""
     return tomllib.loads(path.read_text())
 
@@ -72,6 +74,16 @@ def line_of(text: str, table: str, key: str) -> int:
     cast("dict[str, object]", document[table])[key] = placeholder
     placed = tomlkit.dumps(document)
     return line_number(placed, placed.index(placeholder))
+
+
+def is_table(value: TOML) -> TypeIs[TOMLTable]:
+    """Return whether the value is a TOML table rather than another kind of value."""
+    return isinstance(value, dict)
+
+
+def is_array(value: TOML) -> TypeIs[Sequence[TOML]]:
+    """Return whether the value is a TOML array rather than another kind of value."""
+    return isinstance(value, list)
 
 
 def is_string(value: object) -> TypeIs[tomlkit.items.String]:

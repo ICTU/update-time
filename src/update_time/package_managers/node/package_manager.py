@@ -2,14 +2,15 @@
 
 import re
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, partial
 from typing import TYPE_CHECKING, Final
 
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.filesystem import is_scanned
-from update_time.io.log import NotRunCause, ToolFailure, ToolTask, get_logger
+from update_time.io.log import FileContent, NotRunCause, ToolFailure, ToolTask, get_logger
 from update_time.io.process import is_installed, run
-from update_time.lock_files.locked_versions import ROOT_PROJECT
+from update_time.lock_files.locked_versions import ROOT_PROJECT, WorkspaceLinks
+from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.npm_declaration import Catalogs
 from update_time.manifests.package_json import PackageJson
 from update_time.primitives.command import Command
@@ -24,13 +25,14 @@ if TYPE_CHECKING:
     from update_time.domain.marker_policy import MarkerPolicy
     from update_time.domain.name import DependencyName
     from update_time.io.log import Logger
-    from update_time.lock_files.locked_versions import LockedVersions
-    from update_time.manifests.catalogs_yaml import CatalogsYaml
+    from update_time.lock_files.locked_versions import LinkingLock, LockedVersions
     from update_time.manifests.npm_declaration import Declaration
     from update_time.primitives.command import Result
 
 
 _LOG: Final[Logger] = get_logger("package.json")
+# The warning that the lock recording links to members cannot be read, naming what was looked for.
+_UNREADABLE_LOCK: Final[partial[None]] = partial(_LOG.unreadable_file, content=FileContent.WORKSPACE_LINKS)
 # The innermost braces of a workspace pattern, and the choices between them.
 _BRACES: Final[re.Pattern[str]] = re.compile(r"\{(?P<choices>[^{}]*)\}")
 
@@ -64,6 +66,22 @@ class ManagerCooldown:
     arguments: Callable[[int], CooldownArguments]
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ManagerLock:
+    """The lock files a manager writes, and how Update-time reads what they record."""
+
+    # The first is the one the manager writes where none exists. Of the ones a folder holds, it reads the last.
+    files: tuple[str, ...]
+    binary: str | None = None  # Update-time cannot read this lock, which the manager may write instead
+    versions: Callable[[Path], LockedVersions]
+    # Read the lock at the path, which records links to members, or report why it cannot and return None.
+    read_lock: Callable[[Path, Callable[[Path, OSError | ValueError], None]], LinkingLock | None]
+
+    def path(self, folder: Path) -> Path | None:
+        """Return the path of the lock the manager reads in the folder, or None where the folder holds none."""
+        return next((path for name in reversed(self.files) if (path := folder / name).exists()), None)
+
+
 @dataclass(frozen=True)
 class PackageManager:
     """A supported Node package manager, the commands Update-time runs for it, and how Update-time reads its lock."""
@@ -71,11 +89,9 @@ class PackageManager:
     name: str
     update: Command
     find_workspace_root: Callable[[Path], Path]  # Find the root of the workspace the project in a directory belongs to
-    lock_files: tuple[str, ...]
-    binary_lock: str | None  # Update-time cannot read this lock, which the manager may write instead
+    lock: ManagerLock
     workspace_file: str | None
     cooldown: ManagerCooldown
-    locked_versions: Callable[[Path], LockedVersions]
     catalogs: Callable[[Path], Catalogs] | None  # Read the catalogs that the file at the workspace root holds
     # Name the packages to update, or return None where there are none. An update that names none updates them all.
     updated_packages: Callable[[LockedVersions], tuple[DependencyName, ...] | None] = lambda _locked: ()
@@ -86,7 +102,7 @@ class PackageManager:
 
     def files(self) -> tuple[str, ...]:
         """Return the names of the files that name this manager: its locks, and its workspace file if it has one."""
-        return tuple(name for name in (*self.lock_files, self.binary_lock, self.workspace_file) if name is not None)
+        return tuple(name for name in (*self.lock.files, self.lock.binary, self.workspace_file) if name is not None)
 
     def roots_a_workspace(self, package_json: PackageJson) -> bool:
         """Return whether the package.json roots a workspace whose members the manager updates from it.
@@ -161,10 +177,10 @@ class _Workspace:
             return MARKER_POLICY.policy_for_a_workspace_root_outside_the_scan
         if self.has_a_lock():
             policy = _version_policy(self)
-        elif manager.binary_lock is not None and (binary_lock := self.root / manager.binary_lock).exists():
+        elif manager.lock.binary is not None and (binary_lock := self.root / manager.lock.binary).exists():
             policy = _binary_lock_policy(self, binary_lock)
         else:
-            _LOG.manager_not_run(path, manager.name, NotRunCause.NO_LOCK_FILE, self.root / manager.lock_files[0])
+            _LOG.manager_not_run(path, manager.name, NotRunCause.NO_LOCK_FILE, self.root / manager.lock.files[0])
             return NO_LOCK_FILE_POLICY
         if policy is not None and path.parent.resolve() != self.root.resolve():
             _LOG.manager_not_run(path, manager.name, NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, self.root_file())
@@ -176,7 +192,24 @@ class _Workspace:
 
     def has_a_lock(self) -> bool:
         """Return whether a lock file that Update-time reads sits at the root."""
-        return any((self.root / name).exists() for name in self.manager.lock_files)
+        return self.manager.lock.path(self.root) is not None
+
+    def links(self, checked: CheckedFile[PackageJson]) -> WorkspaceLinks:
+        """Return the dependencies of the package.json that the lock at the root links to a member."""
+        members = _member_names(self)
+        declares_a_member = any(declaration.declared_name in members for declaration in checked.declarations)
+        if not (declares_a_member and is_scanned(self.root)) or (path := self.manager.lock.path(self.root)) is None:
+            return WorkspaceLinks()
+        lock = _linking_lock(self, path)
+        return WorkspaceLinks() if lock is None else WorkspaceLinks(lock.links(checked.file).names & members)
+
+    def member_patterns(self) -> list[str]:
+        """Return the glob patterns naming the members: in the manager's workspace file, or else in the package.json."""
+        if self.manager.workspace_file is None:
+            file: PackageJson | CatalogsYaml | None = PackageJson.readable(self.root / "package.json")
+        else:
+            file = CatalogsYaml.readable(self.root / self.manager.workspace_file)
+        return [] if file is None else file.workspace_patterns()
 
     def has_a_package_json(self) -> bool:
         """Return whether a package.json sits at the root."""
@@ -191,7 +224,7 @@ class _Workspace:
         path = self.root_file() if package_json is None else package_json.path
         directory = path.parent
         cooldown = manager.cooldown_for(path)
-        listed_before = manager.locked_versions(directory)
+        listed_before = manager.lock.versions(directory)
         catalogs_before = self.catalogs()
         root_path = directory / "package.json"
         projects = [ProjectBeforeUpdate(ROOT_PROJECT, root_path, package_json, listed_before.get(ROOT_PROJECT, {}))]
@@ -202,7 +235,7 @@ class _Workspace:
         if (packages := manager.updated_packages(listed_before)) is None:
             return package_json
         manager.run_command(Command(*manager.update, *cooldown.options, *packages), directory, cooldown.environment)
-        listed_after = manager.locked_versions(directory)
+        listed_after = manager.lock.versions(directory)
         updates = [ProjectUpdate.of(project, listed_after) for project in projects]
         log_updates(manager.name, updates, catalogs_before, self.catalogs())
         return updates[0].after
@@ -223,8 +256,46 @@ def _version_policy(workspace: _Workspace) -> MarkerPolicy[Declaration] | None:
 @cache
 def _binary_lock_policy(workspace: _Workspace, binary_lock: Path) -> MarkerPolicy[Declaration]:
     """Return the policy for a workspace locked in a binary lock, warning at its root once how to convert the lock."""
-    _LOG.binary_lock(workspace.root_file(), binary_lock, workspace.root / workspace.manager.lock_files[0])
+    _LOG.binary_lock(workspace.root_file(), binary_lock, workspace.root / workspace.manager.lock.files[0])
     return BINARY_LOCK_POLICY
+
+
+@cache
+def _member_names(workspace: _Workspace) -> frozenset[DependencyName]:
+    """Return the names of the packages that the workspace's members declare, whether or not the scan reaches them."""
+    root, patterns = workspace.root, workspace.member_patterns()
+    folders = {folder for pattern in patterns if not pattern.startswith("!") for folder in root.glob(pattern)}
+    members = (
+        PackageJson.readable(folder / "package.json")
+        for folder in folders
+        if _matches(folder.relative_to(root), patterns)
+    )
+    return frozenset(name for member in members if member is not None and (name := member.package_name()) is not None)
+
+
+def _matches(member: Path, workspace_patterns: list[str]) -> bool:
+    """Return whether the workspace's patterns name the folder, relative to the workspace root, as a member.
+
+    A pattern that starts with `!` takes out the directories it matches, wherever it sits among the patterns. A pattern
+    with braces, such as `packages/{a,b}`, stands for each of the choices between them.
+    """
+    patterns = [expanded for pattern in workspace_patterns for expanded in _without_braces(pattern)]
+    excluded = any(member.full_match(pattern.removeprefix("!")) for pattern in patterns if pattern.startswith("!"))
+    return not excluded and any(member.full_match(pattern) for pattern in patterns if not pattern.startswith("!"))
+
+
+def _without_braces(pattern: str) -> list[str]:
+    """Return the patterns the braces in the pattern stand for, such as `a` and `b` for `{a,b}`, or else the pattern."""
+    if (braces := _BRACES.search(pattern)) is None:
+        return [pattern]
+    head, tail = pattern[: braces.start()], pattern[braces.end() :]
+    return [expanded for choice in braces["choices"].split(",") for expanded in _without_braces(head + choice + tail)]
+
+
+@cache
+def _linking_lock(workspace: _Workspace, path: Path) -> LinkingLock | None:
+    """Return the workspace's lock at the path, which records links to members, warning once where it cannot be read."""
+    return workspace.manager.lock.read_lock(path, _UNREADABLE_LOCK)
 
 
 @dataclass(frozen=True)
@@ -246,22 +317,7 @@ def package_json_workspace_root(directory: Path) -> Path:
 
 
 def _declares_member(root: Path, directory: Path) -> bool:
-    """Return whether the package.json in the root declares the directory a member of its workspace.
-
-    A pattern that starts with `!` takes out the directories it matches, wherever it sits among the patterns. A pattern
-    with braces, such as `packages/{a,b}`, stands for each of the choices between them.
-    """
+    """Return whether the package.json in the root declares the directory a member of its workspace."""
     if (readable := PackageJson.readable(root / "package.json")) is None:
         return False
-    member = directory.relative_to(root)
-    patterns = [expanded for pattern in readable.workspace_patterns() for expanded in _without_braces(pattern)]
-    excluded = any(member.full_match(pattern.removeprefix("!")) for pattern in patterns if pattern.startswith("!"))
-    return not excluded and any(member.full_match(pattern) for pattern in patterns if not pattern.startswith("!"))
-
-
-def _without_braces(pattern: str) -> list[str]:
-    """Return the patterns the braces in the pattern stand for, such as `a` and `b` for `{a,b}`, or else the pattern."""
-    if (braces := _BRACES.search(pattern)) is None:
-        return [pattern]
-    head, tail = pattern[: braces.start()], pattern[braces.end() :]
-    return [expanded for choice in braces["choices"].split(",") for expanded in _without_braces(head + choice + tail)]
+    return _matches(directory.relative_to(root), readable.workspace_patterns())

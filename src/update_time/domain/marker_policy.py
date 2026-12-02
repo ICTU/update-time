@@ -54,6 +54,22 @@ class MarkerPolicy[ReferenceT: Reference]:
         """Return the policy for a file whose workspace root lies outside the scan root."""
         return self.policy_for_files_left_as_they_are(Cause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN)
 
+    def policy_leaving_unchecked(
+        self, unchecked: Callable[[ReferenceT], bool], cause: Cause
+    ) -> MarkerPolicy[ReferenceT]:
+        """Return the policy with one more reason to leave the warnings about a reference unchecked.
+
+        Where `unchecked` returns True for a reference, the policy leaves every warning scope of that reference
+        unchecked, giving the cause as the reason.
+        """
+        unchecked_scopes = self.unchecked_scopes
+
+        def scopes(reference: ReferenceT) -> Mapping[Scope, Cause]:
+            """Return the scopes the policy leaves unchecked for the reference, or all of them for the cause."""
+            return MarkerPolicy.every_warning_scope(cause) if unchecked(reference) else unchecked_scopes(reference)
+
+        return replace(self, unchecked_scopes=scopes)
+
     @staticmethod
     def every_warning_scope(cause: Cause) -> dict[Scope, Cause]:
         """Return every warning scope, each left unchecked for the cause."""

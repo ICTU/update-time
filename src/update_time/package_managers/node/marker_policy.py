@@ -1,16 +1,15 @@
 """The policies for the markers of a package.json and of a file holding catalogs, and a file judged by one."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Final
 
 from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.redundancy import Cause, bound_decides_nothing
+from update_time.lock_files.locked_versions import WorkspaceLinks
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from update_time.manifests.catalogs_yaml import CatalogsYaml
     from update_time.manifests.npm_declaration import Catalogs, Declaration
     from update_time.manifests.package_json import PackageJson
@@ -55,10 +54,23 @@ YARN_WITHOUT_A_COOLDOWN_POLICY: Final[MarkerPolicy[Declaration]] = MARKER_POLICY
 
 @dataclass(frozen=True)
 class CheckedFile[FileT: PackageJson | CatalogsYaml]:
-    """A file to check, as its package manager left it, with the policy its markers are judged by."""
+    """A file to check, as its package manager left it, with the policy its markers are judged by.
+
+    The links are the dependencies that the lock links to a member of the file's workspace, rather than fetches.
+    """
 
     file: FileT
     policy: MarkerPolicy[Declaration]
+    links: WorkspaceLinks = field(default_factory=WorkspaceLinks)
+
+    @property
+    def registry_declarations(self) -> list[Declaration]:
+        """Return the dependencies the file declares that resolve to a release on the npm registry."""
+        return [
+            declaration
+            for declaration in self.declarations
+            if declaration.names_a_release and not self.links.holds(declaration)
+        ]
 
     @cached_property
     def declarations(self) -> list[Declaration]:
@@ -67,12 +79,13 @@ class CheckedFile[FileT: PackageJson | CatalogsYaml]:
 
     def judged_by(self, catalogs: Catalogs) -> CheckedFile[FileT]:
         """Return the package.json, with a policy checking a `catalog:` dependency where the catalogs hold its entry."""
-        policy = self.policy
+        policy = self.policy.policy_leaving_unchecked(
+            lambda declaration: declaration.catalog is not None and catalogs.location_of(declaration) is None,
+            Cause.CATALOG_ENTRY_NOT_FOUND,
+        )
+        return replace(self, policy=policy)
 
-        def unchecked_scopes(declaration: Declaration) -> Mapping[Scope, Cause]:
-            """Return the scopes the policy leaves unchecked, or every one where the catalogs do not hold the entry."""
-            if declaration.catalog is not None and catalogs.location_of(declaration) is None:
-                return MarkerPolicy.every_warning_scope(Cause.CATALOG_ENTRY_NOT_FOUND)
-            return policy.unchecked_scopes(declaration)
-
-        return CheckedFile(self.file, replace(policy, unchecked_scopes=unchecked_scopes))
+    def linked_to(self, links: WorkspaceLinks) -> CheckedFile[FileT]:
+        """Return the file, with the links of its lock, and a policy leaving a linked dependency unchecked."""
+        policy = self.policy.policy_leaving_unchecked(links.holds, Cause.WORKSPACE_MEMBER)
+        return replace(self, policy=policy, links=links)

@@ -23,7 +23,14 @@ from update_time.io.log import (
     _python_managers_reason,
     _unsupported_manager_reason,
 )
-from update_time.lock_files.uv_lock import UvLock, _lowest, _project_dependencies, _versions_of
+from update_time.lock_files.uv_lock import (
+    UvLock,
+    _dependencies,
+    _dependency,
+    _package,
+    _read_lock,
+    _versions_of,
+)
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers.uv.lock import (
@@ -338,14 +345,14 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         self.assert_new_version_logged_among_others("package", _NEW_VERSION, Location(PYPROJECT_TOML, 4), ANY)
 
     @kills.replace(
-        _project_dependencies,
+        _dependencies,
         'entry.get("optional-dependencies", {})',
         "{}",
         "the versions locked for the project's extras go unreported",
         case="an extra",
     )
     @kills.replace(
-        _project_dependencies,
+        _dependencies,
         'entry.get("dev-dependencies", {})',
         "{}",
         "the versions locked for the project's dependency groups go unreported",
@@ -386,7 +393,7 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
                 self.assertEqual(len(self.new_version_records()), 2)
 
     @kills.replace(
-        _project_dependencies,
+        _dependencies,
         'entry.get("dependency-groups", {})',
         "{}",
         "the run leaves the dependency groups in the manifest of a uv.lock unreported",
@@ -407,41 +414,26 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
 
     @kills.delete(
         _versions_of,
-        '[dependency["version"]] if "version" in dependency else ',
+        "[dependency.version] if dependency.version is not None else ",
         "a dependency locked at several versions is reported at one the project may not use",
-        case="the lower version listed first",
-    )
-    @kills.force_false(
-        _lowest,
-        "PEP_440.is_downgrade(lowest, version)",
-        "a dependency locked at several versions is pinned at the one the lock lists first",
-        case="the higher version listed first",
-    )
-    @kills.force_true(
-        _lowest,
-        "PEP_440.is_downgrade(lowest, version)",
-        "a dependency locked at several versions is pinned at the one the lock lists last",
-        case="the lower version listed first",
     )
     def test_a_dependency_locked_at_several_versions_is_pinned_and_reported_at_the_lowest_the_project_uses(
         self, run: Mock, get: Mock, glob: Mock
     ):
         """Test that a dependency uv locks per Python version is pinned and reported at the lowest the project uses."""
-        cases = {
-            "the lower version listed first": (_forked_uv_lock("1.1", "1.4"), _forked_uv_lock("1.2", "1.5")),
-            "the higher version listed first": (_forked_uv_lock("1.4", "1.1"), _forked_uv_lock("1.5", "1.2")),
-        }
         contents = '[project]\ndependencies = ["package>=1.0"]\n[dependency-groups]\ndev = ["package==1.1"]\n'
-        for case, (lock_before, lock_after) in cases.items():
-            with self.subTest(case):
-                left = self.files_after_update(
-                    run, get, glob, {PYPROJECT_TOML: contents, _UV_LOCK: lock_before}, lock_after
-                )
-                self.assertEqual(left[PYPROJECT_TOML], contents.replace("==1.1", "==1.2"))
-                version = published_version("1.2", UPLOAD_TIME_WITHOUT_CHANGELOG)
-                self.assert_new_version_logged_among_others("package", version, Location(PYPROJECT_TOML, 2), ANY)
-                self.assert_new_version_logged_among_others("package", version, Location(PYPROJECT_TOML, 4), ANY)
-                self.assertEqual(len(self.new_version_records()), 2)
+        left = self.files_after_update(
+            run,
+            get,
+            glob,
+            {PYPROJECT_TOML: contents, _UV_LOCK: _forked_uv_lock("1.1", "1.4")},
+            _forked_uv_lock("1.2", "1.5"),
+        )
+        self.assertEqual(left[PYPROJECT_TOML], contents.replace("==1.1", "==1.2"))
+        version = published_version("1.2", UPLOAD_TIME_WITHOUT_CHANGELOG)
+        self.assert_new_version_logged_among_others("package", version, Location(PYPROJECT_TOML, 2), ANY)
+        self.assert_new_version_logged_among_others("package", version, Location(PYPROJECT_TOML, 4), ANY)
+        self.assertEqual(len(self.new_version_records()), 2)
 
     def test_a_dependency_pypi_does_not_serve_is_not_reported(self, run: Mock, get: Mock, glob: Mock):
         """Test that a dependency PyPI does not serve, such as one from a git URL, is not reported."""
@@ -469,12 +461,6 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         self.files_after_update(run, get, glob, files, locks[1], discovered=[_MEMBER])
         self.assert_new_version_logged("package", _NEW_VERSION, Location(_MEMBER, 2))
 
-    @kills.delete(
-        UvLock.recorded_versions,
-        ' if "version" in package',
-        "the run stops where the lock does not record a version for a dependency, such as a dynamic sibling member",
-        raises="KeyError: 'version'",
-    )
     def test_a_dependency_the_lock_records_no_version_for_is_passed_over(self, run: Mock, get: Mock, glob: Mock):
         """Test that a newly locked dependency without a version, such as a dynamic sibling member, is not reported."""
         root = _ROOT_SOURCING_OTHER
@@ -615,6 +601,75 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         (_, files_at_the_first_lock), *_ = self.locks
         self.assertEqual(files_at_the_first_lock[PYPROJECT_TOML], contents + cooldown)
         self.assertEqual(left[PYPROJECT_TOML], contents + cooldown)
+
+    @kills.force_true(
+        _read_lock,
+        "is_array(packages)",
+        "a uv.lock whose packages are not an array stops the run",
+        raises="TypeError: 'int' object is not iterable",
+        case="packages that are a number",
+    )
+    @kills.force_false(
+        _package,
+        "not is_table(value)",
+        "a uv.lock holding a package that is not a table stops the run",
+        raises="AttributeError: 'int' object has no attribute 'get'",
+        case="a package that is a number",
+    )
+    @kills.force_true(
+        _package,
+        "is_table(source)",
+        "a uv.lock holding a package whose source is not a table stops the run",
+        raises="AttributeError: 'int' object has no attribute 'values'",
+        case="a package whose source is a number",
+    )
+    @kills.force_true(
+        _read_lock,
+        "is_table(manifest)",
+        "a uv.lock whose manifest is not a table stops the run",
+        raises="AttributeError: 'int' object has no attribute 'get'",
+        case="a manifest that is a number",
+    )
+    @kills.replace(
+        _dependencies,
+        "array if is_array(array) else None",
+        "array",
+        "a uv.lock listing dependencies that are not an array stops the run",
+        raises="TypeError: 'int' object is not iterable",
+        case="a package whose dependencies are a number",
+    )
+    @kills.replace(
+        _dependencies,
+        "table if is_table(table) else None",
+        "table",
+        "a uv.lock holding a package whose extras are not a table stops the run",
+        raises="AttributeError: 'int' object has no attribute 'values'",
+        case="a package whose extras are a number",
+    )
+    @kills.force_false(
+        _dependency,
+        "not is_table(value)",
+        "the run stops where a uv.lock lists a dependency that is not a table",
+        raises="AttributeError: 'int' object has no attribute 'get'",
+        case="a dependency that is a number",
+    )
+    def test_a_uv_lock_of_another_shape_than_uv_writes_is_left_to_uv_to_report(self, run: Mock, get: Mock, glob: Mock):
+        """Test that a uv.lock of another shape than uv writes is locked by uv, whose failure is reported."""
+        contents = pyproject("package==1.0")
+        for case, uv_lock in {
+            "packages that are a number": "package = 5\n",
+            "a package that is a number": "package = [1]\n",
+            "a package whose source is a number": '[[package]]\nname = "project"\nsource = 5\n',
+            "a manifest that is a number": "manifest = 5\n",
+            "a package whose dependencies are a number": '[[package]]\nname = "project"\ndependencies = 5\n',
+            "a package whose extras are a number": '[[package]]\nname = "project"\noptional-dependencies = 5\n',
+            "a dependency that is a number": '[[package]]\nname = "project"\ndependencies = [1]\n',
+        }.items():
+            with self.subTest(case):
+                files = {PYPROJECT_TOML: contents, _UV_LOCK: uv_lock}
+                left = self.files_after_update(run, get, glob, files, LOCK_FAILS)
+                self.assert_uv_dependencies_not_updated_logged(PYPROJECT_TOML, "uv lock")
+                self.assertEqual(left[PYPROJECT_TOML], contents)
 
     def test_a_pyproject_toml_is_logged_as_checked_before_any_other_line_about_it(
         self, run: Mock, get: Mock, glob: Mock

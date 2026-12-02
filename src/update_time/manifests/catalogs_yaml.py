@@ -41,6 +41,12 @@ class CatalogsYaml(File):
             raise ValueError(msg)
         return cls(path, located_lines(path, text.splitlines()), document)
 
+    def workspace_patterns(self) -> list[str]:
+        """Return the glob patterns naming the workspace's members, which a pnpm-workspace.yaml lists as `packages`."""
+        return [
+            pattern for element in self.document["packages"].elements() if (pattern := element.string()) is not None
+        ]
+
     def declarations(self) -> Iterator[Declaration]:
         """Yield a declaration for each entry of the catalogs, steered by the marker on its line or the line above."""
         for _catalog, catalog in self._catalogs():

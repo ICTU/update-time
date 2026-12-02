@@ -146,7 +146,13 @@ def read(path: Path) -> Document | None:
 
 
 def parse(text: str) -> Document | None:
-    """Return the parsed YAML document the text holds, or None when the YAML does not parse.
+    """Return the parsed YAML document the text holds, or None when the YAML does not parse or holds several."""
+    documents = _documents(text)
+    return None if documents is None or len(documents) > 1 else next(iter(documents), Document())
+
+
+def _documents(text: str) -> list[Document] | None:
+    """Return the parsed YAML documents the text holds, or None when the YAML does not parse.
 
     Building the loader already refuses a character that YAML does not allow, such as a control character. A value
     that YAML reads as a date, such as 2023-13-45, raises a ValueError where the date does not exist.
@@ -156,8 +162,17 @@ def parse(text: str) -> Document | None:
     except yaml.YAMLError:
         return None
     try:
-        return Document(loader.get_single_data())
+        documents = []
+        while loader.check_data():
+            documents.append(Document(loader.get_data()))
     except yaml.YAMLError, ValueError:
         return None
     finally:
         loader.dispose()
+    return documents
+
+
+def read_last(path: Path) -> Document | None:
+    """Return the last of the parsed YAML documents the file holds, or None when the YAML does not parse."""
+    documents = _documents(path.read_text())
+    return None if documents is None else next(reversed(documents), Document())

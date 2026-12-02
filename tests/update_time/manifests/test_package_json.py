@@ -127,6 +127,17 @@ class CatalogsTest(unittest.TestCase):
                 self.assertEqual([declaration.dependency for declaration in read.declarations()], ["left-pad"])
 
     @kills.replace(
+        PackageJson.catalogs,
+        "isinstance(spec, str)",
+        "spec",
+        "a catalog entry declaring a number is read as an entry whose range is that number",
+    )
+    def test_an_entry_whose_range_is_not_a_string_is_skipped(self):
+        """Test that a catalog entry declaring a number instead of a range is skipped, and the one beside it is read."""
+        path = mock_path(json.dumps({"catalog": {"semver": 7, "left-pad": "1.3.0"}}))
+        self.assertEqual(list(PackageJson.read(path).catalogs().entries), [CatalogEntry("", "left-pad")])
+
+    @kills.replace(
         PackageJson._catalogs,
         "(catalog_name(name)",
         "(str(name)",
