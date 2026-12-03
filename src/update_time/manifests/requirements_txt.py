@@ -4,6 +4,7 @@ import re
 from typing import TYPE_CHECKING, Final
 
 from update_time.domain.reference import Reference
+from update_time.io.file import read_text
 from update_time.markers.parser import parse_marker
 from update_time.primitives.line import located_lines
 
@@ -41,7 +42,7 @@ LOOSE_REQUIREMENT_REFERENCE: Final[re.Pattern[str]] = re.compile(
 def declarations(path: Path) -> list[Reference]:
     """Return the requirements in the file, each with its marker and with the exact version it pins, if any."""
     requirements = []
-    for line in located_lines(path, path.read_text().splitlines(keepends=True)):
+    for line in located_lines(path, read_text(path).splitlines(keepends=True)):
         if pin := EXACT_PIN_REFERENCE.match(line.text):
             dependency, version = pin["dependency"], pin["version"]
         elif requirement := LOOSE_REQUIREMENT_REFERENCE.match(line.text):
@@ -50,16 +51,6 @@ def declarations(path: Path) -> list[Reference]:
             continue
         requirements.append(Reference(dependency, version, line.location, marker=parse_marker(line)))
     return requirements
-
-
-def holds_line(path: Path, line: str) -> bool:
-    """Return whether the requirements file holds the line, whole."""
-    return line in path.read_text().splitlines()
-
-
-def prepend_line(path: Path, line: str) -> None:
-    """Write the line at the top of the requirements file."""
-    path.write_text(f"{line}\n{path.read_text()}")
 
 
 def names_an_archive(dependency: str) -> bool:

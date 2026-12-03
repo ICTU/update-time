@@ -2,18 +2,21 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, ClassVar
 
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import combined_marker
 from update_time.domain.version import is_valid
-from update_time.io.log import ToolFailure, ToolTask, get_logger
+from update_time.io.file import WriteResult, overwrite, read_text
+from update_time.io.log import FileContent, ToolFailure, ToolTask, WriteFailureConsequence, get_logger
 from update_time.io.process import is_installed, run
 from update_time.lock_files import compiled_requirements_txt
-from update_time.manifests.requirements_txt import declarations, holds_line, prepend_line
+from update_time.manifests.requirements_txt import declarations
 from update_time.markers.report import warn_if_the_bound_is_redundant
 from update_time.primitives.command import Command
+from update_time.primitives.text import line_ending
 
 from .moved_versions import by_package, log_moved_versions
 
@@ -61,7 +64,8 @@ class RequirementsCompiler(ABC):
         # writes the managed-by comment on a line of its own at the top of the file's source instead. It recognises the
         # comment by its whole line, since a marker in a source holds `update-time` as well.
         line = self._managed_by_comment_line
-        commented = any(holds_line(source, line) for source in compiled.sources)
+        texts = {source: read_text(source) for source in compiled.sources}
+        commented = any(line in text.splitlines() for text in texts.values())
         references = [declaration for source in compiled.sources for declaration in declarations(source)]
         steering = by_package(references)
         if option := self.package_cooldown_option:
@@ -72,11 +76,10 @@ class RequirementsCompiler(ABC):
         result = run(Command(*command, "--quiet", *options), cwd=compiled.compile_directory)
         if not result.succeeded:
             return False
-        if compiled.writes_to_standard_output:
-            compiled.path.write_text(result.stdout)
+        if compiled.writes_to_standard_output and not self._write_compiled(result.stdout):
+            return True
         if cooldown and not commented:
-            prepend_line(compiled.first_source, line)
-            self.log.configured_cooldown(compiled.path, compiled.first_source, cooldown, self.setting)
+            self._write_managed_by_comment(cooldown, texts[compiled.first_source])
         self._report_moved_versions(command.executable, references)
         return True
 
@@ -145,14 +148,29 @@ class RequirementsCompiler(ABC):
         if not declaration.current_version:
             warn_if_the_bound_is_redundant(replace(declaration, current_version=pin.version), self.log)
 
+    def _write_compiled(self, text: str) -> bool:
+        """Write the text the tool printed to the compiled file, and return whether the write succeeded."""
+        result = overwrite(
+            self.compiled.path, self.compiled.text, text, self.log, WriteFailureConsequence.COMPILED_PINS
+        )
+        return result is WriteResult.WRITTEN
+
+    def _write_managed_by_comment(self, cooldown: str, text: str) -> None:
+        """Write the managed-by comment above the first source's text, and report the cooldown it manages."""
+        source, line = self.compiled.first_source, self._managed_by_comment_line
+        new_text = f"{line}{line_ending(text)}{text}"
+        if overwrite(source, text, new_text, self.log, WriteFailureConsequence.COMPILED_CUTOFF) is WriteResult.WRITTEN:
+            self.log.configured_cooldown(self.compiled.path, source, cooldown, self.setting)
+
     def _report_moved_versions(self, executable: str, declarations: Iterable[Reference]) -> None:
         """Report where the recompile moved a version, up or back: at each line in the sources declaring the package.
 
         A requirement pinning an exact version is left out, since its version moved in the source and was reported
-        there.
+        there. Where the compiled file cannot be read back, the report is a warning about that instead.
         """
-        after = compiled_requirements_txt.CompiledRequirementsTxt.read(self.compiled.path).pins
-        log_moved_versions(self.log, executable, self.compiled.pins, after, declarations)
+        report = partial(self.log.unreadable_file, content=FileContent.LOCKED_VERSIONS)
+        if after := compiled_requirements_txt.CompiledRequirementsTxt.readable(self.compiled.path, report):
+            log_moved_versions(self.log, executable, self.compiled.pins, after.pins, declarations)
 
 
 def _marker_of(pin: PinnedDependency, declarations: _ByPackage) -> Marker:

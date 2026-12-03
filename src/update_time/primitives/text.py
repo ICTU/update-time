@@ -21,6 +21,12 @@ def line_number(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
 
 
+def line_ending(text: str) -> str:
+    """Return the line ending the text's first line ends in, or a line feed where it does not end in one."""
+    first_line = next(iter(text.splitlines(keepends=True)), "")
+    return first_line.removeprefix(first_line.rstrip("\r\n")) or "\n"
+
+
 def column(text: str, offset: int) -> int:
     """Return the 0-based column the offset sits at on its own line."""
     return offset - text.rfind("\n", 0, offset) - 1

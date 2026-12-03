@@ -3,9 +3,10 @@
 from typing import TYPE_CHECKING, Final
 
 from update_time.domain.file_type import PYPROJECT_TOML
-from update_time.formats.toml import FORMAT, read
+from update_time.formats.toml import FORMAT, parse
+from update_time.io.file import readable_text
 from update_time.io.filesystem import glob_for
-from update_time.io.log import get_logger
+from update_time.io.log import FileContent, get_logger
 from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
 from update_time.manifests.pyproject_toml import PyprojectToml
@@ -32,7 +33,9 @@ def _update_pyproject_tomls() -> None:
     projects_left_as_they_are: dict[PythonDependencyToml, MarkerPolicy[Declaration]] = {}
     for path in glob_for(PYPROJECT_TOML):
         _LOG.path(path)
-        if (table := read(path)) is None:
+        if (text := readable_text(path, _LOG, FileContent.DEPENDENCIES)) is None:
+            continue
+        if (table := parse(text)) is None:
             _LOG.invalid_file(path, FORMAT)  # Exists but isn't valid TOML: skip rather than crash on it.
         elif (config := from_table(table)) is None:
             _LOG.invalid_file(path, pyproject_toml_manifest.FORMAT)

@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
-from update_time.formats.yaml import read_last
+from update_time.formats.yaml import parse_last
+from update_time.io.file import read_text
 
 if TYPE_CHECKING:
     from update_time.domain.name import DependencyName
@@ -48,7 +49,7 @@ def yaml_lock(path: Path, manager: str) -> Document:
     """
     # Why a lock that does not parse cannot be read.
     unparsed = f"it does not hold the YAML {manager} writes"
-    if (document := read_last(path)) is None:
+    if (document := parse_last(read_text(path))) is None:
         raise ValueError(unparsed)
     return document
 

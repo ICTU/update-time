@@ -25,18 +25,13 @@ PER_PAGE: Final[int] = 100
 
 
 def listing[Item](
-    repository: GitHubRepository, path: str, statuses_meaning_absent: tuple[int, ...] = (), *, item: type[Item]
+    repository: GitHubRepository, path: str, statuses_meaning_absent: tuple[int, ...] = (), *, body: type[list[Item]]
 ) -> tuple[Item, ...] | None:
-    """Fetch a listing of items under the repository's API path: empty when it lists nothing, None when it failed.
-
-    The contents endpoint answers a path naming a file with that file's object, which lists nothing. A type checker
-    does not take a union as a body type, so the body type leaves that object out.
-    """
-    del item
+    """Fetch a listing of items under the repository's API path: empty when it lists nothing, None when it failed."""
     found = look_up_github(f"{GITHUB_API}/{repository}/{path}", statuses_meaning_absent)
-    if (items := github_json(found, body=list[Item]).value) is None:
+    if (items := github_json(found, body=body).value) is None:
         return None
-    return tuple(items) if isinstance(items, list) else ()
+    return tuple(items)
 
 
 @cache

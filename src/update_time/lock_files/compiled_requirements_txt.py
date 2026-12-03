@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Final, Self, override
 
 from update_time.domain.dependency import PinnedDependency
 from update_time.domain.reference import Reference
-from update_time.io.file import File
+from update_time.io.file import File, read_text
 from update_time.manifests.requirements_txt import EXACT_PIN_REFERENCE
 from update_time.primitives.command import Command
 from update_time.primitives.line import located_lines
@@ -40,7 +40,7 @@ _COMMAND: Final[re.Pattern[str]] = re.compile(
     (  # the command
         (?:uv\ pip\ compile|pip-compile)  # the tool that compiled the file
         (?:[ \t].*)?  # its options
-    )$
+    )\r?$  # the end of the line, which `$` does not match before a carriage return
     """,
     re.MULTILINE | re.VERBOSE,
 )
@@ -71,7 +71,6 @@ def is_compiled(path: Path, contents: str) -> bool:
 class CompiledRequirementsTxt(File):
     """A requirements file a tool compiled, with the command its header records, its sources, and its pins."""
 
-    path: Path
     command: Command | None
     source_names: tuple[str, ...]  # Each once, spelled as the annotations write it, or else the command
     lines: tuple[Line, ...]
@@ -80,13 +79,18 @@ class CompiledRequirementsTxt(File):
     @classmethod
     def read(cls, path: Path) -> Self:
         """Return the compiled requirements file at the path."""
-        contents = path.read_text()
+        contents = read_text(path)
         command = _command(match[1]) if (match := _COMMAND.search(contents)) else None
         annotations = _ANNOTATION.findall(contents)
         names = dict.fromkeys(name for annotation in annotations for name in _SOURCE_ANNOTATION.findall(annotation))
         if not names and command:  # An old pip-compile did not write annotations, so only its command names the sources
             names = dict.fromkeys(word for word in command if word.endswith(".in"))
         return cls(path, command, tuple(names), tuple(located_lines(path, contents.splitlines(keepends=True))))
+
+    @property
+    def text(self) -> str:
+        """Return the text the file held when it was read."""
+        return "".join(line.text for line in self.lines)
 
     @property
     def pins(self) -> tuple[PinnedDependency, ...]:

@@ -1,11 +1,12 @@
 """The lock uv writes for a workspace or a script, and the versions it records for their dependencies."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Self, TypeIs
+from typing import TYPE_CHECKING, Self, TypeIs, override
 
 from update_time.domain.dependency import PinnedDependency
 from update_time.domain.version import PEP_440
-from update_time.formats.toml import is_array, is_table, read
+from update_time.formats.toml import is_array, is_table, load
+from update_time.io.file import File, read_text, write_text
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -32,14 +33,14 @@ class UvLock:
 
     def text(self) -> str | None:
         """Return the lock's text, or None where there is no lock."""
-        return self.path.read_text() if self.path.is_file() else None
+        return read_text(self.path) if self.path.is_file() else None
 
     def restore(self, text: str | None) -> None:
         """Write the text back to the lock, or remove the lock where there is no text."""
         if text is None:
             self.path.unlink(missing_ok=True)
         else:
-            self.path.write_text(text)
+            write_text(self.path, text)
 
     def locked_versions(self, project_directory: str | None) -> list[PinnedDependency] | None:
         """Return the lowest version the lock records for each dependency of the project in the directory.
@@ -58,7 +59,7 @@ class UvLock:
         its package, one per Python version or platform. A dependency without one takes each version the lock holds,
         as a script's dependency does where uv forks its resolution. Return None where there is no lock to read.
         """
-        if (lock := _read_lock(self.path)) is None:
+        if (lock := _Lock.readable(self.path)) is None:
             return None
         # The lock lists the dependency groups of a workspace root without `[project]` in `[manifest]`.
         entries = (
@@ -77,16 +78,25 @@ class UvLock:
         )
 
 
-def _read_lock(path: Path) -> _Lock | None:
-    """Return the lock at the path, or None where it is missing, does not parse, or holds a value it cannot read."""
-    if (lock := read(path)) is None:
-        return None
-    packages, manifest = lock.get("package", []), lock.get("manifest", {})
-    read_packages = _all_read(_package(package) for package in packages) if is_array(packages) else None
-    manifest_dependencies = _dependencies(manifest) if is_table(manifest) else None
-    if read_packages is None or manifest_dependencies is None:
-        return None
-    return _Lock(packages=read_packages, manifest=manifest_dependencies)
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Lock(File):
+    """What a lock holds: its packages, and the dependencies of its manifest."""
+
+    packages: tuple[_Package, ...]
+    manifest: tuple[_Dependency, ...]
+
+    @override
+    @classmethod
+    def read(cls, path: Path) -> Self:
+        """Return the lock at the path, raising a `ValueError` where it holds a value Update-time cannot read."""
+        lock = load(read_text(path))
+        packages, manifest = lock.get("package", []), lock.get("manifest", {})
+        read_packages = _all_read(_package(package) for package in packages) if is_array(packages) else None
+        manifest_dependencies = _dependencies(manifest) if is_table(manifest) else None
+        if read_packages is None or manifest_dependencies is None:
+            msg = "it holds a value Update-time cannot read"
+            raise ValueError(msg)
+        return cls(path=path, packages=read_packages, manifest=manifest_dependencies)
 
 
 def _all_read[T](values: Iterable[T | None]) -> tuple[T, ...] | None:
@@ -160,14 +170,6 @@ class _Dependency:
 
     name: DependencyName
     version: VersionString | None
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _Lock:
-    """What a lock holds: its packages, and the dependencies of its manifest."""
-
-    packages: tuple[_Package, ...]
-    manifest: tuple[_Dependency, ...]
 
 
 def _grouped(pins: Iterable[PinnedDependency]) -> RecordedVersions:

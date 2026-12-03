@@ -6,14 +6,12 @@ from mutation_time.mutation import kills
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.release import Release
-from update_time.io.log import Logger
-from update_time.sources.github.project import _newest_release, archival
+from update_time.sources.github.project import _GitHubRepositoryJSON, _newest_release, archival
 from update_time.sources.github.tags import TaggedVersion
 
-from tests.http_mocks import mock_response, patch_get, requested_urls
+from tests.http_mocks import mock_response, patch_get, patch_get_response, requested_urls
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.fixtures import FRESH_DATE, PAST_COOLDOWN_DATE
-from tests.update_time.io.log_messages import message_of
 from tests.update_time.sources.github_answers import (
     github_commits_json,
     github_release_json,
@@ -130,12 +128,28 @@ class ArchivalTest(LoggingTestCase):
                     self.assert_no_warnings_logged()
         self.assertEqual(requested_urls(mock_get), [repository_url(f"owner/{name}") for name in cases])
 
-    @patch_get()
-    def test_an_unreadable_archived_flag_is_warned_about_and_leaves_the_archival_unknown(self, mock_get: Mock):
-        """Test that an endpoint answering without a boolean archived flag is warned about, its archival unknown."""
-        for case, body in {"without the flag": {}, "with a flag that is not a boolean": {"archived": "yes"}}.items():
-            with self.subTest(case=case):
-                mock_get.return_value = mock_response(body)
-                repository = GitHubRepository("owner", case)
-                self.assertIsNone(archival(repository))
-                self.assert_logged(message_of(Logger.unreadable_archival), repository=str(repository))
+    @kills.replace(
+        archival,
+        "body=_GitHubRepositoryJSON",
+        "body=dict",
+        "an archived flag GitHub answers as a string is read as archived",
+    )
+    @patch_get_response({"archived": "yes"}, url=repository_url("owner/repo"))
+    def test_an_archived_flag_that_is_not_a_boolean_is_warned_about_and_leaves_the_archival_unknown(self):
+        """Test that an endpoint answering with an archived flag that is not a boolean is warned about."""
+        self.assertIsNone(archival(GitHubRepository("owner", "repo")))
+        reason = 'the response holds a value of the wrong type at ["archived"]'
+        self.assert_invalid_response_logged(repository_url("owner/repo"), reason)
+
+    @kills.replace(
+        _GitHubRepositoryJSON,
+        "(TypedDict):",
+        "(TypedDict, total=False):",
+        "a repository GitHub answers about without the archived flag ends the run with a traceback",
+        raises="KeyError: 'archived'",
+    )
+    @patch_get_response({}, url=repository_url("owner/repo"))
+    def test_a_missing_archived_flag_is_warned_about_and_leaves_the_archival_unknown(self):
+        """Test that an endpoint answering without the archived flag is warned about, its archival unknown."""
+        self.assertIsNone(archival(GitHubRepository("owner", "repo")))
+        self.assert_invalid_response_logged(repository_url("owner/repo"), 'the response lacks a value at ["archived"]')

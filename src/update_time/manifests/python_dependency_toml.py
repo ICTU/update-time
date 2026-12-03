@@ -15,6 +15,7 @@ from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
 from update_time.domain.version import is_valid
 from update_time.formats.toml import dumps, is_string, nested_array, parse_document, string
+from update_time.io.file import read_text, write_text
 from update_time.markers.parser import parse_marker
 from update_time.primitives.line import Line, located_lines
 from update_time.primitives.location import Location
@@ -51,11 +52,11 @@ class PythonDependencyToml:
 
     def text(self) -> str:
         """Return the file's contents."""
-        return self.path.read_text()
+        return read_text(self.path)
 
     def write(self, contents: str) -> None:
         """Write the contents to the file."""
-        self.path.write_text(contents)
+        write_text(self.path, contents)
 
     def declarations(self) -> list[Declaration]:
         """Return every dependency the file declares, each parsed once and located and marked at the line declaring it.

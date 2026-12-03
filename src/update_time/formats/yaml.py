@@ -11,7 +11,6 @@ import yaml
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 
 # What this format is called in a message about a file that does not parse.
@@ -140,11 +139,6 @@ _Loader.add_multi_constructor("!", _value_under_unknown_tag)
 _Loader.add_constructor("tag:yaml.org,2002:map", _mapping)
 
 
-def read(path: Path) -> Document | None:
-    """Return the parsed YAML document the file holds, or None when the YAML does not parse."""
-    return parse(path.read_text())
-
-
 def parse(text: str) -> Document | None:
     """Return the parsed YAML document the text holds, or None when the YAML does not parse or holds several."""
     documents = _documents(text)
@@ -172,7 +166,7 @@ def _documents(text: str) -> list[Document] | None:
     return documents
 
 
-def read_last(path: Path) -> Document | None:
-    """Return the last of the parsed YAML documents the file holds, or None when the YAML does not parse."""
-    documents = _documents(path.read_text())
+def parse_last(text: str) -> Document | None:
+    """Return the last of the parsed YAML documents the text holds, or None when the YAML does not parse."""
+    documents = _documents(text)
     return None if documents is None else next(reversed(documents), Document())

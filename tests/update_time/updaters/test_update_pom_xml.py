@@ -18,6 +18,7 @@ from update_time.domain.redundancy import Cause
 from update_time.domain.reference import Reference
 from update_time.domain.release import Release
 from update_time.io.log import (
+    FileContent,
     Logger,
     NotRunCause,
     ReactorCause,
@@ -55,7 +56,11 @@ from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.sources import maven_central
 from update_time.sources.maven_central import lacks_a_github_repository, project, publication, serves
-from update_time.updaters.update_pom_xml import _update_pom_xml, _update_pom_xmls, _warn_about_vulnerabilities
+from update_time.updaters.update_pom_xml import (
+    _update_pom_xml,
+    _update_pom_xmls,
+    _warn_about_vulnerabilities,
+)
 
 from tests.environment import patch_environ
 from tests.file_mocks import mock_path, patch_pathlib_path
@@ -946,7 +951,9 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         parent_pom.read_bytes = Mock(side_effect=parent_contents)
         with _stale_release():
             _update_pom_xmls()
-        self.assert_error_logged(message_of(Logger.invalid_xml_after_update), location=Location(parent_pom))
+        self.assert_error_logged(
+            message_of(Logger.pom_unreadable_after_update), location=Location(parent_pom), error="it is not valid XML"
+        )
         self.assert_stale_dependency_logged(GUAVA, "33.0.0-jre", Location(child_pom, 5))
 
     @kills.delete_statement(
@@ -988,7 +995,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
 
     @kills.append(
         reactor_module._ReactorModule._run_goals_writing_effective_pom,
-        "effective_pom = read(output)",
+        "effective_pom = read_xml(output)",
         " if result.succeeded else None",
         "a failed run discards the effective pom it wrote, so the versions the parent declares go unchecked",
     )
@@ -1005,12 +1012,12 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
 
     @kills.force_none(
         reactor_module._ReactorModule._run_goals_writing_effective_pom,
-        'read(Path(written["path"]))',
+        'read_xml(Path(written["path"]))',
         "the effective pom of a project configuring the help plugin's output goes unread",
     )
     @kills.append(
         reactor_module._ReactorModule._run_goals_writing_effective_pom,
-        'read(Path(written["path"]))',
+        'read_xml(Path(written["path"]))',
         " if result.succeeded else None",
         "a failed run discards the effective pom it wrote elsewhere, so what the parent declares goes unchecked",
     )
@@ -1964,20 +1971,54 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             pom.parent = _PROJECT / directory
         return found
 
-    @kills.prepend(
-        _update_pom_xml,
-        "_LOG.invalid_xml_after_update(pom_xml)",
-        "_warn_about_vulnerabilities(before)\n        ",
-        "a pom left unreadable is checked on its pre-run reading, against versions the file may no longer hold",
-    )
+    def test_an_unreadable_pom_is_warned_about_and_skipped(self, mock_run: Mock, mock_glob: Mock):
+        """Test that a pom the run cannot read is warned about as unreadable, and the next pom checked as usual."""
+        poms = {
+            "unreadable": pom_declaring(guava_element("33.7.1-jre")),
+            "app": pom_declaring(guava_element("33.7.1-jre")),
+        }
+        unreadable, second = self.find_reactor(mock_run, mock_glob, poms)
+        unreadable.read_bytes.side_effect = denied = PermissionError(13, "Permission denied", "pom.xml")
+        _update_pom_xmls()
+        self.assert_unreadable_file_logged(unreadable, FileContent.DEPENDENCIES, denied)
+        self.assert_path_logged(second)
+        self.assert_maven_runs(mock_run, _maven_command(rules=_RULES), directory=_PROJECT / "app")
+
     def test_a_pom_that_no_longer_parses_after_the_run_is_an_error(self, mock_run: Mock, mock_glob: Mock):
         """Test that a pom Maven left unparsable is reported as a failed update, and then left alone."""
         pom = self.find_rewritten_pom(mock_run, mock_glob, _POM_DECLARING_GUAVA, "<project><broken>")
         with osv() as mock_post:
             _update_pom_xmls()
-        self.assert_error_logged(message_of(Logger.invalid_xml_after_update), location=Location(pom))
+        self.assert_error_logged(
+            message_of(Logger.pom_unreadable_after_update), location=Location(pom), error="it is not valid XML"
+        )
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()  # The pom was not skipped: Maven ran and rewrote it.
+        mock_post.assert_not_called()  # There is no reading to check, so OSV is asked about nothing.
+
+    @kills.replace(
+        Logger.pom_unreadable_after_update,
+        "error=str(error)",
+        'error="it is not valid XML"',
+        "a pom that cannot be read after the run is reported as not valid XML",
+    )
+    def test_a_pom_that_cannot_be_read_after_the_run_is_an_error_naming_why(self, mock_run: Mock, mock_glob: Mock):
+        """Test that a pom the run cannot read after Maven ran is reported with the read error, not as invalid XML."""
+        pom = self.find_pom(mock_run, mock_glob, _POM_DECLARING_GUAVA)
+        denied = PermissionError(13, "Permission denied", "pom.xml")
+
+        def contents() -> bytes:
+            """Return what the pom holds, until the versions plugin's goals have run."""
+            if _versions_goals_ran(mock_run):
+                raise denied
+            return _POM_DECLARING_GUAVA.encode()
+
+        pom.read_bytes = Mock(side_effect=contents)
+        with osv() as mock_post:
+            _update_pom_xmls()
+        self.assert_error_logged(
+            message_of(Logger.pom_unreadable_after_update), location=Location(pom), error=str(denied)
+        )
         mock_post.assert_not_called()  # There is no reading to check, so OSV is asked about nothing.
 
     @kills.replace(
@@ -2182,6 +2223,29 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             location=Location(_PROJECT),
             **_reactor_clauses(ReactorCause.UNPARSABLE_POM, 2, app),
         )
+        self.assert_maven_not_run_logged(root, lib)
+
+    @kills.replace(
+        reactor_module._unreadable_cause,
+        "ReactorCause.UNREADABLE_POM",
+        "ReactorCause.UNPARSABLE_POM",
+        "a pom that cannot be read is reported as one that does not parse",
+    )
+    def test_a_reactor_holding_a_pom_that_cannot_be_read_names_the_read_as_the_cause(
+        self, mock_run: Mock, mock_glob: Mock
+    ):
+        """Test that a pom that cannot be read leaves its reactor without a Maven run, and is not said not to parse."""
+        poms = {".": _aggregator("app", "lib"), "app": pom_declaring(), "lib": pom_declaring()}
+        root, app, lib = self.find_reactor(mock_run, mock_glob, poms)
+        app.read_bytes.side_effect = denied = PermissionError(13, "Permission denied", "pom.xml")
+        _update_pom_xmls()
+        self.assertEqual(mock_run.call_args_list, [])
+        self.assert_error_logged(
+            message_of(Logger.unreadable_reactor),
+            location=Location(_PROJECT),
+            **_reactor_clauses(ReactorCause.UNREADABLE_POM, 2, app),
+        )
+        self.assert_unreadable_file_logged(app, FileContent.DEPENDENCIES, denied)
         self.assert_maven_not_run_logged(root, lib)
 
     @kills.replace(

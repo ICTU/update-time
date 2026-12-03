@@ -18,11 +18,13 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.marker import Marker, Scope, Threshold
 from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.domain.yank import Yank
-from update_time.formats.yaml import read_last
+from update_time.formats.yaml import parse_last
 from update_time.io.log import (
     FileContent,
     Logger,
     NotRunCause,
+    ToolFailure,
+    ToolTask,
     _binary_lock_reason,
     _locked_version,
     _node_managers_reason,
@@ -667,8 +669,14 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         self.assert_unreadable_package_json_warned(package_json)
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(package_json))
 
+    @kills.replace(
+        _Workspace.update,
+        "ToolFailure.FAILED)\n            return package_json",
+        "ToolFailure.FAILED)",
+        "a failed update lists the lock again, a run that can only show what the first listing showed",
+    )
     def test_failed_update_logs_its_failure_and_no_new_version(self):
-        """Test that a failed update logs its failure, and does not log a new version."""
+        """Test that a failed update is logged, and that the run neither lists the lock again nor logs a new version."""
         package_json = self.create_package_json()
         self.mock_run.side_effect = _npm_runs(
             _npm_lock(package="1.0"),
@@ -676,9 +684,10 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
             _npm_lock(package="1.0"),
         )
         _update_package_jsons()
-        self.assert_npm_called()
+        self.assertEqual([run.args[0] for run in self.mock_run.call_args_list].count(_NPM_LIST), 1)
         self.assertEqual(self.files[package_json], json.dumps(_GIT_DEPENDENCY))
         self.assert_command_stderr_logged(stderr="npm error network")
+        self.assert_dependencies_not_updated_logged(package_json, "npm")
 
     @kills.replace(
         ConfiguredCooldown.setting,
@@ -1541,20 +1550,33 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
 
     def test_a_failed_yarn_command_is_reported_with_what_yarn_printed(self):
         """Test that a yarn command that fails is reported with the output yarn printed, and the run goes on."""
-        self.write_package_json(_PACKAGE_RANGE)
-        update = _YARN_UP
+        package_json = self.write_package_json(_PACKAGE_RANGE)
         error = "➤ YN0001: │ RequestError: getaddrinfo ENOTFOUND registry.yarnpkg.com\n➤ YN0000: · Failed with errors\n"
         failure = subprocess.CalledProcessError(1, "", output=error, stderr="")
         listing = _yarn_info(package="1.0")
-        cases: dict[str, tuple[list, Command]] = {
-            "yarn up": (_yarn_runs(listing, failure, listing), update),
-            "yarn info": (_yarn_runs(failure, Mock(stdout=""), listing), _YARN_INFO),
+        not_updated: tuple[_LogMessage, _Fields] = (
+            message_of(Logger.tool_failed),
+            {
+                "location": Location(package_json),
+                "task": ToolTask.UPDATE,
+                "tool": "yarn",
+                "failure": ToolFailure.FAILED,
+            },
+        )
+        # Each case names the runs, the command that fails, and the errors logged after yarn's own
+        cases: dict[str, tuple[list, Command, tuple[tuple[_LogMessage, _Fields], ...]]] = {
+            "yarn up": (_yarn_runs(listing, failure, listing), _YARN_UP, (not_updated,)),
+            "yarn info": (_yarn_runs(failure, Mock(stdout=""), listing), _YARN_INFO, ()),
         }
-        for case, (runs, command) in cases.items():
+        for case, (runs, command, further_errors) in cases.items():
             with self.subTest(case):
                 self.mock_run.side_effect = runs
                 _update_package_jsons()
-                self.assert_error_logged(message_of(Logger.command_failed), command=command, output=error)
+                command_failed: tuple[_LogMessage, _Fields] = (
+                    message_of(Logger.command_failed),
+                    {"command": command, "output": error},
+                )
+                self.assert_errors_logged(command_failed, *further_errors)
                 self.assert_no_new_version_logged()
 
     @kills.replace(
@@ -1576,14 +1598,15 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
         "a yarn command that fails without printing to stdout is reported as failed, with nothing to show",
     )
     def test_a_yarn_command_failing_without_output_is_reported_by_its_stderr_alone(self):
-        """Test that a yarn command failing with an empty stdout gets its stderr warning alone, not an error."""
-        self.write_package_json(_PACKAGE_RANGE)
+        """Test that a yarn command failing with an empty stdout gets its stderr warning, without a report of stdout."""
+        package_json = self.write_package_json(_PACKAGE_RANGE)
         crash = subprocess.CalledProcessError(1, "", output="", stderr="Segmentation fault")
         listing = _yarn_info(package="1.0")
         self.mock_run.side_effect = _yarn_runs(listing, crash, listing)
         _update_package_jsons()
         self.assert_command_stderr_logged(_YARN_UP, "Segmentation fault")
         self.assert_none_logged(message_of(Logger.command_failed), "failed command")
+        self.assert_dependencies_not_updated_logged(package_json, "yarn")
 
     @kills.replace(
         _Workspace.update,
@@ -2550,7 +2573,7 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
         case="registry release",
     )
     @kills.replace(
-        read_last,
+        parse_last,
         "next(reversed(documents), Document())",
         "next(iter(documents), Document())",
         "the document pnpm 12 writes about its own installation is read as the lock",
@@ -2625,19 +2648,33 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
 
     @kills.replace(
         _is_classic,
-        "except OSError:",
-        "except FileNotFoundError:",
+        "except OSError, ValueError:",
+        "except FileNotFoundError, ValueError:",
         "a yarn.lock that cannot be read stops the run",
         raises="PermissionError: [Errno 13] Permission denied: '/yarn.lock'",
+        case="a yarn.lock without read permission",
+    )
+    @kills.replace(
+        _is_classic,
+        "except OSError, ValueError:",
+        "except OSError:",
+        "a yarn.lock that is not UTF-8 stops the run",
+        raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+        case="a yarn.lock that is not UTF-8",
     )
     @staleness_disabled()
     def test_an_unreadable_yarn_lock_is_warned_about_and_a_pin_on_a_member_looked_up(self):
         """Test that a yarn lock that cannot be read is warned about, and a pin on a member's name is looked up."""
         lock = SCAN_ROOT / "yarn.lock"
-        self.files.read_errors[lock] = error = PermissionError(13, "Permission denied", str(lock))
-        mock_post = self.run_checked_by_osv({lock: ""}, _yarn_runs(Mock(stdout="")))
-        self.assert_unreadable_file_logged(lock, FileContent.WORKSPACE_LINKS, error)
-        assert_osv_asked_about(mock_post, ("a", "0.1.0"), ("clipboard", "2.0.11"), ecosystem="npm")
+        for case, error in {
+            "a yarn.lock without read permission": PermissionError(13, "Permission denied", str(lock)),
+            "a yarn.lock that is not UTF-8": UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+        }.items():
+            with self.subTest(case):
+                self.files.read_errors[lock] = error
+                mock_post = self.run_checked_by_osv({lock: ""}, _yarn_runs(Mock(stdout="")))
+                self.assert_unreadable_file_logged(lock, FileContent.WORKSPACE_LINKS, error)
+                assert_osv_asked_about(mock_post, ("a", "0.1.0"), ("clipboard", "2.0.11"), ecosystem="npm")
 
     @kills.replace(
         package_manager._Workspace.links,
@@ -2706,8 +2743,8 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
 
     @kills.replace(
         yaml_lock,
-        "(document := read_last(path)) is None",
-        "(document := read_last(path)) is False",
+        "(document := parse_last(read_text(path))) is None",
+        "(document := parse_last(read_text(path))) is False",
         "a pnpm-lock.yaml that does not parse stops the run",
         raises="TypeError: 'NoneType' object is not subscriptable",
     )

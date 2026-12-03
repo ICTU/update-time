@@ -63,7 +63,7 @@ from .github_answers import (
     releases_url,
     tree_url,
 )
-from .pypi_answers import PYPI_OLD_UPLOAD, pypi_index, pypi_release, yanked_file
+from .pypi_answers import PYPI_OLD_UPLOAD, pypi_index, pypi_release, release_metadata, yanked_file
 
 if TYPE_CHECKING:
     from unittest.mock import Mock
@@ -84,7 +84,7 @@ class GetChangesTest(LoggingTestCase):
 
     def test_no_url_found(self, mock_get: Mock):
         """Test that the changes are empty if no changelog URL is returned by PyPI."""
-        self.create_mock_response(mock_get, {"info": {"description": "Package-foo description"}})
+        self.create_mock_response(mock_get, release_metadata({"description": "Package-foo description"}))
         self.assertEqual(_get_changes("pycparser", "1.0"), "")
 
     def create_mock_response(
@@ -190,7 +190,9 @@ class GetChangesTest(LoggingTestCase):
         """Test that a changelog URL that gives an HTTP error doesn't stop the later heuristics."""
         changelog = "1.1\n- Fixed ...\n- Added ..."
         project_urls = {"changelog": "https://changes"}
-        metadata = {"info": {"description": f"Package description\n{changelog}\n", "project_urls": project_urls}}
+        metadata = release_metadata(
+            {"description": f"Package description\n{changelog}\n", "project_urls": project_urls}
+        )
         self.create_mock_response_per_url(mock_get, metadata, unreachable_url="https://changes")
         self.assertEqual(_get_changes("certifi", "1.1"), changelog)
 
@@ -254,7 +256,7 @@ class GetChangesTest(LoggingTestCase):
             with self.subTest(project_urls=case):
                 package = f"package-5-{case}"
                 info = {"description": f"Package description\n{changelog}\n"} | project_urls
-                self.create_mock_response(mock_get, {"info": info})
+                self.create_mock_response(mock_get, release_metadata(info))
                 changes = _get_changes(package, "1.1")
                 self.assertEqual(changes, changelog)
                 self.assertEqual(changes.url, f"https://pypi.org/project/{package}/1.1/")
@@ -280,7 +282,7 @@ class GetChangesTest(LoggingTestCase):
                     "description": f"Package description\n{changelog_text}\n",
                     "description_content_type": content_type,
                 }
-                self.create_mock_response(mock_get, {"info": info})
+                self.create_mock_response(mock_get, release_metadata(info))
                 changes = _get_changes(f"package-6-{content_type}", "1.1")
                 self.assertEqual(changes, changelog_text)
                 self.assertEqual(changes.markdown, markdown)
@@ -297,7 +299,7 @@ class GetChangesTest(LoggingTestCase):
         is the changelog such a link supplies, or the null GitHub reports for a release published without notes.
         """
         self.create_mock_response(
-            mock_get, {"info": {"description": description}}, [github_release_json("1.1", body=body)]
+            mock_get, release_metadata({"description": description}), [github_release_json("1.1", body=body)]
         )
 
     @kills.replace(
@@ -398,11 +400,14 @@ class GetChangesTest(LoggingTestCase):
 
         The repository's root lists an entry per name in `files`. The repository publishes no releases.
         """
-        info = {"description": description, "project_urls": {"Source": f"https://github.com/{repository}"}}
+        info: dict[str, JSON] = {
+            "description": description,
+            "project_urls": {"Source": f"https://github.com/{repository}"},
+        }
         entries = (files or {}).items()
         trees = {name: paths for name, paths in entries if isinstance(paths, Mapping)}
         responses: dict[str | None, Mock] = {
-            **{self.metadata_url(package): mock_response({"info": info}) for package in packages},
+            **{self.metadata_url(package): mock_response(release_metadata(info)) for package in packages},
             releases_url(repository): mock_response([]),
             contents_url(repository): mock_response([self.root_entry(name, entry) for name, entry in entries]),
             **{file_url(name): mock_response(text=text) for name, text in entries if isinstance(text, str)},
@@ -752,19 +757,20 @@ class GetChangesTest(LoggingTestCase):
 
 def _metadata(project_urls: dict[str, str]) -> dict[str, JSON]:
     """Return the metadata PyPI serves for a release whose project lists the URLs."""
-    return {"info": {"description": "Package-foo description", "project_urls": project_urls}}
+    return release_metadata({"description": "Package-foo description", "project_urls": project_urls})
 
 
 class GetPublicationDateTimeTest(CacheClearingTestCase):
     """Unit tests for getting the publication date time of releases."""
 
     @patch_get_response(
-        {
-            "urls": [
+        release_metadata(
+            {"description": ""},
+            [
                 {"upload_time_iso_8601": "2026-05-30T12:00:03.678901Z"},
                 {"upload_time_iso_8601": "2026-05-30T12:00:03.543210Z"},
-            ]
-        }
+            ],
+        )
     )
     def test_max_publication_datetime(self):
         """Test that the latest publication datetime is returned if there are multiple distributions."""

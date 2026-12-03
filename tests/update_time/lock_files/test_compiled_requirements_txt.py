@@ -9,7 +9,7 @@ from update_time.primitives.command import Command
 
 from tests.update_time.manifests.manifest_contents import requirements_file
 
-from .lock_file_contents import requirements_compiled_by_uv
+from .lock_file_contents import requirements_compiled_by_pip_compile, requirements_compiled_by_uv
 
 
 class IsCompiledTest(unittest.TestCase):
@@ -188,6 +188,19 @@ class CommandTest(unittest.TestCase):
                 self.assertEqual(
                     command, Command("uv", "pip", "compile", "base.in", "-o", "requirements.txt", *expected)
                 )
+
+    @kills.replace(
+        compiled_requirements_txt,
+        r")\r?$",
+        r")$",
+        "a bare command in a file with CRLF line endings is not read, so the file is not recompiled",
+    )
+    def test_a_bare_command_in_a_file_with_crlf_line_endings_is_read(self):
+        """Test that a header recording a bare `pip-compile`, in a file with CRLF line endings, records that command."""
+        contents = requirements_compiled_by_pip_compile("requirements.in", output=None)
+        bare = contents.replace("#    pip-compile requirements.in\n", "#    pip-compile\n").replace("\n", "\r\n")
+        command = compiled_requirements_txt.CompiledRequirementsTxt.read(requirements_file(bare)).command
+        self.assertEqual(command, Command("pip-compile"))
 
     @kills.replace(
         compiled_requirements_txt,

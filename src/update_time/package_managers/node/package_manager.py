@@ -234,7 +234,10 @@ class _Workspace:
                 projects.append(ProjectBeforeUpdate(member, member_path, PackageJson.readable(member_path), locked))
         if (packages := manager.updated_packages(listed_before)) is None:
             return package_json
-        manager.run_command(Command(*manager.update, *cooldown.options, *packages), directory, cooldown.environment)
+        update_command = Command(*manager.update, *cooldown.options, *packages)
+        if not manager.run_command(update_command, directory, cooldown.environment).succeeded:
+            _LOG.tool_failed(path, ToolTask.UPDATE, manager.name, ToolFailure.FAILED)
+            return package_json
         listed_after = manager.lock.versions(directory)
         updates = [ProjectUpdate.of(project, listed_after) for project in projects]
         log_updates(manager.name, updates, catalogs_before, self.catalogs())

@@ -228,7 +228,9 @@ class GetLatestVersionTest(LoggingTestCase):
         raises="AttributeError: 'NoneType' object has no attribute 'get'",
     )
     @patch_github(
-        releases=[], tags=[github_tag_json("v1.1")], commit={"sha": COMMIT_SHA, "commit": {"committer": None}}
+        releases=[],
+        tags=[github_tag_json("v1.1")],
+        commit=github_commits_json() | {"commit": {"committer": None}},
     )
     def test_skip_tag_whose_commit_has_no_committer(self):
         """Test that a tag is skipped, and the skip logged with the reason, when GitHub reports a null committer."""

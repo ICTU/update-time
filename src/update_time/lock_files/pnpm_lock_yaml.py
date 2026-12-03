@@ -22,7 +22,6 @@ PNPM_LOCK: Final[str] = "pnpm-lock.yaml"
 class PnpmLock(File):
     """A pnpm-lock.yaml and the importers it records, keyed by the folder of their project."""
 
-    path: Path
     importers: Document
 
     @override

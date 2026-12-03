@@ -1,4 +1,4 @@
-"""Unit tests for the YAML file format, with file I/O mocked."""
+"""Unit tests for the YAML file format."""
 
 import itertools
 import unittest
@@ -7,26 +7,24 @@ from typing import cast
 from mutation_time.mutation import kills
 from update_time.formats import yaml
 
-from tests.file_mocks import mock_path
 
-
-class ReadTest(unittest.TestCase):
-    """Unit tests for parsing a YAML file."""
+class ParseTest(unittest.TestCase):
+    """Unit tests for parsing YAML text."""
 
     def test_mapping(self):
         """Test that a YAML mapping is parsed into a document holding a dict."""
         self.assertEqual(
-            yaml.read(mock_path("machine:\n  image: ubuntu-2204:1\n")),
+            yaml.parse("machine:\n  image: ubuntu-2204:1\n"),
             yaml.Document({"machine": {"image": "ubuntu-2204:1"}}),
         )
 
     def test_sequence(self):
         """Test that a YAML sequence is parsed into a document holding a list."""
-        self.assertEqual(yaml.read(mock_path("- a\n- b\n")), yaml.Document(["a", "b"]))
+        self.assertEqual(yaml.parse("- a\n- b\n"), yaml.Document(["a", "b"]))
 
     def test_empty(self):
-        """Test that an empty YAML file is parsed as an empty document."""
-        self.assertEqual(yaml.read(mock_path("")), yaml.Document())
+        """Test that empty YAML text is parsed as an empty document."""
+        self.assertEqual(yaml.parse(""), yaml.Document())
 
     @kills.delete(
         yaml._documents,
@@ -58,7 +56,7 @@ class ReadTest(unittest.TestCase):
             ("a mapping", "environment: !override {DEBUG: '1'}\n", {"environment": {"DEBUG": "1"}}),
         ):
             with self.subTest(case=case):
-                self.assertEqual(yaml.read(mock_path(contents)), yaml.Document(expected))
+                self.assertEqual(yaml.parse(contents), yaml.Document(expected))
 
     @kills.replace(
         yaml,
@@ -67,12 +65,12 @@ class ReadTest(unittest.TestCase):
         "every tag reaches the constructor, so a tag naming a Python object is applied rather than refused",
     )
     def test_python_object_tag(self):
-        """Test that a tag naming a Python object is refused, so reading a file constructs no arbitrary object."""
-        self.assertIsNone(yaml.read(mock_path("!!python/object/apply:os.system ['echo']\n")))
+        """Test that a tag naming a Python object is refused, so that parsing does not construct the object."""
+        self.assertIsNone(yaml.parse("!!python/object/apply:os.system ['echo']\n"))
 
     def test_character_the_parser_refuses(self):
-        """Test that a file holding a character YAML does not allow, such as a bell, reads back as None."""
-        self.assertIsNone(yaml.read(mock_path('{"name": "x\x07"}\n')))
+        """Test that text holding a character YAML does not allow, such as a bell, parses as None."""
+        self.assertIsNone(yaml.parse('{"name": "x\x07"}\n'))
 
 
 class DocumentTest(unittest.TestCase):
@@ -94,7 +92,7 @@ class DocumentTest(unittest.TestCase):
 
     def nodes_of(self, contents: str) -> list[yaml.Document]:
         """Return the nodes of the YAML document the contents parse into, at most `MAX_NODES` of them."""
-        return list(itertools.islice(cast("yaml.Document", yaml.read(mock_path(contents))).nodes(), self.MAX_NODES))
+        return list(itertools.islice(cast("yaml.Document", yaml.parse(contents)).nodes(), self.MAX_NODES))
 
     @kills.delete(
         yaml._children,

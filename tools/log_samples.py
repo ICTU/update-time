@@ -8,6 +8,7 @@ An elided value stands in where a real one would be noise: a digest, a commit, a
 two of them differ, and their full length would wrap the line several times over.
 """
 
+import errno
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -33,8 +34,18 @@ from update_time.domain.reference import DriftedPin, DriftKind, RefKind
 from update_time.domain.release import Release
 from update_time.domain.staleness import STALE_AFTER
 from update_time.domain.yank import Yank
+from update_time.formats.json import FORMAT
 from update_time.io.console import MESSAGE_NAME, named_message, undelimited
-from update_time.io.log import FileContent, Logger, NotRunCause, ReactorCause, ToolFailure, ToolTask
+from update_time.io.fetch import parse_failure
+from update_time.io.log import (
+    FileContent,
+    Logger,
+    NotRunCause,
+    ReactorCause,
+    ToolFailure,
+    ToolTask,
+    WriteFailureConsequence,
+)
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
 from update_time.markers.parser import parse_directives
 from update_time.package_managers.maven.versions_plugin import OverrideConsequence
@@ -520,7 +531,6 @@ def _index_warning_samples(log: Logger) -> None:
     log.unreadable_affected_versions("GHSA-1111-2222-3333", InvalidVersion("Invalid version: 'unknown'"))
     log.unreadable_publication_date("com.google.guava:guava", "33.5.0-jre", "yesterday")
     log.no_integrity_hash("clipboard", "2.0.12", "dist/clipboard.min.js")
-    log.unreadable_archival("actions/checkout")
     version_file = Location(Path(".python-version"), 1)
     requires_python = reference("python", Location(Path("pyproject.toml"), 2), ">=3.10,<3.12")
     log.python_version_outside_requires_python(reference("python", version_file, "3.13.2"), requires_python)
@@ -563,7 +573,8 @@ def _warning_fetch_samples(log: Logger) -> None:
     url = "https://pypi.org/pypi/humanize/json"
     response.url, response.status_code, response.reason = url, 503, "Service Unavailable"
     log.request_failed(url, response)
-    log.invalid_response(url, "JSON")
+    log.invalid_response(url, parse_failure(FORMAT))
+    log.invalid_response(url, 'the response lacks a value at ["info"]')
 
 
 def _index_error_samples(log: Logger) -> None:
@@ -591,13 +602,18 @@ def _error_python_samples(log: Logger) -> None:
     compiled = Path("docs/requirements.txt")
     log.tool_failed(compiled, ToolTask.RECOMPILE, "uv pip compile", ToolFailure.FAILED)
     log.tool_failed(compiled, ToolTask.RECOMPILE, "uv", ToolFailure.NOT_ON_PATH)
+    full_disk = OSError(errno.ENOSPC, "No space left on device")
+    log.file_not_written(compiled, full_disk, WriteFailureConsequence.COMPILED_PINS)
+    log.file_not_written(Path("docs/requirements.in"), full_disk, WriteFailureConsequence.COMPILED_CUTOFF)
+    log.file_not_written(Path("Dockerfile"), full_disk, WriteFailureConsequence.REFERENCES)
     log.rolled_back_with_cycle(Path("lib/pyproject.toml"), [Path("app/pyproject.toml")])
 
 
 def _uv_failures(log: Logger) -> None:
     """Log a sample of each failure that leaves the dependencies of a file uv locks as they were."""
     log.lock_not_read(Path("uv.lock"), PermissionError(13, "Permission denied", "uv.lock"))
-    log.file_not_written(Path("pyproject.toml"), PermissionError(13, "Permission denied", "pyproject.toml"))
+    error = PermissionError(13, "Permission denied", "pyproject.toml")
+    log.file_not_written(Path("pyproject.toml"), error, WriteFailureConsequence.LOCKED_TOGETHER)
     log.file_not_restored(Path("uv.lock"), PermissionError(13, "Permission denied", "uv.lock"))
     log.lock_not_removed(Path("tool.py.lock"), PermissionError(13, "Permission denied", "tool.py.lock"))
 
@@ -606,9 +622,10 @@ def _error_maven_samples(log: Logger) -> None:
     """Log a sample of each error about a pom or the reactor it is part of."""
     log.unreadable_reactor(Path(), ReactorCause.UPDATED_POM, 50, Path("dubbo-dependencies-bom/pom.xml"))
     log.unreadable_reactor(Path(), ReactorCause.UNPARSABLE_POM, 118, Path("sub/pom.xml"))
+    log.unreadable_reactor(Path(), ReactorCause.UNREADABLE_POM, 118, Path("sub/pom.xml"))
     log.unreadable_reactor(Path(), ReactorCause.AS_FOUND, 118)
     log.unreadable_reactor(Path(), ReactorCause.READ_EARLIER, 50)
-    log.invalid_xml_after_update(Path("pom.xml"))
+    log.pom_unreadable_after_update(Path("pom.xml"), ValueError("it is not valid XML"))
     log.declarations_changed(Path("pom.xml"), 12, 11)
 
 

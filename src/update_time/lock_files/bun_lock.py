@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self, override
 
-from update_time.formats.yaml import Document, read
-from update_time.io.file import File
+from update_time.formats.yaml import Document, parse
+from update_time.io.file import File, read_text
 from update_time.manifests.package_json import DEPENDENCY_SECTIONS
 
 from .locked_versions import WorkspaceLinks, project_folder
@@ -25,7 +25,6 @@ BUN_LOCK: Final[str] = "bun.lock"
 class BunLock(File):
     """A bun.lock and the workspaces and packages it records."""
 
-    path: Path
     workspaces: Document
     packages: Document
 
@@ -36,7 +35,7 @@ class BunLock(File):
 
         bun writes the lock as JSON with trailing commas, which the YAML parser reads as a flow mapping.
         """
-        document = read(path)
+        document = parse(read_text(path))
         # Why a lock that does not parse, or does not name the version of its format, cannot be read.
         if document is None or "lockfileVersion" not in document:
             msg = "it does not hold the JSON bun writes"

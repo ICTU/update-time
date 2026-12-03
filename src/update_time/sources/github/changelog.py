@@ -2,7 +2,7 @@
 
 from functools import cache
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Final, NotRequired, TypedDict, cast
 from urllib.parse import urlparse
 
 from update_time.domain.changelog import NO_CHANGES, Changes, get_version_changes_from_changelog
@@ -13,7 +13,7 @@ from update_time.formats.restructured_text import EXTENSION as RST_EXTENSION
 from update_time.io.fetch import fetch
 from update_time.io.log import get_logger
 
-from .api import github_json, listing, look_up_github
+from .api import GITHUB_API, github_json, look_up_github
 from .tags import (
     TaggedVersion,
     list_releases,
@@ -144,19 +144,15 @@ def _list_contents(repository: GitHubRepository, directory: str = "") -> tuple[_
     """Fetch the entries in a directory of a repository, its root by default, or None when they can't be fetched.
 
     GitHub answers 404 for a directory the repository does not serve. That is unremarkable, so it goes unreported.
+    GitHub answers a path naming a file with that file's entry, which lists nothing.
     """
-    return listing(repository, f"contents/{directory}", (HTTPStatus.NOT_FOUND,) if directory else (), item=_ContentJSON)
-
-
-class _ContentJSON(TypedDict):
-    """An entry in a GitHub repository's contents listing."""
-
-    name: str
-    # Null for an entry that is no file to fetch, such as a directory: pip's root keeps its `news` fragments in one.
-    download_url: str | None
-    html_url: str | None  # The entry's page on GitHub, which GitHub's schema lets be null
-    # The endpoint listing the entry: its tree for a directory, its blob for a file.
-    git_url: str
+    found = look_up_github(
+        f"{GITHUB_API}/{repository}/contents/{directory}", (HTTPStatus.NOT_FOUND,) if directory else ()
+    )
+    # A type checker does not take a union as a body type, so the cast hides the entry from it.
+    if (entries := github_json(found, body=cast("type[list[_ContentJSON]]", _ContentsJSON)).value) is None:
+        return None
+    return tuple(entries) if isinstance(entries, list) else ()
 
 
 def _changes_from_documentation(repository: GitHubRepository, root: tuple[_ContentJSON, ...], version: str) -> Changes:
@@ -180,9 +176,12 @@ def _changes_from_tree(repository: GitHubRepository, directory: _ContentJSON, ve
     return NO_CHANGES
 
 
-def _list_tree(git_url: str) -> tuple[str, ...]:
-    """Fetch the paths of the files below the tree the URL names, or an empty tuple when they can't be fetched."""
-    if (listing := github_json(look_up_github(f"{git_url}?recursive=1"), body=_TreeJSON).value) is None:
+def _list_tree(git_url: str | None) -> tuple[str, ...]:
+    """Fetch the paths of the files below the tree the URL names, or an empty tuple without a URL or a listing."""
+    if (
+        git_url is None
+        or (listing := github_json(look_up_github(f"{git_url}?recursive=1"), body=_TreeJSON).value) is None
+    ):
         return ()
     tree = listing.get("tree", [])
     return tuple(entry["path"] for entry in tree if entry["type"] == "blob")
@@ -192,3 +191,18 @@ class _TreeJSON(TypedDict):
     """A tree from the GitHub trees endpoint, listed recursively."""
 
     tree: NotRequired[list[_TreeEntryJSON]]
+
+
+# What the contents endpoint answers: the entries of a directory, or the entry of a file.
+type _ContentsJSON = list[_ContentJSON] | _ContentJSON
+
+
+class _ContentJSON(TypedDict):
+    """An entry in a GitHub repository's contents listing."""
+
+    name: str
+    # Null for an entry that is no file to fetch, such as a directory: pip's root keeps its `news` fragments in one.
+    download_url: str | None
+    html_url: str | None  # The entry's page on GitHub, which GitHub's schema lets be null
+    # The endpoint listing the entry: its tree for a directory, its blob for a file. GitHub's schema lets it be null.
+    git_url: str | None

@@ -2,16 +2,18 @@
 
 import threading
 from contextlib import suppress
-from typing import TYPE_CHECKING, Final, TypedDict, Unpack
+from typing import TYPE_CHECKING, Final, TypedDict, Unpack, cast
 from urllib.parse import urljoin
 
 import requests
 
-from update_time.formats.json import FORMAT
+from update_time.formats.json import FORMAT, shape_problem
 from update_time.primitives.lookup import LookedUp
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping
+
+    from update_time.formats.json import JSON, JSONPath
 
     from .log import Logger
 
@@ -105,17 +107,41 @@ def _failure_reason(response: _Fetched) -> str:
 def json_body[Body](found: LookedUp[Response], logger: Logger, *, body: type[Body]) -> LookedUp[Body]:
     """Return the JSON body of the response the lookup found as the body type, or why there is none.
 
-    The body type tells the type checker what the caller reads; the response is not checked against it. A body that
-    isn't JSON is logged.
+    A body that isn't JSON, or that lacks the shape the body type declares, is logged.
     """
-    del body
     if (response := found.value) is None:
         return found.failure()
     try:
-        return LookedUp(response.json())
+        value = response.json()
     except ValueError:  # The body isn't JSON
-        logger.invalid_response(response.url, FORMAT)
-        return LookedUp(None, "the response is not valid JSON")
+        return _unreadable(response, logger, parse_failure(FORMAT))
+    if problem := shape_problem(value, body):
+        return _unreadable(response, logger, _reason(problem))
+    return LookedUp(value)
+
+
+def _unreadable[Body](response: Response, logger: Logger, reason: str) -> LookedUp[Body]:
+    """Log why the response's body cannot be read, and return that as the reason there is no body."""
+    logger.invalid_response(response.url, reason)
+    return LookedUp(None, reason)
+
+
+def parse_failure(response_format: str) -> str:
+    """Return why a response whose body does not parse as the format cannot be read."""
+    return _reason(f"is not valid {response_format}")
+
+
+def _reason(problem: str) -> str:
+    """Return the problem of a response's body as the reason the response cannot be read."""
+    return f"the response {problem}"
+
+
+def readable_part[Part](value: JSON, url: str, logger: Logger, *, shape: type[Part], path: JSONPath) -> Part | None:
+    """Return the part of the URL's response at the path as the shape, or None after warning where it lacks it."""
+    if problem := shape_problem(value, shape, path):
+        logger.invalid_response(url, _reason(problem))
+        return None
+    return cast("Part", value)  # The check has just shown the value to have the shape
 
 
 def next_page_url(response: Response) -> str | None:

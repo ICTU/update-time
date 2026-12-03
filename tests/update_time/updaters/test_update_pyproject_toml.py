@@ -14,10 +14,12 @@ from update_time.domain.bound import BoundRedundancy
 from update_time.domain.marker import Marker, Scope, Threshold
 from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.io.log import (
+    FileContent,
     Logger,
     NotRunCause,
     ToolFailure,
     ToolTask,
+    WriteFailureConsequence,
     _bound_reason,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _python_managers_reason,
@@ -27,12 +29,13 @@ from update_time.lock_files.uv_lock import (
     UvLock,
     _dependencies,
     _dependency,
+    _Lock,
     _package,
-    _read_lock,
     _versions_of,
 )
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.manifests.python_dependency_toml import PythonDependencyToml
 from update_time.package_managers.uv.lock import (
     _LockBeforeUpdate,
     _LockTarget,
@@ -211,6 +214,18 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
     def assert_no_cli_cooldown(self, run: Mock) -> None:
         """Assert that the three uv locks run without an `--exclude-newer` flag, since the cooldown lives in config."""
         self.assertEqual(["--exclude-newer" in command for command in uv_locks(run)], [False, False, False])
+
+    @kills.replace(
+        PythonDependencyToml.text,
+        "return read_text(self.path)",
+        'return read_text(self.path).replace("\\r\\n", "\\n")',
+        "a pyproject.toml with CRLF line endings is written back with line feeds",
+    )
+    def test_an_exact_pin_moves_in_a_file_with_crlf_line_endings_that_it_keeps(self, run: Mock, get: Mock, glob: Mock):
+        """Test that an exact pin moves in a pyproject.toml with CRLF line endings, and the file keeps its endings."""
+        files = {PYPROJECT_TOML: pyproject("package==1.0").replace("\n", "\r\n"), _UV_LOCK: _uv_lock("1.0")}
+        left = self.files_after_update(run, get, glob, files, _uv_lock("1.1"))
+        self.assertEqual(left[PYPROJECT_TOML], pyproject("package==1.1").replace("\n", "\r\n"))
 
     def test_uv_lock_runs_on_the_file_as_written_before_upgrading_and_again_on_the_rewritten_pins(
         self, run: Mock, get: Mock, glob: Mock
@@ -512,9 +527,7 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         left = self.files_after_update(run, get, glob, files, _uv_lock("1.1"), discovered=[PYPROJECT_TOML, _MEMBER])
         self.assertEqual(left[PYPROJECT_TOML], _root_declaring("package==1.0"))
         self.assertEqual(["--upgrade" in command for command in uv_locks(run)], [False])
-        self.assert_errors_logged(
-            (message_of(Logger.file_not_written), {"location": Location(_MEMBER), "error": str(error)})
-        )
+        self.assert_file_not_written_logged(_MEMBER, error, WriteFailureConsequence.LOCKED_TOGETHER)
 
     @kills.delete(
         _LockTarget._read,
@@ -597,13 +610,13 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         with patch("update_time.package_managers.uv.lock.configure_cooldown", side_effect=configure_cooldown):
             files = {PYPROJECT_TOML: contents, _UV_LOCK: _uv_lock("1.0")}
             left = self.files_after_update(run, get, glob, files, LOCK_FAILS)
-        self.assert_uv_dependencies_not_updated_logged(PYPROJECT_TOML, "uv lock")
+        self.assert_dependencies_not_updated_logged(PYPROJECT_TOML, "uv lock")
         (_, files_at_the_first_lock), *_ = self.locks
         self.assertEqual(files_at_the_first_lock[PYPROJECT_TOML], contents + cooldown)
         self.assertEqual(left[PYPROJECT_TOML], contents + cooldown)
 
     @kills.force_true(
-        _read_lock,
+        _Lock.read,
         "is_array(packages)",
         "a uv.lock whose packages are not an array stops the run",
         raises="TypeError: 'int' object is not iterable",
@@ -624,7 +637,7 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         case="a package whose source is a number",
     )
     @kills.force_true(
-        _read_lock,
+        _Lock.read,
         "is_table(manifest)",
         "a uv.lock whose manifest is not a table stops the run",
         raises="AttributeError: 'int' object has no attribute 'get'",
@@ -668,7 +681,7 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
             with self.subTest(case):
                 files = {PYPROJECT_TOML: contents, _UV_LOCK: uv_lock}
                 left = self.files_after_update(run, get, glob, files, LOCK_FAILS)
-                self.assert_uv_dependencies_not_updated_logged(PYPROJECT_TOML, "uv lock")
+                self.assert_dependencies_not_updated_logged(PYPROJECT_TOML, "uv lock")
                 self.assertEqual(left[PYPROJECT_TOML], contents)
 
     def test_a_pyproject_toml_is_logged_as_checked_before_any_other_line_about_it(
@@ -880,7 +893,7 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         files = self.updated_lib_and_app(run, get, glob, {_APP: app}, [_LIB, _APP])
         self.assertEqual(files[_LIB], pyproject("package==1.1"))
         self.assertEqual(files[_APP], app)
-        self.assert_uv_dependencies_not_updated_logged(_APP, "uv lock")
+        self.assert_dependencies_not_updated_logged(_APP, "uv lock")
 
     def test_a_bound_that_cannot_narrow_the_requirement_holds_the_declaration_on_its_current_version(
         self, run: Mock, get: Mock, glob: Mock
@@ -990,7 +1003,7 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         self.assertNotIn(PYPROJECT_TOML, left.written_paths)
         get.assert_not_called()
         self.assert_command_stderr_logged(stderr=NO_SOLUTION)
-        self.assert_uv_dependencies_not_updated_logged(PYPROJECT_TOML, "uv lock")
+        self.assert_dependencies_not_updated_logged(PYPROJECT_TOML, "uv lock")
 
     @kills.delete(
         UvLock.restore,
@@ -1043,21 +1056,34 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
 
     def test_skip_invalid_pyproject_toml(self, run: Mock, get: Mock, glob: Mock):
         """Test that an unparsable pyproject.toml is logged as checked, then skipped with a warning, and uv not run."""
+        mock_pyproject_toml = mock_path('[project]\ndependencies = ["package==1.0"\n', parent=SCAN_ROOT)
+        glob.return_value = [mock_pyproject_toml]
+        _update_pyproject_tomls()
+        run.assert_not_called()
+        get.assert_not_called()
+        mock_pyproject_toml.write_text.assert_not_called()
+        self.assert_invalid_file_logged(mock_pyproject_toml, "TOML")
+        self.assert_path_logged_first(mock_pyproject_toml)
+        self.assert_no_new_version_logged()
+
+    @kills.replace(
+        _update_pyproject_tomls,
+        "FileContent.DEPENDENCIES)) is None:\n            continue",
+        "FileContent.DEPENDENCIES)) is None:\n            _LOG.invalid_file(path, FORMAT)\n            continue",
+        "a pyproject.toml that cannot be read is reported as not valid TOML as well",
+    )
+    def test_a_pyproject_toml_that_cannot_be_read_is_warned_about_as_unreadable_and_skipped(
+        self, run: Mock, get: Mock, glob: Mock
+    ):
+        """Test that a pyproject.toml the run cannot read is warned about as unreadable rather than as invalid TOML."""
         not_utf_8 = mock_path("", parent=SCAN_ROOT)
-        not_utf_8.read_text.side_effect = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
-        for case, mock_pyproject_toml in (
-            ("a missing bracket", mock_path('[project]\ndependencies = ["package==1.0"\n', parent=SCAN_ROOT)),
-            ("a file that is not UTF-8", not_utf_8),
-        ):
-            with self.subTest(case):
-                glob.return_value = [mock_pyproject_toml]
-                _update_pyproject_tomls()
-                run.assert_not_called()
-                get.assert_not_called()
-                mock_pyproject_toml.write_text.assert_not_called()
-                self.assert_invalid_file_logged(mock_pyproject_toml, "TOML")
-                self.assert_path_logged_first(mock_pyproject_toml)
-                self.assert_no_new_version_logged()
+        not_utf_8.read_text.side_effect = error = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        glob.return_value = [not_utf_8]
+        _update_pyproject_tomls()
+        run.assert_not_called()
+        get.assert_not_called()
+        not_utf_8.write_text.assert_not_called()
+        self.assert_unreadable_file_logged(not_utf_8, FileContent.DEPENDENCIES, error)
 
     @_kills_table_check('("project", "optional-dependencies")', "project.optional-dependencies", _ARRAYS_NOT_IN_A_TABLE)
     @_kills_table_check('("dependency-groups",)', "dependency-groups", _ARRAYS_NOT_IN_A_TABLE)

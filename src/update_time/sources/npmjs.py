@@ -61,13 +61,6 @@ class _PackageJSON(TypedDict):
     versions: NotRequired[dict[str, _VersionJSON]]
 
 
-def _expanded_shorthand(url: str) -> str:
-    """Return npm's `github:owner/repo` and bare `owner/repo` shorthands as GitHub URLs, leaving others unchanged."""
-    if _BARE_SHORTHAND_RE.match(url):
-        return f"{GITHUB}/{url}"
-    return _HOST_SHORTHAND_RE.sub(f"{GITHUB}/", url)
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _PackageRepository:
     """Where an npm version document says the package's code lives: a GitHub repository, and a directory in it."""
@@ -79,14 +72,13 @@ class _PackageRepository:
     def from_metadata(cls, metadata: _VersionJSON) -> _PackageRepository:
         """Return the repository the metadata names, the directory it builds the package from included."""
         repository = metadata.get("repository", "")
-        if isinstance(repository, dict):
-            url, directory = repository.get("url", ""), repository.get("directory", "")
-        else:
+        if isinstance(repository, str):
             url, directory = repository, ""
-        return cls(
-            repository=GitHubRepository.from_url(_expanded_shorthand(url) if isinstance(url, str) else ""),
-            directory=directory,
-        )
+        else:
+            url, directory = repository.get("url", ""), repository.get("directory", "")
+        # npm's `github:owner/repo` and bare `owner/repo` shorthands name a repository on GitHub.
+        url = f"{GITHUB}/{url}" if _BARE_SHORTHAND_RE.match(url) else _HOST_SHORTHAND_RE.sub(f"{GITHUB}/", url)
+        return cls(repository=GitHubRepository.from_url(url), directory=directory)
 
 
 @cache
@@ -126,7 +118,7 @@ def deprecation(package: str, version: str) -> Yank | None:
     if (listed := metadata.get("versions", {}).get(version)) is None:
         return None
     deprecated = listed.get("deprecated")
-    return Yank(yanked=bool(deprecated), reason=deprecated if isinstance(deprecated, str) else "")
+    return Yank(yanked=bool(deprecated), reason=deprecated or "")
 
 
 @ProjectGetter

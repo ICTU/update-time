@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final, Self, override
 from update_time.domain.marker import Marker
 from update_time.domain.reference import Reference
 from update_time.formats.json import JSON, JSONObject, entry_offset, is_array, is_object, json_object
-from update_time.io.file import File
+from update_time.io.file import File, read_text
 from update_time.markers.parser import parse_directives
 from update_time.primitives.location import Location
 from update_time.primitives.text import column, line_number
@@ -57,7 +57,6 @@ class PackageJson(File):
     The file is read once. Finding an entry reads its text and reading a value its parsed contents.
     """
 
-    path: Path
     text: str
     contents: JSONObject
 
@@ -65,7 +64,7 @@ class PackageJson(File):
     @classmethod
     def read(cls, path: Path) -> Self:
         """Return the package.json at the path, raising a `ValueError` where its JSON is not an object."""
-        text = path.read_text()
+        text = read_text(path)
         return cls(path, text, json_object(text))
 
     def node_engine(self) -> Reference:

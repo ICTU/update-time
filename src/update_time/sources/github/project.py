@@ -1,7 +1,7 @@
 """What GitHub reports about the project behind a repository: its newest release, and whether it is archived."""
 
 from functools import partial
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 from packaging.version import Version
 
@@ -10,16 +10,12 @@ from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.domain.release import Release
 from update_time.domain.version import is_valid
-from update_time.io.log import get_logger
 
 from .api import GITHUB_API, github_json, look_up_github
 from .tags import TaggedVersion, list_releases, list_tags
 
 if TYPE_CHECKING:
     from update_time.domain.name import DependencyName
-    from update_time.io.log import Logger
-
-_LOG: Final[Logger] = get_logger("github")
 
 
 @partial(ProjectGetter, declares_archival=every_project)
@@ -74,13 +70,10 @@ def archival(repository: GitHubRepository) -> Archival | None:
     found = look_up_github(f"{GITHUB_API}/{repository}")
     if (metadata := github_json(found, body=_GitHubRepositoryJSON).value) is None:
         return None
-    if not isinstance(archived := metadata.get("archived"), bool):
-        _LOG.unreadable_archival(str(repository))
-        return None
-    return Archival(archived=archived, subject=ArchivedSubject.REPOSITORY)
+    return Archival(archived=metadata["archived"], subject=ArchivedSubject.REPOSITORY)
 
 
 class _GitHubRepositoryJSON(TypedDict):
     """What the GitHub repository endpoint declares about a repository."""
 
-    archived: NotRequired[bool]
+    archived: bool

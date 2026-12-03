@@ -15,7 +15,6 @@ from update_time.primitives.text import line_number
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import date, time
-    from pathlib import Path
 
 
 # What this format is called in a message about a file that does not parse.
@@ -35,17 +34,9 @@ def parse(text: str) -> TOMLTable | None:
         return None
 
 
-def read(path: Path) -> TOMLTable | None:
-    """Return the parsed TOML, or None when the file can't be read, isn't UTF-8, or isn't valid TOML."""
-    try:
-        return load(path)
-    except OSError, ValueError:
-        return None
-
-
-def load(path: Path) -> TOMLTable:
-    """Return the parsed TOML, raising an `OSError` or a `ValueError` that says why the file cannot be read as TOML."""
-    return tomllib.loads(path.read_text())
+def load(text: str) -> TOMLTable:
+    """Return the TOML parsed into a table, raising a `ValueError` that says why the text is not valid TOML."""
+    return tomllib.loads(text)
 
 
 def parse_document(text: str) -> tomlkit.TOMLDocument | None:
@@ -56,9 +47,9 @@ def parse_document(text: str) -> tomlkit.TOMLDocument | None:
         return None
 
 
-def read_document(path: Path) -> tomlkit.TOMLDocument:
-    """Return the file's TOML parsed into a document that preserves the layout."""
-    return tomlkit.parse(path.read_text())
+def load_document(text: str) -> tomlkit.TOMLDocument:
+    """Return the TOML parsed into a document that preserves the layout, raising where the text is not valid TOML."""
+    return tomlkit.parse(text)
 
 
 def dumps(document: tomlkit.TOMLDocument) -> str:

@@ -1,6 +1,5 @@
 """Unit tests for the readability check."""
 
-import errno
 import io
 import json
 import sys
@@ -32,7 +31,7 @@ from tools.readability_check import (
 
 from mutation_time.mutation import kills
 
-from tests.file_mocks import FakeFiles, mock_path
+from tests.file_mocks import FULL_DISK, FakeFiles, mock_path
 
 # Every fixture below stays under these limits, so a case reports the rule under test alone.
 _RELAXED: Final[_Limits] = _Limits(complexity=10, words=50, density=1.0)
@@ -582,12 +581,12 @@ class MainTest(unittest.TestCase):
     def test_a_cache_write_that_fails_leaves_the_old_cache_and_says_why(self, tokenizer: Mock, extract: Mock):
         """Test that a write that fails keeps the cache an earlier run left, names it, and keeps the check's verdict."""
         old = _cache_text({"A short sentence.": ""})
-        full_disk = FakeFiles({_CACHE: old}, failing_write=OSError(errno.ENOSPC, "No space left on device"))
+        files = FakeFiles({_CACHE: old}, failing_writes=[FULL_DISK])
         stderr = io.StringIO()
         with redirect_stderr(stderr):
-            exit_code, _written = self.check(tokenizer, extract, self.NESTED, files=full_disk)
+            exit_code, _written = self.check(tokenizer, extract, self.NESTED, files=files)
         self.assertEqual(exit_code, 1)
-        self.assertEqual(full_disk[_CACHE], old)
+        self.assertEqual(files[_CACHE], old)
         self.assertIn(str(_CACHE), stderr.getvalue())
 
     def test_hard_to_read_sentence(self, tokenizer: Mock, extract: Mock):

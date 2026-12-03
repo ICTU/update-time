@@ -1,4 +1,4 @@
-"""Read an XML file as a tree of elements, each knowing where in the file it sits, and as the lines it holds.
+"""Parse an XML document into a tree of elements, each knowing where in the file it sits, and into its lines.
 
 Note: `from xml.parsers import expat` below resolves to the standard library's parser, not to this module — imports
 are absolute.
@@ -11,7 +11,6 @@ from xml.parsers import expat  # nosec B405: the files parsed here are the user'
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 
 # What this format is called in a message about a file that does not parse.
@@ -22,24 +21,14 @@ FORMAT: Final[str] = "XML"
 _LINE_BREAK: Final[re.Pattern[str]] = re.compile(r"\r\n?|\n")
 
 
-def read(path: Path) -> XmlElement | None:
-    """Return the root element of the XML file at the path, or None when it cannot be read or does not parse."""
-    document = read_document(path)
-    return None if document is None else document.root
-
-
-def read_document(path: Path) -> _XmlDocument | None:
-    """Return the XML file at the path, or None when it cannot be read or does not parse."""
-    try:
-        content = path.read_bytes()
-    except OSError:
-        return None
+def parse_document(content: bytes) -> XmlDocument | None:
+    """Return the XML document the content holds, or None when it does not parse."""
     root = parse(content)
     if root is None:
         return None
     # The lines are decoded as UTF-8, whatever encoding the XML declares. A character that does not decode is
     # replaced rather than ending the run.
-    return _XmlDocument(root=root, lines=_LINE_BREAK.split(content.decode(errors="replace")))
+    return XmlDocument(root=root, lines=_LINE_BREAK.split(content.decode(errors="replace")))
 
 
 def parse(document: bytes) -> XmlElement | None:
@@ -122,7 +111,7 @@ class XmlElement:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _XmlDocument:
+class XmlDocument:
     """An XML document's root element, and its lines, numbered as its elements' lines are."""
 
     root: XmlElement
