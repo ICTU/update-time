@@ -13,8 +13,8 @@ from update_time.domain.file_type import (
     GITLAB_CI_CONFIG,
     HELM_CHARTS,
 )
-from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.redundancy import CauseAndConsequence, Consequence
+from update_time.domain.source import NotLookedUp
 from update_time.formats import yaml
 from update_time.io.log import Logger
 from update_time.manifests import devcontainer_json
@@ -125,7 +125,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         for case, (file_type, line, image, tag) in cases.items():
             with self.subTest(case):
                 mock_file = self.updated_file_of(file_type, line.format(f"{image}:{tag}"))
-                self.assert_left_alone_unqueried(mock_file, image, tag, 1, ImageNotLookedUp.THROUGH_A_VARIABLE)
+                self.assert_left_alone_unqueried(mock_file, image, tag, 1, NotLookedUp.THROUGH_A_VARIABLE)
 
     @kills.append(
         machine_images,
@@ -151,8 +151,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         """Test that a machine-executor image is left unchanged, not looked up on Docker Hub, and reported."""
         config = "jobs:\n  build:\n    machine:\n      image: ubuntu-2204:2024.01.1\n"
         config_yml = self.updated_file_of(CIRCLE_CI_CONFIGS, config)
-        reason = ImageNotLookedUp.MACHINE_EXECUTOR_IMAGE
-        self.assert_left_alone_unqueried(config_yml, "ubuntu-2204", "2024.01.1", 4, reason)
+        self.assert_left_alone_unqueried(config_yml, "ubuntu-2204", "2024.01.1", 4, NotLookedUp.MACHINE_EXECUTOR_IMAGE)
 
     def test_docker_image_with_auth_before_image(self):
         """Test that a CircleCI Docker image is updated even when its list item lists `auth:` before `image:`."""
@@ -197,7 +196,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
             "    image: acme/db:2.0.0\n"
         )
         mock_manifest = self.updated_file(compose)
-        built = ImageNotLookedUp.BUILT_IMAGE
+        built = NotLookedUp.BUILT_IMAGE
         self.assert_left_alone_unqueried(mock_manifest, "acme/api", "1.2.3", 4, built)
         self.assert_left_alone_unqueried(mock_manifest, "acme/api", "1.2.3", 6, built)
         self.assert_left_alone_unqueried(mock_manifest, "acme/db", "2.0.0", 9, built)
@@ -206,7 +205,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         """Test that a built image is left as it is when its reference carries the digest an earlier run pinned."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.3.0", DIGEST))
         mock_manifest = self.updated_file(f"services:\n  api:\n    build: .\n    image: acme/api:1.2.3@{DIGEST}\n")
-        self.assert_left_alone_unqueried(mock_manifest, "acme/api", "1.2.3", 4, ImageNotLookedUp.BUILT_IMAGE)
+        self.assert_left_alone_unqueried(mock_manifest, "acme/api", "1.2.3", 4, NotLookedUp.BUILT_IMAGE)
 
     @kills.replace(
         built_images,
@@ -282,8 +281,8 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
 
     @kills.delete(
         _why_the_pin_never_floats,
-        "if image_not_looked_up is not None:\n"
-        "        return CauseAndConsequence(image_not_looked_up, Consequence.TAG_NEVER_PINNED)\n"
+        "if not_looked_up is not None:\n"
+        "        return CauseAndConsequence(not_looked_up, Consequence.NEVER_PINNED)\n"
         "    ",
         "the warning names a pin that does not float, where it should name the image the file does not pull",
     )
@@ -294,7 +293,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         mock_manifest = self.updated_file(f"services:\n  api:\n    build: .\n    image: acme/api:dev  {marker}\n")
         mock_manifest.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            CauseAndConsequence(ImageNotLookedUp.BUILT_IMAGE, Consequence.TAG_NEVER_PINNED),
+            CauseAndConsequence(NotLookedUp.BUILT_IMAGE, Consequence.NEVER_PINNED),
             "acme/api",
             Location(mock_manifest, 4),
             "allow[floating-pin]",
@@ -307,7 +306,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         mock_manifest = self.updated_file(f"services:\n  api:\n    build: .\n    image: acme/api:1.2.3  {marker}\n")
         mock_manifest.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            CauseAndConsequence(ImageNotLookedUp.BUILT_IMAGE, Consequence.DIGEST_NEVER_CHECKED),
+            CauseAndConsequence(NotLookedUp.BUILT_IMAGE, Consequence.HASH_PIN_NEVER_CHECKED),
             "acme/api",
             Location(mock_manifest, 4),
             "allow[hash-drift]",
@@ -327,7 +326,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         mock_manifest = self.updated_file(f"services:\n  api:\n    build: .\n    image: acme/api:1.2.3  {marker}\n")
         mock_manifest.write_text.assert_not_called()
         self.assert_redundant_directive_logged(
-            CauseAndConsequence(ImageNotLookedUp.BUILT_IMAGE, Consequence.NEVER_UPDATED),
+            CauseAndConsequence(NotLookedUp.BUILT_IMAGE, Consequence.NEVER_UPDATED),
             "acme/api",
             Location(mock_manifest, 4),
             "allow[update>=1]",

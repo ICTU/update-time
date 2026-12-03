@@ -52,3 +52,7 @@ class GitHubRepository:
     def __str__(self) -> str:
         """Return the repository as GitHub spells it: `owner/name`."""
         return f"{self.owner}/{self.name}"
+
+    def casefold(self) -> GitHubRepository:
+        """Return the repository with its owner and name casefolded, since GitHub ignores their case."""
+        return GitHubRepository(self.owner.casefold(), self.name.casefold())

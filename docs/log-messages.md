@@ -153,6 +153,7 @@ Update-time leaves a reference as it is, and the line says why. The reasons:
 - Update-time does not ask a registry about the reference's image, for example because the Compose file builds the image.
 - The registry does not serve the repository of the reference's image. That happens for an image the project builds itself, a mistyped image name, and a private image.
 - The repository of a GitHub Action or pre-commit hook does not tag a release to update to.
+- A GitHub Action names a workflow or action of the scanned repository. See [GitHub Actions and pre-commit hooks › What dependencies are updated?](../README.md#what-dependencies-are-updated-3).
 - Update-time cannot pin a floating image tag, for example where it does not find a tag naming a version that serves the same image. See [Floating image tags](../README.md#floating-image-tags).
 - A GitHub Action or pre-commit hook pins a full commit SHA with a one-word comment, and the repository has no branch or tag of that name. See [GitHub Actions and pre-commit hooks › Pinning](../README.md#pinning-3).
 

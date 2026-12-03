@@ -12,9 +12,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from .dependency import PinnedDependency
-    from .image import ImageNotLookedUp
     from .marker import Marker
     from .reference import Reference
+    from .source import NotLookedUp
 
 
 class Cause(StrEnum):
@@ -87,10 +87,10 @@ class Cause(StrEnum):
 class Consequence(StrEnum):
     """What follows from a cause for a directive, in the words reported."""
 
-    TAG_NEVER_PINNED = "its tag is never pinned"
-    DIGEST_NEVER_CHECKED = "its digest is never checked for drift"
+    HASH_PIN_NEVER_CHECKED = "its hash pin is never checked for drift"
     STALENESS_NEVER_CHECKED = "its staleness is never checked"
     ARCHIVAL_NEVER_CHECKED = "its archival is never checked"
+    VULNERABILITIES_NEVER_CHECKED = "its vulnerabilities are never checked"
     NEVER_UPDATED = "it is never updated"
     BOUND_DECIDES_NOTHING = "a bound decides nothing"
     COOLDOWN_HOLDS_NOTHING_BACK = "a cooldown holds nothing back"
@@ -102,7 +102,7 @@ class Consequence(StrEnum):
 class CauseAndConsequence:
     """Why a directive is redundant, told as a cause and what follows from it for the directive."""
 
-    cause: ImageNotLookedUp | Cause
+    cause: NotLookedUp | Cause
     consequence: Consequence
 
     def __str__(self) -> str:
@@ -131,7 +131,7 @@ class _Directive:
     `is_applied_by` tells whether a source can apply the directive to the pinned dependency.
     `cause` is why it cannot, and `without_a_version` why the directive does not hold anything back for a reference
     that does not pin a version. It is None where such a reference still steers something with the directive.
-    `consequence` is what Update-time never does for a reference whose image it does not look up. It is None where the
+    `consequence` is what Update-time never does for a reference whose source it does not ask. It is None where the
     source cannot apply the directive either way.
     """
 
@@ -141,11 +141,11 @@ class _Directive:
     without_a_version: Cause | None = None
     consequence: Consequence | None = None
 
-    def reason_given(self, image_not_looked_up: ImageNotLookedUp | None) -> Reason:
-        """Return why the source cannot apply the directive, naming why the image was not looked up where it was not."""
-        if image_not_looked_up is None or self.consequence is None:
+    def reason_given(self, not_looked_up: NotLookedUp | None) -> Reason:
+        """Return why the source cannot apply the directive, naming why the source was not asked where it was not."""
+        if not_looked_up is None or self.consequence is None:
             return self.cause
-        return CauseAndConsequence(image_not_looked_up, self.consequence)
+        return CauseAndConsequence(not_looked_up, self.consequence)
 
 
 # These are the directives a source may be unable to apply. A pass over them reports their warnings in this order.

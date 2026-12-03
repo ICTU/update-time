@@ -7,8 +7,8 @@ from unittest.mock import Mock, call, patch
 from mutation_time.mutation import kills
 from update_time.domain import file_type
 from update_time.domain.dependency import DependencyVersion
-from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
+from update_time.domain.source import NotLookedUp
 from update_time.io.log import Logger
 from update_time.manifests import dockerfile as dockerfile_manifest
 from update_time.primitives.location import Location
@@ -37,7 +37,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         """Test that `FROM scratch` names Docker's empty base rather than an image, so no registry is queried."""
         self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
         mock_dockerfile = self.updated_file("FROM scratch AS base\n")
-        self.assert_left_alone_unqueried(mock_dockerfile, "scratch", "", 1, ImageNotLookedUp.EMPTY_BASE_IMAGE)
+        self.assert_left_alone_unqueried(mock_dockerfile, "scratch", "", 1, NotLookedUp.EMPTY_BASE_IMAGE)
 
     def test_build_stage_reference_is_left_alone_and_not_queried(self):
         """Test that a `FROM` naming one of the file's own build stages is left alone, no registry serving it."""
@@ -50,7 +50,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
                 expected = f"{indentation}FROM python:3.14.7@{DIGEST} AS deps\nFROM deps\n"
                 mock_dockerfile.write_text.assert_called_once_with(expected)
                 self.assertNotIn("deps", "".join(requested_urls(self.requests)))
-                self.assert_left_as_is_logged("deps", "", Location(mock_dockerfile, 2), ImageNotLookedUp.BUILD_STAGE)
+                self.assert_left_as_is_logged("deps", "", Location(mock_dockerfile, 2), NotLookedUp.BUILD_STAGE)
                 self.assert_new_version_logged("python", docker_hub_version("3.14.7"), Location(mock_dockerfile, 1))
                 self.assert_no_warnings_logged()
 
@@ -64,7 +64,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         """Test that a `FROM` taking its image name from a variable is reported and not looked up."""
         self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST))
         mock_dockerfile = self.updated_file("FROM $BASE_IMAGE\n")
-        self.assert_left_alone_unqueried(mock_dockerfile, "$BASE_IMAGE", "", 1, ImageNotLookedUp.THROUGH_A_VARIABLE)
+        self.assert_left_alone_unqueried(mock_dockerfile, "$BASE_IMAGE", "", 1, NotLookedUp.THROUGH_A_VARIABLE)
 
     def test_tag_from_a_build_argument_is_updated_on_its_arg_line(self):
         """Test that a tag taken from a global `ARG` gets its new version there, reported as Docker builds on it."""
@@ -108,15 +108,13 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         """Test that a `FROM` naming a build argument with a fallback, as in `${V:-3.14}`, is left alone."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
         mock_dockerfile = self.updated_file("ARG V=3.14\nFROM python:${V:-3.14}\n")
-        self.assert_left_alone_unqueried(
-            mock_dockerfile, "python", "${V:-3.14}", 2, ImageNotLookedUp.THROUGH_A_VARIABLE
-        )
+        self.assert_left_alone_unqueried(mock_dockerfile, "python", "${V:-3.14}", 2, NotLookedUp.THROUGH_A_VARIABLE)
 
     def test_reference_naming_a_variable_without_a_default_beside_one_with_is_left_alone_and_reported(self):
         """Test that a `FROM` naming a build argument without a default is left alone, though another has one."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
         mock_dockerfile = self.updated_file("ARG IMAGE=python\nFROM $IMAGE:$TAG\n")
-        self.assert_left_alone_unqueried(mock_dockerfile, "$IMAGE", "$TAG", 2, ImageNotLookedUp.THROUGH_A_VARIABLE)
+        self.assert_left_alone_unqueried(mock_dockerfile, "$IMAGE", "$TAG", 2, NotLookedUp.THROUGH_A_VARIABLE)
 
     @kills.delete(
         dockerfile_manifest,
@@ -127,19 +125,19 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         """Test that a default holding more than an image name or tag, such as `3.14:x`, is not read as one."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
         mock_dockerfile = self.updated_file("ARG V=3.14:x\nFROM python:$V\n")
-        self.assert_left_alone_unqueried(mock_dockerfile, "python", "$V", 2, ImageNotLookedUp.THROUGH_A_VARIABLE)
+        self.assert_left_alone_unqueried(mock_dockerfile, "python", "$V", 2, NotLookedUp.THROUGH_A_VARIABLE)
 
     def test_build_argument_a_stage_declares_does_not_reach_a_later_from(self):
         """Test that an `ARG` declared after the first `FROM` belongs to its stage, so a later `FROM` is left alone."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
         mock_dockerfile = self.updated_file("FROM scratch AS base\nARG VERSION=3.14\nFROM python:$VERSION\n")
-        self.assert_left_alone_unqueried(mock_dockerfile, "python", "$VERSION", 3, ImageNotLookedUp.THROUGH_A_VARIABLE)
+        self.assert_left_alone_unqueried(mock_dockerfile, "python", "$VERSION", 3, NotLookedUp.THROUGH_A_VARIABLE)
 
     def test_build_argument_written_into_different_references_is_left_alone_and_reported(self):
         """Test that an `ARG` two `FROM` lines write into different references is left alone, whatever is served."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST), docker_tag("3.15-slim", DIGEST))
         mock_dockerfile = self.updated_file("ARG PY=3.14\nFROM python:$PY-slim AS build\nFROM python:$PY\n")
-        reason = ImageNotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
+        reason = NotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
         self.assert_left_alone_unqueried(mock_dockerfile, "python", "3.14", 3, reason)
         self.assert_left_as_is_logged("python", "3.14-slim", Location(mock_dockerfile, 2), reason)
 
@@ -157,7 +155,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         mock_dockerfile = self.updated_file(
             "ARG PY=3.14\nARG ALP=3.20\nFROM python:$PY-alpine$ALP AS build\nFROM python:$PY\n"
         )
-        reason = ImageNotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
+        reason = NotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
         self.assert_left_alone_unqueried(mock_dockerfile, "python", "3.14", 4, reason)
         self.assert_left_as_is_logged("python", "3.14-alpine3.20", Location(mock_dockerfile, 3), reason)
 
@@ -174,7 +172,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         )
         mock_dockerfile.write_text.assert_not_called()
         self.requests.assert_not_called()
-        reason = ImageNotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
+        reason = NotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
         self.assert_left_as_is_logged("python", "3.14", Location(mock_dockerfile, 2), reason)
         self.assert_ignored_logged("python", Location(mock_dockerfile, 4), among_others=True)
         self.assert_no_warnings_logged()
@@ -251,7 +249,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         """Test that a `FROM` whose build argument holds a `/` where the tag stands is left alone, as unreadable."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.3", DIGEST))
         mock_dockerfile = self.updated_file("ARG VERSION=acme/app\nFROM python:$VERSION\n")
-        self.assert_left_alone_unqueried(mock_dockerfile, "python", "$VERSION", 2, ImageNotLookedUp.THROUGH_A_VARIABLE)
+        self.assert_left_alone_unqueried(mock_dockerfile, "python", "$VERSION", 2, NotLookedUp.THROUGH_A_VARIABLE)
 
     def test_version_from_a_build_argument_is_updated_on_its_arg_line_beside_a_label_from_another(self):
         """Test that a tag taking its version from one build argument and its label from another is updated."""
@@ -264,7 +262,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         """Test that a version the `FROM` line writes in part, and a build argument in part, is not looked up."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
         mock_dockerfile = self.updated_file("ARG MINOR=14\nFROM python:3.$MINOR\n")
-        self.assert_left_alone_unqueried(mock_dockerfile, "python", "3.14", 2, ImageNotLookedUp.VERSION_ACROSS_LINES)
+        self.assert_left_alone_unqueried(mock_dockerfile, "python", "3.14", 2, NotLookedUp.VERSION_ACROSS_LINES)
 
     def test_stale_scope_on_a_refused_reference_is_reported_as_redundant_because_of_the_refusal(self):
         """Test that `set[stale-after=0]` is redundant for the reason a reference is left alone: its build arguments."""
@@ -272,14 +270,14 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         mock_dockerfile = self.updated_file("ARG MINOR=14\n# update-time: set[stale-after=0]\nFROM python:3.$MINOR\n")
         mock_dockerfile.write_text.assert_not_called()
         self.requests.assert_not_called()
-        reason = CauseAndConsequence(ImageNotLookedUp.VERSION_ACROSS_LINES, Consequence.STALENESS_NEVER_CHECKED)
+        reason = CauseAndConsequence(NotLookedUp.VERSION_ACROSS_LINES, Consequence.STALENESS_NEVER_CHECKED)
         self.assert_redundant_directive_logged(reason, "python", Location(mock_dockerfile, 3), "set[stale-after=0]")
 
     def test_digest_beside_a_build_argument_is_left_alone_and_reported(self):
         """Test that a `FROM` pinning a digest beside a build argument is left alone, as the digest overrules it."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
         mock_dockerfile = self.updated_file(f"ARG PY=3.14\nFROM python:$PY@{DIGEST1}\n")
-        reason = ImageNotLookedUp.DIGEST_OVERRULES_BUILD_ARGUMENTS
+        reason = NotLookedUp.DIGEST_OVERRULES_BUILD_ARGUMENTS
         self.assert_left_alone_unqueried(mock_dockerfile, "python", "$PY", 2, reason)
 
     def test_marker_keeps_a_tagless_base_image_as_it_is(self):

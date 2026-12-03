@@ -10,7 +10,7 @@ from update_time.domain.file_type import (
     GITLAB_CI_CONFIG,
     HELM_CHARTS,
 )
-from update_time.domain.image import ImageNotLookedUp
+from update_time.domain.source import NotLookedUp
 from update_time.io.filesystem import glob_for
 from update_time.io.log import get_logger
 from update_time.manifests.circle_ci_config import machine_images
@@ -36,14 +36,14 @@ def _update_container_images() -> None:
         CIRCLE_CI_CONFIGS,
         regexp=YAML_IMAGE_REFERENCE,
         find_images=machine_images,
-        reason=ImageNotLookedUp.MACHINE_EXECUTOR_IMAGE,
+        reason=NotLookedUp.MACHINE_EXECUTOR_IMAGE,
         logger=_LOG,
     )
     update_yaml_files(
         DOCKER_COMPOSE_FILES,
         regexp=YAML_IMAGE_REFERENCE,
         find_images=built_images,
-        reason=ImageNotLookedUp.BUILT_IMAGE,
+        reason=NotLookedUp.BUILT_IMAGE,
         logger=_LOG,
     )
     for path in chain(glob_for(GITLAB_CI_CONFIG), glob_for(HELM_CHARTS)):

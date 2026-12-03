@@ -7,8 +7,7 @@ from unittest.mock import Mock, patch
 from mutation_time.mutation import kills
 from update_time.domain.dependency import PinnedDependency
 from update_time.domain.file_type import FileType
-from update_time.domain.image import ImageNotLookedUp
-from update_time.domain.source import Source
+from update_time.domain.source import NotLookedUp, Source
 from update_time.io.log import FileContent
 from update_time.references import file
 from update_time.references.file import _ImagesNotPulled, update_file, update_yaml_files
@@ -74,7 +73,7 @@ class UpdateYamlFilesTest(unittest.TestCase):
                 self.FILE_TYPE,
                 regexp=IMAGE_REGEXP,
                 find_images=lambda _document: set(),
-                reason=ImageNotLookedUp.BUILT_IMAGE,
+                reason=NotLookedUp.BUILT_IMAGE,
                 logger=logger,
             )
 
@@ -110,7 +109,7 @@ class ImagesNotPulledTest(unittest.TestCase):
     # How a file writes a reference to an image it does not pull: one naming a tag, one naming none, and one naming a
     # digest beside its tag.
     NOT_PULLED = ("ubuntu-2204:2024.01.1", "default", f"acme/api:1.2.3@{DIGEST}")
-    REASON = ImageNotLookedUp.MACHINE_EXECUTOR_IMAGE
+    REASON = NotLookedUp.MACHINE_EXECUTOR_IMAGE
 
     @kills.replace(
         _ImagesNotPulled.__call__,
@@ -124,7 +123,7 @@ class ImagesNotPulledTest(unittest.TestCase):
         self.assertIsNone(self.why_not_looked_up("python", "3.14"))
         self.assertIsNone(self.why_not_looked_up("ubuntu-2204", "2024.04.1"))
 
-    def why_not_looked_up(self, image: str, tag: str) -> ImageNotLookedUp | None:
+    def why_not_looked_up(self, image: str, tag: str) -> NotLookedUp | None:
         """Return why the reference's image is not looked up, or None where it is."""
         return _ImagesNotPulled(images=set(self.NOT_PULLED), reason=self.REASON)(PinnedDependency(image, tag))
 

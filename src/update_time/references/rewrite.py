@@ -89,8 +89,8 @@ class _Rewriter:
 
     def _report_why_the_source_left_it(self, reference: Reference, latest: DependencyVersion) -> bool:
         """Log why the source left the reference as it is, and return whether it did."""
-        if (image_not_looked_up := self.source.why_image_not_looked_up(reference.pinned)) is not None:
-            self.logger.reference_left_as_is(reference, image_not_looked_up)
+        if (not_looked_up := self.source.why_not_looked_up(reference.pinned)) is not None:
+            self.logger.reference_left_as_is(reference, not_looked_up)
             return True
         if latest.unserved is Unserved.REPOSITORY:
             self.logger.reference_left_as_is(reference, Unserved.REPOSITORY)

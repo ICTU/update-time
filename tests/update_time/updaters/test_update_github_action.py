@@ -10,15 +10,18 @@ from unittest.mock import ANY, Mock, call, patch
 import requests
 
 from mutation_time.mutation import kills
+from update_time.domain import redundancy
 from update_time.domain.bound import NO_BOUND, BoundRedundancy, Verb, VersionBound
 from update_time.domain.changelog import Changes
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
+from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.marker import Scope
 from update_time.domain.project import Project
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.domain.reference import DriftedPin, DriftKind, RefKind
 from update_time.domain.release import Release
+from update_time.domain.source import NotLookedUp
 from update_time.io.log import (
     Logger,
     _bound_reason,
@@ -27,12 +30,19 @@ from update_time.io.log import (
 from update_time.manifests import github_workflow
 from update_time.primitives.location import Location
 from update_time.references.git_ref import PinUpdater
+from update_time.references.resolve import (
+    _warn_about_redundant_update_directives,
+    _why_drift_is_never_adopted,
+    _why_the_pin_never_floats,
+)
+from update_time.references.vulnerability import warn_about_vulnerable_dependencies
 from update_time.sources.github import refs
 from update_time.sources.github.api import PER_PAGE, github_json
 from update_time.sources.github.commits import get_commit
 from update_time.sources.github.refs import _looked_up_tag, _newest_on_the_line, is_tag, newest_commit_past_cooldown
 from update_time.sources.github.tags import highest_version_at
 from update_time.sources.github.versions import version_at_tag
+from update_time.updaters import update_github_action
 from update_time.updaters.update_github_action import _update_github_actions
 
 from tests.file_mocks import mock_path
@@ -82,6 +92,7 @@ from .fixtures import ADVISORY, VULNERABILITY
 if TYPE_CHECKING:
     from contextlib import ContextDecorator
     from datetime import datetime
+    from unittest.mock import _patch  # simplint: ignore[private-import-path] # no public patcher type
 
     from update_time.domain.redundancy import Reason
     from update_time.formats.json import JSON
@@ -93,6 +104,10 @@ _ALLOW_FLOATING_PIN: Final[str] = "allow[floating-pin]"
 _FULL_PAGE_OF_TAGS: Final[list[dict[str, JSON]]] = [
     github_tag_json(f"build-{index:03}", COMMIT_SHA3) for index in range(100)
 ]
+# The scan root sits in a git repository without remotes, so no reference names the scanned repository.
+_NO_REMOTES: Final[_patch[Mock]] = patch(
+    "update_time.updaters.update_github_action.remote_repositories", Mock(return_value=frozenset())
+)
 
 
 def _action_advisory(repository: str, *events: dict[str, str]) -> dict[str, JSON]:
@@ -126,6 +141,7 @@ def _patch_github_with_a_fresh_release() -> ContextDecorator:
     )
 
 
+@_NO_REMOTES
 @no_vulnerabilities()
 @patch("update_time.references.git_ref.get_latest_version", autospec=True)
 # GitHub does not list any tags, so a reference keeps the version its tag names.
@@ -359,11 +375,12 @@ class UpdateGitHubActionsTest(GitHubProjectMixin, LoggingTestCase):
         self.assert_no_warnings_logged()
 
 
-def _scanned_workflow(mock_glob: Mock, workflow: str) -> Mock:
-    """Run the updater on a workflow file holding the given lines, and return that file."""
+def _scanned_workflow(mock_glob: Mock, workflow: str, *, remotes: frozenset[GitHubRepository] = frozenset()) -> Mock:
+    """Run the updater on a workflow file holding the given lines, in a repository with the remotes, and return it."""
     workflow_yml = mock_path(workflow)
     mock_glob.side_effect = [[workflow_yml], []]
-    _update_github_actions()
+    with patch("update_time.updaters.update_github_action.remote_repositories", return_value=remotes):
+        _update_github_actions()
     return workflow_yml
 
 
@@ -383,6 +400,7 @@ def _commits_url(ref: str, dependency: str = "actions/checkout") -> str:
     return f"{repository_url(dependency)}/commits/{ref}"
 
 
+@_NO_REMOTES
 @no_vulnerabilities()
 @patch("pathlib.Path.glob")
 class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
@@ -425,6 +443,160 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         workflow_yml = _scanned_workflow(mock_glob, "uses: actions/checkout@v1\n")
         workflow_yml.write_text.assert_not_called()
         self.assert_left_as_is_logged("actions/checkout", "", Location(workflow_yml, 1), Unserved.RELEASES)
+
+    @kills.delete(
+        update_github_action,
+        ", why_not_looked_up=_scanned_repository_not_looked_up",
+        "a workflow of the scanned repository is pinned to its branch's commit, as one of another repository is",
+        case="the same spelling",
+    )
+    @kills.replace(
+        update_github_action._scanned_repository_not_looked_up,
+        "{remote.casefold() for remote in remote_repositories()}",
+        "remote_repositories()",
+        "a remote spelled in another case than the reference names another repository",
+        case="a remote in another case",
+    )
+    @kills.replace(
+        update_github_action._scanned_repository_not_looked_up,
+        "GitHubRepository.of(pinned.name).casefold()",
+        "GitHubRepository.of(pinned.name)",
+        "a reference spelled in another case than the remote names another repository",
+        case="a reference in another case",
+    )
+    @_patch_github_with_release("v1.0", STALE_DATE)
+    def test_reference_to_the_scanned_repository_is_left_as_it_is_unasked(self, mock_glob: Mock):
+        """Test that a reusable workflow of the repository a remote names, in any case, is left as it is, unasked."""
+        cases = {
+            "the same spelling": ("react/react", GitHubRepository("react", "react")),
+            "a remote in another case": ("react/react", GitHubRepository("React", "React")),
+            "a reference in another case": ("React/React", GitHubRepository("react", "react")),
+        }
+        for case, (repository, remote) in cases.items():
+            with self.subTest(case):
+                workflow = f"{repository}/.github/workflows/shared.yml"
+                workflow_yml = _scanned_workflow(mock_glob, f"uses: {workflow}@main\n", remotes=frozenset({remote}))
+                workflow_yml.write_text.assert_not_called()
+                cast("Mock", requests.Session.get).assert_not_called()
+                self.assert_left_as_is_logged(workflow, "", Location(workflow_yml, 1), NotLookedUp.SCANNED_REPOSITORY)
+                self.assert_no_warnings_logged()
+
+    @kills.replace(
+        _warn_about_redundant_update_directives,
+        "(marker.scope_directive(Scope.UPDATE), marker.version_bound_directive)",
+        "(marker.version_bound_directive,)",
+        "an `ignore[update]` on a workflow of the scanned repository is not reported, though it holds nothing back",
+        case="ignore[update]",
+    )
+    @kills.delete(
+        PinUpdater.steers_the_update,
+        " and self.why_not_looked_up(reference.pinned) is None",
+        "an `ignore[update]` on a workflow of the scanned repository is logged as holding the update back",
+        case="ignore[update]",
+    )
+    @kills.delete(
+        redundancy,
+        "consequence=Consequence.NEVER_UPDATED,",
+        "a cooldown on a workflow of the scanned repository is blamed on a source without publication dates",
+        case="set[cooldown=30]",
+    )
+    @kills.delete(
+        redundancy,
+        "consequence=Consequence.STALENESS_NEVER_CHECKED,",
+        "a staleness threshold on a workflow of the scanned repository is blamed on a source without dates",
+        case="set[stale-after=90]",
+    )
+    @kills.delete(
+        redundancy,
+        "consequence=Consequence.ARCHIVAL_NEVER_CHECKED,",
+        "an `ignore[archived]` on a workflow of the scanned repository is blamed on a source without archival",
+        case="ignore[archived]",
+    )
+    @kills.replace(
+        PinUpdater._report_reference_not_looked_up,
+        "latest_version(reference, self.source, self.logger)",
+        "pass",
+        "the directives on a workflow of the scanned repository are not reported, though they decide nothing",
+        case="set[stale-after=90]",
+    )
+    @kills.delete(
+        _why_the_pin_never_floats,
+        "if not_looked_up is not None:\n"
+        "        return CauseAndConsequence(not_looked_up, Consequence.NEVER_PINNED)\n"
+        "    ",
+        "the warning names a pin that does not float, where it should name the scanned repository",
+        case="allow[floating-pin]",
+    )
+    @kills.delete(
+        _why_drift_is_never_adopted,
+        "if (not_looked_up := source.why_not_looked_up(reference.pinned)) is not None:\n"
+        "        return CauseAndConsequence(not_looked_up, Consequence.HASH_PIN_NEVER_CHECKED)\n"
+        "    ",
+        "an `allow[hash-drift]` on a workflow of the scanned repository is not reported, though it adopts nothing",
+        case="allow[hash-drift]",
+    )
+    @kills.replace(
+        PinUpdater._report_reference_not_looked_up,
+        "if vulnerable := reference.marker.directive_for(Scope.VULNERABLE):",
+        "if vulnerable := None:",
+        "a vulnerability level on a workflow of the scanned repository is not reported, though it silences nothing",
+        case="set[vulnerability-level=high]",
+    )
+    @_patch_github_with_release("v1.0", STALE_DATE)
+    def test_directive_on_a_reference_to_the_scanned_repository_is_redundant(self, mock_glob: Mock):
+        """Test that each directive on a workflow of the repository a remote names is reported as redundant."""
+        scanned = NotLookedUp.SCANNED_REPOSITORY
+        cases: dict[str, Reason] = {
+            "ignore[update]": CauseAndConsequence(scanned, Consequence.NEVER_UPDATED),
+            "set[cooldown=30]": CauseAndConsequence(scanned, Consequence.NEVER_UPDATED),
+            "set[stale-after=90]": CauseAndConsequence(scanned, Consequence.STALENESS_NEVER_CHECKED),
+            "ignore[archived]": CauseAndConsequence(scanned, Consequence.ARCHIVAL_NEVER_CHECKED),
+            "allow[floating-pin]": CauseAndConsequence(scanned, Consequence.NEVER_PINNED),
+            "allow[hash-drift]": CauseAndConsequence(scanned, Consequence.HASH_PIN_NEVER_CHECKED),
+            "set[vulnerability-level=high]": CauseAndConsequence(scanned, Consequence.VULNERABILITIES_NEVER_CHECKED),
+        }
+        remotes = frozenset({GitHubRepository("react", "react")})
+        workflow = "react/react/.github/workflows/shared.yml"
+        for directive, reason in cases.items():
+            with self.subTest(directive=directive):
+                uses = f"uses: {workflow}@main  # update-time: {directive}\n"
+                workflow_yml = _scanned_workflow(mock_glob, uses, remotes=remotes)
+                workflow_yml.write_text.assert_not_called()
+                self.assert_redundant_directive_logged(reason, workflow, Location(workflow_yml, 1), directive)
+                self.assert_no_ignored_logged()
+
+    @kills.replace(
+        update_github_action._scanned_repository_not_looked_up,
+        "GitHubRepository.of(pinned.name).casefold() in remotes",
+        "remotes",
+        "every reference is left as it is once a remote names a GitHub repository",
+    )
+    @_patch_github_with_release("v1.1")
+    def test_workflow_of_another_repository_is_pinned_beside_the_remotes(self, mock_glob: Mock):
+        """Test that a workflow of another repository than the one a remote names is pinned, as without remotes."""
+        remotes = frozenset({GitHubRepository("react", "react")})
+        workflow = "facebook/react/.github/workflows/shared.yml"
+        workflow_yml = _scanned_workflow(mock_glob, f"uses: {workflow}@main\n", remotes=remotes)
+        workflow_yml.write_text.assert_called_once_with(f"uses: {workflow}@{COMMIT_SHA2} # main\n")
+
+    @kills.delete(
+        warn_about_vulnerable_dependencies,
+        " if source.why_not_looked_up(reference.pinned) is None",
+        "OSV is asked about a reference its source is not asked about",
+    )
+    @kills.delete(
+        PinUpdater.source,
+        "why_not_looked_up=self.why_not_looked_up,",
+        "the source of a GitHub reference is asked about every repository, the scanned one included",
+    )
+    @_patch_github_with_release("v1.0", STALE_DATE)
+    def test_action_of_the_scanned_repository_is_not_checked_for_vulnerabilities(self, mock_glob: Mock):
+        """Test that OSV is not asked about an action of the repository a remote names, although it names a version."""
+        remotes = frozenset({GitHubRepository("react", "react")})
+        with osv(_action_advisory("react/react", {"introduced": "0"})) as mock_post:
+            _scanned_workflow(mock_glob, "uses: react/react/.github/actions/setup@v1.0\n", remotes=remotes)
+        mock_post.assert_not_called()
+        self.assert_no_warnings_logged()
 
     @kills.delete(
         PinUpdater._report_redundant_directives,

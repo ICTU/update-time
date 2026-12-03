@@ -1,7 +1,6 @@
-"""Images as references name them, the registries they are on, and why Update-time does not look one up."""
+"""Images as references name them, and the registries they are on."""
 
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import TYPE_CHECKING, Self
 
 if TYPE_CHECKING:
@@ -44,18 +43,3 @@ class Image:
 def _is_docker_hub(host: str | None) -> bool:
     """Return whether the registry host is Docker Hub's, where a name without a host counts as one."""
     return host is None or host.endswith("docker.io")
-
-
-class ImageNotLookedUp(StrEnum):
-    """Why Update-time does not ask a registry about the image a reference names."""
-
-    BUILT_IMAGE = "the Compose file builds this image"
-    MACHINE_EXECUTOR_IMAGE = "it names a CircleCI machine executor rather than an image a registry serves"
-    EMPTY_BASE_IMAGE = "it names the empty base image Docker builds from, which no registry serves"
-    BUILD_STAGE = "it names one of the Dockerfile's own build stages"
-    THROUGH_A_VARIABLE = "it names its image or tag through a variable or a template"
-    VERSION_ACROSS_LINES = "it writes its version across more than one line of the Dockerfile"
-    DIGEST_OVERRULES_BUILD_ARGUMENTS = "its digest overrules the build arguments it names"
-    ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE = (
-        "it shares its build argument with a FROM line that names another image or tag, or carries another marker"
-    )

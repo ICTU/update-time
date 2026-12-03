@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Fixed
 
+- Leave a GitHub Action that names a workflow or action of the scanned repository as it is, such as `uses: react/react/.github/workflows/shared.yml@main` in the repository `react/react`, rather than pinning it to a commit. Closes [#593](https://github.com/ICTU/update-time/issues/593).
 - Warn about a Docker Compose file or CircleCI config that cannot be read, and go on with the other files, rather than stopping the update of the container images. See [#551](https://github.com/ICTU/update-time/issues/551).
 - Warn about a `yarn.lock` that is not UTF-8, rather than stopping the update of the `package.json` files. See [#551](https://github.com/ICTU/update-time/issues/551).
 - Report a `pyproject.toml` or a `pom.xml` that cannot be read as unreadable, rather than as not valid TOML or XML. See [#551](https://github.com/ICTU/update-time/issues/551).

@@ -12,10 +12,9 @@ from mutation_time.mutation import kills
 from update_time.domain import redundancy
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, FloatingPin, Unserved
-from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind
-from update_time.domain.source import Source
+from update_time.domain.source import NotLookedUp, Source
 from update_time.primitives.location import Location
 from update_time.references.resolve import _project_is_checked, _warn_about_redundant_update_directives, latest_version
 from update_time.references.rewrite import _Rewriter
@@ -502,10 +501,10 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         for case, (image, tag) in cases.items():
             with self.subTest(case):
                 mock_file = self.updated_file(self.reference(f"{image}:{tag}"))
-                self.assert_left_alone_unqueried(mock_file, image, tag, 1, ImageNotLookedUp.THROUGH_A_VARIABLE)
+                self.assert_left_alone_unqueried(mock_file, image, tag, 1, NotLookedUp.THROUGH_A_VARIABLE)
 
     def assert_left_alone_unqueried(
-        self, mock_file: Mock, image: str, tag: str, line: int, reason: ImageNotLookedUp
+        self, mock_file: Mock, image: str, tag: str, line: int, reason: NotLookedUp
     ) -> None:
         """Assert that the run reported the reference at the line, and did not write, ask a registry, or report more."""
         mock_file.write_text.assert_not_called()
@@ -535,7 +534,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
     )
     @kills.delete(
         Source.reports_archival,
-        "and self.why_image_not_looked_up(pinned) is None",
+        "and self.why_not_looked_up(pinned) is None",
         "an `ignore[archived]` on an image never looked up decides nothing without being reported",
         case="ignore[archived]",
     )
@@ -560,11 +559,10 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
             with self.subTest(directive=directive):
                 mock_file = self.updated_file(self.marker_line(directive) + self.reference("app:${TAG}"))
                 mock_file.write_text.assert_not_called()
-                reason = CauseAndConsequence(ImageNotLookedUp.THROUGH_A_VARIABLE, consequence)
+                reason = CauseAndConsequence(NotLookedUp.THROUGH_A_VARIABLE, consequence)
                 self.assert_redundant_directive_logged(reason, "app", Location(mock_file, 2), directive)
                 self.assert_no_ignored_logged()
-                through_a_variable = ImageNotLookedUp.THROUGH_A_VARIABLE
-                self.assert_left_as_is_logged("app", "${TAG}", Location(mock_file, 2), through_a_variable)
+                self.assert_left_as_is_logged("app", "${TAG}", Location(mock_file, 2), NotLookedUp.THROUGH_A_VARIABLE)
 
     def test_reference_through_syntax_not_read_as_a_variable_is_left_alone(self) -> None:
         """Test that a tag ending in syntax Update-time does not read as a variable, `$(VARIANT)`, is not queried."""

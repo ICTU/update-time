@@ -20,12 +20,12 @@ from update_time.domain.dependency import (
     PinnedDependency,
     Unserved,
 )
-from update_time.domain.image import Image, ImageNotLookedUp
+from update_time.domain.image import Image
 from update_time.domain.image_tag import DEFAULT_TAG, ImageTag, most_precise, ranked_aliases
 from update_time.domain.project import Project, ProjectGetter
 from update_time.domain.reference import VARIABLE
 from update_time.domain.release import Release
-from update_time.domain.source import Source, every_image_looked_up
+from update_time.domain.source import NotLookedUp, Source, every_dependency_looked_up
 from update_time.io.fetch import fetch, fetch_json, json_body, next_page_url
 from update_time.io.log import get_logger
 from update_time.primitives.lookup import DeferredLookup, LookedUp
@@ -131,23 +131,23 @@ def _is_another_spelling(candidate: ImageTag, current: ImageTag) -> bool:
 
 
 def image_source(
-    image_not_pulled: Callable[[PinnedDependency], ImageNotLookedUp | None] = every_image_looked_up,
+    image_not_pulled: Callable[[PinnedDependency], NotLookedUp | None] = every_dependency_looked_up,
 ) -> Source:
     """Return the source that resolves image tags, and does not look up the images a file does not pull."""
     return Source(
         project=_project,
         new_version=get_latest_tag,
         dates_versions_of=lambda pinned: _on_docker_hub(pinned.name),
-        why_image_not_looked_up=partial(_image_not_looked_up, image_not_pulled),
+        why_not_looked_up=partial(_image_not_looked_up, image_not_pulled),
     )
 
 
 def _image_not_looked_up(
-    image_not_pulled: Callable[[PinnedDependency], ImageNotLookedUp | None], pinned: PinnedDependency
-) -> ImageNotLookedUp | None:
+    image_not_pulled: Callable[[PinnedDependency], NotLookedUp | None], pinned: PinnedDependency
+) -> NotLookedUp | None:
     """Return why no registry is asked about the pinned image, or None when one is."""
     if re.search(VARIABLE, f"{pinned.name}:{pinned.version}"):
-        return ImageNotLookedUp.THROUGH_A_VARIABLE
+        return NotLookedUp.THROUGH_A_VARIABLE
     return image_not_pulled(pinned)
 
 
