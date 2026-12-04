@@ -16,8 +16,8 @@ from update_time.domain.dependency import (
     PinnedDependency,
     Unserved,
 )
-from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.release import Release
+from update_time.domain.source import NotLookedUp
 from update_time.io.log import _UNDATED_TAG
 from update_time.sources import oci
 from update_time.sources.docker_hub import _MAX_TAG_LISTING_PAGES, _TAG_LISTING_PAGE_SIZE
@@ -72,7 +72,7 @@ _PYTHON_TAG_NAMES_URL: Final[str] = "https://registry-1.docker.io/v2/library/pyt
 class ImageSourceNotPulledTest(RegistryRequestsMixin, unittest.TestCase):
     """Unit tests for the source dating a reference to an image the file does not pull."""
 
-    REASON = ImageNotLookedUp.MACHINE_EXECUTOR_IMAGE
+    REASON = NotLookedUp.MACHINE_EXECUTOR_IMAGE
 
     def test_a_reference_not_pulled_is_dated_by_nothing(self):
         """Test that the source does not date the versions of a reference not pulled."""

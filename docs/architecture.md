@@ -85,7 +85,6 @@ flowchart TD
   project --> name
   project --> release
   redundancy --> dependency
-  redundancy --> image
   redundancy --> marker
   redundancy --> reference
   redundancy --> source
@@ -101,7 +100,6 @@ flowchart TD
   source --> bound
   source --> changelog
   source --> dependency
-  source --> image
   source --> name
   source --> project
   source --> version
@@ -136,6 +134,8 @@ flowchart TD
   fetch --> log
   file --> log
   filesystem --> log
+  git --> filesystem
+  git --> process
   log --> console
   network --> log
   process --> log

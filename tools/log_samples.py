@@ -27,11 +27,11 @@ from update_time.domain.dependency import (
     DependencyVersion,
     FloatingPin,
 )
-from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.marker import Marker, Scope, Threshold
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.domain.reference import DriftedPin, DriftKind, RefKind
 from update_time.domain.release import Release
+from update_time.domain.source import NotLookedUp
 from update_time.domain.staleness import STALE_AFTER
 from update_time.domain.yank import Yank
 from update_time.formats.json import FORMAT
@@ -215,7 +215,7 @@ def _redundant_directives(log: Logger, capture: _Capture) -> None:
     capture.block("@@REDUNDANT_STALE_SOURCE_WARNING@@")
 
     variable = reference("redis", Location(Path("docker-compose.yml"), 7))
-    stale_never_checked = CauseAndConsequence(ImageNotLookedUp.THROUGH_A_VARIABLE, Consequence.STALENESS_NEVER_CHECKED)
+    stale_never_checked = CauseAndConsequence(NotLookedUp.THROUGH_A_VARIABLE, Consequence.STALENESS_NEVER_CHECKED)
     log.redundant_directive(variable, "set[stale-after=90]", stale_never_checked)
     capture.block("@@REDUNDANT_STALE_NOT_LOOKED_UP_WARNING@@")
 
@@ -241,7 +241,7 @@ def _redundant_directives(log: Logger, capture: _Capture) -> None:
 
     built = reference("acme/api", Location(Path("docker-compose.yml"), 4), "dev")
     log.redundant_directive(
-        built, "allow[floating-pin]", CauseAndConsequence(ImageNotLookedUp.BUILT_IMAGE, Consequence.TAG_NEVER_PINNED)
+        built, "allow[floating-pin]", CauseAndConsequence(NotLookedUp.BUILT_IMAGE, Consequence.NEVER_PINNED)
     )
     capture.block("@@REDUNDANT_NOT_PULLED_FLOATING_PIN_WARNING@@")
 
@@ -266,7 +266,7 @@ def _redundant_for_the_dependency_type(log: Logger, capture: _Capture) -> None:
     log.redundant_directive(unlocked, "set[cooldown=30]", Cause.NO_LOCK_FILE)
     log.redundant_directive(member, "allow[update<5]", bound_decides_nothing(Cause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN))
     variable = reference("redis", Location(Path("docker-compose.yml"), 7))
-    never_updated = CauseAndConsequence(ImageNotLookedUp.THROUGH_A_VARIABLE, Consequence.NEVER_UPDATED)
+    never_updated = CauseAndConsequence(NotLookedUp.THROUGH_A_VARIABLE, Consequence.NEVER_UPDATED)
     log.redundant_directive(variable, "allow[update<8]", never_updated)
     log.redundant_directive(
         commit, "ignore[update]", CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.NEVER_UPDATED)
@@ -283,7 +283,7 @@ def _redundant_for_the_dependency_type(log: Logger, capture: _Capture) -> None:
     clipboard = reference("clipboard", Location(Path("docs/conf.py"), 4))
     log.redundant_directive(clipboard, "allow[hash-drift]", Cause.INTEGRITY_MISMATCH_NEVER_ADOPTED)
     built = reference("acme/api", Location(Path("docker-compose.yml"), 4))
-    never_checked = CauseAndConsequence(ImageNotLookedUp.BUILT_IMAGE, Consequence.DIGEST_NEVER_CHECKED)
+    never_checked = CauseAndConsequence(NotLookedUp.BUILT_IMAGE, Consequence.HASH_PIN_NEVER_CHECKED)
     log.redundant_directive(built, "allow[hash-drift]", never_checked)
     log.redundant_directive(commit, "allow[hash-drift]", Cause.NO_DRIFT_FOR_A_COMMIT)
     capture.block("@@REDUNDANT_HASH_DRIFT_WARNINGS@@")
@@ -336,17 +336,20 @@ def _understood_markers(log: Logger, capture: _Capture) -> None:
 
 
 def _references_left_alone(log: Logger, capture: _Capture) -> None:
-    """Log references whose image Update-time does not look up, one per reason, under the block's placeholder."""
+    """Log references whose source Update-time does not ask, one per reason, under the placeholder of their section."""
     compose = reference("acme/api", Location(Path("docker-compose.yml"), 4), "1.2.3")
-    log.reference_left_as_is(compose, ImageNotLookedUp.BUILT_IMAGE)
+    log.reference_left_as_is(compose, NotLookedUp.BUILT_IMAGE)
     variable = reference("redis", Location(Path("docker-compose.yml"), 7), "7.2-${VARIANT}")
-    log.reference_left_as_is(variable, ImageNotLookedUp.THROUGH_A_VARIABLE)
-    log.reference_left_as_is(reference("python", _DOCKERFILE, "3.14"), ImageNotLookedUp.VERSION_ACROSS_LINES)
+    log.reference_left_as_is(variable, NotLookedUp.THROUGH_A_VARIABLE)
+    log.reference_left_as_is(reference("python", _DOCKERFILE, "3.14"), NotLookedUp.VERSION_ACROSS_LINES)
     log.reference_left_as_is(
-        reference("python", _DOCKERFILE, "3.14"), ImageNotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
+        reference("python", _DOCKERFILE, "3.14"), NotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
     )
-    log.reference_left_as_is(reference("python", _DOCKERFILE, "$PY"), ImageNotLookedUp.DIGEST_OVERRULES_BUILD_ARGUMENTS)
+    log.reference_left_as_is(reference("python", _DOCKERFILE, "$PY"), NotLookedUp.DIGEST_OVERRULES_BUILD_ARGUMENTS)
     capture.block("@@IMAGES_NOT_LOOKED_UP@@")
+    workflow = reference("react/react/.github/workflows/shared.yml", Location(Path(".github/workflows/ci.yml"), 28))
+    log.reference_left_as_is(workflow, NotLookedUp.SCANNED_REPOSITORY)
+    capture.block("@@SCANNED_REPOSITORY_NOT_LOOKED_UP@@")
 
 
 def _redundant_suppressions(log: Logger, capture: _Capture) -> None:

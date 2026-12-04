@@ -24,11 +24,11 @@ from update_time.domain.dependency import (
     FloatingPin,
     Unserved,
 )
-from update_time.domain.image import ImageNotLookedUp
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.redundancy import Cause, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind, Reference, RefKind
 from update_time.domain.release import Release
+from update_time.domain.source import NotLookedUp
 from update_time.domain.yank import Yank
 from update_time.io import log
 from update_time.io.console import CHANGES, NOTE
@@ -118,7 +118,7 @@ class LogMessageTests(TestCase):
             ToolFailure,
             ReactorCause,
             NotRunCause,
-            ImageNotLookedUp,
+            NotLookedUp,
             Unserved,
         )
         messages += [str(member) for enum in enums for member in enum]
@@ -575,7 +575,7 @@ class LoggerTests(LoggingTestCase):
     def test_reference_left_as_is(self):
         """Test that a reference left as it is is reported with the tag it names and the reason."""
         location = create_location("docker-compose.yml", 4)
-        _new_logger().reference_left_as_is(reference("acme/api", location, "1.2.3"), ImageNotLookedUp.BUILT_IMAGE)
+        _new_logger().reference_left_as_is(reference("acme/api", location, "1.2.3"), NotLookedUp.BUILT_IMAGE)
         self.assert_message(
             message_of(Logger.reference_left_as_is),
             logging.DEBUG,

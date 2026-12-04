@@ -4,8 +4,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING, Final
 
 from update_time.domain.file_type import DOCKERFILES
-from update_time.domain.image import ImageNotLookedUp
-from update_time.domain.source import Source
+from update_time.domain.source import NotLookedUp, Source
 from update_time.io.file import rewrite_file
 from update_time.io.filesystem import glob_for
 from update_time.io.log import get_logger
@@ -32,9 +31,9 @@ if TYPE_CHECKING:
 _LOG: Final[Logger] = get_logger("dockerfile")
 
 
-def _refusal(reason: ImageNotLookedUp) -> Source:
+def _refusal(reason: NotLookedUp) -> Source:
     """Return the source that leaves every reference as it is for the reason, whatever the reference names."""
-    return Source(why_image_not_looked_up=lambda _pinned: reason)
+    return Source(why_not_looked_up=lambda _pinned: reason)
 
 
 def _shared_lines(substituted_lines: list[SubstitutedLine | None]) -> set[int]:
@@ -49,12 +48,12 @@ def _shared_lines(substituted_lines: list[SubstitutedLine | None]) -> set[int]:
     return {index for index, line_writers in writers.items() if len(line_writers) > 1}
 
 
-def _refusal_reason(substituted: SubstitutedLine, shared_lines: set[int]) -> ImageNotLookedUp | None:
+def _refusal_reason(substituted: SubstitutedLine, shared_lines: set[int]) -> NotLookedUp | None:
     """Return why the reference's new version cannot be written, or None where it can."""
     if substituted.writes_version_across_lines:
-        return ImageNotLookedUp.VERSION_ACROSS_LINES
+        return NotLookedUp.VERSION_ACROSS_LINES
     if any(part.index in shared_lines for part in substituted.axis_parts):
-        return ImageNotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
+        return NotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
     return None
 
 
@@ -70,7 +69,7 @@ def _updated_lines(lines: list[Line]) -> list[str]:
     for index, (line, substituted) in enumerate(zip(lines, substituted_lines, strict=True)):
         if substituted is None:
             digest_overrules = pins_a_digest_beside_a_variable(line.text)
-            source = _refusal(ImageNotLookedUp.DIGEST_OVERRULES_BUILD_ARGUMENTS) if digest_overrules else tag_source
+            source = _refusal(NotLookedUp.DIGEST_OVERRULES_BUILD_ARGUMENTS) if digest_overrules else tag_source
             [result[index]] = update_references_in_lines([line], BASE_IMAGE_REFERENCE, source=source, logger=_LOG)
             continue
         reference = matched_reference(base_image_match(line.text), line.location)

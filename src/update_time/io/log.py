@@ -42,11 +42,11 @@ if TYPE_CHECKING:
         FloatingPin,
         Unserved,
     )
-    from update_time.domain.image import ImageNotLookedUp
     from update_time.domain.marker import Marker, Threshold
     from update_time.domain.redundancy import Reason
     from update_time.domain.reference import DriftedPin, Reference, RefKind, ResolvedReference
     from update_time.domain.release import Release
+    from update_time.domain.source import NotLookedUp
     from update_time.domain.version import VersionString
     from update_time.domain.vulnerability import Vulnerability
     from update_time.domain.yank import Yank
@@ -495,7 +495,7 @@ class Logger:
         )
 
     @_debug("Reference %(dependency)s%(tag)s in %(location)s was left as it is: %(reason)s", "reference-left-as-is")
-    def reference_left_as_is(self, reference: Reference, reason: ImageNotLookedUp | Unserved | str) -> _Fields:
+    def reference_left_as_is(self, reference: Reference, reason: NotLookedUp | Unserved | str) -> _Fields:
         """Log why a reference was left as it is."""
         return {**self._tagged_fields(reference), "reason": reason}
 

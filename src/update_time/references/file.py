@@ -20,9 +20,8 @@ if TYPE_CHECKING:
 
     from update_time.domain.dependency import PinnedDependency
     from update_time.domain.file_type import FileType
-    from update_time.domain.image import ImageNotLookedUp
     from update_time.domain.reference import Reference
-    from update_time.domain.source import Source
+    from update_time.domain.source import NotLookedUp, Source
     from update_time.formats.yaml import Document
     from update_time.io.log import Logger
     from update_time.primitives.line import Line
@@ -33,7 +32,7 @@ def update_yaml_files(
     *,
     regexp: str | re.Pattern[str],
     find_images: Callable[[Document], set[str]],
-    reason: ImageNotLookedUp,
+    reason: NotLookedUp,
     logger: Logger,
 ) -> None:
     """Update the images in the files of this kind, leaving the ones `find_images` reads from each file unchanged."""
@@ -54,9 +53,9 @@ class _ImagesNotPulled:
     """Which images a file does not pull, and why."""
 
     images: set[str]
-    reason: ImageNotLookedUp
+    reason: NotLookedUp
 
-    def __call__(self, pinned: PinnedDependency) -> ImageNotLookedUp | None:
+    def __call__(self, pinned: PinnedDependency) -> NotLookedUp | None:
         """Return the reason when the reference is among the images, or None when it is not."""
         return self.reason if f"{pinned.name}{tag_of(pinned.version)}" in self._without_digests else None
 

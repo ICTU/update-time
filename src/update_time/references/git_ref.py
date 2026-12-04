@@ -13,7 +13,7 @@ from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.domain.reference import DriftKind, RefKind
-from update_time.domain.source import Source, every_dependency
+from update_time.domain.source import Source, every_dependency, every_dependency_looked_up
 from update_time.domain.version import is_valid
 from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 from update_time.primitives.digest import SHORT_COMMIT_SHA
@@ -37,7 +37,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
 
+    from update_time.domain.dependency import PinnedDependency
     from update_time.domain.reference import Reference
+    from update_time.domain.source import NotLookedUp
     from update_time.domain.vulnerability import Ecosystem
     from update_time.io.log import Logger
     from update_time.primitives.lookup import LookedUp, Lookup
@@ -50,18 +52,40 @@ class PinUpdater:
     spell: Callable[[Reference, str, str], str]  # The reference, the commit SHA, and the comment naming it, if any
     logger: Logger
     ecosystem: Ecosystem | None = None
+    why_not_looked_up: Callable[[PinnedDependency], NotLookedUp | None] = every_dependency_looked_up
 
-    @staticmethod
-    def steers_the_update(reference: Reference) -> bool:
-        """Return whether a marker steers the reference's update, as it does unless it names a bare commit SHA."""
-        return not reference.names_a_full_sha
+    def steers_the_update(self, reference: Reference) -> bool:
+        """Return whether a marker steers the reference's update, as it does unless the reference is never updated."""
+        return not reference.names_a_full_sha and self.why_not_looked_up(reference.pinned) is None
 
     def update_line(self, match: re.Match[str], reference: Reference) -> str:
         """Return the line with the reference (re)pinned, or the line as it is when the reference stays put."""
+        if (not_looked_up := self.why_not_looked_up(reference.pinned)) is not None:
+            self._report_reference_not_looked_up(reference, not_looked_up)
+            return match.string
         latest = self._latest_pin(reference)
         if latest is None:
             return match.string
         return replace_match(match, self.spell(reference, latest.sha, latest.tag_name or latest.version))
+
+    def _report_reference_not_looked_up(self, reference: Reference, not_looked_up: NotLookedUp) -> None:
+        """Report why the reference is left as it is, and each directive of its marker as redundant."""
+        latest_version(reference, self.source, self.logger)
+        if vulnerable := reference.marker.directive_for(Scope.VULNERABLE):
+            reason = CauseAndConsequence(not_looked_up, Consequence.VULNERABILITIES_NEVER_CHECKED)
+            self.logger.redundant_directive(reference, vulnerable, reason)
+        self.logger.reference_left_as_is(replace(reference, current_version=""), not_looked_up)
+
+    @property
+    def source(self) -> Source:
+        """Return the source this kind of reference resolves through."""
+        return Source(
+            project=project,
+            ecosystem=self.ecosystem,
+            new_version=get_latest_version,
+            dates_versions_of=every_dependency,
+            why_not_looked_up=self.why_not_looked_up,
+        )
 
     def _latest_pin(self, reference: Reference) -> DependencyVersion | None:
         """Return the version or ref to pin the GitHub reference to, or None to leave the reference as it is."""
@@ -218,16 +242,6 @@ class PinUpdater:
             self.logger.redundant_directive(
                 reference, hold_back, CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.NEVER_UPDATED)
             )
-
-    @property
-    def source(self) -> Source:
-        """Return the source this kind of reference resolves through."""
-        return Source(
-            project=project,
-            ecosystem=self.ecosystem,
-            new_version=get_latest_version,
-            dates_versions_of=every_dependency,
-        )
 
     def _drifted_pin(
         self, kind: DriftKind, reference: Reference, pin: DependencyVersion, *, publication: Lookup[datetime]

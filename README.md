@@ -776,6 +776,7 @@ Update-time also leaves these references unchecked, although it checks other ref
 - a dependency that its source does not serve a release for, such as a `pyproject.toml` dependency pointing at a git repository, or a `package.json` dependency given as a git URL or linked to a member of its workspace (see [npm, pnpm, yarn, and bun dependencies](#stale-dependencies-1))
 - a `package.json` dependency that takes its version from a catalog, since Update-time checks that version at the catalog's entry, if it finds one (see [npm, pnpm, yarn, and bun dependencies](#markers-1))
 - an image that the file does not pull, such as a CircleCI machine-executor image or an image a Docker Compose file builds, or a reference that goes through a variable or a template Update-time cannot substitute, such as `redis:7.2-${VARIANT}`, since Update-time does not ask a registry about either
+- a GitHub Action that names a workflow or action of the scanned repository, since Update-time does not ask GitHub or OSV about it (see [GitHub Actions and pre-commit hooks](#what-dependencies-are-updated-3))
 - for the `stale` and `archived` scopes, an image on a registry other than Docker Hub, since Update-time reads an image's publication dates and archival from Docker Hub alone
 - a `pom.xml` declaration that leaves its version to the declaration managing it (see [Maven dependencies](#markers-2))
 - for the `yanked` and `vulnerable` scopes, which judge a version, a reference that does not name one, such as a `pom.xml` declaration whose version Maven leaves unresolved, or a GitHub Action that names a full commit SHA without a comment
@@ -836,6 +837,7 @@ An `ignore[update]`, a bound, and a `set[cooldown=…]` each steer the update. U
 - a dependency of a `pyproject.toml` whose lock files or tables name more than one package manager
 - a dependency of a `package.json` whose project does not have a lock file, has a binary `bun.lockb` or a yarn that cannot apply a cooldown, or holds the files of more than one package manager
 - an image that the file does not pull, or a reference that goes through a variable or a template Update-time cannot substitute (see [Docker images](#what-dependencies-are-updated-5))
+- a GitHub Action that names a workflow or action of the scanned repository (see [GitHub Actions and pre-commit hooks](#what-dependencies-are-updated-3))
 - a GitHub Action or pre-commit hook that names a full commit SHA without a comment (see [GitHub Actions and pre-commit hooks](#pinning-3))
 
 Update-time reports a directive on those references as:
@@ -890,10 +892,10 @@ On a reference whose pin floats, an `ignore[update]` keeps nothing floating eith
 WARNING Redundant update-time directive allow[floating-pin] for python in Dockerfile:2: this reference's update is held back, so it is never pinned (redundant-directive)
 ```
 
-Update-time never pins an image the file does not pull, or a reference through a variable or a template that it cannot substitute, so an `allow[floating-pin]` on one is redundant as well:
+Update-time never pins an image the file does not pull, a reference through a variable or a template that it cannot substitute, or a workflow or action of the scanned repository. So an `allow[floating-pin]` on one is redundant as well:
 
 ```console
-WARNING Redundant update-time directive allow[floating-pin] for acme/api in docker-compose.yml:4: the Compose file builds this image, so its tag is never pinned (redundant-directive)
+WARNING Redundant update-time directive allow[floating-pin] for acme/api in docker-compose.yml:4: the Compose file builds this image, so it is never pinned (redundant-directive)
 ```
 
 #### The `hash-drift` scope
@@ -904,13 +906,14 @@ An `allow[hash-drift]` adopts what a drifted hash pin points at (see [Adopting h
 - a jsDelivr URL, since Update-time never adopts an integrity hash mismatch
 - a GitHub Action or pre-commit hook that names a commit SHA, since a commit cannot drift
 - an image that the file does not pull, a reference that goes through a variable or a template Update-time cannot substitute, or a Dockerfile `FROM` that names build arguments, since none of them gets a digest
+- a GitHub Action that names a workflow or action of the scanned repository, since Update-time never pins it
 
 Update-time reports a directive on those references as:
 
 ```console
 WARNING Redundant update-time directive allow[hash-drift] for humanize in docs/requirements.txt:12: this reference does not carry a hash pin that could drift (redundant-directive)
 WARNING Redundant update-time directive allow[hash-drift] for clipboard in docs/conf.py:4: Update-time never adopts an integrity hash mismatch (redundant-directive)
-WARNING Redundant update-time directive allow[hash-drift] for acme/api in docker-compose.yml:4: the Compose file builds this image, so its digest is never checked for drift (redundant-directive)
+WARNING Redundant update-time directive allow[hash-drift] for acme/api in docker-compose.yml:4: the Compose file builds this image, so its hash pin is never checked for drift (redundant-directive)
 WARNING Redundant update-time directive allow[hash-drift] for actions/checkout in .github/workflows/ci.yml:17: this reference pins a commit rather than a tag or branch, so it cannot drift (redundant-directive)
 ```
 
@@ -1390,6 +1393,14 @@ In a `.pre-commit-config.yaml`, the `rev:` of each hook repository hosted on Git
 
 A `uses:` or a `rev:` can also name a branch, such as `@main` or `rev: main`, a tag such as `stable-2024`, or a short commit SHA. Update-time pins such a reference rather than updating it.
 
+Update-time leaves a `uses:` that names a workflow or action of the scanned repository as it is. In the repository `react/react`, that is a reference such as `uses: react/react/.github/workflows/shared.yml@main`. A workflow or action of the repository itself changes along with the workflows that call it, so Update-time does not pin it. Update-time recognises the scanned repository by the remotes of the git repository the scan root sits in, and reports such a reference at `DEBUG`:
+
+```console
+DEBUG Reference react/react/.github/workflows/shared.yml in .github/workflows/ci.yml:28 was left as it is: it names a workflow or action of the scanned repository (reference-left-as-is)
+```
+
+Update-time does not ask GitHub or OSV about such a reference, so it gets none of the [warnings](#️-warnings), and Update-time reports each directive of its marker as [redundant](#redundant-markers).
+
 #### What versions are updated?
 
 Update-time moves a reference given as a version tag to the latest version. Such a tag is `@v4` or `@v4.1.1` for an action, and `v4.5.0` for a `rev:`. It also moves a reference already pinned to a commit SHA with a version comment, such as `@<sha> # v4.1.1` or `rev: <sha>  # frozen: v4.5.0`.
@@ -1427,7 +1438,7 @@ GitHub does not report when a tag or branch was moved. So Update-time measures t
 
 #### Stale dependencies
 
-Staleness is measured against the repository's newest release, whatever the reference names: a version, a branch, or a commit. A release whose tag was moved onto a commit made after its publication takes the commit's date, as it does for the cooldown.
+Staleness is measured against the repository's newest release, whatever the reference names: a version, a branch, or a commit. Update-time does not check a workflow or action of the scanned repository (see [What dependencies are updated?](#what-dependencies-are-updated-3)). A release whose tag was moved onto a commit made after its publication takes the commit's date, as it does for the cooldown.
 
 #### Yanked dependencies
 
@@ -1437,7 +1448,7 @@ GitHub does not record a yank, so Update-time checks neither an action nor a hoo
 
 Update-time checks an action against OSV's GitHub Actions advisories. It checks the version that the action is on when the run ends. It reads `v4.1.1` as `4.1.1`, and `v4` as `4.0.0`. So Update-time checks an action left on `v4` against the advisories of `4.0.0`, not of the `4.x` release the tag points at. It looks an action up under its repository, so `github/codeql-action/init` counts as `github/codeql-action`, and a reusable workflow as the repository holding it.
 
-Update-time does not check a reference that names a branch, a tag such as `stable-2024`, or a commit SHA rather than a version. A run that pins such a reference to a version tag checks it at that version.
+Update-time does not check a workflow or action of the scanned repository, or a reference that names a branch, a tag such as `stable-2024`, or a commit SHA rather than a version. A run that pins such a reference to a version tag checks it at that version.
 
 Update-time reads what it can of an advisory, and warns about a value it cannot read.
 
@@ -1447,7 +1458,7 @@ A hook repository is not an OSV package, so Update-time does not check a pre-com
 
 #### Archived dependencies
 
-Update-time checks both against the `archived` flag GitHub publishes for a repository. Archival is a fact about the repository rather than about one of its versions. So Update-time reads the flag whatever the reference names: a version, a branch, or a commit. GitHub publishes no reason beside the flag, so the warning gives none.
+Update-time checks both against the `archived` flag GitHub publishes for a repository. Archival is a fact about the repository rather than about one of its versions. So Update-time reads the flag whatever the reference names: a version, a branch, or a commit. Update-time does not check a workflow or action of the scanned repository (see [What dependencies are updated?](#what-dependencies-are-updated-3)). GitHub publishes no reason beside the flag, so the warning gives none.
 
 #### Markers
 

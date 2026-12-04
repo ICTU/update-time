@@ -52,9 +52,9 @@ if TYPE_CHECKING:
     from types import ModuleType
     from unittest.mock import _Call  # simplint: ignore[private-import-path] # no public call type
 
-    from update_time.domain.image import ImageNotLookedUp
     from update_time.domain.redundancy import Reason
     from update_time.domain.reference import DriftedPin
+    from update_time.domain.source import NotLookedUp
     from update_time.domain.yank import Yank
     from update_time.io.log import FileContent
     from update_time.primitives.command import Command
@@ -386,7 +386,7 @@ class LoggingTestCase(CacheClearingTestCase):
         )
 
     def assert_left_as_is_logged(
-        self, dependency: str, tag: str, location: Location, reason: ImageNotLookedUp | Unserved
+        self, dependency: str, tag: str, location: Location, reason: NotLookedUp | Unserved
     ) -> None:
         """Assert that a reference left as it is was reported, with its reason, among others."""
         self.assert_logged_among_others(

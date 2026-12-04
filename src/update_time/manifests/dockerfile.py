@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
-from update_time.domain.image import ImageNotLookedUp
+from update_time.domain.source import NotLookedUp
 from update_time.domain.version import VERSION_NUMBERS
 from update_time.primitives.line import Line
 
@@ -66,7 +66,7 @@ class Dockerfile:
 
     lines: Sequence[Line]
 
-    def images_not_pulled(self) -> Callable[[PinnedDependency], ImageNotLookedUp | None]:
+    def images_not_pulled(self) -> Callable[[PinnedDependency], NotLookedUp | None]:
         """Return what says why the Dockerfile does not pull an image, or None where it does pull it."""
         return _BuildStages(stages=self._stage_names())
 
@@ -102,15 +102,15 @@ class _BuildStages:
 
     stages: frozenset[str]
 
-    def __call__(self, pinned: PinnedDependency) -> ImageNotLookedUp | None:
+    def __call__(self, pinned: PinnedDependency) -> NotLookedUp | None:
         """Return why the Dockerfile does not pull the image the reference names, or None when it does.
 
         Neither `scratch` nor a build stage carries a tag to tell one from another, so the version decides nothing.
         """
         # The empty base image Docker builds from. Registries do not serve it.
         if pinned.name == "scratch":
-            return ImageNotLookedUp.EMPTY_BASE_IMAGE
-        return ImageNotLookedUp.BUILD_STAGE if pinned.name.lower() in self.stages else None
+            return NotLookedUp.EMPTY_BASE_IMAGE
+        return NotLookedUp.BUILD_STAGE if pinned.name.lower() in self.stages else None
 
 
 def _substituted_line(index: int, line: Line, arguments: dict[str, ReferencePart]) -> SubstitutedLine | None:
