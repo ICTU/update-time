@@ -9,7 +9,6 @@ from packaging.version import Version
 
 from update_time.domain.bound import Verb, VersionBound, joint_bound
 from update_time.domain.file_type import PYTHON_VERSION_FILE
-from update_time.domain.marker import Scope
 from update_time.io.filesystem import glob_for, nearest_path
 from update_time.io.log import FileContent, get_logger
 from update_time.manifests.pyproject_toml import PyprojectToml
@@ -17,13 +16,11 @@ from update_time.manifests.python_version import PYTHON, PYTHON_VERSION_REFERENC
 from update_time.package_managers.uv.workspace import workspace_pyproject_tomls
 from update_time.references.file import update_file
 from update_time.references.match import matched_references
-from update_time.sources.oci import SOURCE, get_latest_tag
+from update_time.sources.oci import SOURCE, bounded_tag_getter
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from update_time.domain.bound import NewVersionGetter
-    from update_time.domain.dependency import DependencyVersion, PinnedDependency
     from update_time.domain.reference import Reference
     from update_time.io.log import Logger
     from update_time.primitives.line import Line
@@ -39,7 +36,7 @@ def _update_python_version_files() -> None:
         lines = update_file(
             version_file,
             PYTHON_VERSION_REFERENCE,
-            source=replace(SOURCE, new_version=_tag_getter(bound)),
+            source=replace(SOURCE, new_version=bounded_tag_getter(bound)),
             logger=_LOG,
             dependency=PYTHON,
         )
@@ -83,24 +80,13 @@ def _report_requires_python(lines: list[Line], requires_python: Reference) -> No
         version = reference.current_version
         if not bound.keeps(Version(version), version):
             _LOG.python_version_outside_requires_python(reference, requires_python)
-        elif bound.redundancy(version) is None and not reference.marker.ignores(Scope.UPDATE):
+        elif reference.is_held_back_by(bound):
             _LOG.held_back_by_requires_python(reference, requires_python)
 
 
 def _python_bound(requires_python: Reference) -> VersionBound:
     """Return the bound the `requires-python` puts on the Python version."""
     return VersionBound(Verb.ALLOW, SpecifierSet(requires_python.current_version))
-
-
-def _tag_getter(requires_python_bound: VersionBound) -> NewVersionGetter:
-    """Return a getter of the latest `python` tag that both the `requires-python` and the marker's bound keep."""
-
-    def get_new_version(
-        pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int, /
-    ) -> DependencyVersion:
-        return get_latest_tag(pinned, joint_bound(version_bound, requires_python_bound), cooldown_days)
-
-    return get_new_version
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ from functools import cache, partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, NotRequired, TypedDict, cast
 
+from update_time.domain.bound import joint_bound
 from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import (
     UNDATED,
@@ -38,7 +39,7 @@ if TYPE_CHECKING:
 
     from packaging.version import Version
 
-    from update_time.domain.bound import VersionBound
+    from update_time.domain.bound import NewVersionGetter, VersionBound
     from update_time.domain.name import DependencyName
     from update_time.domain.version import VersionString
     from update_time.io.fetch import Response
@@ -72,13 +73,24 @@ def _on_docker_hub(name: DependencyName) -> bool:
     return Image.of(name).on_docker_hub
 
 
-def get_latest_tag(pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int) -> DependencyVersion:
+def _latest_tag(pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int) -> DependencyVersion:
     """Return the tag to pin the reference to.
 
     The digest comes back even when the current version is already the latest, so an unpinned reference can be
     pinned without bumping its version.
     """
     return _resolved_tag(Image.of(pinned.name), pinned.version, version_bound, cooldown_days)
+
+
+def bounded_tag_getter(bound: VersionBound) -> NewVersionGetter:
+    """Return a getter of the latest tag that both the bound and the marker's bound keep."""
+
+    def get_new_version(
+        pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int, /
+    ) -> DependencyVersion:
+        return _latest_tag(pinned, joint_bound(version_bound, bound), cooldown_days)
+
+    return get_new_version
 
 
 def _resolved_tag(
@@ -136,7 +148,7 @@ def image_source(
     """Return the source that resolves image tags, and does not look up the images a file does not pull."""
     return Source(
         project=_project,
-        new_version=get_latest_tag,
+        new_version=_latest_tag,
         dates_versions_of=lambda pinned: _on_docker_hub(pinned.name),
         why_not_looked_up=partial(_image_not_looked_up, image_not_pulled),
     )

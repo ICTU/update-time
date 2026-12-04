@@ -88,6 +88,7 @@ flowchart TD
   redundancy --> marker
   redundancy --> reference
   redundancy --> source
+  reference --> bound
   reference --> cooldown
   reference --> dependency
   reference --> marker
@@ -170,6 +171,7 @@ flowchart TD
   circle_ci_config
   docker_compose
   github_workflow
+  nvmrc
   pom_xml
   pre_commit_config
   requirements_txt
@@ -313,6 +315,7 @@ flowchart TD
   update_github_action
   update_jsdelivr
   update_node_engine
+  update_nvmrc
   update_package_json
   update_pom_xml
   update_pre_commit_config

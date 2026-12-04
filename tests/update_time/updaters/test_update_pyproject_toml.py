@@ -215,10 +215,10 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         """Assert that the three uv locks run without an `--exclude-newer` flag, since the cooldown lives in config."""
         self.assertEqual(["--exclude-newer" in command for command in uv_locks(run)], [False, False, False])
 
-    @kills.replace(
+    @kills.append(
         PythonDependencyToml.text,
         "return read_text(self.path)",
-        'return read_text(self.path).replace("\\r\\n", "\\n")',
+        '.replace("\\r\\n", "\\n")',
         "a pyproject.toml with CRLF line endings is written back with line feeds",
     )
     def test_an_exact_pin_moves_in_a_file_with_crlf_line_endings_that_it_keeps(self, run: Mock, get: Mock, glob: Mock):

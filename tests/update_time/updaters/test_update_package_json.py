@@ -915,10 +915,9 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
             directory,
         )
 
-    @kills.replace(
+    @kills.delete_statement(
         _pnpm_projects,
         "raise ValueError(not_objects)",
-        "pass",
         "a pnpm list output with a project that is not an object reads as one without that project",
     )
     def test_a_listing_with_a_project_that_is_not_an_object_is_warned_about_and_reports_no_version(self):

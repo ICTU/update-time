@@ -387,6 +387,77 @@ class SubTestOutsideLoop(LintRule):
             self.report(node)
 
 
+_KILLS_REPLACE: Final[matchers.Attribute] = matchers.Attribute(
+    value=matchers.Name("kills"), attr=matchers.Name("replace")
+)
+
+
+class KillsReplaceInsteadOfHelper(LintRule):
+    """Require a `kills.replace` whose replacement a dedicated `kills` helper writes to use that helper."""
+
+    VALID = [
+        Valid('@kills.replace(module, "^v?", "^", "a prefixed version is left as it is")\ndef test(self): ...\n'),
+        Valid('@kills.delete(module, "v?", "a prefixed version is left as it is")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "v?", PREFIX, "a prefixed version is left as it is")\ndef test(self): ...\n'),
+        Valid("@kills.replace(*MUTATION)\ndef test(self): ...\n"),  # The rule passes over a replacement it cannot read.
+        Valid('@kills.replace(module, SNIPPET, "x > 1 or y", "y is taken")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "x > 1", "x > 1", "nothing changes")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "def f(a", "def f(", "f takes no argument")\ndef test(self): ...\n'),
+    ]
+    INVALID = [
+        Invalid('@kills.replace(module, "v?", "", "a prefixed version is left as it is")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "v?", new=r"", regression="a prefixed version")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "x > 1", "True", "every value is taken")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "x > 1", "False", "no value is taken")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "cache[x]", "None", "nothing is found")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "log(x)", "pass", "nothing is logged")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "log(x)", "pa" "ss", "nothing is logged")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "x > 1", "x > 1 or y", "y is taken")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "x > 1", "not x > 1", "the check is inverted")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "@cache\\ndef f(", "def f(", "f runs again")\ndef test(self): ...\n'),
+    ]
+
+    def visit_Call(self, node: libcst.Call) -> None:
+        """Report a `kills.replace` call whose replacement a dedicated `kills` helper writes, naming that helper."""
+        if not matchers.matches(node.func, _KILLS_REPLACE):
+            return
+        old = _string_argument(node, "old", position=1)
+        new = _string_argument(node, "new", position=2)
+        if new is not None and (helper := _kills_helper(old or "", new)) is not None:
+            self.report(node, message=f"Register this mutation with `kills.{helper}`, which writes its replacement")
+
+
+def _string_argument(call: libcst.Call, keyword: str, *, position: int) -> str | None:
+    """Return the string an argument of the call holds, passed by keyword or by position, or None if unreadable."""
+    values = [arg.value for arg in call.args if arg.keyword is not None and arg.keyword.value == keyword]
+    if not values:
+        values = [arg.value for arg in call.args if arg.keyword is None][position : position + 1]
+    strings = (libcst.SimpleString, libcst.ConcatenatedString)
+    value = values[0].evaluated_value if values and isinstance(values[0], strings) else None
+    return value if isinstance(value, str) else None
+
+
+def _kills_helper(old: str, new: str) -> str | None:
+    """Return the `kills` helper that writes the replacement of the snippet, or None where none does."""
+    # Each of these helpers writes the same replacement, whatever the snippet is.
+    replacements = {
+        "delete": "",
+        "force_true": "True",
+        "force_false": "False",
+        "force_none": "None",
+        "delete_statement": "pass",
+    }
+    if helper := next((helper for helper, replacement in replacements.items() if replacement == new), None):
+        return helper
+    if not old or new == old:
+        return None
+    if new.startswith("def ") and old == f"@cache\n{new}":
+        return "uncache"
+    if new.startswith(old):
+        return "append"
+    return "prepend" if new.endswith(old) else None
+
+
 class ImportAliasWithoutConflict(LintRule):
     """Require an import to keep the imported name, unless another name of the module would clash with it.
 

@@ -9,7 +9,7 @@ from update_time.primitives.digest import COMMIT_SHA
 
 from .cooldown import COOLDOWN
 from .dependency import PinnedDependency
-from .marker import NO_MARKER, Marker, Threshold
+from .marker import NO_MARKER, Marker, Scope, Threshold
 from .project import NO_PROJECT
 from .staleness import STALE_AFTER
 from .vulnerability import VULNERABILITY_LEVEL
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
     from update_time.primitives.location import Location
 
+    from .bound import VersionBound
     from .dependency import DependencyVersion
     from .name import DependencyName
     from .project import Project
@@ -90,6 +91,10 @@ class Reference:
     def hash_drifted(self, resolved: str) -> bool:
         """Return whether the reference records a hash pin that differs from the resolved hash."""
         return bool(resolved) and bool(self.current_sha) and resolved != self.current_sha
+
+    def is_held_back_by(self, bound: VersionBound) -> bool:
+        """Return whether the bound holds the reference back, where its marker does not hold the update back already."""
+        return bound.redundancy(self.current_version) is None and not self.marker.ignores(Scope.UPDATE)
 
 
 @dataclass(frozen=True, kw_only=True)

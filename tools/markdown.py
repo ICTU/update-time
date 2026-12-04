@@ -12,14 +12,19 @@ if TYPE_CHECKING:
 
 
 def anchors(markdown: str) -> set[str]:
-    """Return the anchor that each heading in the document provides, numbering each repeat as GitHub does."""
+    """Return the anchor that each heading in the document provides."""
+    return {provided for provided, _level, _title in anchored_headings(markdown)}
+
+
+def anchored_headings(markdown: str) -> list[tuple[str, int, str]]:
+    """Return the anchor, level, and title of each heading in document order, numbering each repeat as GitHub does."""
     repeats: Counter[str] = Counter()
-    provided = set()
-    for _level, title in headings(markdown):
+    anchored = []
+    for level, title in headings(markdown):
         base = anchor(title)
-        provided.add(f"{base}-{repeats[base]}" if repeats[base] else base)
+        anchored.append((f"{base}-{repeats[base]}" if repeats[base] else base, level, title))
         repeats[base] += 1
-    return provided
+    return anchored
 
 
 def headings(markdown: str, min_level: int = 1, max_level: int = 6) -> list[tuple[int, str]]:

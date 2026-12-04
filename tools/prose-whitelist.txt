@@ -79,7 +79,6 @@ Assert that a floating tag pinned to no version was reported, with its reason, a
 Assert that of the two constants a module assigns, only the one the reader leaves alone is reported.
 Assert that the lines below the message sit in a box, and that the box holds these lines and no others.
 Assert that the run reported no archival, having asked the given URLs and GitHub nothing.
-Both name a version of a runtime rather than a release of a package, which is not something OSV matches an advisory against.
 Check each requirement that pins no exact version.
 Converting is what the bands, which are floats, compare against; an unset score would band as no level.
 Coverage stays at 100%, and `just test` enforces it, so you need no separate coverage command.

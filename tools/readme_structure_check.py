@@ -5,6 +5,10 @@ types, so a type that is declared but never documented fails the check. The deta
 per dependency type, and each of those sections answers the same questions in the same order. A question left out
 of one type's section is invisible in prose review, so it is checked here, and so is each internal link, since an
 anchor that no heading provides fails no other check and shows up only when a reader clicks it.
+
+A document linking into the README, such as the log-message index, names the section and the subsection a link points
+at. That text and the anchor are checked against the README's headings, since renaming a section leaves both stale
+without a word.
 """
 
 import re
@@ -12,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Final
 
-from tools.markdown import anchor, anchors, headings, without_code_blocks
+from tools.markdown import anchor, anchored_headings, anchors, headings, without_code_blocks
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
 
 # The dependency types every table has to answer for, in the order the tables have to list them in.
@@ -75,6 +79,42 @@ def _anchor_problems(markdown: str) -> list[str]:
     provided = anchors(markdown)
     links = _LINKS_PATTERN.findall(markdown)
     return [f"no heading provides the anchor '{link}'" for link in links if link not in provided]
+
+
+# What separates the section from the subsection in the text of a link into the README.
+_SEPARATOR: Final[str] = " \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} "
+
+# A link into the README whose text names a section and a subsection, such as a link to Hash drift under Pinning.
+_SECTION_LINK: Final[re.Pattern[str]] = re.compile(
+    rf"""
+    \[(?P<text>[^\]]+?{re.escape(_SEPARATOR)}[^\]]+)\]  # the section and the subsection
+    \(\.\./README\.md(?P<anchor>\#[^)]+)\)  # the anchor of the subsection
+    """,
+    re.VERBOSE,
+)
+
+
+def _link_text_problems(document: str, readme: str) -> list[str]:
+    """Return a message for each link into the README that does not match the README's headings."""
+    texts = _section_link_texts(readme)
+    return [problem for link in _SECTION_LINK.finditer(document) if (problem := _link_text_problem(link, texts))]
+
+
+def _link_text_problem(link: re.Match[str], texts: dict[str, str]) -> str | None:
+    """Return a message where the README lacks the link's anchor, or where the link's text names other headings."""
+    if (expected := texts.get(link["anchor"])) is None:
+        return f"no heading in the README provides the anchor '{link['anchor']}'"
+    return None if link["text"] == expected else f"the link [{link['text']}] should read [{expected}]"
+
+
+def _section_link_texts(readme: str) -> dict[str, str]:
+    """Return the text a link to each heading of the README reads: the heading's parent, then the heading."""
+    parents: dict[int, str] = {}
+    texts = {}
+    for provided, level, title in anchored_headings(readme):
+        texts[provided] = f"{parents.get(level - 1, '')}{_SEPARATOR}{title}"
+        parents[level] = title
+    return texts
 
 
 def _tables(markdown: str) -> dict[str, list[tuple[str, str]]]:
@@ -244,10 +284,17 @@ def _problems(markdown: str) -> list[str]:
 
 
 def main() -> int:
-    """Report the problems of the documents at the paths given on the command line, and return the exit code."""
+    """Report the problems of the README at the first path, and of the links into it at the other paths.
+
+    Return the exit code.
+    """
+    readme, *documents = [Path(argument) for argument in sys.argv[1:]]
+    readme_text = readme.read_text(encoding="utf-8")
+    reports = [(readme, _problems(readme_text))]
+    reports += [(path, _link_text_problems(path.read_text(encoding="utf-8"), readme_text)) for path in documents]
     exit_code = 0
-    for path in [Path(argument) for argument in sys.argv[1:]]:
-        for problem in _problems(path.read_text(encoding="utf-8")):
+    for path, problems in reports:
+        for problem in problems:
             sys.stdout.write(f"{path}: {problem}\n")
             exit_code = 1
     return exit_code

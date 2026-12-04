@@ -67,10 +67,9 @@ class RemoteRepositoriesTest(CacheClearingTestCase):
             remote_repositories()
         mock_run.assert_called_once()
 
-    @kills.replace(
+    @kills.force_false(
         remote_repositories,
         "not inside_git_repository()",
-        "False",
         "git is run outside a git repository, which it reports as a warning",
     )
     def test_scan_root_outside_a_git_repository_has_no_remotes(self) -> None:

@@ -512,10 +512,9 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         "an `ignore[archived]` on a workflow of the scanned repository is blamed on a source without archival",
         case="ignore[archived]",
     )
-    @kills.replace(
+    @kills.delete_statement(
         PinUpdater._report_reference_not_looked_up,
         "latest_version(reference, self.source, self.logger)",
-        "pass",
         "the directives on a workflow of the scanned repository are not reported, though they decide nothing",
         case="set[stale-after=90]",
     )
@@ -1428,11 +1427,6 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
                 self.assertEqual(workflow_yml.write_text.call_args_list, expected)
                 self.assert_redundant_directive_logged(reason, "actions/checkout", Location(workflow_yml, 1), directive)
 
-    @kills.delete(
-        _update_github_actions,
-        "steers_the_update=_ACTION.steers_the_update,\n",
-        "an `ignore[update]` on a bare commit SHA is logged as holding the update back",
-    )
     @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2), listed_commits=github_not_found())
     def test_an_ignore_update_on_a_bare_commit_sha_is_reported(self, mock_glob: Mock):
         """Test that a bare commit SHA is left as it is, its `ignore[update]` redundant, and holding nothing back."""

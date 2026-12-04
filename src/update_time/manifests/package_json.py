@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Self, override
 
-from update_time.domain.marker import Marker
+from update_time.domain.marker import Marker, Scope
 from update_time.domain.reference import Reference
 from update_time.formats.json import JSON, JSONObject, entry_offset, is_array, is_object, json_object
 from update_time.io.file import File, read_text
@@ -47,7 +47,11 @@ _MARKER_FIELD: Final[str] = "update-time"
 # the same way, in the file's `update-time` field.
 _ENGINES: Final[str] = "engines"
 NODE_ENGINE: Final[str] = "node"
-NODE_ENGINE_REFERENCE: Final[re.Pattern[str]] = re.compile(rf'"(?P<dependency>{NODE_ENGINE})": "(?P<version>[\d\.]+)"')
+# A Node engine that names a version rather than a range, such as `24.22.1`.
+_ENGINE_VERSION: Final[str] = r"[\d\.]+"
+NODE_ENGINE_REFERENCE: Final[re.Pattern[str]] = re.compile(
+    rf'"(?P<dependency>{NODE_ENGINE})": "(?P<version>{_ENGINE_VERSION})"'
+)
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,24 @@ class PackageJson(File):
         """Return the package.json at the path, raising a `ValueError` where its JSON is not an object."""
         text = read_text(path)
         return cls(path, text, json_object(text))
+
+    def declares_a_node_engine(self) -> bool:
+        """Return whether the package.json declares a Node engine."""
+        engines = self.contents.get(_ENGINES)
+        return is_object(engines) and NODE_ENGINE in engines
+
+    def node_engine_range(self) -> str | None:
+        """Return the range the Node engine declares, or None where the file lacks one.
+
+        An engine naming a version is a range only where its marker holds the engine's update back.
+        """
+        engines = self.contents.get(_ENGINES)
+        engine = engines.get(NODE_ENGINE) if is_object(engines) else None
+        if not isinstance(engine, str):
+            return None
+        if re.fullmatch(_ENGINE_VERSION, engine) and not self.node_engine().marker.ignores(Scope.UPDATE):
+            return None
+        return engine
 
     def node_engine(self) -> Reference:
         """Return the reference to the entry declaring the Node engine, steered by the marker the package.json names.
@@ -89,11 +111,6 @@ class PackageJson(File):
         if offset is None:
             return Location(self.path)
         return Location(self.path, line_number(self.text, offset), column(self.text, offset))
-
-    def declares_a_node_engine(self) -> bool:
-        """Return whether the package.json declares a Node engine."""
-        engines = self.contents.get(_ENGINES)
-        return is_object(engines) and NODE_ENGINE in engines
 
     def package_name(self) -> DependencyName | None:
         """Return the name of the package the package.json declares, or None where it declares none."""
