@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.64 - 2026-12-04
+
 ### Fixed
 
 - Leave a GitHub Action that names a workflow or action of the scanned repository as it is, such as `uses: react/react/.github/workflows/shared.yml@main` in the repository `react/react`, rather than pinning it to a commit. Closes [#593](https://github.com/ICTU/update-time/issues/593).
