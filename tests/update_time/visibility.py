@@ -32,9 +32,10 @@ def privates_imported_elsewhere(files: list[pathlib.Path]) -> list[str]:
         for node in syntax_nodes(path.read_text()):
             if not isinstance(node, ast.ImportFrom) or not node.module:
                 continue
-            if _may_import_a_private(path, imported_module_file(path, node.module, node.level), files):
+            privates = [alias.name for alias in node.names if alias.name.startswith("_")]
+            if not privates or _may_import_a_private(path, imported_module_file(path, node.module, node.level), files):
                 continue
-            reported += [f"{path}:{alias.name}" for alias in node.names if alias.name.startswith("_")]
+            reported += [f"{path}:{name}" for name in privates]
     return sorted(reported)
 
 
@@ -96,13 +97,14 @@ def _module_local_names(
     strings are matched by name alone, which can only hide a name, never invent one.
     """
     sources = {path: path.read_text() for path in files}
-    imported: set[tuple[str, str]] = set()
+    imported: dict[str, set[str]] = {}  # Each imported name, with the files it is imported from
     mentioned: set[str] = set()
     for path, source in sources.items():
         for node in syntax_nodes(source):
             if isinstance(node, ast.ImportFrom) and node.module:
                 module_file = imported_module_file(path, node.module, node.level)
-                imported.update((module_file, alias.name) for alias in node.names)
+                for alias in node.names:
+                    imported.setdefault(alias.name, set()).add(module_file)
             elif isinstance(node, ast.Attribute):
                 mentioned.add(node.attr)
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -111,7 +113,7 @@ def _module_local_names(
         f"{path}:{public_name}"
         for path, public_name in public_names({path: syntax_tree(source) for path, source in sources.items()})
         if public_name not in mentioned
-        and not any(path.as_posix().endswith(module_file) and public_name == name for module_file, name in imported)
+        and not any(path.as_posix().endswith(module_file) for module_file in imported.get(public_name, ()))
     )
 
 

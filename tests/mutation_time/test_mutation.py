@@ -42,11 +42,15 @@ from .mutation_subject import (
     is_multiple_of_five,
     is_multiple_of_ten,
     is_multiple_of_three,
+    is_multiple_of_twenty,
     is_odd,
     is_positive_even,
+    quartered,
     scaled,
 )
 from .mutation_subject_package import step, tally
+from .mutation_subject_package.pace import STEP
+from .mutation_subject_package.stride import STRIDE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -76,6 +80,8 @@ _NESTED_TABLE_TEST_NAME: Final[str] = f"{__name__}.IsEvenTableTest.test_odd_numb
 _MESSAGE_TABLE_TEST_NAME: Final[str] = f"{__name__}.IsEvenTableTest.test_odd_numbers_by_message"
 # The module-level assignment of the subject that the tests of a mutated assignment change.
 _FIVE_ASSIGNMENT: Final[str] = "FIVE: Final[int] = 5"
+_SUBJECT_PATH: Final[str] = "tests/mutation_time/mutation_subject.py"
+_STEP_ASSIGNMENT: Final[str] = "STEP: Final[int] = 1"
 _FIVE_TEST_NAME: Final[str] = f"{__name__}.IsMultipleOfFiveTest.test_a_multiple_of_five"
 _MULTIPLES_TEST_NAME: Final[str] = f"{__name__}.IsMultipleOfFiveTest.test_multiples_of_five_and_ten"
 _DOUBLER_TEST_NAME: Final[str] = f"{__name__}.DoublerTest.test_a_doubled_value"
@@ -91,6 +97,9 @@ _FLUSH_LEFT_BANNER_TEST_NAME: Final[str] = f"{__name__}.BannerTest.test_a_flush_
 _COUNTER_TEST_NAME: Final[str] = f"{__name__}.CounterTest.test_one_step"
 _TALLY_TEST_NAME: Final[str] = f"{__name__}.TallyTest.test_the_summary"
 _LIMIT_TEST_NAME: Final[str] = f"{__name__}.LimitTest.test_the_value"
+_PACE_TEST_NAME: Final[str] = f"{__name__}.PaceTest.test_the_step"
+_STRIDE_TEST_NAME: Final[str] = f"{__name__}.StrideTest.test_a_step_and_a_stride"
+_QUARTERED_TEST_NAME: Final[str] = f"{__name__}.QuarteredTest.test_a_quarter_by_a_replaced_halving"
 # The `IsEvenTest` tests `KillsTest` runs to exercise the decorator: one registers a single mutation, one several,
 # one asserts inside a subTest, one has a patch above its decorator, and two stack their registrations, the second
 # with a patch between them. `IsEvenPatchedInSetUpTest` gives its decorated test the name of the first.
@@ -249,8 +258,12 @@ class IsMultipleOfFiveTest(unittest.TestCase):
         self.assertFalse(is_multiple_of_five(7))
 
     def test_multiples_of_five_and_ten(self):
-        """Test that ten is a multiple of five and twenty a multiple of ten, in a case each."""
-        for case, is_multiple, value in (("five", is_multiple_of_five, 10), ("ten", is_multiple_of_ten, 20)):
+        """Test that ten is a multiple of five, twenty of ten, and forty of twenty, in a case each."""
+        for case, is_multiple, value in (
+            ("five", is_multiple_of_five, 10),
+            ("ten", is_multiple_of_ten, 20),
+            ("twenty", is_multiple_of_twenty, 40),
+        ):
             with self.subTest(case=case):
                 self.assertTrue(is_multiple(value))
 
@@ -339,6 +352,33 @@ class LimitTest(unittest.TestCase):
         self.assertEqual(tests.mutation_time.mutation_subject_package.limit.Limit.value, 10)
 
 
+class PaceTest(unittest.TestCase):
+    """Unit tests for a pace, whose step equals the counter's step without being imported from it."""
+
+    def test_the_step(self):
+        """Test that the step of a pace is one."""
+        self.assertEqual(STEP, 1)
+
+
+class StrideTest(unittest.TestCase):
+    """Unit tests for a step and the stride another module computes from it, which a mutation of the step targets."""
+
+    def test_a_step_and_a_stride(self):
+        """Test that the count after one step is one and the stride is two, in a case each."""
+        for case, value, expected in (("step", mutation_subject_package.Counter().count(), 1), ("stride", STRIDE, 2)):
+            with self.subTest(case=case):
+                self.assertEqual(value, expected)
+
+
+class QuarteredTest(unittest.TestCase):
+    """Unit tests for quartering a value, with the halving it calls replaced by a patch of its module."""
+
+    def test_a_quarter_by_a_replaced_halving(self):
+        """Test that ten quartered by a halving that subtracts one instead is eight."""
+        with patch.object(mutation_subject, "_halved", lambda value: value - 1):
+            self.assertEqual(quartered(10), 8)
+
+
 class CheckTest(unittest.TestCase):
     """Unit tests for checking a test against the mutation it is meant to kill."""
 
@@ -421,14 +461,14 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(_checked(mutation, test_name), (_KILLED, 0))
 
     @kills.replace(
-        checker.Mutation._mutated_assignments,
+        checker.Mutation._mutated_bindings,
         '_occurrences(source, "", self.old)[0]',
         "source.index(self.old)",
         "the check takes a docstring repeating a module-level assignment for it, so it executes the module afresh",
     )
     @kills.delete_statement(
         checker.Mutation._run_test_with_names_bound,
-        "delattr(module, name)",
+        "delattr(holder, name)",
         "the check leaves behind the name that the mutated assignment adds to the module",
     )
     def test_a_mutation_of_a_module_level_assignment_is_checked_without_executing_its_module_afresh(self):
@@ -443,7 +483,7 @@ class CheckTest(unittest.TestCase):
         self.assertFalse(hasattr(mutation_subject, "_SIX"))
 
     @kills.force_false(
-        checker._names_assigned,
+        checker._names_bound,
         "isinstance(statement, ast.AnnAssign) and statement.value is not None",
         "a mutation of an annotated module-level assignment executes its module afresh",
     )
@@ -453,6 +493,124 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(_checked(mutation, _FIVE_TEST_NAME), (_KILLED, 0))
         self.assertEqual(FIVE, 5)
 
+    @kills.force_false(
+        checker.Mutation._mutated_bindings,
+        "swapped & _names_read(later)",
+        "a name computed from a mutated assignment keeps its value in place, so the check executes the module afresh",
+    )
+    def test_a_name_computed_from_a_mutated_assignment_is_computed_again_without_executing_its_module_afresh(self):
+        """Test that a name a later assignment computes from the mutated one is computed again, then restored."""
+        mutation = _MUTATION(anchor=mutation_subject, old=_FIVE_ASSIGNMENT, new="FIVE: Final[int] = 4", case="ten")
+        result, executed = _checked(mutation, _MULTIPLES_TEST_NAME)
+        self.assertEqual((result.outcome, executed), (Outcome.KILLED, 0))
+        self.assertTrue(is_multiple_of_ten(20))
+
+    @kills.delete_statement(
+        checker.Mutation._mutated_bindings,
+        "swapped |= set(_names_bound(later) or ())",
+        "a name computed from a name computed from a mutated assignment keeps its value in place, so the check "
+        "executes the module afresh",
+    )
+    def test_a_name_computed_from_a_computed_name_is_computed_again_without_executing_its_module_afresh(self):
+        """Test that a name computed from a name computed from the mutated assignment is computed again as well."""
+        mutation = _MUTATION(anchor=mutation_subject, old=_FIVE_ASSIGNMENT, new="FIVE: Final[int] = 4", case="twenty")
+        result, executed = _checked(mutation, _MULTIPLES_TEST_NAME)
+        self.assertEqual((result.outcome, executed), (Outcome.KILLED, 0))
+
+    @kills.force_false(
+        checker.Mutation._run_test_with_names_bound,
+        "isinstance(holder, types.ModuleType) and holder is not module",
+        "a mutated assignment is bound in its own module alone, so a test reaching it through an importing module "
+        "runs the module afresh",
+    )
+    def test_a_mutation_of_an_assignment_another_module_imports_is_checked_without_executing_its_module_afresh(self):
+        """Test that a mutated assignment kills a test reaching it through an importing module, restoring its value."""
+        mutation = _MUTATION(anchor=step, old=_STEP_ASSIGNMENT, new="STEP: Final[int] = 2")
+        self.assertEqual(_checked(mutation, _COUNTER_TEST_NAME), (_KILLED, 0))
+        self.assertEqual(mutation_subject_package.STEP, 1)
+
+    @kills.delete(
+        checker.Mutation._run_test_with_names_bound,
+        " in _names_imported(holder)",
+        "a mutated assignment is bound in every module holding an equal small int or string under its name, so a "
+        "module's own value is replaced and the mutation is reported as killed",
+    )
+    def test_a_mutation_of_an_assignment_leaves_a_module_defining_an_equal_value_of_its_own_as_it_is(self):
+        """Test that a mutated assignment is not bound in a module that defines the same name and value itself."""
+        mutation = _MUTATION(anchor=step, old=_STEP_ASSIGNMENT, new="STEP: Final[int] = 2")
+        self.assertEqual(_checked(mutation, _PACE_TEST_NAME), (_SURVIVED, 1))
+
+    @kills.force_false(
+        checker._names_bound,
+        "isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef)",
+        "a module anchor's mutation of a function definition executes its module afresh",
+    )
+    def test_a_mutation_of_a_function_with_its_decorator_is_checked_without_executing_its_module_afresh(self):
+        """Test that a module anchor's mutation of a function and its decorator kills its test in the loaded module."""
+        definition = (
+            "@cache\ndef is_odd(number: int) -> bool:\n"
+            '    """Return whether the number is odd, remembering each answer."""\n'
+            "    return "
+        )
+        mutation = _MUTATION(anchor=mutation_subject, old=f"{definition}{_ODD}", new=f"{definition}{_EVEN}")
+        self.assertEqual(_checked(mutation, _ODD_TEST_NAME), (_KILLED, 0))
+        self.assertTrue(mutation_subject.is_odd(5))
+
+    @kills.replace(
+        checker.Mutation._mutated_bindings,
+        "= self.module.__dict__",
+        "= dict(self.module.__dict__)",
+        "a module anchor's mutation swaps in a function reading a copy of its module's globals, so the function misses "
+        "what the test patches",
+    )
+    def test_a_function_a_module_anchor_swaps_in_reads_the_globals_of_its_module(self):
+        """Test that a module anchor's mutation swaps in a function calling what the test patched on its module."""
+        mutation = _MUTATION(
+            anchor=mutation_subject,
+            old="return _halved(_halved(value))\n\n\ndef _halved(",
+            new="return _halved(_halved(value))\n\n\n\ndef _halved(",
+        )
+        self.assertEqual(_checked(mutation, _QUARTERED_TEST_NAME), (_SURVIVED, 1))
+
+    @kills.force_false(
+        checker._names_bound,
+        "isinstance(statement, ast.ImportFrom)",
+        "a module anchor's mutation of an import executes its module afresh",
+    )
+    @kills.delete(
+        checker._names_bound,
+        "alias.asname or ",
+        "an import binding a name under an alias is looked up by the name it imports, so the check ends with a "
+        "traceback",
+        raises="KeyError: 'FIVE'",
+    )
+    @kills.delete(
+        checker._names_read,
+        "node.body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) else ",
+        "a method body counts as reading its names when its class is defined, so a mutation of such a name executes "
+        "its module afresh",
+    )
+    def test_a_mutation_of_an_import_is_checked_without_executing_its_module_afresh(self):
+        """Test that a module anchor's mutation of an import kills its test in the loaded module, then restores it."""
+        mutation = _MUTATION(
+            anchor=mutation_subject_package,
+            old="from .step import STEP",
+            new="from ..mutation_subject import FIVE as STEP",
+        )
+        self.assertEqual(_checked(mutation, _COUNTER_TEST_NAME), (_KILLED, 0))
+        self.assertEqual(mutation_subject_package.STEP, 1)
+
+    @kills.force_false(
+        checker._names_bound,
+        '"*" in imported',
+        "an import of every name is executed in the module, which keeps the names it imports",
+    )
+    def test_a_mutation_to_a_star_import_executes_its_module_afresh(self):
+        """Test that a mutation to an import of every name is checked afresh, and leaves the module's names alone."""
+        mutation = _MUTATION(anchor=mutation_subject_package, old="from .step import STEP", new="from .step import *")
+        self.assertEqual(_checked(mutation, _COUNTER_TEST_NAME), (_SURVIVED, 1))
+        self.assertFalse(hasattr(mutation_subject_package, "Final"))
+
     @kills.force_true(
         checker.Mutation._run_test,
         "self._failed_in(result)",
@@ -461,7 +619,7 @@ class CheckTest(unittest.TestCase):
         case="leaves its test passing",
     )
     @kills.replace(
-        checker.Mutation._mutated_assignments,
+        checker.Mutation._mutated_bindings,
         "except SyntaxError:",
         "except ValueError:",
         "a mutated assignment that does not parse ends the check with a traceback, rather than being checked afresh",
@@ -469,7 +627,7 @@ class CheckTest(unittest.TestCase):
         case="does not parse",
     )
     @kills.replace(
-        checker.Mutation._mutated_assignments,
+        checker.Mutation._mutated_bindings,
         "except Exception:",
         "except NameError:",
         "a mutated assignment that raises ends the check with a traceback, rather than being checked afresh",
@@ -505,14 +663,12 @@ class CheckTest(unittest.TestCase):
     def test_a_mutation_of_an_assignment_naming_a_case_it_passes_in_place_is_checked_afresh(self):
         """Test that a mutated assignment is checked afresh where the case it names passes, or is missing, in place."""
         for case, named, outcome in (
-            ("a case that passes in place", "ten", Outcome.KILLED),
-            ("a case missing from the test", "eleven", Outcome.STALE),
+            ("a case that passes in place", "stride", Outcome.KILLED),
+            ("a case missing from the test", "leap", Outcome.STALE),
         ):
             with self.subTest(case):
-                mutation = _MUTATION(
-                    anchor=mutation_subject, old=_FIVE_ASSIGNMENT, new="FIVE: Final[int] = 4", case=named
-                )
-                result, executed = _checked(mutation, _MULTIPLES_TEST_NAME)
+                mutation = _MUTATION(anchor=step, old=_STEP_ASSIGNMENT, new="STEP: Final[int] = 2", case=named)
+                result, executed = _checked(mutation, _STRIDE_TEST_NAME)
                 self.assertEqual((result.outcome, executed), (outcome, 1))
 
     def test_a_mutation_leaves_a_string_spanning_the_methods_lines_as_it_is(self):
@@ -966,7 +1122,7 @@ class CheckTest(unittest.TestCase):
             ("the test module raises when imported", deletes_the_registration, "AttributeError"),
             (
                 "the parent package raises when imported",
-                _MUTATION(anchor=step, old="STEP: Final[int] = 1", new="STEPS: Final[int] = 1"),
+                _MUTATION(anchor=step, old=_STEP_ASSIGNMENT, new="STEPS: Final[int] = 1"),
                 "ImportError",
             ),
         ):
@@ -1385,6 +1541,20 @@ class LinesTest(unittest.TestCase):
         self.assertEqual(lines, range(3, 4))
 
 
+class NamesImportedTest(unittest.TestCase):
+    """Unit tests for the names a module imports from other modules."""
+
+    @kills.force_false(
+        checker._names_imported,
+        'not path.endswith(".py")',
+        "a module without a Python file is read for its source, so the check ends with a traceback",
+        raises="IsADirectoryError: [Errno 21] Is a directory: '.'",
+    )
+    def test_a_module_not_loaded_from_a_python_file_imports_no_names(self):
+        """Test that a built-in module is reported to import nothing, since it does not have a source to read."""
+        self.assertEqual(checker._names_imported(sys), frozenset())
+
+
 class CapturedMethodsTest(unittest.TestCase):
     """Unit tests for the `Path` methods the module holds when it is imported."""
 
@@ -1430,20 +1600,23 @@ class FailureMessageTest(unittest.TestCase):
         checker.Mutation._qualified_name,
         "anchor.__qualname__",
         "anchor.__name__",
-        "a report names a method without its class, so it does not say which class's method went stale",
+        "a method is named without its class, so its snippet is looked for outside the class and the report fails",
+        raises="mutation_time.mutation.StaleError: the source does not define doubled",
         case="tests.mutation_time.mutation_subject.Doubler.doubled",
     )
     def test_the_message_names_the_anchor(self):
-        """Test that the message names the definition the mutation is anchored to, and the module where none is."""
-        for anchor, name in (
-            (mutation_subject, "tests.mutation_time.mutation_subject"),
-            (Doubler.doubled, "tests.mutation_time.mutation_subject.Doubler.doubled"),
+        """Test that the message names the anchored definition, or the module, and the line a survivor changes."""
+        for anchor, name, old, line in (
+            (mutation_subject, "tests.mutation_time.mutation_subject", _FIVE_ASSIGNMENT, 109),
+            (Doubler.doubled, "tests.mutation_time.mutation_subject.Doubler.doubled", _DOUBLING, 46),
         ):
             with self.subTest(name=name):
-                mutation = Mutation(anchor=anchor, old=_EVEN, new=_ODD, regression=_REGRESSION)
+                mutation = Mutation(anchor=anchor, old=old, new=_ODD, regression=_REGRESSION)
                 survived, stale = (_SURVIVED, _STALE(reason="why"))
+                location = f"{_SUBJECT_PATH}:{line}"
                 self.assertEqual(
-                    _failure(mutation, survived), f"{_REGRESSION} — the test did not kill this mutation of {name}"
+                    _failure(mutation, survived),
+                    f"{_REGRESSION} — the test did not kill this mutation of {name} ({location})",
                 )
                 self.assertEqual(_failure(mutation, stale), f"{_REGRESSION} — this mutation of {name} is stale: why")
 
@@ -1470,7 +1643,8 @@ class FailureMessageTest(unittest.TestCase):
                 mutation = Mutation(anchor=is_even, old=_EVEN, new=_ODD, regression=_REGRESSION, case=named)
                 self.assertEqual(
                     _failure(mutation, _SURVIVED),
-                    f"{_REGRESSION} — {killer} did not kill this mutation of {is_even.__module__}.is_even",
+                    f"{_REGRESSION} — {killer} did not kill this mutation of {is_even.__module__}.is_even "
+                    f"({_SUBJECT_PATH}:18)",
                 )
 
 

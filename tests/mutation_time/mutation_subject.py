@@ -120,3 +120,21 @@ def is_multiple_of_ten(value: int) -> bool:
 def first[Item](items: tuple[Item, ...]) -> Item:
     """Return the first of the items, remembering each answer, in a function whose name a type parameter follows."""
     return items[0]
+
+
+def quartered(value: int) -> int:
+    """Return a quarter of the value, by halving it twice."""
+    return _halved(_halved(value))
+
+
+def _halved(value: int) -> int:
+    """Return half the value. A test replaces this function, so a mutated caller has to call the replacement."""
+    return value // 2
+
+
+_TWENTY: Final[int] = _TEN * 2
+
+
+def is_multiple_of_twenty(value: int) -> bool:
+    """Return whether the value is a multiple of twenty, a constant computed from another computed constant."""
+    return not value % _TWENTY
