@@ -1,12 +1,18 @@
-"""Read how npm, pnpm, yarn, and bun declare a dependency, and the catalogs a workspace takes its versions from."""
+"""Read how npm, pnpm, yarn, and bun declare a dependency, which versions a range admits, and a workspace's catalogs."""
 
 import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final, NamedTuple, TypeGuard
 
+from nodesemver import make_range
+from packaging.specifiers import SpecifierSet
+
+from update_time.domain.bound import Verb, VersionBound, alternative_bound
 from update_time.domain.reference import Reference
 
 if TYPE_CHECKING:
+    from nodesemver import Comparator
+
     from update_time.domain.marker import Marker
     from update_time.domain.name import DependencyName
     from update_time.formats.json import JSON
@@ -85,6 +91,17 @@ def catalog_name(name: str) -> str:
     """Return the name of the catalog that a spec or a file gives it, empty for the unnamed catalog."""
     # The name that pnpm and bun give the unnamed catalog, as in `catalog:default`.
     return "" if name == "default" else name
+
+
+def range_bound(spec: str) -> VersionBound:
+    """Return the bound keeping the versions the npm range admits, one alternative per `||` in the range."""
+    return alternative_bound(*(_comparators_bound(comparators) for comparators in make_range(spec, loose=False).set))
+
+
+def _comparators_bound(comparators: list[Comparator]) -> VersionBound:
+    """Return the bound keeping the versions every comparator admits."""
+    specifiers = [f"=={each.semver}" if each.operator in ("", "=") else each.value for each in comparators]
+    return VersionBound(Verb.ALLOW, SpecifierSet(",".join(specifiers)))
 
 
 @dataclass(frozen=True)

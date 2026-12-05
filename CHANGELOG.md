@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Added
+
+- Update the Node version in an `.nvmrc`, within the Node engine range of the project's `package.json`. Closes [#594](https://github.com/ICTU/update-time/issues/594).
 
 ## 0.0.64 - 2026-12-04
 

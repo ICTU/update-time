@@ -19,11 +19,11 @@ from update_time.domain.dependency import (
 from update_time.domain.release import Release
 from update_time.domain.source import NotLookedUp
 from update_time.io.log import _UNDATED_TAG
-from update_time.sources import oci
 from update_time.sources.docker_hub import _MAX_TAG_LISTING_PAGES, _TAG_LISTING_PAGE_SIZE
 from update_time.sources.oci import (
     _MAX_FLOATING_TAG_PROBES,
     _get_tag,
+    _latest_tag,
     _manifest_digest,
     _project,
     _refuses_the_repository,
@@ -93,12 +93,12 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_no_tags(self):
         """Test that the current tag is returned if the image has no tags."""
         self.requests.side_effect = mock_docker_registry()
-        self.assertEqual(get_latest_tag("no_tags", "1.0").version, "1.0")
+        self.assertEqual(_latest("no_tags", "1.0").version, "1.0")
 
     def test_tag_names_unavailable(self):
         """Test that a reference whose tag names can't be fetched is left unchanged, and the failure logged."""
         self.requests.side_effect = mock_docker_registry(unavailable=Endpoint.TAG_NAMES)
-        self.assertEqual(get_latest_tag("python", "3.14.6").version, "3.14.6")
+        self.assertEqual(_latest("python", "3.14.6").version, "3.14.6")
         self.assert_could_not_fetch_logged(_PYTHON_TAG_NAMES_URL, status=HTTPStatus.SERVICE_UNAVAILABLE)
 
     @kills.replace(
@@ -110,7 +110,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_tag_names_request_that_fails_takes_the_repository_as_served(self):
         """Test that a tag names request failing in transport leaves the reference on a repository taken as served."""
         self.requests.side_effect = requests.exceptions.Timeout
-        latest = get_latest_tag("python", "3.14.6")
+        latest = _latest("python", "3.14.6")
         self.assertEqual(latest.version, "3.14.6")
         self.assertIsNone(latest.unserved)
 
@@ -124,14 +124,14 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         challenge = 'Bearer realm="https://auth.docker.io/token",service="registry.docker.io",error="invalid_token"'
         refusal = unauthorized(_PYTHON_TAG_NAMES_URL, headers={"WWW-Authenticate": challenge})
         self.requests.side_effect = _registry_answering_tag_names_with(refusal)
-        self.assertIsNone(get_latest_tag("python", "3.14.6").unserved)
+        self.assertIsNone(_latest("python", "3.14.6").unserved)
         self.assert_could_not_fetch_logged(_PYTHON_TAG_NAMES_URL, status=HTTPStatus.UNAUTHORIZED)
 
     def test_tag_names_that_are_not_json_are_warned_about(self):
         """Test that tag names that are not JSON are warned about, on a repository taken as served."""
         not_json = unparsable_response(ok=True, url=_PYTHON_TAG_NAMES_URL)
         self.requests.side_effect = _registry_answering_tag_names_with(not_json)
-        latest = get_latest_tag("python", "3.14.6")
+        latest = _latest("python", "3.14.6")
         self.assertEqual(latest.version, "3.14.6")
         self.assertIsNone(latest.unserved)
         self.assert_invalid_json_logged(_PYTHON_TAG_NAMES_URL)
@@ -139,7 +139,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_tag_of_a_repository_the_registry_does_not_serve_costs_no_request_to_date_it(self):
         """Test that a version tag of a repository the registry does not serve is left undated, without asking."""
         self.requests.side_effect = mock_docker_registry(repository=RepositoryState.UNSERVED)
-        self.assertEqual(get_latest_tag("spark-rm-base", "3.5.1").unserved, Unserved.REPOSITORY)
+        self.assertEqual(_latest("spark-rm-base", "3.5.1").unserved, Unserved.REPOSITORY)
         requested = requested_urls(self.requests)
         self.assertIn("https://registry-1.docker.io/v2/library/spark-rm-base/tags/list?n=1000", requested)
         self.assertFalse([url for url in requested if url.startswith("https://registry.hub.docker.com/")])
@@ -147,7 +147,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_other_registry_image_resolved(self):
         """Test that an image on a registry other than Docker Hub is resolved against that registry's host."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.1", DIGEST))
-        latest = get_latest_tag("registry.gitlab.com/group/image", "1.0")
+        latest = _latest("registry.gitlab.com/group/image", "1.0")
         self.assertEqual(latest.version, "1.1")
         self.assertEqual(DIGEST, latest.sha)
         self.assertIsNone(latest.publication.value)  # No push date (and so no cooldown) outside Docker Hub.
@@ -156,7 +156,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_other_registry_repository_path_excludes_host(self):
         """Test that the API repository path drops the registry host (a strict registry 404s on a host-prefixed one)."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.1", DIGEST))
-        get_latest_tag("mcr.microsoft.com/devcontainers/typescript-node", "1.0")
+        _latest("mcr.microsoft.com/devcontainers/typescript-node", "1.0")
         tags_list_urls = [url for url in requested_urls(self.requests) if "/tags/list" in url]
         self.assertTrue(tags_list_urls)
         for url in tags_list_urls:
@@ -167,20 +167,20 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_explicit_docker_hub_host(self):
         """Test that an image with an explicit docker.io host is updated, querying the host-less Docker Hub URL."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.1", DIGEST))
-        self.assertEqual(get_latest_tag("docker.io/library/redis", "1.0").version, "1.1")
+        self.assertEqual(_latest("docker.io/library/redis", "1.0").version, "1.1")
         self.assertIn("/namespaces/library/repositories/redis/", self.requests.call_args.args[0])
 
     def test_up_to_date(self):
         """Test that the current tag and its digest are returned if it's up to date, so it can be pinned."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.0", DIGEST))
-        latest = get_latest_tag("up_to_date", "1.0")
+        latest = _latest("up_to_date", "1.0")
         self.assertEqual(latest.version, "1.0")
         self.assertEqual(DIGEST, latest.sha)
 
     def test_new_version_available(self):
         """Test that the new tag is returned if it's newer, its push date as its publication date."""
         self.requests.side_effect = mock_docker_registry(docker_tag("2.1", DIGEST))
-        latest = get_latest_tag("new_version_available", "1.2")
+        latest = _latest("new_version_available", "1.2")
         self.assertEqual(latest.version, "2.1")
         self.assertEqual(latest.publication.value, PAST_COOLDOWN_DATE)
 
@@ -219,13 +219,13 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
             with self.subTest(case=case):
                 digests = dict(zip(listed_tags, (DIGEST1, DIGEST2, DIGEST3), strict=False))
                 self.requests.side_effect = mock_docker_registry(*(docker_tag(*tag) for tag in digests.items()))
-                latest = get_latest_tag(image, current_tag)
+                latest = _latest(image, current_tag)
                 self.assertEqual((latest.version, latest.sha), (expected_tag, digests[expected_tag]))
 
     def test_ignore_tags_without_digest(self):
         """Test that tags without digests are ignored, falling back to the next-highest version."""
         self.requests.side_effect = mock_docker_registry(docker_tag("2.2", DIGEST), docker_tag("2.3"))
-        self.assertEqual(get_latest_tag("ignore_tags_without_digest", "1.2").version, "2.2")
+        self.assertEqual(_latest("ignore_tags_without_digest", "1.2").version, "2.2")
 
     def test_equal_version_alias_tag_does_not_lend_its_digest(self):
         """Test that the current spelling keeps its own digest, not a co-listed alias tag's differing digest.
@@ -235,34 +235,33 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.requests.side_effect = mock_docker_registry(docker_tag("22.15", DIGEST2), docker_tag("22.15.0", DIGEST1))
         for image, (current, digest) in {"alias": ("22.15.0", DIGEST1), "precise-alias": ("22.15", DIGEST2)}.items():
             with self.subTest(current):
-                latest = get_latest_tag(image, current)
+                latest = _latest(image, current)
                 self.assertEqual(latest.version, current)
                 self.assertEqual(latest.sha, digest)
 
     def test_level_bound_anchors_to_the_current_tag(self):
         """Test that a level bound is anchored to the current tag, keeping updates within the pinned minor line."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.12.9", DIGEST1), docker_tag("3.13.0", DIGEST2))
-        version_bound = bound(Verb.IGNORE, "minor-update")
-        self.assertEqual(get_latest_tag("level-bounded", "3.12.1", version_bound).version, "3.12.9")
+        self.assertEqual(_latest("level-bounded", "3.12.1", bound(Verb.IGNORE, "minor-update")).version, "3.12.9")
 
     def test_bound_narrows_candidates(self):
         """Test that a version bound drops out-of-bound tags so a bounded tag wins over a higher one."""
         self.requests.side_effect = mock_docker_registry(
             docker_tag("2.2", DIGEST2), docker_tag("2.1", DIGEST1), docker_tag("2.3", DIGEST3)
         )
-        self.assertEqual(get_latest_tag("bounded", "1.2", bound(Verb.ALLOW, "update<2.3")).version, "2.2")
+        self.assertEqual(_latest("bounded", "1.2", bound(Verb.ALLOW, "update<2.3")).version, "2.2")
 
     def test_tag_names_paginated(self):
         """Test that the newest tag is returned even if the tag names listing is paginated."""
         self.requests.side_effect = mock_docker_registry(
             docker_tag("2.1", DIGEST1), docker_tag("2.2", DIGEST2), page_size=1
         )
-        self.assertEqual(get_latest_tag("pagination", "1.2").version, "2.2")
+        self.assertEqual(_latest("pagination", "1.2").version, "2.2")
 
     def test_tag_manifest_not_found(self):
         """Test that a listed tag whose manifest can't be fetched is skipped, leaving the current tag unchanged."""
         self.requests.side_effect = mock_docker_registry(names=["2.2"])
-        self.assertEqual(get_latest_tag("manifest_not_found", "1.2").version, "1.2")
+        self.assertEqual(_latest("manifest_not_found", "1.2").version, "1.2")
         url = "https://registry-1.docker.io/v2/library/manifest_not_found/manifests/2.2"
         self.assert_could_not_fetch_logged(url, status=HTTPStatus.NOT_FOUND)
 
@@ -271,9 +270,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.requests.side_effect = mock_docker_registry(docker_tag("1.4", DIGEST, tag_last_pushed=days_ago(10)))
         for cooldown_days, expected in ((30, "1.3"), (5, "1.4")):
             with self.subTest(cooldown_days=cooldown_days):
-                self.assertEqual(
-                    get_latest_tag("cooldown_argument", "1.3", cooldown_days=cooldown_days).version, expected
-                )
+                self.assertEqual(_latest("cooldown_argument", "1.3", cooldown_days=cooldown_days).version, expected)
 
     def test_newest_release_ignores_labels(self):
         """Test that the newest release is the image's, whatever labels its tag carries.
@@ -285,9 +282,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.requests.side_effect = mock_docker_registry(  # Docker Hub lists the most recently pushed tag first
             docker_tag("3.14.7", DIGEST2, tag_last_pushed=recent), docker_tag("3.13-slim", DIGEST1, tag_last_pushed=old)
         )
-        self.assertEqual(
-            get_latest_tag("python", "3.12-slim").version, "3.13-slim"
-        )  # The update keeps the slim line...
+        self.assertEqual(_latest("python", "3.12-slim").version, "3.13-slim")  # The update keeps the slim line...
         self.assertEqual(Release("3.14.7", recent), _newest_release("python"))  # ...staleness does not.
 
     def test_dated_snapshot_within_the_cooldown_is_held_back(self):
@@ -300,7 +295,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
             docker_tag("bookworm-20250101", DIGEST2, tag_last_pushed=eligible),
             docker_tag("bookworm-20240110", DIGEST1, tag_last_pushed=current),
         )
-        latest = get_latest_tag("debian", "bookworm-20240110")
+        latest = _latest("debian", "bookworm-20240110")
         self.assertEqual(latest.version, "bookworm-20250101")
         self.assertEqual(latest.sha, DIGEST2)
 
@@ -327,7 +322,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_newest_release_ignores_cooldown(self):
         """Test that the newest release is the newest tag even when that tag is held back by the cooldown."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.4", DIGEST, tag_last_pushed=FRESH_DATE))
-        self.assertEqual(get_latest_tag("newest_release", "1.3").version, "1.3")  # 1.4 is held back by the cooldown...
+        self.assertEqual(_latest("newest_release", "1.3").version, "1.3")  # 1.4 is held back by the cooldown...
         self.assertEqual(Release("1.4", FRESH_DATE), _newest_release("newest_release"))
 
     def test_newest_release_ignores_version_bound(self):
@@ -338,7 +333,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
             docker_tag("1.4", DIGEST1, tag_last_pushed=old), docker_tag("2.0", DIGEST2, tag_last_pushed=newest)
         )
         self.assertEqual(
-            get_latest_tag("bounded_staleness", "1.3", bound(Verb.ALLOW, "update<2")).version, "1.4"
+            _latest("bounded_staleness", "1.3", bound(Verb.ALLOW, "update<2")).version, "1.4"
         )  # The bound keeps the update below 2.0...
         # ...but 2.0 still defines staleness:
         self.assertEqual(Release("2.0", newest), _newest_release("bounded_staleness"))
@@ -358,7 +353,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_user_bearer_token(self, mock_post: Mock):
         """Test that the credentials are used for both the per-tag metadata and the OCI registry token requests."""
         self.requests.side_effect = mock_docker_registry(docker_tag("2.1", DIGEST))
-        self.assertEqual(get_latest_tag("new_version_available_with_credentials", "1.2").version, "2.1")
+        self.assertEqual(_latest("new_version_available_with_credentials", "1.2").version, "2.1")
         mock_post.assert_called_once_with(
             "https://hub.docker.com/v2/auth/token",
             timeout=10,
@@ -370,23 +365,22 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_anonymous_registry_token_without_credentials(self):
         """Test that an anonymous registry token is requested (no basic auth) when no credentials are set."""
         self.requests.side_effect = mock_docker_registry(docker_tag("2.1", DIGEST))
-        get_latest_tag("new_version_available", "1.2")
+        _latest("new_version_available", "1.2")
         token_call = next(call for call in self.requests.call_args_list if "auth.docker.io" in call.args[0])
         self.assertIsNone(token_call.kwargs["auth"])
 
     def test_registry_without_auth_challenge(self):
         """Test that a registry that doesn't challenge for auth (e.g. mcr.microsoft.com) is queried without a token."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.1", DIGEST), challenge=False)
-        latest = get_latest_tag("mcr.microsoft.com/dotnet/sdk", "1.0")
+        latest = _latest("mcr.microsoft.com/dotnet/sdk", "1.0")
         self.assertEqual(latest.version, "1.1")
         self.assertEqual(DIGEST, latest.sha)
         tags_call = next(call for call in self.requests.call_args_list if "/tags/list" in call.args[0])
         self.assertEqual(tags_call.kwargs["headers"], {})  # No Authorization header for an anonymous registry.
 
-    @kills.replace(
+    @kills.force_false(
         _resolved_tag,
-        "lambda candidate: candidate.name == current.name,",
-        "lambda candidate: False,",
+        "candidate.name == current.name",
         "a rate-limited push date leaves the reference unpinned, holding back its own tag as well",
     )
     def test_tag_whose_push_date_cannot_be_fetched_holds_back_the_tags_in_between(self):
@@ -397,7 +391,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
             docker_tag("1.2", DIGEST3),
             unavailable=Endpoint.PUSH_DATE,
         )
-        latest = get_latest_tag("push_date_unavailable", "1.0")
+        latest = _latest("push_date_unavailable", "1.0")
         self.assertEqual(latest.version, "1.0")
         self.assertEqual(DIGEST1, latest.sha)
         requested = requested_urls(self.requests)
@@ -409,11 +403,11 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assert_error_logged(message, **fields)
 
 
-def get_latest_tag(
+def _latest(
     image: str, current_tag: str, version_bound: VersionBound = NO_BOUND, cooldown_days: int = COOLDOWN.default
 ) -> DependencyVersion:
     """Return what the source resolves for the image and tag, as a test writes them."""
-    return oci.get_latest_tag(PinnedDependency(image, current_tag), version_bound, cooldown_days)
+    return _latest_tag(PinnedDependency(image, current_tag), version_bound, cooldown_days)
 
 
 def _registry_answering_tag_names_with(answer: Mock) -> RequestStub:
@@ -444,7 +438,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         """Test that a floating tag resolves to the highest-versioned tag sharing its digest, and to that digest."""
         aliases = ("latest", "3.14.7", "3.14", "3")
         self.requests.side_effect = mock_docker_registry(*(docker_tag(alias, DIGEST) for alias in aliases))
-        latest = get_latest_tag("python", "latest")
+        latest = _latest("python", "latest")
         self.assertEqual(latest.version, "3.14.7")
         self.assertEqual(latest.sha, DIGEST)
 
@@ -452,7 +446,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         """Test that a floating tag lands on an alias carrying its words, not on a suffixless one it ties with."""
         aliases = ("trixie", "26.7.0-trixie", "26.7-trixie", "26-trixie", "26.7.0", "26.7", "26")
         self.requests.side_effect = _registry_serving_one_digest(*aliases)
-        self.assertEqual(get_latest_tag("node", "trixie").version, "26.7.0-trixie")
+        self.assertEqual(_latest("node", "trixie").version, "26.7.0-trixie")
 
     def test_alias_carrying_the_variant_of_the_floating_tag_but_not_its_channel(self):
         """Test that a floating tag lands on the alias carrying its variant, not on one carrying its channel.
@@ -461,7 +455,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         keeps the variant word and drops the channel word even where a version tag carries it.
         """
         self.requests.side_effect = _registry_serving_one_digest("lts-alpine", "24-alpine", "24-lts")
-        latest = get_latest_tag("node", "lts-alpine")
+        latest = _latest("node", "lts-alpine")
         self.assertEqual(latest.version, "24-alpine")
         self.assertEqual(latest.floating, FloatingPin.RESOLVED)
 
@@ -469,14 +463,14 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         """Test that a floating tag lands on the alias whose variant word carries the most precise version."""
         aliases = ("lts-alpine", "lts-alpine3.24", "24-alpine", "24-alpine3.24", "24.19.0-alpine", "24.19.0-alpine3.24")
         self.requests.side_effect = _registry_serving_one_digest(*aliases)
-        self.assertEqual(get_latest_tag("node", "lts-alpine").version, "24.19.0-alpine3.24")
+        self.assertEqual(_latest("node", "lts-alpine").version, "24.19.0-alpine3.24")
 
     def test_alias_on_a_later_page(self):
         """Test that a floating tag whose aliases the listing pages past the first is resolved all the same."""
         first_page = [docker_tag(f"1.{index}", DIGEST2) for index in range(100)]
         aliases = [docker_tag("lts-alpine", DIGEST1), docker_tag("24.19.0-alpine3.24", DIGEST1)]
         self.requests.side_effect = mock_docker_registry(*first_page, *aliases)
-        self.assertEqual(get_latest_tag("node", "lts-alpine").version, "24.19.0-alpine3.24")
+        self.assertEqual(_latest("node", "lts-alpine").version, "24.19.0-alpine3.24")
 
     def test_alias_on_a_page_after_one_holding_other_digests(self):
         """Test that an alias is found on a later page, the aliases of one digest being interleaved with other tags."""
@@ -484,12 +478,12 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         listed += [docker_tag(f"1.{index}", DIGEST2) for index in range(98)]  # The page ends on another digest.
         listed.append(docker_tag("3.14.7", DIGEST1))  # The most precise alias, on the page after it.
         self.requests.side_effect = mock_docker_registry(*listed, page_size=100)
-        self.assertEqual(get_latest_tag("python", "latest").version, "3.14.7")
+        self.assertEqual(_latest("python", "latest").version, "3.14.7")
 
     def test_tag_listed_below_the_page_cap(self):
         """Test that a floating tag the listing pages past the cap is left as it is, at a bounded cost."""
         self.requests.side_effect = mock_docker_registry(*_tags_past_the_page_cap())
-        latest = get_latest_tag("node", "lts-alpine")
+        latest = _latest("node", "lts-alpine")
         self.assertEqual(latest.version, "lts-alpine")
         self.assertEqual(latest.floating, FloatingPin.NOT_AMONG_EXAMINED)
         listings = [call for call in self.requests.call_args_list if "/tags?" in call.args[0]]
@@ -504,7 +498,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_newest_release_when_the_listing_was_cut_short(self):
         """Test that a floating tag the listing may hold below the page cap is dated by the image's newest release."""
         self.requests.side_effect = mock_docker_registry(*_tags_past_the_page_cap(STALE_DATE))
-        latest = get_latest_tag("node", "lts-alpine")
+        latest = _latest("node", "lts-alpine")
         newest_on_the_first_page = f"1.{_TAG_LISTING_PAGE_SIZE - 1}"
         self.assertIsNone(latest.unserved)  # The registry may well serve the tag, so the newest release dates it.
         self.assertEqual(Release(newest_on_the_first_page, STALE_DATE), _newest_release("node"))
@@ -514,7 +508,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         aliases = [docker_tag("latest", DIGEST1), docker_tag("3.14.7", DIGEST1)]
         listed_below = [docker_tag(f"1.{index}", DIGEST2) for index in range(198)]
         self.requests.side_effect = mock_docker_registry(*aliases, *listed_below)
-        self.assertEqual(get_latest_tag("python", "latest").version, "3.14.7")
+        self.assertEqual(_latest("python", "latest").version, "3.14.7")
         self.assertEqual(
             len([call for call in self.requests.call_args_list if "/tags?" in call.args[0]]), 2
         )  # The aliases sit on the first page, and the second holds none of them.
@@ -523,21 +517,21 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         """Test that an alias labelled for a component it bundles, such as `php8.3`, is not read as a version."""
         aliases = ("latest", "php8.3", "php8.3-apache", "7.1.0", "7.1.0-apache", "7.1", "7")
         self.requests.side_effect = _registry_serving_one_digest(*aliases)
-        self.assertEqual(get_latest_tag("wordpress", "latest").version, "7.1.0")
+        self.assertEqual(_latest("wordpress", "latest").version, "7.1.0")
 
     @kills.uncache(_get_tag, "a tag named more than once in a scan is resolved once per reference")
     def test_repeating_a_reference_costs_no_request(self):
         """Test that a tag resolved a second time asks the registry for nothing, everything it reads being cached."""
         self.requests.side_effect = mock_docker_registry(docker_tag("12.14", DIGEST), docker_tag("12.15", DIGEST))
-        get_latest_tag("debian", "12.14")
+        _latest("debian", "12.14")
         self.requests.reset_mock()
-        get_latest_tag("debian", "12.14")
+        _latest("debian", "12.14")
         self.requests.assert_not_called()
 
     def test_an_up_to_date_tag_costs_no_push_date_request(self):
         """Test that a tag with no newer one is resolved without asking Docker Hub when it was pushed."""
         self.requests.side_effect = mock_docker_registry(docker_tag("12.15", DIGEST))
-        self.assertEqual(get_latest_tag("debian", "12.15").sha, DIGEST)
+        self.assertEqual(_latest("debian", "12.15").sha, DIGEST)
         requested = requested_urls(self.requests)
         self.assertNotIn(
             "https://registry.hub.docker.com/v2/namespaces/library/repositories/debian/tags/12.15", requested
@@ -552,7 +546,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.requests.side_effect = mock_docker_registry(
             docker_tag("12.15", DIGEST, tag_last_pushed=pushed), names=["bookworm-20260803"]
         )
-        latest = get_latest_tag("debian", "bookworm-20260803")
+        latest = _latest("debian", "bookworm-20260803")
         self.assertEqual(latest.version, "bookworm-20260803")
         self.assertEqual(latest.sha, "")
         self.assertIsNone(latest.unserved)
@@ -563,7 +557,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         The run pins the tag to the version it serves, and that version names the same dependency as any other.
         """
         self.requests.side_effect = _registry_serving_one_digest(*("latest", "3.14.7"), pushed=STALE_DATE)
-        latest = get_latest_tag("python", "latest")
+        latest = _latest("python", "latest")
         self.assertEqual(latest.version, "3.14.7")
         self.assertIsNone(latest.unserved)
 
@@ -581,7 +575,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_tag_naming_neither_a_version_nor_a_channel(self):
         """Test that a tag such as `dev-2024` keeps its tag, is pinned to the digest it serves, and is dated."""
         self.requests.side_effect = _registry_serving_one_digest("dev-2024", "dev", "12.15", "12", pushed=STALE_DATE)
-        latest = get_latest_tag("debian", "dev-2024")
+        latest = _latest("debian", "dev-2024")
         self.assertEqual(latest.version, "dev-2024")
         self.assertEqual(latest.sha, DIGEST)
         self.assertIsNone(latest.floating)  # The tag names no channel, so no pin of its floats.
@@ -595,7 +589,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_no_newest_release_when_the_registry_serves_no_manifest(self):
         """Test that a tag such as `dev-2024` the registry serves no manifest for is dated by no release."""
         self.requests.side_effect = mock_docker_registry(docker_tag("4.7.0", DIGEST, tag_last_pushed=STALE_DATE))
-        latest = get_latest_tag("acme/api", "dev-2024")
+        latest = _latest("acme/api", "dev-2024")
         self.assertEqual(latest.version, "dev-2024")
         self.assertEqual(latest.sha, "")  # The registry serves no manifest, so there is no digest to pin.
         self.assertEqual(latest.unserved, Unserved.VERSION)
@@ -609,21 +603,21 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         for case, image, aliases, expected in cases:
             with self.subTest(case=case):
                 self.requests.side_effect = _registry_serving_one_digest(*aliases)
-                self.assertEqual(get_latest_tag(image, "latest").version, expected)
+                self.assertEqual(_latest(image, "latest").version, expected)
 
     def test_listing_read_once_for_two_floating_tags(self):
         """Test that a second floating tag of one repository reads the listing the first one already read."""
         listed = (docker_tag("latest", DIGEST1), docker_tag("3.14.7", DIGEST1))
         listed += (docker_tag("slim", DIGEST2), docker_tag("3.14.7-slim", DIGEST2))
         self.requests.side_effect = mock_docker_registry(*listed)
-        self.assertEqual(get_latest_tag("python", "latest").version, "3.14.7")
-        self.assertEqual(get_latest_tag("python", "slim").version, "3.14.7-slim")
+        self.assertEqual(_latest("python", "latest").version, "3.14.7")
+        self.assertEqual(_latest("python", "slim").version, "3.14.7-slim")
         self.assertEqual(len([call for call in self.requests.call_args_list if "/tags?" in call.args[0]]), 1)
 
     def test_tag_not_listed(self):
         """Test that a floating tag the registry does not list is left as it is, and dated by no release."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.14.7", DIGEST, tag_last_pushed=STALE_DATE))
-        latest = get_latest_tag("python", "latest")
+        latest = _latest("python", "latest")
         self.assertEqual(latest.version, "latest")
         self.assertEqual(latest.floating, FloatingPin.NOT_LISTED)
         self.assertEqual(latest.unserved, Unserved.VERSION)
@@ -631,18 +625,14 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_listing_unavailable(self):
         """Test that a floating tag is left as it is when the tag listing can't be fetched, and the failure logged."""
         self.requests.side_effect = mock_docker_registry(unavailable=Endpoint.TAG_DIGESTS)
-        self.assertEqual(get_latest_tag("python", "latest").version, "latest")
+        self.assertEqual(_latest("python", "latest").version, "latest")
         url = "https://registry.hub.docker.com/v2/namespaces/library/repositories/python/tags?page_size=100"
         self.assert_could_not_fetch_logged(url, status=HTTPStatus.SERVICE_UNAVAILABLE)
 
-    @kills.replace(
+    @kills.prepend(
         _walked_floating_tag,
-        """for candidate in ordered[:_MAX_FLOATING_TAG_PROBES]:
-        if _manifest_digest(image, candidate.name) == digest:
-            return DependencyVersion(version=candidate.name, sha=digest, floating=FloatingPin.RESOLVED)""",
-        """probes = ordered[:_MAX_FLOATING_TAG_PROBES]
-    for candidate in [tag for tag in probes if _manifest_digest(image, tag.name) == digest]:
-        return DependencyVersion(version=candidate.name, sha=digest, floating=FloatingPin.RESOLVED)""",
+        "for candidate in ordered",
+        "_ = [_manifest_digest(image, tag.name) for tag in ordered[:_MAX_FLOATING_TAG_PROBES]]\n    ",
         "the walk asks every tag for its manifest rather than stopping at the tag it pins",
     )
     def test_walk_stops_at_the_first_tag_serving_the_digest(self):
@@ -650,7 +640,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         served = ("latest", "3.14.7", "3.14", "3")  # `3.15.0` is newer than the image the floating tag serves.
         tags = [docker_tag(name, DIGEST1) for name in served] + [docker_tag("3.15.0", DIGEST2)]
         self.requests.side_effect = mock_docker_registry(*tags)
-        self.assertEqual(get_latest_tag("ghcr.io/owner/python", "latest").version, "3.14.7")
+        self.assertEqual(_latest("ghcr.io/owner/python", "latest").version, "3.14.7")
         manifests = [
             call.args[0].rsplit("/", maxsplit=1)[-1]
             for call in self.requests.call_args_list
@@ -663,13 +653,13 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.requests.side_effect = _registry_serving_one_digest(
             *("trixie", "26.7.0-trixie", "26.7-trixie", "26.7.0", "26.7", "26")
         )
-        self.assertEqual(get_latest_tag("ghcr.io/owner/node", "trixie").version, "26.7.0-trixie")
+        self.assertEqual(_latest("ghcr.io/owner/node", "trixie").version, "26.7.0-trixie")
 
     def test_walk_gives_up_before_examining_every_tag(self):
         """Test that a floating tag no version tag near the top of the listing serves is left as it is."""
         listed = [docker_tag(f"3.0.{index}", DIGEST2) for index in range(100)]
         self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST1), *listed)
-        latest = get_latest_tag("ghcr.io/owner/python", "latest")
+        latest = _latest("ghcr.io/owner/python", "latest")
         self.assertEqual(latest.version, "latest")
         self.assertEqual(latest.floating, FloatingPin.NO_VERSION_TAG_EXAMINED)
         self.assertEqual(latest.sha, DIGEST1)
@@ -684,7 +674,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         """Test that a second reference to one floating tag off Docker Hub re-reads none of the walk's manifests."""
         self.requests.side_effect = _registry_serving_one_digest(*("latest", "3.14.7"))
         for _ in range(2):
-            get_latest_tag("ghcr.io/owner/python", "latest")
+            _latest("ghcr.io/owner/python", "latest")
         self.assertEqual(
             len([call for call in self.requests.call_args_list if "/manifests/" in call.args[0]]), 2
         )  # `latest` and the candidate serving its digest, once each.
@@ -692,28 +682,28 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_floating_tag_on_another_registry_the_walk_finds_no_match_for(self):
         """Test that a floating tag no version tag of the registry serves is left as it is."""
         self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST1), docker_tag("3.14.7", DIGEST2))
-        latest = get_latest_tag("ghcr.io/owner/python", "latest")
+        latest = _latest("ghcr.io/owner/python", "latest")
         self.assertEqual(latest.version, "latest")
         self.assertEqual(latest.floating, FloatingPin.NO_VERSION_TAG)
 
     def test_floating_tag_on_another_registry_without_a_manifest(self):
         """Test that a floating tag the registry serves no manifest for is left as it is, its digest unknown."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.14.7", DIGEST), names=["latest", "3.14.7"])
-        latest = get_latest_tag("ghcr.io/owner/python", "latest")
+        latest = _latest("ghcr.io/owner/python", "latest")
         self.assertEqual(latest.version, "latest")
         self.assertEqual(latest.floating, FloatingPin.NO_MANIFEST)
 
     def test_digest_without_concrete_tag(self):
         """Test that a floating tag whose digest no concrete tag serves is left as it is."""
         self.requests.side_effect = mock_docker_registry(docker_tag("dev", DIGEST), docker_tag("prod", DIGEST))
-        latest = get_latest_tag("acme/api", "dev")
+        latest = _latest("acme/api", "dev")
         self.assertEqual(latest.version, "dev")
         self.assertEqual(latest.floating, FloatingPin.NO_VERSION_TAG)
 
     def test_floating_tag_on_another_registry(self):
         """Test that a floating tag on a registry other than Docker Hub resolves to the tag serving its digest."""
         self.requests.side_effect = _registry_serving_one_digest(*("latest", "3.14.7", "3.14", "3"))
-        latest = get_latest_tag("ghcr.io/owner/python", "latest")
+        latest = _latest("ghcr.io/owner/python", "latest")
         self.assertEqual(latest.version, "3.14.7")
         self.assertEqual(latest.sha, DIGEST)
         self.assertEqual(latest.floating, FloatingPin.RESOLVED)

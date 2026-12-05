@@ -12,6 +12,7 @@ from .file_type import (
     GITLAB_CI_CONFIG,
     HELM_CHARTS,
     INLINE_SCRIPT_METADATA,
+    NVMRC,
     PACKAGE_JSON,
     PNPM_WORKSPACE_YAML,
     POM_XML,
@@ -44,6 +45,7 @@ class _DependencyTypes:
     npm_dependencies: DependencyType
     maven_dependencies: DependencyType
     node_engine_version: DependencyType
+    node_version: DependencyType
     python_version: DependencyType
     docker_images: DependencyType
     github_actions: DependencyType
@@ -64,6 +66,7 @@ DEPENDENCY_TYPES: Final[_DependencyTypes] = _DependencyTypes(
     ),
     maven_dependencies=DependencyType("Maven dependencies", (POM_XML,)),
     node_engine_version=DependencyType("Node engine version", (PACKAGE_JSON,)),
+    node_version=DependencyType("Node version", (NVMRC,)),
     python_version=DependencyType("Python version", (PYTHON_VERSION_FILE,)),
     docker_images=DependencyType(
         "Docker images",

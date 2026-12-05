@@ -48,6 +48,7 @@ PACKAGE_JSON: Final[FileType] = FileType("package.json", ("package.json",))
 PNPM_WORKSPACE_YAML: Final[FileType] = FileType("pnpm-workspace.yaml", ("pnpm-workspace.yaml",))
 YARNRC_YML: Final[FileType] = FileType(".yarnrc.yml", (".yarnrc.yml",))
 POM_XML: Final[FileType] = FileType("pom.xml", ("pom.xml",))
+NVMRC: Final[FileType] = FileType(".nvmrc", (".nvmrc",))
 PYTHON_VERSION_FILE: Final[FileType] = FileType(".python-version", (".python-version",))
 # Dockerfiles are conventionally named `Dockerfile`, or `<purpose>.Dockerfile` / `Dockerfile.<purpose>` when a
 # project has more than one (e.g. `python.Dockerfile`, `Dockerfile.dev`). Some are hidden: Gitpod builds a

@@ -827,10 +827,26 @@ class Logger:
             reference, requires_python=requires_python.current_version, pyproject_toml=requires_python.location
         )
 
+    @_debug(
+        "Holding back the versions of %(dependency)s in %(location)s that the Node engine %(node_engine)s "
+        "of %(package_json)s excludes",
+        "versions-held-back-by-node-engine",
+    )
+    def held_back_by_node_engine(self, reference: Reference, node_engine: Reference) -> _Fields:
+        """Log that the project's Node engine holds the reference back from the versions it excludes."""
+        return self._reference_fields(
+            reference, node_engine=node_engine.current_version, package_json=node_engine.location
+        )
+
     @_warning("Ignoring the requires-python of %(location)s: it is not a version specifier", "requires-python-ignored")
     def invalid_requires_python(self, requires_python: Reference) -> _Fields:
         """Warn that the project's `requires-python` is not a version specifier, so it does not bound the update."""
         return {"location": requires_python.location}
+
+    @_warning("Ignoring the Node engine of %(location)s: it is not a range npm can read", "node-engine-ignored")
+    def invalid_node_engine(self, node_engine: Reference) -> _Fields:
+        """Warn that the project's Node engine is not a range npm can read, so it does not bound the update."""
+        return {"location": node_engine.location}
 
     @_warning(
         "Incompatible Python version %(dependency)s in %(location)s: version %(version)s falls outside the "
@@ -844,6 +860,21 @@ class Logger:
             version=reference.current_version,
             requires_python=requires_python.current_version,
             pyproject_toml=requires_python.location,
+        )
+
+    @_warning(
+        "Incompatible Node version %(dependency)s in %(location)s: version %(version)s falls outside the Node "
+        "engine %(node_engine)s of %(package_json)s, so npm warns about the engine, and refuses to install under "
+        "engine-strict",
+        "incompatible-node-version",
+    )
+    def node_version_outside_node_engine(self, reference: Reference, node_engine: Reference) -> _Fields:
+        """Warn that the reference names a Node version the project's Node engine range excludes."""
+        return self._reference_fields(
+            reference,
+            version=reference.current_version,
+            node_engine=node_engine.current_version,
+            package_json=node_engine.location,
         )
 
     @_debug("Recognised update-time marker %(directives)s for %(dependency)s in %(location)s", "marker-recognised")

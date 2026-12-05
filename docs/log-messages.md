@@ -207,13 +207,21 @@ DEBUG Could not fetch the version listing at https://repo1.maven.org/maven2/nl/e
 
 Maven Central does not serve a version listing for an artefact, as for one a project resolves from a mirror or a private repository. So the cooldown holds nothing back for the artefact, and Update-time does not check it for staleness. See [Maven dependencies › Cooldown](../README.md#cooldown-2).
 
+### versions-held-back-by-node-engine
+
+```console
+DEBUG Holding back the versions of node in .nvmrc:1 that the Node engine >=20 <25 of package.json:3 excludes (versions-held-back-by-node-engine)
+```
+
+The project's Node engine range holds an `.nvmrc` back from the Node versions it excludes. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
+
 ### versions-held-back-by-requires-python
 
 ```console
 DEBUG Holding back the versions of python in .python-version:1 that the requires-python >=3.10,<3.12 of pyproject.toml:2 excludes (versions-held-back-by-requires-python)
 ```
 
-The project's `requires-python` holds a `.python-version` entry back from the Python versions it excludes. See [Node engine version and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
+The project's `requires-python` holds a `.python-version` entry back from the Python versions it excludes. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
 
 ### versions-plugin-setting-wins
 
@@ -381,7 +389,7 @@ Update-time could not score an advisory's CVSS vector, so it reports the vulnera
 WARNING Could not find where package.json declares node, leaving it unchanged (declaration-not-found)
 ```
 
-A `package.json` declares a Node engine, but Update-time does not find the line declaring it, so it leaves the engine as it is. A file declaring its `engines` section twice causes this. See [Node engine version and Python version › What dependencies are updated?](../README.md#what-dependencies-are-updated-4).
+A `package.json` declares a Node engine, but Update-time does not find the line declaring it, so it leaves the engine as it is. A file declaring its `engines` section twice causes this. See [Node engine version, Node version, and Python version › What dependencies are updated?](../README.md#what-dependencies-are-updated-4).
 
 ### effective-pom-unreadable
 
@@ -421,14 +429,14 @@ Update-time could not read a file, so it goes on without what it looked for in t
 - For a `pnpm-workspace.yaml` or a `.yarnrc.yml`, Update-time does not check the entries of the catalogs in it. See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1).
 - For a `package.json` with dependencies to update, Update-time skips the file.
 - For a `package.json` whose `packageManager` field may name a package manager, Update-time does not know which one the field names. See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1).
-- For a `package.json` that may declare a Node engine, Update-time does not find the engine.
+- For a `package.json` that may declare a Node engine, Update-time does not find the engine. It updates an `.nvmrc` below the `package.json` as if the project did not declare a Node engine. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
 - For a file whose references Update-time updates itself, such as a Dockerfile, a workflow, or a `requirements.txt`, Update-time leaves the file as it is, and goes on with the other files.
 - For a compiled requirements file read back after its recompile, Update-time does not report the versions the recompile moved in it.
 - For a source of a compiled requirements file, Update-time leaves the compiled file as it is, and updates the other sources. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
 - For a `*.py` file, Update-time does not find the inline script metadata it may carry, and goes on with the other files.
 - For a `pyproject.toml` read for the dependencies it declares, Update-time skips the file.
 - For a `pom.xml`, Update-time skips the file, and does not run Maven over any pom of its reactor.
-- For a `pyproject.toml` read for its `requires-python`, Update-time updates the `.python-version` entry as if the project did not declare a `requires-python`. See [Node engine version and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
+- For a `pyproject.toml` read for its `requires-python`, Update-time updates the `.python-version` entry as if the project did not declare a `requires-python`. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
 
 ### forced-outside-git-repository
 
@@ -446,13 +454,21 @@ WARNING Digest drift for python:3.14 in Dockerfile:1: pinned to sha256:… but t
 
 A reference's hash pin drifted: the image tag now serves another digest, so the image was re-pushed under the same tag, or the tag, branch, or ref a GitHub Action or pre-commit hook names now points at another commit. The line opens with the kind of drift. Update-time leaves the pin as it is. Verify the change before you update the pin, or mark the reference `allow[hash-drift]` to adopt drift. See [Hash drift](../README.md#hash-drift).
 
+### incompatible-node-version
+
+```console
+WARNING Incompatible Node version node in .nvmrc:1: version 26.7.0 falls outside the Node engine >=20 <25 of package.json:3, so npm warns about the engine, and refuses to install under engine-strict (incompatible-node-version)
+```
+
+An `.nvmrc` names a version outside the project's Node engine range, so npm warns about the engine, and refuses to install under `engine-strict`. Update-time never moves an `.nvmrc` to a lower version, so correct the `.nvmrc` or the Node engine yourself. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
+
 ### incompatible-python-version
 
 ```console
 WARNING Incompatible Python version python in .python-version:1: version 3.13.2 falls outside the requires-python >=3.10,<3.12 of pyproject.toml:2, so uv refuses to run for the project (incompatible-python-version)
 ```
 
-A `.python-version` entry names a version outside the project's `requires-python`, so uv refuses to run for the project. Update-time never moves an entry to a lower version, so correct the entry or the `requires-python` yourself. See [Node engine version and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
+A `.python-version` entry names a version outside the project's `requires-python`, so uv refuses to run for the project. Update-time never moves an entry to a lower version, so correct the entry or the `requires-python` yourself. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
 
 ### integrity-hash-mismatch
 
@@ -508,6 +524,14 @@ Update-time cannot run a package manager for a file until you fix what the line 
 - The lock files beside the root of a `pyproject.toml`'s uv workspace name more than one package manager, as a `uv.lock` beside a `poetry.lock` does. Where neither a lock file nor a `[tool.uv]` table names the package manager, the other tables of the root's `pyproject.toml` do, as a `[tool.poetry]` table beside a `[tool.pdm]` table does. Remove the lock file or the table of the package manager the project no longer uses. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
 - A package manager Update-time does not support manages the file, as pdm or Poetry can manage a `pyproject.toml`. So Update-time does not update the file's dependencies. It skips a `package.json` such a manager manages. The line names the ones Update-time supports.
 
+### node-engine-ignored
+
+```console
+WARNING Ignoring the Node engine of package.json:3: it is not a range npm can read (node-engine-ignored)
+```
+
+A project's Node engine is not a range npm can read, so Update-time updates the `.nvmrc` as if the project did not declare a Node engine. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
+
 ### pinned-version-unreadable
 
 ```console
@@ -554,7 +578,7 @@ A request failed, so Update-time goes on without the answer. The line names the 
 WARNING Ignoring the requires-python of pyproject.toml:2: it is not a version specifier (requires-python-ignored)
 ```
 
-A project's `requires-python` is not a version specifier, so Update-time updates the `.python-version` entry as if the project declared none. See [Node engine version and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
+A project's `requires-python` is not a version specifier, so Update-time updates the `.python-version` entry as if the project declared none. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
 
 ### source-not-found
 

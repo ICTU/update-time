@@ -91,6 +91,7 @@ _SCRIPTS = _Scripts(
         DEPENDENCY_TYPES.npm_dependencies: (_Script(name="package_json", parallel=False),),
         DEPENDENCY_TYPES.maven_dependencies: (_Script(name="pom_xml"),),
         DEPENDENCY_TYPES.node_engine_version: (_Script(name="node_engine"),),
+        DEPENDENCY_TYPES.node_version: (_Script(name="nvmrc"),),
         DEPENDENCY_TYPES.python_version: (_Script(name="python_version_file"),),
         DEPENDENCY_TYPES.docker_images: (
             _Script(name="dockerfile_base_image"),

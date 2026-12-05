@@ -1,6 +1,7 @@
 """A reference's bound on the versions it may update to, and the getter that resolves a new version within one."""
 
 import enum
+import itertools
 import re
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -82,10 +83,11 @@ _COMPLEMENTS: Final[MappingProxyType[str, str]] = MappingProxyType(
 class VersionBound:
     """A constraint on the versions a reference may update to: keep the candidates it matches, or drop them.
 
-    The bound holds exactly one of two forms: a `specifier` is absolute (`update<3.13`), a `level` is relative to
-    whatever version is currently pinned (`minor-update`, see `anchored`). The `item` is the text its
-    creator spelled, compared as no part of the bound, so two spellings of one bound are equal and cache alike.
-    A `joint_bound` holds `clauses` instead, and keeps what each of them keeps. Only `keeps` reads the clauses.
+    The bound holds one of four forms. A `specifier` is absolute (`update<3.13`). A `level` is relative to whatever
+    version is currently pinned (`minor-update`, see `anchored`). A `joint_bound` holds `clauses`, and keeps what
+    each of them keeps. An `alternative_bound` holds `alternatives`, and keeps what any of them keeps. `redundancy`
+    reads the specifiers of the alternatives, but not of the clauses. The `item` is the text its creator spelled,
+    compared as no part of the bound, so two spellings of one bound are equal and cache alike.
     """
 
     verb: Verb
@@ -93,6 +95,7 @@ class VersionBound:
     level: UpdateLevel | None = None
     item: str = field(compare=False, default="")
     clauses: tuple[VersionBound, ...] = ()
+    alternatives: tuple[VersionBound, ...] = ()
 
     def specifier_in_allow_form(self, current_version: VersionString) -> str | None:
         """Return the specifier an `allow[update…]` item would carry to keep the same versions, or None if none can.
@@ -160,6 +163,8 @@ class VersionBound:
         """
         if self.clauses:
             return all(clause.keeps(version, current_version) for clause in self.clauses)
+        if self.alternatives:
+            return any(alternative.keeps(version, current_version) for alternative in self.alternatives)
         if (specifier := self.specifier) is None:
             return (self.anchored(current_version) or NO_BOUND).keeps(version, current_version)
         return specifier.contains(version, prereleases=True) == (self.verb is Verb.ALLOW)
@@ -167,13 +172,14 @@ class VersionBound:
     def _probe_versions(self, current: Version) -> set[Version]:
         """Return versions that sample every region strictly above `current`, so `keeps` can be evaluated across it.
 
-        `keeps` only changes value at the specifier's boundary versions, so each boundary is a probe. A region
-        opened by a `>` bound or a `.*`/`~=` interval needs two more, taken from the boundary's base release
-        because appending to a pre/post/dev segment (`4.15.0.post1`) would not parse. The cost is that sub-release
-        regions are sampled at release granularity.
+        `keeps` only changes value at the boundary versions of the specifier and of each alternative's specifier, so
+        each boundary is a probe. A region opened by a `>` bound or a `.*`/`~=` interval needs two more, taken from
+        the boundary's base release because appending to a pre/post/dev segment (`4.15.0.post1`) would not parse.
+        The cost is that sub-release regions are sampled at release granularity.
         """
         boundaries = {current, _SENTINEL_VERSION}
-        for specifier in self.specifier or ():
+        alternatives = (alternative.specifier or () for alternative in self.alternatives)
+        for specifier in itertools.chain(self.specifier or (), *alternatives):
             try:
                 boundaries.add(Version(specifier.version.removesuffix(".*")))
             except InvalidVersion:
@@ -222,3 +228,8 @@ def keeping_each(bounds: Iterable[VersionBound], current_version: VersionString)
 def joint_bound(*bounds: VersionBound) -> VersionBound:
     """Return the bound keeping the versions each of the bounds keeps, whether or not one specifier can say which."""
     return VersionBound(Verb.ALLOW, clauses=bounds) if bounds else NO_BOUND
+
+
+def alternative_bound(*bounds: VersionBound) -> VersionBound:
+    """Return the bound keeping the versions any of the bounds keeps."""
+    return VersionBound(Verb.ALLOW, alternatives=bounds) if bounds else BLOCK_ALL_UPDATES

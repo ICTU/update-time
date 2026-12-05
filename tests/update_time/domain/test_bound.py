@@ -5,7 +5,8 @@ import unittest
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
-from update_time.domain.bound import NO_BOUND, BoundRedundancy, UpdateLevel, Verb, VersionBound
+from mutation_time.mutation import kills
+from update_time.domain.bound import NO_BOUND, BoundRedundancy, UpdateLevel, Verb, VersionBound, alternative_bound
 
 
 class VersionBoundTest(unittest.TestCase):
@@ -22,6 +23,35 @@ class VersionBoundTest(unittest.TestCase):
         version_bound = VersionBound(Verb.IGNORE, SpecifierSet(">=3.13"))
         self.assertFalse(version_bound.keeps(Version("3.13"), "3.12"))
         self.assertTrue(version_bound.keeps(Version("3.12.9"), "3.12"))
+
+    def test_an_alternative_bound_keeps_what_any_of_its_bounds_keeps(self):
+        """Test that an alternative bound keeps a version one of its bounds keeps, and drops one none of them keeps."""
+        version_bound = alternative_bound(
+            VersionBound(Verb.ALLOW, SpecifierSet(">=20,<21")), VersionBound(Verb.ALLOW, SpecifierSet(">=22,<23"))
+        )
+        self.assertTrue(version_bound.keeps(Version("20.5.0"), "20.1.0"))
+        self.assertTrue(version_bound.keeps(Version("22.1.0"), "20.1.0"))
+        self.assertFalse(version_bound.keeps(Version("21.0.0"), "20.1.0"))
+        self.assertFalse(version_bound.keeps(Version("23.0.0"), "20.1.0"))
+
+    @kills.delete(
+        VersionBound._probe_versions,
+        ", *alternatives",
+        "an alternative bound that drops the versions between its bounds reads as one that never has an effect",
+    )
+    def test_an_alternative_bound_excluding_the_versions_between_its_bounds_is_live(self):
+        """Test that an alternative bound that drops the versions between its bounds is live rather than redundant."""
+        version_bound = alternative_bound(
+            VersionBound(Verb.ALLOW, SpecifierSet("<21")), VersionBound(Verb.ALLOW, SpecifierSet(">=22"))
+        )
+        self.assertIsNone(version_bound.redundancy("20.1.0"))
+
+    @kills.replace(
+        alternative_bound, "BLOCK_ALL_UPDATES", "NO_BOUND", "an alternative bound of no bounds keeps every version"
+    )
+    def test_an_alternative_bound_without_bounds_keeps_nothing(self):
+        """Test that an alternative bound without bounds drops every version."""
+        self.assertFalse(alternative_bound().keeps(Version("1.0"), "0.9"))
 
     def test_is_hashable(self):
         """Test that a bound is hashable, so it can thread through the cached source lookups."""

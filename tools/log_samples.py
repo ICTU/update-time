@@ -454,6 +454,10 @@ def _debug_held_back_samples(log: Logger) -> None:
     log.held_back_by_requires_python(
         reference("python", Location(Path(".python-version"), 1), "3.11.9"), requires_python
     )
+    log.held_back_by_node_engine(
+        reference("node", Location(Path(".nvmrc"), 1), "24.22.3"),
+        reference("node", Location(Path("package.json"), 3), ">=20 <25"),
+    )
     log.ignored(
         reference("humanize", Location(Path("docs/requirements.txt"), 12), "4.15.0", parse_directives("ignore[update]"))
     )
@@ -538,6 +542,11 @@ def _index_warning_samples(log: Logger) -> None:
     requires_python = reference("python", Location(Path("pyproject.toml"), 2), ">=3.10,<3.12")
     log.python_version_outside_requires_python(reference("python", version_file, "3.13.2"), requires_python)
     log.invalid_requires_python(requires_python)
+    log.node_version_outside_node_engine(
+        reference("node", Location(Path(".nvmrc"), 1), "26.7.0"),
+        reference("node", Location(Path("package.json"), 3), ">=20 <25"),
+    )
+    log.invalid_node_engine(reference("node", Location(Path("package.json"), 3)))
     _warning_file_samples(log)
     _warning_project_samples(log)
     _warning_fetch_samples(log)

@@ -377,9 +377,10 @@ check-readme-is-up-to-date: (py-check "check-readme-is-up-to-date" f"{{ python_m
 [private]
 check-architecture-is-up-to-date: (py-check "check-architecture-is-up-to-date" f"{{ python_m }} tools.generate_architecture --check")
 
-# Check that the README documents every dependency type the same way, and that its internal links resolve.
+# Check that the README documents every dependency type the same way, that its internal links resolve, and that the
+# log-message index names the README sections it links to as the README titles them.
 [private]
-check-readme-structure: (py-check "check-readme-structure" f"{{ python_m }} tools.readme_structure_check docs/README.md.in")
+check-readme-structure: (py-check "check-readme-structure" f"{{ python_m }} tools.readme_structure_check docs/README.md.in docs/log-messages.md.in")
 
 # Check the readability of the prose in the code and the documentation.
 [private]

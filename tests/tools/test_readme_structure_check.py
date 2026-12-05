@@ -4,11 +4,15 @@ import io
 import sys
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from typing import Final
 from unittest.mock import patch
 
 from tools.readme_structure_check import (
+    _SEPARATOR,
     _SUBSECTIONS,
+    _link_text_problem,
+    _link_text_problems,
     _problems,
     _row_link_problems,
     _sections,
@@ -244,19 +248,43 @@ class AnchorTest(unittest.TestCase):
         self.assertEqual(_problems(f"# Update-time\n\n{self.document('#update-time')}"), [])
 
 
+class LinkTextTest(unittest.TestCase):
+    """Unit tests for the text of a link into the README that names a section and a subsection."""
+
+    SECTION = "Node engine version, Node version, and Python version"
+    SUBSECTION = "What versions are updated?"
+    README = f"## Details\n\n### {SECTION}\n\n#### {SUBSECTION}\n"
+
+    def test_link_naming_another_section_than_the_targets_parent_is_reported(self):
+        """Test that a link naming a section other than the one holding its target heading is reported."""
+        link = f"[Node engine version and Python version{_SEPARATOR}{self.SUBSECTION}]"
+        document = f"See {link}(../README.md#what-versions-are-updated).\n"
+        expected = [f"the link {link} should read [{self.SECTION}{_SEPARATOR}{self.SUBSECTION}]"]
+        self.assertEqual(_link_text_problems(document, self.README), expected)
+
+    @kills.replace(
+        _link_text_problem, "is None:", "is False:", "a link to a missing anchor is reported as reading None"
+    )
+    def test_link_to_an_anchor_no_heading_provides_is_reported(self):
+        """Test that a link to an anchor no heading of the README provides is reported, naming the anchor."""
+        document = f"See [{self.SECTION}{_SEPARATOR}{self.SUBSECTION}](../README.md#no-such-heading).\n"
+        expected = ["no heading in the README provides the anchor '#no-such-heading'"]
+        self.assertEqual(_link_text_problems(document, self.README), expected)
+
+
 class MainTest(unittest.TestCase):
     """Unit tests for the command line entry point."""
 
     def test_sound_document_passes_silently(self):
         """Test that a document without problems is not reported and exits zero."""
-        self.assertEqual(self.run_main(_details_chapter()), (0, ""))
+        self.assertEqual(self.run_main({"docs/README.md.in": _details_chapter()}), (0, ""))
 
-    def run_main(self, markdown: str) -> tuple[int, str]:
-        """Return the exit code and the output of checking a document read from the path given on the command line."""
+    def run_main(self, documents: dict[str, str]) -> tuple[int, str]:
+        """Return the exit code and the output of checking the documents, read from the paths on the command line."""
         stdout = io.StringIO()
         with (
-            patch("pathlib.Path.read_text", return_value=markdown),
-            patch.object(sys, "argv", ["readme_structure_check.py", "docs/README.md.in"]),
+            patch.object(Path, "read_text", autospec=True, side_effect=lambda path, **_: documents[str(path)]),
+            patch.object(sys, "argv", ["readme_structure_check.py", *documents]),
             redirect_stdout(stdout),
         ):
             return main(), stdout.getvalue()
@@ -264,4 +292,22 @@ class MainTest(unittest.TestCase):
     def test_problem_is_reported_with_the_path_it_was_found_in(self):
         """Test that a problem is reported with the path of the document it was found in, and exits non-zero."""
         expected = "docs/README.md.in: Python dependencies is missing the subsection 'Markers'\n"
-        self.assertEqual(self.run_main(_chapter_without_markers()), (1, expected))
+        self.assertEqual(self.run_main({"docs/README.md.in": _chapter_without_markers()}), (1, expected))
+
+    @kills.delete_statement(
+        main,
+        'reports += [(path, _link_text_problems(path.read_text(encoding="utf-8"), readme_text)) for path in documents]',
+        "the links of the log-message index go unchecked",
+    )
+    def test_links_of_a_later_document_are_checked_against_the_first(self):
+        """Test that the links of each document after the first are checked against the first, under their path."""
+        link = f"[Docker images{_SEPARATOR}What files are updated?]"
+        documents = {
+            "docs/README.md.in": _details_chapter(),
+            "docs/log-messages.md.in": f"See {link}(../README.md#what-files-are-updated).\n",
+        }
+        expected = (
+            f"docs/log-messages.md.in: the link {link} should read [Python dependencies{_SEPARATOR}What files are "
+            "updated?]\n"
+        )
+        self.assertEqual(self.run_main(documents), (1, expected))

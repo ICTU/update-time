@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, override
 
 from mutation_time.mutation import kills
 from update_time.domain.redundancy import Cause
+from update_time.domain.reference import Reference
 from update_time.io.log import FileContent, Logger
 from update_time.package_managers.uv.workspace import workspace_pyproject_tomls
 from update_time.primitives.location import Location
@@ -94,8 +95,8 @@ class UpdatePythonVersionFilesTest(RegistryRequestsMixin, LoggingTestCase):
         self.files[PYPROJECT_TOML] = f'[project]\nrequires-python = "{requires_python}"\n'
 
     @kills.delete(
-        _report_requires_python,
-        " and not reference.marker.ignores(Scope.UPDATE)",
+        Reference.is_held_back_by,
+        " and not self.marker.ignores(Scope.UPDATE)",
         "an entry its marker holds back is logged as held back by the `requires-python` as well",
     )
     def test_a_requires_python_that_holds_nothing_back_is_not_logged(self, mock_glob: Mock):
