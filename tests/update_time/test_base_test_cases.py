@@ -6,6 +6,7 @@ from typing import Final
 from unittest.mock import patch
 
 import update_time
+from mutation_time.mutation import kills
 from update_time.domain.reference import Reference
 from update_time.io.log import Logger
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
@@ -20,14 +21,34 @@ from .io.log_messages import message_of
 class CacheClearingTest(unittest.TestCase):
     """Unit tests for the base test case that clears the caches."""
 
+    @kills.replace(
+        CacheClearingTestCase._start_new_run,
+        "len(module.__dict__)",
+        "0",
+        "a module is scanned for cached functions once, so a cached function added to it later keeps its answers",
+    )
     def test_a_cache_no_list_names_is_cleared(self):
-        """Test that a cached function added to a module is cleared, so adding one calls for no bookkeeping."""
+        """Test that a cached function added to a module after a scan of the module is cleared as well."""
+        CacheClearingTestCase().setUp()
         cached = cache(int)
         with patch.object(pypi, "newly_cached", cached, create=True):
             cached("1")
             self.assertEqual(cached.cache_info().currsize, 1)
             CacheClearingTestCase().setUp()
             self.assertEqual(cached.cache_info().currsize, 0)
+
+    @kills.replace(
+        CacheClearingTestCase._start_new_run,
+        'name in module.__dict__ and hasattr(cached := module.__dict__[name], "cache_clear")',
+        "cached := module.__dict__[name]",
+        "a name found holding a cached function is cleared whatever it holds now, so a plain function ends the run",
+        raises="AttributeError: 'function' object has no attribute 'cache_clear'",
+    )
+    def test_a_cached_function_a_patch_replaced_with_a_plain_one_is_passed_over(self):
+        """Test that a new run starts when a patch replaced a cached function found earlier with a plain function."""
+        CacheClearingTestCase().setUp()
+        with patch.object(pypi, "_release_metadata", lambda _package, _version: None):
+            CacheClearingTestCase().setUp()
 
 
 class AllLoggersTest(unittest.TestCase):

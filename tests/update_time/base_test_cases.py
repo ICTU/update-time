@@ -7,7 +7,7 @@ import unittest
 from datetime import timedelta
 from functools import cache
 from logging import DEBUG, ERROR, INFO, WARNING
-from typing import TYPE_CHECKING, Protocol, override
+from typing import TYPE_CHECKING, override
 from unittest.mock import ANY, Mock, call, patch
 
 import update_time
@@ -60,13 +60,6 @@ if TYPE_CHECKING:
     from update_time.primitives.command import Command
 
 
-class _Cached(Protocol):
-    """A function whose results are cached, as `functools.cache` returns one."""
-
-    def cache_clear(self) -> None:
-        """Empty the cache, so what one test cached is not served to the next."""
-
-
 def setting_names(package: ModuleType) -> set[str]:
     """Return the environment variable of each setting the package's modules hold: what a run is configured with."""
     return {value.name for module in _package_modules(package) for value in module_values(module, EnvVar)}
@@ -76,7 +69,7 @@ def setting_names(package: ModuleType) -> set[str]:
 def _package_modules(package: ModuleType) -> tuple[ModuleType, ...]:
     """Return every module within the package, walked once and remembered.
 
-    What each module holds is read afresh every time, so a cache added to one is still found. This cache survives the
+    The callers read what each module holds, so a value added to a module is still found. This cache survives the
     clearing itself as long as the module defining it sits outside `package`.
     """
     prefix = f"{package.__name__}."
@@ -100,21 +93,22 @@ class CacheClearingTestCase(unittest.TestCase):
         self._start_new_run()
 
     def _start_new_run(self) -> None:
-        """Forget what the previous run fetched and which changelogs it suppressed, so the next run starts afresh."""
-        for cached_function in _all_cached_functions(update_time):
-            cached_function.cache_clear()
+        """Forget what the previous run fetched and which changelogs it suppressed, so the next run starts afresh.
+
+        Each cached function is read afresh under its name, so a function a patch swapped in is the one cleared.
+        """
+        for module in _package_modules(update_time):
+            for name in _cached_function_names(module, len(module.__dict__)):
+                if name in module.__dict__ and hasattr(cached := module.__dict__[name], "cache_clear"):
+                    cached.cache_clear()
         for logger in all_loggers(update_time):
             logger.forget_shown_changelogs()
 
 
-def _all_cached_functions(package: ModuleType) -> list[_Cached]:
-    """Return every cached function the package's modules hold, recognised by the `cache_clear` their decorator adds."""
-    return [
-        value
-        for module in _package_modules(package)
-        for value in module.__dict__.values()
-        if hasattr(value, "cache_clear")
-    ]
+@cache
+def _cached_function_names(module: ModuleType, _size: int) -> tuple[str, ...]:
+    """Return the names the module holds a cached function under, scanned again once the module's size changes."""
+    return tuple(name for name, value in module.__dict__.items() if hasattr(value, "cache_clear"))
 
 
 @cache

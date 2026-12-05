@@ -183,7 +183,6 @@ Test that a `FROM` naming one of the file's own build stages is left alone, no r
 Test that a `FROM` that does not open its line introduces no base image, so prose is left as it is.
 Test that a `uses:` naming no owner and repository is left alone rather than ending the run.
 Test that a branch reference is not warned about when its repository has published no release to date.
-Test that a cached function added to a module is cleared, so adding one calls for no bookkeeping.
 Test that a changelog URL that times out yields no changes, and is reported as a timeout.
 Test that a changelog URL the source does not serve yields no changes, and is reported at debug level.
 Test that a changelog that does not name the version yields no changes.

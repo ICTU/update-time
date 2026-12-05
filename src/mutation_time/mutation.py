@@ -263,14 +263,15 @@ class Mutation:
     def _run_test(self, test_name: str, source: str, mutated: str) -> _RecordedRun:
         """Run the test against the mutated source, with the anchored function's definition swapped in place.
 
-        A module anchor on module-level assignments has the names they bind swapped instead. Where the test does not
-        fail against them, it runs again against the module executed afresh, since a name computed from a swapped one
-        keeps the original value. Where nothing can be swapped, as for a class anchor or a mutated definition that does
-        not parse, the test runs against the module executed afresh alone.
+        A module anchor on module-level statements binding names, such as assignments, has those names swapped instead.
+        Where the test does not fail against them, it runs again against the module executed afresh, since a name
+        another module computes from a swapped one keeps its original value. Where nothing can be swapped, as for a
+        class anchor or a mutated definition that does not parse, the test runs against the module executed afresh
+        alone.
         """
         function = self._function()
-        if function is None and (assignments := self._mutated_assignments(source, mutated)) is not None:
-            result = self._run_test_with_names_bound(test_name, assignments)
+        if function is None and (names := self._mutated_bindings(source, mutated)) is not None:
+            result = self._run_test_with_names_bound(test_name, names)
             if self._failed_in(result):
                 return result
             return self._run_test_afresh(test_name, mutated)
@@ -299,12 +300,18 @@ class Mutation:
             return None
         return function
 
-    def _mutated_assignments(self, source: str, mutated: str) -> _Namespace | None:
-        """Return the names the module-level assignments around the snippet bind, as the mutated source binds them.
+    def _mutated_bindings(self, source: str, mutated: str) -> _Namespace | None:
+        """Return the names the module-level statements around the snippet bind, as the mutated source binds them.
 
-        That is None for an anchor other than a module, for this module, and where the replacement reaches a statement
-        other than an assignment to plain names, which would change a shared object rather than a name. It is None as
-        well where the mutated statements do not parse or raise when executed.
+        The later module-level statements that read one of those names, or a name such a statement binds, run again as
+        well, so a name computed from a mutated one changes along with it.
+
+        That is None for an anchor other than a module, for this module, and where one of the statements binds names
+        that cannot be swapped, such as a class definition. It is None as well where the mutated statements do not
+        parse or raise when executed.
+
+        The statements run in the module's own namespace, so a function they define reads the module's globals, as
+        the original does. The module gets its values back right after.
         """
         if self._qualified_name or self.module.__name__ == __name__:
             return None
@@ -313,29 +320,55 @@ class Mutation:
             statements = _statements_overlapping(mutated, start, start + len(self.new))
         except SyntaxError:
             return None
-        names = [_names_assigned(statement) for statement in statements]
+        swapped = {name for statement in statements for name in _names_bound(statement) or ()}
+        end = max((statement.end_lineno or statement.lineno for statement in statements), default=0)
+        for later in _parsed(mutated).body:
+            if later.lineno > end and swapped & _names_read(later):
+                statements.append(later)
+                swapped |= set(_names_bound(later) or ())
+        names = [_names_bound(statement) for statement in statements]
         if not names or None in names:
             return None
-        namespace = dict(vars(self.module))
+        bound = [name for assigned in names if assigned for name in assigned]
+        namespace = self.module.__dict__
+        originals = {name: namespace[name] for name in bound if name in namespace}
         try:
             exec(compile(ast.Module(body=statements, type_ignores=[]), self.path, "exec"), namespace)  # noqa: S102 # nosec
+            return {name: namespace[name] for name in bound}
         except Exception:  # noqa: BLE001  # Executing the module afresh reports what the statements raise.
             return None
-        return {name: namespace[name] for assigned in names if assigned for name in assigned}
+        finally:
+            for name in bound:
+                if name in originals:
+                    namespace[name] = originals[name]
+                else:
+                    namespace.pop(name, None)
 
     def _run_test_with_names_bound(self, test_name: str, names: _Namespace) -> _RecordedRun:
-        """Run the test with the module's names bound to the mutated values, binding the original values again after."""
+        """Run the test with the names bound to the mutated values, binding the original values again after.
+
+        The names are bound in the module, and in each other module that imports one of them from it.
+        """
         module = self.module
-        originals = {name: getattr(module, name) for name in names if hasattr(module, name)}
-        for name, value in names.items():
-            setattr(module, name, value)
+        bindings = [(module, name) for name in names] + [
+            (holder, name)
+            for holder in list(sys.modules.values())
+            if isinstance(holder, types.ModuleType) and holder is not module
+            for name in names
+            if hasattr(module, name) and hasattr(holder, name) and getattr(holder, name) is getattr(module, name)
+            if (module.__name__, name) in _names_imported(holder)
+        ]
+        originals = {(holder, name): getattr(holder, name) for holder, name in bindings if hasattr(holder, name)}
+        for holder, name in bindings:
+            setattr(holder, name, names[name])
         try:
             return self._run_test_in_place(test_name)
         finally:
-            for name, value in originals.items():
-                setattr(module, name, value)
-            for name in names.keys() - originals.keys():
-                delattr(module, name)
+            for (holder, name), value in originals.items():
+                setattr(holder, name, value)
+            for holder, name in bindings:
+                if (holder, name) not in originals:
+                    delattr(holder, name)
 
     def _failed_in(self, run: _RecordedRun) -> bool:
         """Return whether what the mutation is judged on failed in the run, without raising."""
@@ -563,17 +596,51 @@ def _statements_overlapping(source: str, start: int, end: int) -> list[ast.stmt]
     return statements
 
 
-def _names_assigned(statement: ast.stmt) -> list[str] | None:
-    """Return the names the statement assigns a value to, annotated or not, or None where it assigns to anything else.
+def _names_read(node: ast.AST) -> set[str]:
+    """Return the names the node reads when it runs, which a function body it defines leaves out until it is called."""
+    skipped = node.body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) else []
+    names = {node.id} if isinstance(node, ast.Name) else set()
+    for child in ast.iter_child_nodes(node):
+        if not any(child is part for part in skipped):
+            names |= _names_read(child)
+    return names
 
-    Assigning to an item or an attribute changes a shared object rather than binding a name, so it gets None.
+
+def _names_bound(statement: ast.stmt) -> list[str] | None:
+    """Return the names the statement binds: those an assignment or an import binds, or the function it defines.
+
+    Assigning to an item or an attribute changes a shared object rather than binding a name, so it gets None. A class
+    definition gets None too, since the objects made from the class before the run would not be instances of the new
+    one. So does an import of every name with `*`, which does not say what it binds.
     """
+    if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef):
+        return [statement.name]
+    if isinstance(statement, ast.ImportFrom):
+        imported = [alias.asname or alias.name for alias in statement.names]
+        return None if "*" in imported else imported
     if isinstance(statement, ast.AnnAssign) and statement.value is not None:
         return [statement.target.id] if isinstance(statement.target, ast.Name) else None
     if not isinstance(statement, ast.Assign):
         return None
     names = [target.id for target in statement.targets if isinstance(target, ast.Name)]
     return names if len(names) == len(statement.targets) else None
+
+
+@functools.cache
+def _names_imported(module: types.ModuleType) -> frozenset[tuple[str, str]]:
+    """Return the module and the name of each name the module imports with `from … import` under that same name.
+
+    A module not loaded from a Python file, such as a built-in one, imports none.
+    """
+    path = getattr(module, "__file__", None) or ""
+    if not path.endswith(".py"):
+        return frozenset()
+    return frozenset(
+        (importlib.util.resolve_name("." * statement.level + (statement.module or ""), module.__package__ or ""), name)
+        for statement in ast.walk(_parsed(_READ_TEXT(Path(path))))
+        if isinstance(statement, ast.ImportFrom)
+        for name in (alias.name for alias in statement.names if alias.asname in (None, alias.name))
+    )
 
 
 def _offset(source: str, line: int, column: int) -> int:
@@ -707,12 +774,16 @@ def _reason(error: Exception) -> str:
 def _failure(mutation: Mutation, result: _MutationResult) -> str:
     """Return the message a mutation the test did not kill fails that test with, leading with the regression.
 
-    A survivor is one the test, or the case the mutation names, ran against and passed. A stale or broken mutation
+    A survivor is one the test, or the case the mutation names, ran against and passed. Its message ends with the file
+    and the line of the snippet the mutation changes, in the form an editor opens. A stale or broken mutation
     is one the check could not judge, and its message carries why, which says whether the mutation needs rewriting
     or the code moved.
     """
     if result.outcome == Outcome.SURVIVED:
-        return f"{mutation.regression} — {_killer(mutation)} did not kill this mutation of {mutation.anchor_name}"
+        return (
+            f"{mutation.regression} — {_killer(mutation)} did not kill this mutation of {mutation.anchor_name} "
+            f"({os.path.relpath(mutation.path)}:{mutation.lines.start})"
+        )
     return f"{mutation.regression} — this mutation of {mutation.anchor_name} is {result.outcome}: {result.reason}"
 
 

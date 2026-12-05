@@ -5,6 +5,7 @@ Note: `import json` below resolves to the standard library's module, not this on
 
 import json
 from collections.abc import Mapping, Sequence
+from functools import cache
 from types import UnionType
 from typing import TYPE_CHECKING, Final, TypeAliasType, TypeIs, get_args, get_origin, get_type_hints, is_typeddict
 
@@ -88,13 +89,19 @@ def _object_problem(value: JSONObject, shape: _Shape, path: JSONPath) -> str:
     required: frozenset[str] = getattr(shape, "__required_keys__", frozenset())
     if missing := sorted(required - value.keys()):
         return f"lacks a value at {_location((*path, missing[0]))}"
-    fields = get_type_hints(shape)
+    fields = _fields(shape)
     return _members_problem(((key, item, fields[key]) for key, item in value.items() if key in fields), path)
 
 
 def _location(path: JSONPath) -> str:
     """Return the path of keys and indices to a value in brackets, as JavaScript and Python spell a lookup."""
     return "".join(f"[{json.dumps(step, ensure_ascii=False)}]" for step in path)
+
+
+@cache
+def _fields(shape: _Shape) -> dict[str, _Shape]:
+    """Return the shape of the value under each key the TypedDict declares, worked out once per TypedDict."""
+    return get_type_hints(shape)
 
 
 def _wrong_type(path: JSONPath) -> str:
