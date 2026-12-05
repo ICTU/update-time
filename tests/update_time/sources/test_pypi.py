@@ -40,6 +40,7 @@ from update_time.sources.pypi import (
 )
 
 from tests.http_mocks import (
+    error_response,
     mock_response,
     patch_get,
     patch_get_response,
@@ -50,7 +51,7 @@ from tests.http_mocks import (
 from tests.update_time.base_test_cases import CacheClearingTestCase, LoggingTestCase
 from tests.update_time.domain_objects import bound, days_ago
 from tests.update_time.fixtures import KILLS_GITHUB_UNCACHED
-from tests.update_time.io.log_messages import message_of, unknown_version_date
+from tests.update_time.io.log_messages import unknown_version_date
 from tests.update_time.updaters.fixtures import PYPI_RECENT_UPLOAD
 
 from .github_answers import (
@@ -198,7 +199,7 @@ class GetChangesTest(LoggingTestCase):
 
     def create_mock_response_per_url(self, mock_get: Mock, metadata: dict, unreachable_url: str) -> None:
         """Point the mock Session.get at the release metadata, answering the unreachable URL with an HTTP error."""
-        unreachable = mock_response(status_code=HTTPStatus.NOT_FOUND, ok=False)
+        unreachable = error_response(HTTPStatus.NOT_FOUND)
         reachable = mock_response(metadata, status_code=HTTPStatus.OK, ok=True)
         mock_get.side_effect = lambda url, **_kwargs: unreachable if url == unreachable_url else reachable
 
@@ -520,7 +521,7 @@ class GetChangesTest(LoggingTestCase):
     def test_tree_listing_unreachable(self, mock_get: Mock):
         """Test that a tree listing that can't be fetched yields no changes, and is reported as unreachable."""
         doc_tree_url = tree_url("doc")
-        unreachable = mock_response(status_code=HTTPStatus.NOT_FOUND, ok=False, url=doc_tree_url)
+        unreachable = error_response(HTTPStatus.NOT_FOUND, url=doc_tree_url)
         self.create_discovery_responses(
             mock_get,
             "gitpython",
@@ -677,7 +678,7 @@ class GetChangesTest(LoggingTestCase):
     def test_root_listing_unreachable(self, mock_get: Mock):
         """Test that a root listing that can't be fetched yields no changes, and is reported as unreachable."""
         root_url = contents_url("pypa/packaging")
-        unreachable = mock_response(status_code=HTTPStatus.NOT_FOUND, ok=False, url=root_url)
+        unreachable = error_response(HTTPStatus.NOT_FOUND, url=root_url)
         self.create_discovery_responses(
             mock_get, "packaging", repository="pypa/packaging", extra={root_url: unreachable}
         )
@@ -725,17 +726,15 @@ class GetChangesTest(LoggingTestCase):
     )
     def test_changelog_url_not_served(self, mock_get: Mock):
         """Test that a changelog URL the source does not serve yields no changes, and is reported at debug level."""
-        mock_get.return_value = mock_response(
+        mock_get.return_value = error_response(
+            HTTPStatus.NOT_FOUND,
             text=markdown_changelog("1.0"),
-            status_code=HTTPStatus.NOT_FOUND,
-            reason="Not Found",
-            ok=False,
             url="https://changes",
             headers={"Content-Type": "text/text"},
         )
         self.assertEqual(_changelog_from_url("https://changes", "1.0"), "")
         self.assert_logged(
-            message_of(Logger.unserved_changelog),
+            Logger.unserved_changelog,
             url="https://changes",
             status=HTTPStatus.NOT_FOUND,
             reason="Not Found",
@@ -752,7 +751,7 @@ class GetChangesTest(LoggingTestCase):
         """Test that a changelog URL that times out yields no changes, and is reported as a timeout."""
         mock_get.side_effect = requests.exceptions.Timeout
         self.assertEqual(_changelog_from_url("https://changes", "1.0"), "")
-        self.assert_logged(message_of(Logger.request_failed), url="https://changes", failure="the request timed out")
+        self.assert_timeout_logged("https://changes")
 
 
 def _metadata(project_urls: dict[str, str]) -> dict[str, JSON]:
@@ -912,14 +911,14 @@ class GetLatestVersionTest(LoggingTestCase):
         self, mock_get: Mock
     ):
         """Test that a release whose metadata can't be fetched holds back the releases in between, its reason logged."""
-        unavailable = mock_response({}, ok=False, status_code=503)
+        unavailable = error_response(503, {})
         mock_get.side_effect = [pypi_index("1.0", "1.1", "1.2"), unavailable, unavailable]
         self.assertEqual(get_latest_version("unreachable", "1.0", cooldown_days=0).version, "1.0")
         self.assertEqual(mock_get.call_count, 2)  # The index and the newest release's metadata
-        message, fields = unknown_version_date(
+        log_method, fields = unknown_version_date(
             _UNFETCHED_METADATA, dependency="unreachable", candidate="1.2", current="1.0", reason="HTTP 503"
         )
-        self.assert_error_logged(message, **fields)
+        self.assert_error_logged(log_method, **fields)
 
     def test_new_version(self, mock_get: Mock):
         """Test that the latest version is returned, with its publication date."""
@@ -979,7 +978,7 @@ class GetLatestVersionTest(LoggingTestCase):
 
     def test_a_failed_index_request_leaves_the_yank_unknown(self, mock_get: Mock):
         """Test that a failed Index API request leaves the yank state of the pin's version unknown."""
-        mock_get.return_value = mock_response({}, ok=False, status_code=503)
+        mock_get.return_value = error_response(503, {})
         latest = get_latest_version("unreachable", "1.0")
         self.assertEqual(latest.version, "1.0")
         self.assertIsNone(latest.yank)

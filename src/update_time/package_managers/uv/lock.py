@@ -113,7 +113,7 @@ class _LockTarget:
 def _with_cutoff[TargetT: _LockTarget](target: TargetT, file: Path, log: Logger) -> TargetT:
     """Return what uv locks with the cooldown as a cutoff, unless uv's settings hold an `exclude-newer` already."""
     if settings_hold_exclude_newer(target.command, file, log):
-        log.project_cooldown(file, EXCLUDE_NEWER_SETTING, COOLDOWN.get())
+        log.project_cooldown(file, EXCLUDE_NEWER_SETTING)
         return target
     return replace(target, cooldown_options=(EXCLUDE_NEWER_OPTION, cooldown_cutoff(COOLDOWN.get())))
 

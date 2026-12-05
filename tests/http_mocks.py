@@ -1,10 +1,13 @@
 """Mocks of the HTTP requests Update-time makes through `requests.Session`, and of the responses they get."""
 
 import contextlib
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Protocol
 from unittest.mock import DEFAULT, Mock, patch
 
 import requests
+
+from .mock_calls import first_arguments
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -33,6 +36,11 @@ def mock_response(json: Mapping | list | str | None = None, **kwargs: object) ->
     response = Mock(json=Mock(return_value=json), header={}, links={})
     response.configure_mock(**kwargs)
     return response
+
+
+def error_response(status: int, json: Mapping | list | str | None = None, **kwargs: object) -> Mock:
+    """Return a mock requests Response failing with the status, and the reason phrase that goes with it."""
+    return mock_response(json, ok=False, status_code=status, reason=HTTPStatus(status).phrase, **kwargs)
 
 
 def patch_get_response(json: Mapping | list | None = None, **kwargs: object) -> _patch:
@@ -65,7 +73,7 @@ def patch_post(new: object = DEFAULT) -> _patch:  # simplint: ignore[imprecise-a
 
 def requested_urls(mock_get: Mock) -> list[str]:
     """Return the URLs the mock Session.get was asked for, in the order they were asked for."""
-    return [call.args[0] for call in mock_get.call_args_list]
+    return first_arguments(mock_get)
 
 
 def respond_per_url[URL: str | None](mock_get: Mock, responses: Mapping[URL, Mock]) -> None:

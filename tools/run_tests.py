@@ -5,17 +5,21 @@ import io
 import multiprocessing
 import os
 import sys
+import traceback
 import unittest
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from itertools import repeat
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from mutation_time.mutation import KillsTestLoader
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+# The file names of the modules that hold tests.
+TEST_MODULES: Final[str] = "test_*.py"
 
 
 def main() -> int:
@@ -41,9 +45,19 @@ def _arguments() -> argparse.Namespace:
 
 
 def _run_shard(name: str, loader: unittest.TestLoader) -> _ShardResult:
-    """Run the tests the name names, as the loader loads them."""
+    """Run the tests the name names, as the loader loads them.
+
+    The loader reports a module that fails to import as a failed test, but lets any other error its module raises while
+    it loads escape. Reported as the shard's one error, such an error leaves the other shards to report their tests.
+    """
+    try:
+        suite = loader.loadTestsFromName(name)
+    except Exception:  # noqa: BLE001 — whatever a module raises while it loads is reported, as unittest reports an import
+        return _ShardResult(
+            tests_run=0, failures=0, errors=1, report=f"ERROR: loading {name}\n{traceback.format_exc()}"
+        )
     report = io.StringIO()
-    result = unittest.TextTestRunner(stream=report, verbosity=0).run(loader.loadTestsFromName(name))
+    result = unittest.TextTestRunner(stream=report, verbosity=0).run(suite)
     return _ShardResult(
         tests_run=result.testsRun, failures=len(result.failures), errors=len(result.errors), report=report.getvalue()
     )
@@ -78,7 +92,7 @@ def _expanded(name: str) -> list[str]:
     package = Path(*name.split("."))
     if not package.is_dir():
         return [name]
-    return sorted(".".join(module.with_suffix("").parts) for module in package.rglob("test_*.py"))
+    return sorted(".".join(module.with_suffix("").parts) for module in package.rglob(TEST_MODULES))
 
 
 def _verdict(results: list[_ShardResult]) -> str:
@@ -92,6 +106,7 @@ def _verdict(results: list[_ShardResult]) -> str:
 
 
 __all__ = [
+    "TEST_MODULES",
     "main",
 ]
 

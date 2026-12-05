@@ -59,11 +59,10 @@ class RewriteStringTest(unittest.TestCase):
     """Unit tests for replacing captured groups within the string the match was found in."""
 
     def test_replaces_the_groups_in_place(self):
-        """Test that the groups are replaced where they were captured and the text around the match kept."""
-        match = _search(_PATTERN, "before pkg@2.0.11 after")
-        self.assertEqual(rewrite_string(match, {"version": "3.0"}), "before pkg@3.0 after")
-
-    def test_leaves_the_same_value_outside_the_match_alone(self):
-        """Test that a value recurring outside the match is left alone, only the captured span rewritten."""
-        match = _search(_PATTERN, "pkg@2.0 and pkg@2.0")
-        self.assertEqual(rewrite_string(match, {"version": "3.0"}), "pkg@3.0 and pkg@2.0")
+        """Test that the groups are replaced where they were captured, keeping the text around the match as it was."""
+        for case, (text, rewritten) in {
+            "text around the match": ("before pkg@2.0.11 after", "before pkg@3.0 after"),
+            "the same value outside the match": ("pkg@2.0 and pkg@2.0", "pkg@3.0 and pkg@2.0"),
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(rewrite_string(_search(_PATTERN, text), {"version": "3.0"}), rewritten)

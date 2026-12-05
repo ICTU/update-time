@@ -115,6 +115,14 @@ def _report_unrunnable(command: Command, error: OSError) -> None:
     _LOG.command_not_run(command, f"is {command.executable} installed?" if missing_executable else str(error))
 
 
+def run_reporting_on_stdout(command: Command, cwd: Path, environment: Mapping[str, str] | None = None) -> Result:
+    """Run a command whose tool reports its errors on stdout, and report what it printed where it failed."""
+    result = run(command, cwd, environment)
+    if not result.succeeded and result.stdout:
+        _LOG.command_failed(command, result.stdout)
+    return result
+
+
 def result_or_failure(command: Command, cwd: Path) -> Result | str:
     """Run the command without logging it, and return its result where it succeeds, or else why it failed."""
     outcome = _run_unlogged(command, cwd)

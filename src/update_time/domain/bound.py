@@ -12,7 +12,7 @@ from packaging.version import InvalidVersion, Version
 
 from .dependency import DependencyVersion, PinnedDependency
 from .image_tag import DASHED_SNAPSHOT, ImageTag
-from .version import MAIN_VERSION, VERSION_NUMBERS, is_valid
+from .version import MAIN_VERSION, VERSION_NUMBERS, parsed_version
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -41,10 +41,11 @@ def _parse_version(version: VersionString) -> Version | None:
     """
     if DASHED_SNAPSHOT.match(version) is not None:
         return ImageTag(name=version).version
-    if is_valid(version):
-        return Version(version)
-    if (component := _MAIN_VERSION_COMPONENT.search(version)) is not None and is_valid(component.group()):
-        return Version(component.group())
+    if (parsed := parsed_version(version)) is not None:
+        return parsed
+    component = _MAIN_VERSION_COMPONENT.search(version)
+    if component is not None and (parsed := parsed_version(component.group())) is not None:
+        return parsed
     numbers = _NUMBERS.search(version)
     return None if numbers is None else Version(numbers.group())
 

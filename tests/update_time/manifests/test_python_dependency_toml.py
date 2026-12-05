@@ -19,7 +19,7 @@ from update_time.manifests.python_dependency_toml import (
 from tests.file_mocks import mock_path
 from tests.update_time.domain_objects import declaration
 
-from .manifest_contents import script, uv_path_source
+from .manifest_contents import pyproject, script, uv_path_source
 
 if TYPE_CHECKING:
     from unittest.mock import Mock
@@ -31,9 +31,14 @@ _UNCLOSED_BLOCK: Final[str] = '# /// script\ndependencies = ["pkg=={0}"]\n'
 class RewriteDeclarationsTest(unittest.TestCase):
     """Unit tests for rewriting the declarations: pinning a new version, and narrowing the requirement uv locks."""
 
-    def test_bumps_known_versions(self):
-        """Test that a pin with a known newer version is rewritten."""
-        self.assertEqual(self.rewrite('dependencies = ["pkg==1.0"]\n', {1: "1.1"}), 'dependencies = ["pkg==1.1"]\n')
+    def test_rewrites_an_exact_pin_alone(self):
+        """Test that a pin with a known newer version is rewritten, while a range is left as it is."""
+        for case, (contents, expected) in {
+            "an exact pin": ('dependencies = ["pkg==1.0"]\n', 'dependencies = ["pkg==1.1"]\n'),
+            "a range": ('dependencies = ["pkg>=1.0"]\n', 'dependencies = ["pkg>=1.0"]\n'),
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(self.rewrite(contents, {1: "1.1"}), expected)
 
     def rewrite(self, contents: str, versions: dict[int, str], kind: type[PythonDependencyToml] = PyprojectToml) -> str:
         """Return the contents with the declaration at each of the positions rewritten to the version given."""
@@ -70,8 +75,7 @@ class RewriteDeclarationsTest(unittest.TestCase):
     def test_leaves_a_matching_string_outside_the_dependency_arrays(self):
         """Test that a spec spelled the same way outside a dependency array is left as the file wrote it."""
         outside = 'keywords = ["pkg==1.0"]\n[tool.uv]\nconstraint-dependencies = ["pkg==1.0"]\n'
-        rewritten = self.rewrite(f'[project]\ndependencies = ["pkg==1.0"]\n{outside}', {1: "1.1"})
-        self.assertEqual(rewritten, f'[project]\ndependencies = ["pkg==1.1"]\n{outside}')
+        self.assertEqual(self.rewrite(pyproject("pkg==1.0") + outside, {1: "1.1"}), pyproject("pkg==1.1") + outside)
 
     @kills.replace(
         PythonDependencyToml._replaced_specs,
@@ -90,10 +94,6 @@ class RewriteDeclarationsTest(unittest.TestCase):
         """Test that a block without its closing `# ///` is rewritten as the TOML the file is, not as a block."""
         rewritten = self.rewrite(_UNCLOSED_BLOCK.format("1.0"), {1: "1.1"}, InlineScript)
         self.assertEqual(rewritten, _UNCLOSED_BLOCK.format("1.1"))
-
-    def test_leaves_a_declaration_that_pins_no_exact_version(self):
-        """Test that a declaration pinning no exact version is left alone."""
-        self.assertEqual(self.rewrite('dependencies = ["pkg>=1.0"]\n', {1: "1.1"}), 'dependencies = ["pkg>=1.0"]\n')
 
     def test_rewrites_one_declaration_of_a_name_and_leaves_the_other(self):
         """Test that one declaration of a name is rewritten while another declaration of that name is left alone."""
@@ -168,10 +168,15 @@ class DeclarationsTest(unittest.TestCase):
             ],
         )
 
-    def test_a_declaration_in_a_literal_string(self):
-        """Test that a declaration quoted the other way TOML allows is located at its line too."""
-        path = mock_path("dependencies = ['pkg>=1.0']\n")
-        self.assertEqual(self.references(path), [declaration("pkg", "", path, 1, 1)])
+    def test_a_declaration_is_located_at_its_line_however_toml_spells_it(self):
+        """Test that a declaration in a literal string, or with an escape, is located at its line like any other."""
+        for case, contents in {
+            "a literal string": "dependencies = ['pkg>=1.0']\n",
+            "an escape": 'dependencies = ["pkg\\u003e=1.0"]\n',  # the spec parses as `pkg>=1.0`
+        }.items():
+            with self.subTest(case):
+                path = mock_path(contents)
+                self.assertEqual(self.references(path), [declaration("pkg", "", path, 1, 1)])
 
     def test_a_quoted_name_outside_a_dependency_array_is_not_read(self):
         """Test that neither a name nor a pin quoted elsewhere in the file is read as a dependency."""
@@ -186,9 +191,8 @@ class DeclarationsTest(unittest.TestCase):
 
     def test_a_dependency_with_a_uv_source_or_a_url_is_read(self):
         """Test that a dependency uv resolves from a source of its own, or from a URL, is read like any other."""
-        contents = (
-            '[project]\ndependencies = ["local", "pkg @ git+https://github.com/org/repo.git", "other>=2.0"]\n'
-            f"{uv_path_source('local')}"
+        contents = pyproject("local", "pkg @ git+https://github.com/org/repo.git", "other>=2.0") + uv_path_source(
+            "local"
         )
         path = mock_path(contents)
         self.assertEqual(
@@ -202,7 +206,7 @@ class DeclarationsTest(unittest.TestCase):
 
     def test_a_pin_with_a_uv_source_is_read(self):
         """Test that a pin uv resolves from a source of its own is read, since uv can resolve an update for it."""
-        path = mock_path(f'[project]\ndependencies = ["local==1.0"]\n{uv_path_source("local")}')
+        path = mock_path(pyproject("local==1.0") + uv_path_source("local"))
         self.assertEqual(self.references(path), [declaration("local", "1.0", path, 2, 1, uv_sourced=True)])
 
     @kills.replace(
@@ -227,18 +231,13 @@ class DeclarationsTest(unittest.TestCase):
             ("a dependency with an underscore", "local_pkg", "local-pkg"),
         ):
             with self.subTest(case):
-                path = mock_path(f'[project]\ndependencies = ["{declared}==1.0"]\n{uv_path_source(sourced)}')
+                path = mock_path(pyproject(f"{declared}==1.0") + uv_path_source(sourced))
                 self.assertEqual(self.references(path), [declaration(declared, "1.0", path, 2, 1, uv_sourced=True)])
 
     def test_a_declaration_that_does_not_parse(self):
         """Test that a spec that does not parse is left out, and the declarations after it keep their position."""
         path = mock_path('dependencies = ["pkg=1.0", "other>=2.0"]\n')  # `=` is no PEP 440 operator
         self.assertEqual(self.references(path), [declaration("other", "", path, 1, 2)])
-
-    def test_a_declaration_toml_spells_with_an_escape(self):
-        """Test that a declaration whose TOML string carries an escape is located at its line like any other."""
-        path = mock_path('dependencies = ["pkg\\u003e=1.0"]\n')  # a TOML escape: the spec parses as `pkg>=1.0`
-        self.assertEqual(self.references(path), [declaration("pkg", "", path, 1, 1)])
 
     def test_reads_the_marker_a_declaration_spells_on_its_own_line(self):
         """Test that a declaration carries the marker its own line spells, and the declaration below it carries none."""
@@ -313,7 +312,7 @@ class PinnedDeclarationsTest(unittest.TestCase):
 
     def test_reads_a_name_pinned_more_than_once(self):
         """Test that a name pinned in two arrays is returned once per pin, so neither pin hides the other."""
-        path = mock_path('[project]\ndependencies = ["pkg==1.0"]\n[dependency-groups]\ndev = ["pkg==2.0"]\n')
+        path = mock_path(f'{pyproject("pkg==1.0")}[dependency-groups]\ndev = ["pkg==2.0"]\n')
         self.assertEqual(
             self.pins(path), [declaration("pkg", "1.0", path, 2, 1), declaration("pkg", "2.0", path, 4, 2)]
         )
@@ -378,7 +377,7 @@ class DeclarationsNamingAReleaseTest(unittest.TestCase):
     def test_a_dependency_with_a_uv_source_is_skipped_whether_or_not_it_pins(self):
         """Test that a dependency uv resolves from a source of its own is left out, pinned or not."""
         contents = (
-            '[project]\ndependencies = ["local==1.0", "loose", "other==2.0"]\n'
+            f"{pyproject('local==1.0', 'loose', 'other==2.0')}"
             '[tool.uv.sources]\nlocal = {path = "../local"}\nloose = {path = "../loose"}\n'
         )
         path = mock_path(contents)

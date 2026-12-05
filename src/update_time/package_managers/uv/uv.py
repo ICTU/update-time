@@ -13,6 +13,7 @@ from update_time.primitives.command import Command
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from update_time.formats.toml import CommentedValue
     from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
@@ -38,25 +39,18 @@ def configure_cooldown(pyproject_toml: Path) -> None:
     A file whose `tool` or `tool.uv` is not a table gets a warning instead.
     """
     if os.environ.get("UV_EXCLUDE_NEWER"):
-        _LOG.project_cooldown(pyproject_toml, "UV_EXCLUDE_NEWER", COOLDOWN.get())
+        _LOG.project_cooldown(pyproject_toml, "UV_EXCLUDE_NEWER")
         return
     if not is_installed("uv"):
         return
     file = PyprojectToml(pyproject_toml)
     existing = file.tool_key("uv", "exclude-newer")
-    cooldown = exclude_newer_duration(COOLDOWN.get())
-    if existing is None and settings_hold_exclude_newer(Command("uv", "lock"), pyproject_toml, _LOG):
-        # An exclude-newer set outside the file, such as in a uv.toml: leave it alone.
-        _LOG.project_cooldown(pyproject_toml, EXCLUDE_NEWER_SETTING, COOLDOWN.get())
+    if _user_sets_exclude_newer(pyproject_toml, existing):
+        _LOG.project_cooldown(pyproject_toml, EXCLUDE_NEWER_SETTING)
         return
-    if existing is not None:
-        value, comment = existing
-        if "update-time" not in comment.lower():
-            # A user-set exclude-newer: leave it alone.
-            _LOG.project_cooldown(pyproject_toml, EXCLUDE_NEWER_SETTING, COOLDOWN.get())
-            return
-        if value == cooldown:
-            return  # Already Update-time's and already current.
+    cooldown = exclude_newer_duration(COOLDOWN.get())
+    if existing is not None and existing.value == cooldown:
+        return  # Already Update-time's and already current.
     managed_by_comment = "managed by Update-time — remove this comment to set exclude-newer yourself"
     if file.set_tool_key("uv", "exclude-newer", cooldown, comment=managed_by_comment):
         _LOG.configured_cooldown(pyproject_toml, pyproject_toml, cooldown, EXCLUDE_NEWER_SETTING)
@@ -64,9 +58,11 @@ def configure_cooldown(pyproject_toml: Path) -> None:
         _LOG.uv_cooldown_not_set(pyproject_toml)
 
 
-def exclude_newer_duration(days: int) -> str:
-    """Return the number of days as uv reads a relative `exclude-newer`."""
-    return f"{days} days"
+def _user_sets_exclude_newer(pyproject_toml: Path, existing: CommentedValue | None) -> bool:
+    """Return whether the user sets exclude-newer: in the file without the managed-by comment, or in uv's settings."""
+    if existing is None:
+        return settings_hold_exclude_newer(Command("uv", "lock"), pyproject_toml, _LOG)
+    return "update-time" not in existing.comment.lower()
 
 
 def settings_hold_exclude_newer(command: Command, file: Path, log: Logger, directory: Path | None = None) -> bool:
@@ -87,3 +83,8 @@ def settings_hold_exclude_newer(command: Command, file: Path, log: Logger, direc
         reason = "uv lists its settings in a form Update-time does not read"
     log.settings_unreadable(file, "uv", "exclude-newer", reason)
     return False
+
+
+def exclude_newer_duration(days: int) -> str:
+    """Return the number of days as uv reads a relative `exclude-newer`."""
+    return f"{days} days"

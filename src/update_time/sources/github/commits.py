@@ -42,7 +42,7 @@ def commit_date(repository: GitHubRepository, ref: GitRef) -> LookedUp[datetime]
     """Return the committer date of the commit the ref points to."""
     found = get_commit(repository, ref)
     if (commit := found.value) is None:
-        return LookedUp(None, found.reason)
+        return found.failure()
     return committer_date(commit)
 
 

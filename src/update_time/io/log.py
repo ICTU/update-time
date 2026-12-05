@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Concatenate, Final, Protocol, cast
 from requests.exceptions import Timeout
 from rich.console import Console
 
-from update_time.domain.cooldown import cooldown_end
+from update_time.domain.cooldown import COOLDOWN, cooldown_end
 from update_time.domain.dependency import tag_of
 from update_time.domain.marker import Scope
 from update_time.domain.reference import DriftKind
@@ -949,9 +949,9 @@ class Logger:
     @_debug(
         "Not applying the cooldown of %(days)d days to %(location)s: %(setting)s sets one", "cooldown-set-by-project"
     )
-    def project_cooldown(self, path: Path, setting: str, days: int) -> _Fields:
+    def project_cooldown(self, path: Path, setting: str) -> _Fields:
         """Log that a package manager's own setting holds the cooldown of a file, rather than Update-time's cooldown."""
-        return self._file_fields(path, setting=setting, days=days)
+        return self._file_fields(path, setting=setting, days=COOLDOWN.get())
 
     @_info(
         "Set %(setting)s to %(cooldown)r for %(configured)s, and recorded in %(location)s that Update-time manages it",
@@ -1319,7 +1319,7 @@ def _reactor_clauses(cause: ReactorCause, poms: int, pom: Path | None) -> dict[s
     )
     fix = "; revert that pom and hold the update that broke the reactor back with a marker, or fix what Maven reports"
     return {
-        "cause": cause % {"pom": delimit_location(Location(pom))} if pom else str(cause),
+        "cause": cause % {"pom": _delimited(pom)} if pom else str(cause),
         "poms": f", so Update-time does not run Maven over {counted}" if poms else "",
         "fix": fix if cause is ReactorCause.UPDATED_POM else "",
     }

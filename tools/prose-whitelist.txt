@@ -157,7 +157,6 @@ Return the script's metadata block as the TOML it comments out, or None when the
 Return the tag's version without its `v` prefix, leaving a tag that names no version as it is.
 Return the tree listing entry for the path, a directory below the tree when it maps to no text.
 Return the version parsed, or the lowest there is when the source spells it as no version at all.
-Run every script with `just py`, which puts the package on the path, or with `uv run` where no recipe fits.
 So a marker above the `dependencies = [` line steers nothing, since that line declares no dependency.
 So does an answer that carries no token, which Docker Hub's schema allows, since it makes the token an optional field.
 Some work changes no behaviour, so no test drives it.
@@ -184,9 +183,7 @@ Test that a `uses:` naming no owner and repository is left alone rather than end
 Test that a branch reference is not warned about when its repository has published no release to date.
 Test that a changelog URL that times out yields no changes, and is reported as a timeout.
 Test that a changelog URL the source does not serve yields no changes, and is reported at debug level.
-Test that a changelog that does not name the version yields no changes.
 Test that a dated snapshot the registry lists no newer one of keeps its tag and is pinned to its digest.
-Test that a declaration pinning no exact version is left alone.
 Test that a delimited path:line is one `repr.filename` span, delimiters stripped and no stray number span.
 Test that a dependency given as a URL is left out, since it resolves to no release on PyPI.
 Test that a dependency whose package the index lists no release for is not warned about.
@@ -226,7 +223,6 @@ Test that a root holding a changelog file naming no version is searched on for o
 Test that a root listing that can't be fetched yields no changes, and is reported as unreachable.
 Test that a run updating away from a yanked pin reports no yank, since the pin no longer sits on one.
 Test that a scope GitHub can never apply is reported for a branch reference, which resolves no update.
-Test that a scope the marker does not hold back names no directive.
 Test that a scope whose check needs a version reports that the requirement pins no version.
 Test that a second identifier behind a comma is reported as an invalid item, naming no advisory.
 Test that a section in the details chapter naming no declared dependency type is reported.
@@ -396,7 +392,6 @@ Yield each line with its number, empty where the line is a code fence or sits in
 `update` is the one scope with no row: every source resolves a version, so there is no capability a source could lack for it.
 a Docker Hub token response carrying no token ends the run with a traceback.
 a JSON key naming no version is read as a feature reference without a tag.
-a TOML escape: the spec parses as `pkg>=1.0`.
 a `<5` bound on a v4 pin is live, so no redundancy warning.
 a changelog underlining its headings with backticks or tildes reports no changes at all, its file read as one fenced code block.
 a decorated test reports under the wrapper's name, so a failing run names no test.

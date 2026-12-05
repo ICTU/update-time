@@ -347,7 +347,7 @@ Where a package manager applies the cooldown, Update-time hands the value to uv,
 
 [Python dependencies](#python-dependencies) and [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) describe what that means per dependency type.
 
-A lock file or a compiled requirements file can hold a version younger than the cooldown. That happens, for example, on the first run that applies a cooldown, and on a run with a longer cooldown than the run before. uv, pip-compile, npm, yarn, and bun then move that version back to the newest version older than the cooldown, and pnpm refuses to update. Update-time reports a version moved back at `INFO`.
+A lock file or a compiled requirements file can hold a version younger than the cooldown. That happens, for example, on the first run that applies a cooldown, and on a run with a longer cooldown than the run before. uv, pip-compile, npm, and yarn then move that version back to the newest version older than the cooldown. bun does so where the declared range admits an older version, and pnpm refuses to update. Update-time reports a version moved back at `INFO`.
 
 > [!NOTE]
 > The cooldown holds back updates and the adoption of [hash drift](#hash-drift). Pinning does not change what the reference resolves to, so the cooldown does not hold back a [pin](#-pinning).
@@ -615,7 +615,7 @@ django==3.2.0  # update-time: set[vulnerability-level=high] (we act on high and 
 
 ### Adopting hash drift
 
-`# update-time: allow[hash-drift]` opts an already-pinned reference *into* adopting its drift, in this run and in every later one (see [Hash drift](#hash-drift)). Update-time then re-pins the reference to the new digest or commit, instead of only warning about the drift, and logs that at `INFO` like any other change. As with an update, Update-time waits until the new digest or commit is older than the [cooldown](#-cooldown), and holds the drift back without a warning until then. For a branch, it takes the newest commit that is. A registry other than Docker Hub does not date an image, so there it re-pins at once. A marker that holds the reference back wins over `allow[hash-drift]`, so a reference you deliberately held back is never re-pinned (see [Holding a reference back](#holding-a-reference-back)).
+`# update-time: allow[hash-drift]` opts an already-pinned reference *into* adopting its drift, in this run and in every later one (see [Hash drift](#hash-drift)). Update-time then re-pins the reference to the new digest or commit, instead of only warning about the drift, and logs that at `INFO` like any other change. As with an update, Update-time waits until the new digest or commit is older than the [cooldown](#-cooldown), and holds the drift back without a warning until then. For a branch, it takes the newest commit that is. A registry other than Docker Hub does not date an image, so there it re-pins at once. An `ignore[update]` beside it wins (see [Holding a reference back](#holding-a-reference-back)).
 
 `ignore[hash-drift]` is the opposite and the default, so a reference carrying it keeps its pin.
 
@@ -1141,8 +1141,6 @@ Update-time checks a requirement that does not pin an exact version for stalenes
 
 In the source of a file Update-time recompiles, a marker steers the recompile as well, whether or not its requirement pins an exact version. An `ignore[update]` keeps the tool from upgrading the package. A bound narrows the versions the tool may upgrade the package to, so `humanize>=4  # update-time: allow[update<5]` keeps it below 5. Where uv recompiles, a `set[cooldown=…]` sets the package's [cooldown](#cooldown). Where the sources declare a package more than once, the package moves only as far as each of their markers allows.
 
-pip-compile takes one cooldown for the whole file, so Update-time reports a `set[cooldown=…]` as [redundant](#the-cooldown-scope) on a requirement in its sources that does not pin an exact version.
-
 Update-time reports every warning scope as redundant on a dependency PyPI does not serve a release for: one pointing at a URL or a git repository, or one uv resolves through a `[tool.uv] sources` entry.
 
 ### npm, pnpm, yarn, and bun dependencies
@@ -1216,8 +1214,6 @@ Where the lock file holds a version younger than the cooldown, npm, yarn, and bu
 Update-time checks each dependency and each entry of a catalog against its newest release on the npm registry, and reports the stale ones. It checks a `catalog:` dependency at the catalog's entry. It skips a dependency that doesn't resolve to a registry release: one given as a git, file, link, workspace, or GitHub-shorthand reference, and one the lock file links to a member of the workspace.
 
 A package manager can link a dependency to a member of its workspace instead of fetching it from the registry. Say the member `packages/a` is named `a` and has version `0.1.0`. npm and yarn then link `"a": "*"` to that member, while `"a": "^3.0.0"` still fetches `a` from the registry. Update-time reads from the lock file which dependencies the package manager linked, and checks the others. It checks every dependency where the workspace root lies outside the scan.
-
-A dependency's marker can set a threshold of its own, such as `set[stale-after=90]`, or silence the warning with `set[stale-after=0]` (see [Markers](#markers-1)).
 
 #### Yanked dependencies
 

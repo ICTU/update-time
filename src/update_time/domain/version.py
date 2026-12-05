@@ -27,7 +27,7 @@ type _SemverKey = tuple[tuple[int, ...], tuple[int] | tuple[int, tuple[tuple[int
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _VersionScheme[Key: (Version, _SemverKey)]:
+class VersionScheme[Key: (Version, _SemverKey)]:
     """A scheme that orders versions, by the key it gives each version it reads."""
 
     order: Callable[[VersionString], Key | None]
@@ -65,16 +65,15 @@ def is_valid(version: VersionString) -> bool:
     Anything that is not a version on its own reads as invalid: a branch such as `main`, a bare commit SHA, or an
     image tag such as `python3.12-bookworm-slim`.
     """
-    try:
-        Version(version)
-    except InvalidVersion:
-        return False
-    return True
+    return parsed_version(version) is not None
 
 
-def _pep_440_order(version: VersionString) -> Version | None:
+def parsed_version(version: VersionString) -> Version | None:
     """Return the version as PEP 440 orders it, or None where it is not a PEP 440 version."""
-    return Version(version) if is_valid(version) else None
+    try:
+        return Version(version)
+    except InvalidVersion:
+        return None
 
 
 def _semver_order(version: VersionString) -> _SemverKey | None:
@@ -93,5 +92,5 @@ def _semver_order(version: VersionString) -> _SemverKey | None:
     return release, (0, identifiers)
 
 
-PEP_440: Final[_VersionScheme[Version]] = _VersionScheme(order=_pep_440_order)
-SEMVER: Final[_VersionScheme[_SemverKey]] = _VersionScheme(order=_semver_order)
+PEP_440: Final[VersionScheme[Version]] = VersionScheme(order=parsed_version)
+SEMVER: Final[VersionScheme[_SemverKey]] = VersionScheme(order=_semver_order)

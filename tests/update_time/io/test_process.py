@@ -21,8 +21,6 @@ from update_time.primitives.location import Location
 from tests.environment import patch_environ
 from tests.update_time.base_test_cases import LoggingTestCase
 
-from .log_messages import message_of
-
 # The tests run a tool in this directory.
 _PROJECT: Final[Path] = Path("/project")
 
@@ -94,9 +92,7 @@ class RunTests(LoggingTestCase):
         result = run(Command("./mvnw", "--version"))
         self.assertEqual(result.stdout, "")
         self.assertFalse(result.ok)
-        self.assert_error_logged(
-            message_of(Logger.command_not_run), command=Command("./mvnw", "--version"), reason=str(refused)
-        )
+        self.assert_error_logged(Logger.command_not_run, command=Command("./mvnw", "--version"), reason=str(refused))
 
     def test_missing_executable_is_logged(self, mock_run: Mock):
         """Test that a missing executable is logged and a failed, empty result returned rather than crashing."""
@@ -104,9 +100,7 @@ class RunTests(LoggingTestCase):
         result = run(Command("npm", "outdated"))
         self.assertEqual(result.stdout, "")
         self.assertFalse(result.ok)
-        self.assert_error_logged(
-            message_of(Logger.command_not_run), command=Command("npm", "outdated"), reason="is npm installed?"
-        )
+        self.assert_error_logged(Logger.command_not_run, command=Command("npm", "outdated"), reason="is npm installed?")
 
     @kills.delete(
         _report_unrunnable,
@@ -119,7 +113,7 @@ class RunTests(LoggingTestCase):
         mock_run.side_effect = missing_directory
         run(Command("npm", "outdated"), cwd=_PROJECT)
         self.assert_error_logged(
-            message_of(Logger.command_not_run), command=Command("npm", "outdated"), reason=str(missing_directory)
+            Logger.command_not_run, command=Command("npm", "outdated"), reason=str(missing_directory)
         )
 
 
@@ -152,7 +146,7 @@ class DebugLogTests(LoggingTestCase):
         mock_run.return_value = Mock(stdout="11.19.1\n", stderr="")
         run(command, cwd=_PROJECT, environment={"YARN_NPM_MINIMAL_AGE_GATE": "10080"})
         self.assert_logged_among_others(
-            message_of(Logger.command_run),
+            Logger.command_run,
             command=f"YARN_NPM_MINIMAL_AGE_GATE=10080 {command}",
             directory=Location(_PROJECT),
         )
@@ -162,7 +156,7 @@ class DebugLogTests(LoggingTestCase):
         mock_run.return_value = Mock(stdout="11.19.1\n", stderr="")
         run(Command("npm", "outdated"), cwd=_PROJECT)
         self.assert_logged_among_others(
-            message_of(Logger.tool_version), executable="npm", directory=Location(_PROJECT), version="11.19.1"
+            Logger.tool_version, executable="npm", directory=Location(_PROJECT), version="11.19.1"
         )
 
     def test_version_of_a_command_run_in_no_directory_names_the_scan_root(self, mock_run: Mock):
@@ -170,7 +164,7 @@ class DebugLogTests(LoggingTestCase):
         mock_run.return_value = Mock(stdout="uv 0.13.1\n", stderr="")
         run(Command("uv", "lock"))
         self.assert_logged_among_others(
-            message_of(Logger.tool_version), executable="uv", directory=Location(Path.cwd()), version="uv 0.13.1"
+            Logger.tool_version, executable="uv", directory=Location(Path.cwd()), version="uv 0.13.1"
         )
 
     def test_version_is_asked_once_per_executable_and_directory(self, mock_run: Mock):
@@ -247,12 +241,12 @@ class DebugLogTests(LoggingTestCase):
                 mock_run.side_effect = [outcome, Mock(stdout="output", stderr="")]
                 self.assertEqual(run(Command("pnpm", "outdated"), cwd=_PROJECT).stdout, "output")
                 self.assert_logged(
-                    message_of(Logger.tool_version_unknown),
+                    Logger.tool_version_unknown,
                     executable="pnpm",
                     directory=Location(_PROJECT),
                     reason=reason,
                 )
-                self.assert_none_logged(message_of(Logger.tool_version), "tool version")
+                self.assert_none_logged(Logger.tool_version, "tool version")
 
     def test_a_tool_that_cannot_run_is_reported_once(self, mock_run: Mock):
         """Test that a tool the system cannot run is reported by its command alone, not by its version query too."""
@@ -267,9 +261,7 @@ class DebugLogTests(LoggingTestCase):
                 run(Command("pnpm", "outdated"), cwd=_PROJECT)
                 self.assertEqual(mock_run.call_count, 2)
                 self.assert_no_warnings_logged()
-                self.assert_error_logged(
-                    message_of(Logger.command_not_run), command=Command("pnpm", "outdated"), reason=reason
-                )
+                self.assert_error_logged(Logger.command_not_run, command=Command("pnpm", "outdated"), reason=reason)
 
 
 @patch("subprocess.Popen")

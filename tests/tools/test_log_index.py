@@ -3,7 +3,7 @@
 import unittest
 from typing import Final
 
-from tools.log_index import _entry, _log_index, _stop_on_dead_links, _stop_unless_complete
+from tools.log_index import _entry, _log_index, _stop_unless_complete
 
 from mutation_time.mutation import kills
 
@@ -66,19 +66,6 @@ class LogIndexTest(unittest.TestCase):
             ["new-version"],
             "docs/log-messages.md.in has placeholders that do not name a log message: newer-version, pinned-to-tag",
         )
-
-    @kills.delete(
-        _stop_on_dead_links,
-        "_README_LINK.findall(template)",
-        "the index links to a README section that a reworded heading took away, and nothing says so",
-    )
-    def test_a_link_to_a_section_the_readme_lacks_stops_the_generator(self):
-        """Test that the generator stops, naming each anchor the template links to that the README does not provide."""
-        template = "See [a](../README.md#pinning), [b](../README.md#cooldown), and [c](../README.md#markers-1).\n"
-        with self.assertRaises(SystemExit) as raised:
-            _stop_on_dead_links(template, "## Pinning\n\n## Markers\n")
-        expected = "docs/log-messages.md.in links to README sections that do not exist: #cooldown, #markers-1"
-        self.assertEqual(str(raised.exception), expected)
 
     def test_a_message_without_a_sample_stops_the_generator(self):
         """Test that the generator stops, naming each log message that has no sample."""

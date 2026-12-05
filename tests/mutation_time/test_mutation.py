@@ -10,7 +10,7 @@ import unittest
 from typing import TYPE_CHECKING, Final
 from unittest.mock import Mock, call, patch
 
-from mutation_time import mutation as checker
+from mutation_time import mutation as mutation_module
 from mutation_time.mutation import (
     _CHECKED_TEST,
     _REGISTERED,
@@ -20,9 +20,33 @@ from mutation_time.mutation import (
     KillsTestLoader,
     Mutation,
     Outcome,
+    _bind_on_parent,
+    _definitions,
+    _docstrings,
+    _executed_module,
+    _fail_unless_killed,
     _failure,
+    _function_holding,
+    _killer,
+    _Kills,
+    _loaded_test,
     _MutationResult,
+    _named,
+    _names_bound,
+    _names_imported,
+    _names_read,
+    _node_span,
+    _occurrences,
+    _RecordedRun,
+    _register_above,
+    _registration,
+    _reports_of,
+    _sentinels,
+    _span,
+    _unnamed_cases,
+    _unnamed_registrations,
     kills,
+    mutated_source,
     registered_mutations,
 )
 from update_time.primitives.timestamp import days_since
@@ -150,7 +174,7 @@ _KILLS_ONLY_THREE_REPORTED_AS_EVEN: Final[Registration] = kills.replace(
 def _kills_classes_skipped(case: str | None = None) -> Registration:
     """Return a decorator registering the mutation that makes the walk over the definitions skip classes."""
     return kills.delete_statement(
-        checker._named,
+        _named,
         'yield from _named(node.body, f"{prefix}{node.name}.")',
         "the walk skips classes, so a method is neither found for its anchor nor seen by the check",
         case=case,
@@ -160,7 +184,7 @@ def _kills_classes_skipped(case: str | None = None) -> Registration:
 def _kills_span_stopping_before_the_newline(case: str | None = None) -> Registration:
     """Return a decorator registering the mutation that ends a definition's span before its last newline."""
     return kills.delete(
-        checker._node_span,
+        _node_span,
         '    if source.startswith("\\n", end):\n        end += 1\n',
         "a span stops before the newline ending a definition's last line, so a snippet ending in it escapes both",
         case=case,
@@ -391,12 +415,7 @@ class CheckTest(unittest.TestCase):
         )
 
     @_kills_classes_skipped()
-    @kills.append(
-        checker._span,
-        "(qualified_name",
-        '.split(".")[-1]',
-        "the lookup uses the bare name, so a method is searched for at the top of the module and never found",
-    )
+    @kills.append(_span, "(qualified_name", '.split(".")[-1]', "the lookup uses a bare name, so a method is not found")
     def test_a_mutation_anchored_to_a_method_is_applied_inside_it(self):
         """Test that a mutation anchored to a method is applied to it, though its class holds the snippet twice."""
         ambiguous = _STALE(reason="the snippet occurs 2 times rather than once")
@@ -406,7 +425,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(_checked(anchored, _DOUBLER_TEST_NAME), (_KILLED, 0))
 
     @kills.delete(
-        checker.Mutation._unwrapped,
+        Mutation._unwrapped,
         'cast("_Function", self.anchor.fget) if isinstance(self.anchor, property) else ',
         "a property anchor is passed on as it is, so the run ends with a traceback",
         raises="AttributeError: 'property' object has no attribute '__module__'. "
@@ -418,7 +437,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(_checked(mutation, _ONE_DOUBLED_TEST_NAME), (_KILLED, 0))
 
     @kills.replace(
-        checker.Mutation._unwrapped,
+        Mutation._unwrapped,
         'return cast("_Function", self.anchor.func)',
         "return self.anchor",
         "a cached property anchor is passed on as it is, so the run ends with a traceback",
@@ -430,11 +449,7 @@ class CheckTest(unittest.TestCase):
         mutation = _MUTATION(anchor=Doubler.three_doubled, old="self.doubled(3)", new="self.doubled(4)")
         self.assertEqual(_checked(mutation, _THREE_DOUBLED_TEST_NAME), (_KILLED, 0))
 
-    @kills.delete(
-        checker._named,
-        "ast.ClassDef, ",
-        "a class is left out of the definitions, so a mutation anchored to one is reported stale",
-    )
+    @kills.delete(_named, "ast.ClassDef, ", "classes are left out, so a mutation anchored to one is reported stale")
     def test_a_mutation_anchored_to_a_class_is_applied_inside_it(self):
         """Test that a mutation anchored to a class is applied to a snippet in its body, outside its methods."""
         self.assertEqual(_MUTATION(anchor=Greeter, old='"hello"', new='"hi"').check(_DOUBLER_TEST_NAME), _SURVIVED)
@@ -442,32 +457,28 @@ class CheckTest(unittest.TestCase):
     def test_a_mutation_anchored_to_a_function_is_checked_without_executing_its_module_afresh(self):
         """Test that a mutation of a classmethod, cached function, or default kills its test in the loaded module."""
         is_odd(3)  # A check must not serve this cached answer to the test of the mutated function.
+        classmethod_mutation = _MUTATION(anchor=Doubler.two_doubled, old="cls().doubled(2)", new="cls().doubled(3)")
+        cached_function_mutation = _MUTATION(anchor=is_odd, old=_ODD, new=_EVEN)
+        default_value_mutation = _MUTATION(anchor=scaled, old="factor: int = 3", new="factor: int = 4")
+        keyword_only_default_value_mutation = _MUTATION(anchor=scaled, old="offset: int = 0", new="offset: int = 1")
         cases = (
-            (
-                "classmethod",
-                _MUTATION(anchor=Doubler.two_doubled, old="cls().doubled(2)", new="cls().doubled(3)"),
-                _TWO_DOUBLED_TEST_NAME,
-            ),
-            ("cached function", _MUTATION(anchor=is_odd, old=_ODD, new=_EVEN), _ODD_TEST_NAME),
-            ("a default", _MUTATION(anchor=scaled, old="factor: int = 3", new="factor: int = 4"), _SCALED_TEST_NAME),
-            (
-                "a keyword-only default",
-                _MUTATION(anchor=scaled, old="offset: int = 0", new="offset: int = 1"),
-                _SCALED_TEST_NAME,
-            ),
+            ("classmethod", classmethod_mutation, _TWO_DOUBLED_TEST_NAME),
+            ("cached function", cached_function_mutation, _ODD_TEST_NAME),
+            ("a default", default_value_mutation, _SCALED_TEST_NAME),
+            ("a keyword-only default", keyword_only_default_value_mutation, _SCALED_TEST_NAME),
         )
         for case, mutation, test_name in cases:
             with self.subTest(case):
                 self.assertEqual(_checked(mutation, test_name), (_KILLED, 0))
 
     @kills.replace(
-        checker.Mutation._mutated_bindings,
+        Mutation._mutated_bindings,
         '_occurrences(source, "", self.old)[0]',
         "source.index(self.old)",
         "the check takes a docstring repeating a module-level assignment for it, so it executes the module afresh",
     )
     @kills.delete_statement(
-        checker.Mutation._run_test_with_names_bound,
+        Mutation._run_test_with_names_bound,
         "delattr(holder, name)",
         "the check leaves behind the name that the mutated assignment adds to the module",
     )
@@ -483,7 +494,7 @@ class CheckTest(unittest.TestCase):
         self.assertFalse(hasattr(mutation_subject, "_SIX"))
 
     @kills.force_false(
-        checker._names_bound,
+        _names_bound,
         "isinstance(statement, ast.AnnAssign) and statement.value is not None",
         "a mutation of an annotated module-level assignment executes its module afresh",
     )
@@ -494,7 +505,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(FIVE, 5)
 
     @kills.force_false(
-        checker.Mutation._mutated_bindings,
+        Mutation._mutated_bindings,
         "swapped & _names_read(later)",
         "a name computed from a mutated assignment keeps its value in place, so the check executes the module afresh",
     )
@@ -506,7 +517,7 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(is_multiple_of_ten(20))
 
     @kills.delete_statement(
-        checker.Mutation._mutated_bindings,
+        Mutation._mutated_bindings,
         "swapped |= set(_names_bound(later) or ())",
         "a name computed from a name computed from a mutated assignment keeps its value in place, so the check "
         "executes the module afresh",
@@ -518,7 +529,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((result.outcome, executed), (Outcome.KILLED, 0))
 
     @kills.force_false(
-        checker.Mutation._run_test_with_names_bound,
+        Mutation._run_test_with_names_bound,
         "isinstance(holder, types.ModuleType) and holder is not module",
         "a mutated assignment is bound in its own module alone, so a test reaching it through an importing module "
         "runs the module afresh",
@@ -530,7 +541,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(mutation_subject_package.STEP, 1)
 
     @kills.delete(
-        checker.Mutation._run_test_with_names_bound,
+        Mutation._run_test_with_names_bound,
         " in _names_imported(holder)",
         "a mutated assignment is bound in every module holding an equal small int or string under its name, so a "
         "module's own value is replaced and the mutation is reported as killed",
@@ -541,7 +552,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(_checked(mutation, _PACE_TEST_NAME), (_SURVIVED, 1))
 
     @kills.force_false(
-        checker._names_bound,
+        _names_bound,
         "isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef)",
         "a module anchor's mutation of a function definition executes its module afresh",
     )
@@ -557,7 +568,7 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(mutation_subject.is_odd(5))
 
     @kills.replace(
-        checker.Mutation._mutated_bindings,
+        Mutation._mutated_bindings,
         "= self.module.__dict__",
         "= dict(self.module.__dict__)",
         "a module anchor's mutation swaps in a function reading a copy of its module's globals, so the function misses "
@@ -573,19 +584,18 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(_checked(mutation, _QUARTERED_TEST_NAME), (_SURVIVED, 1))
 
     @kills.force_false(
-        checker._names_bound,
+        _names_bound,
         "isinstance(statement, ast.ImportFrom)",
         "a module anchor's mutation of an import executes its module afresh",
     )
     @kills.delete(
-        checker._names_bound,
+        _names_bound,
         "alias.asname or ",
-        "an import binding a name under an alias is looked up by the name it imports, so the check ends with a "
-        "traceback",
+        "an import-as is looked up by the name it imports, so the check ends with a traceback",
         raises="KeyError: 'FIVE'",
     )
     @kills.delete(
-        checker._names_read,
+        _names_read,
         "node.body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) else ",
         "a method body counts as reading its names when its class is defined, so a mutation of such a name executes "
         "its module afresh",
@@ -601,9 +611,9 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(mutation_subject_package.STEP, 1)
 
     @kills.force_false(
-        checker._names_bound,
+        _names_bound,
         '"*" in imported',
-        "an import of every name is executed in the module, which keeps the names it imports",
+        "an import-star is executed in the module, which keeps the names it imports",
     )
     def test_a_mutation_to_a_star_import_executes_its_module_afresh(self):
         """Test that a mutation to an import of every name is checked afresh, and leaves the module's names alone."""
@@ -612,14 +622,14 @@ class CheckTest(unittest.TestCase):
         self.assertFalse(hasattr(mutation_subject_package, "Final"))
 
     @kills.force_true(
-        checker.Mutation._run_test,
+        Mutation._run_test,
         "self._failed_in(result)",
         "a mutation of an assignment that survives in place is reported as surviving, though a constant computed "
         "from it still holds the original value",
         case="leaves its test passing",
     )
     @kills.replace(
-        checker.Mutation._mutated_bindings,
+        Mutation._mutated_bindings,
         "except SyntaxError:",
         "except ValueError:",
         "a mutated assignment that does not parse ends the check with a traceback, rather than being checked afresh",
@@ -627,7 +637,7 @@ class CheckTest(unittest.TestCase):
         case="does not parse",
     )
     @kills.replace(
-        checker.Mutation._mutated_bindings,
+        Mutation._mutated_bindings,
         "except Exception:",
         "except NameError:",
         "a mutated assignment that raises ends the check with a traceback, rather than being checked afresh",
@@ -647,14 +657,14 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual((result.outcome, executed), (outcome, 1))
 
     @kills.replace(
-        checker.Mutation._failed_in,
+        Mutation._failed_in,
         "return bool(failures)",
         "return bool(run.failures)",
         "a mutated assignment naming a case is judged in place where another case fails, hidden by a derived constant",
         case="a case that passes in place",
     )
     @kills.replace(
-        checker.Mutation._failed_in,
+        Mutation._failed_in,
         "return False",
         "return True",
         "a mutated assignment naming a case the test lacks is judged in place, without running its module afresh",
@@ -684,19 +694,13 @@ class CheckTest(unittest.TestCase):
 
     def test_a_mutation_of_a_method_whose_definition_needs_its_class_executes_its_module_afresh(self):
         """Test that a mutation of a method whose definition needs its class executes its module afresh."""
+        method_calling_super_mutation = _MUTATION(
+            anchor=DelegatingDoubler.doubled, old="super().doubled(value * 1)", new="super().doubled(value + 1)"
+        )
+        default_mutation = _MUTATION(anchor=Greeter.greeting, old="{greeting}, {name}", new="{greeting}; {name}")
         cases = (
-            (
-                "a method calling super()",
-                _MUTATION(
-                    anchor=DelegatingDoubler.doubled, old="super().doubled(value * 1)", new="super().doubled(value + 1)"
-                ),
-                _DELEGATING_TEST_NAME,
-            ),
-            (
-                "a default naming a class constant",
-                _MUTATION(anchor=Greeter.greeting, old="{greeting}, {name}", new="{greeting}; {name}"),
-                _GREETER_TEST_NAME,
-            ),
+            ("a method calling super()", method_calling_super_mutation, _DELEGATING_TEST_NAME),
+            ("a default naming a class constant", default_mutation, _GREETER_TEST_NAME),
         )
         for case, mutation, test_name in cases:
             with self.subTest(case):
@@ -707,14 +711,14 @@ class CheckTest(unittest.TestCase):
         mutation = _MUTATION(anchor=mutation_subject_package, old="start = 0", new="start = 1")
         self.assertEqual(_checked(mutation, _COUNTER_TEST_NAME), (_KILLED, 1))
 
-    @kills.replace(
-        checker._executed_module,
-        "sys.modules[module.__name__] = executed\n"
-        "    try:\n"
-        '        exec(compile(source, executed.__file__ or "", "exec"), executed.__dict__)',
+    @kills.swap(
+        _executed_module,
+        "sys.modules[module.__name__] = executed",
+        "\n    ",
         "try:\n"
-        '        exec(compile(source, executed.__file__ or "", "exec"), executed.__dict__)\n'
-        "        sys.modules[module.__name__] = executed",
+        '        exec(compile(source, executed.__file__ or "", "exec"), executed.__dict__)  # noqa: S102 # nosec\n'
+        "    except Exception as error:\n"
+        "        raise _SourceError(_reason(error)) from error",
         "the mutation survives, since a module importing the mutated one back gets the original",
     )
     def test_a_mutation_of_a_module_that_a_module_it_imports_imports_back_is_killed(self):
@@ -723,7 +727,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(_checked(mutation, _TALLY_TEST_NAME), (_KILLED, 1))
 
     @kills.delete(
-        checker._bind_on_parent,
+        _bind_on_parent,
         "setattr(package, child, module)",
         "a test naming the mutated module by a dotted name does not find it on its parent",
     )
@@ -740,7 +744,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(_checked(mutation, _ODD_TEST_NAME), (_KILLED, 1))
 
     @kills.force_false(
-        checker._bind_on_parent,
+        _bind_on_parent,
         "not parent",
         "a mutated top-level package is reported as broken, since the check imports an empty parent name",
     )
@@ -750,7 +754,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(_checked(mutation, _SUBJECT_TEST_NAME), (_SURVIVED, 1))
 
     @kills.replace(
-        checker.Mutation._mutated_function,
+        Mutation._mutated_function,
         "defined.get(",
         "(vars(self.module) | defined).get(",
         "a mutation renaming its function runs the unmutated function in place, so it survives",
@@ -763,7 +767,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((result.outcome, executed), (Outcome.BROKEN, 1))
 
     @kills.append(
-        checker.Mutation.check,
+        Mutation.check,
         "not failures and not errors",
         " and not self.raises",
         "a declaration alone counts as a kill, so a mutation the test passes against is reported as killed",
@@ -774,53 +778,53 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(mutation.check(_SUBJECT_TEST_NAME), _SURVIVED)
 
     @kills.force_true(
-        checker._RecordedRun.reports,
+        _RecordedRun.reports,
         "name is None",
         "a mutation naming a case is killed where another case fails, so the name shows nothing about that case",
         case="naming a case that passes",
     )
     @kills.force_false(
-        checker._reports_of,
+        _reports_of,
         "case.is_named(name)",
         "a mutation naming a case survives where that case fails",
         case="naming the case that fails, beside one raising an undeclared error",
     )
     @kills.delete(
-        checker.Mutation.check,
+        Mutation.check,
         ", cases=tuple(run.cases)",
         "a killed mutation leaves out the cases of the table, so the check finds none of them unnamed",
         case="naming the case that raises the declared error",
     )
     @kills.replace(
-        checker._RecordedRun.reports,
+        _RecordedRun.reports,
         "_reports_of(self.failures, name)",
         "[]",
         "a mutation naming a case survives where that case fails rather than raises",
         case="naming the case that fails, beside one raising an undeclared error",
     )
     @kills.replace(
-        checker._RecordedRun.reports,
+        _RecordedRun.reports,
         "_reports_of(self.errors, name)",
         "[]",
         "a mutation naming a case survives where that case raises the declared error",
         case="naming the case that raises the declared error",
     )
     @kills.replace(
-        checker._reports_of,
+        _reports_of,
         "if (case := _case_of(test)) and case.is_named(name)",
         "if not (case := _case_of(test)) or case.is_named(name)",
         "a mutation naming a case is killed where the test fails after its table, though the case passes",
         case="naming a case that passes",
     )
     @kills.append(
-        checker.Mutation.check,
+        Mutation.check,
         "!= self.raises",
         " and self.case is None",
         "a named case raising an undeclared error kills the mutation, so the scaffolding it broke goes unreported",
         case="naming a case raising an undeclared error, after one raising the declared error",
     )
     @kills.replace(
-        checker.Mutation.check,
+        Mutation.check,
         "if errors and",
         "if run.errors and",
         "a mutation naming a case that fails beside another case's error ends the run with a traceback",
@@ -828,7 +832,7 @@ class CheckTest(unittest.TestCase):
         case="naming the case that fails, beside one raising an undeclared error",
     )
     @kills.delete(
-        checker.Mutation.check,
+        Mutation.check,
         " and not errors",
         "a mutation killed by the declared error alone is reported as survived",
         case="naming the case that raises the declared error",
@@ -867,7 +871,7 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(mutation.check(_TABLE_THEN_EVEN_TEST_NAME), result)
 
     @kills.replace(
-        checker.Case.is_named,
+        Case.is_named,
         "(self.message, self.description)",
         "(self.description,)",
         "a case name ignores the message of a case, so a mutation naming a case by its message is stale",
@@ -878,7 +882,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(mutation.check(_MESSAGE_TABLE_TEST_NAME), _SURVIVED)
 
     @kills.force_false(
-        checker._RecordedRun.addSubTest,
+        _RecordedRun.addSubTest,
         "any(params.maps[0] is group for group in self._groups)",
         "a group of a nested table counts as a case, so the check for unnamed cases asks a registration to name it",
     )
@@ -893,7 +897,7 @@ class CheckTest(unittest.TestCase):
         )
 
     @kills.replace(
-        checker._RecordedRun.cases_named,
+        _RecordedRun.cases_named,
         "len({case.description for case in self.cases if case.is_named(name)})",
         "len([case.description for case in self.cases if case.is_named(name)])",
         "running a case twice makes it count as two cases, so a mutation naming it is stale",
@@ -904,7 +908,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(mutation.check(_TWICE_TABLE_TEST_NAME), _SURVIVED)
 
     @kills.delete(
-        checker.Case.is_named,
+        Case.is_named,
         " self.description",
         "a case name ignores the description of a case, so a case of several parameters cannot be named",
     )
@@ -914,20 +918,20 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(mutation.check(_PARAMETERS_TABLE_TEST_NAME), _SURVIVED)
 
     @kills.force_false(
-        checker.Mutation._reports,
+        Mutation._reports,
         "outside_failures or outside_errors",
         "a mutation killed by the declared error before the table is reached is reported as naming a missing case",
         case="raising the declared error before the table",
     )
     @kills.replace(
-        checker.Mutation._reports,
+        Mutation._reports,
         "(outside_failures or outside_errors)",
         "outside_errors",
         "a mutation naming a case the test fails before reaching is reported as naming a missing case",
         case="failing before the table",
     )
     @kills.replace(
-        checker.Mutation._reports,
+        Mutation._reports,
         "(outside_failures or outside_errors)",
         "outside_failures",
         "a mutation naming a case the test raises the declared error before reaching is reported as naming a missing "
@@ -945,13 +949,13 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(mutation.check(_EVEN_THEN_TABLE_TEST_NAME), _KILLED)
 
     @kills.force_false(
-        checker._reports_of,
+        _reports_of,
         "name is OUTSIDE",
         "a mutation naming what the test checks outside its table is read as a case name, so it survives",
         case="failing after the table",
     )
     @kills.force_true(
-        checker._reports_of,
+        _reports_of,
         "_case_of(test) is None",
         "a mutation naming what the test checks outside its table is killed by a case that fails",
         case="failing in a case alone",
@@ -971,33 +975,33 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(mutation.check(test_name), result)
 
     @kills.replace(
-        checker.Mutation._reports,
+        Mutation._reports,
         "if count:",
         "if count or run.cases:",
         "a misspelled case name is taken for a case that passes, so the report blames the test, not the registration",
         case="one of the values of a case with two parameters",
     )
     @kills.replace(
-        checker.Mutation._reports,
+        Mutation._reports,
         "if not isinstance(self.case, str):",
         "if not isinstance(self.case, str) or not run.cases:",
         "a case name on a test without a table is taken for a case that passes, so the report blames the test",
         case="a test without a table",
     )
     @kills.force_false(
-        checker.Mutation._reports,
+        Mutation._reports,
         "count > 1",
         "a name two cases share is judged on both of them, so a registration claims more than one case at once",
         case="a name two cases share",
     )
     @kills.delete(
-        checker.Mutation._reports,
+        Mutation._reports,
         "not run.cases and ",
         "a misspelled case name counts as a kill where the test raises the declared error after its table",
         case="a misspelled case, beside an error after the table",
     )
     @kills.replace(
-        checker.Case.is_named,
+        Case.is_named,
         "list(self.params.values()) == [name]",
         "name in self.params.values()",
         "a name matches any value of a case with several parameters, so it names more than the case meant",
@@ -1059,7 +1063,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(mutation.check(staleness_test_name), _KILLED)
 
     @kills.replace(
-        checker._loaded_test,
+        _loaded_test,
         "Exception",
         "SyntaxError",
         "a mutation the test module cannot import escapes the check rather than being reported as broken",
@@ -1067,19 +1071,19 @@ class CheckTest(unittest.TestCase):
         case="the test module raises when imported",
     )
     @kills.delete(
-        checker._loaded_test,
+        _loaded_test,
         "_reason(error)",
         "a mutation the test module cannot import is reported as broken without naming the error",
         case="the test module raises when imported",
     )
     @kills.delete(
-        checker._bind_on_parent,
+        _bind_on_parent,
         "_reason(error)",
         "a mutation that leaves its parent package unimportable is reported as broken without naming the error",
         case="the parent package raises when imported",
     )
     @kills.replace(
-        checker._executed_module,
+        _executed_module,
         "except Exception as error:",
         "except ArithmeticError as error:",
         "a mutated source that does not import escapes the check rather than being reported as broken",
@@ -1087,7 +1091,7 @@ class CheckTest(unittest.TestCase):
         case="the mutated source does not import",
     )
     @kills.replace(
-        checker._executed_module,
+        _executed_module,
         "except Exception as error:",
         "except SyntaxError as error:",
         "a mutated definition that raises when executed escapes the check rather than being reported as broken",
@@ -1095,7 +1099,7 @@ class CheckTest(unittest.TestCase):
         case="the mutated definition raises when executed",
     )
     @kills.force_false(
-        checker.Mutation.check,
+        Mutation.check,
         "(raised := errors[0][1].strip().splitlines()[-1]) != self.raises",
         "a test raising an error the mutation does not declare counts as killing it",
         case="the test errors",
@@ -1103,7 +1107,7 @@ class CheckTest(unittest.TestCase):
     def test_a_mutation_that_cannot_be_judged_is_reported_as_broken(self):
         """Test that a mutation the check could not judge is reported as broken rather than as survived."""
         deletes_the_registration = _MUTATION(
-            anchor=checker._registration,
+            anchor=_registration,
             old="setattr(wrapper, _REGISTERED, (mutation,))",
             new="delattr(wrapper, _REGISTERED)",
         )
@@ -1132,7 +1136,7 @@ class CheckTest(unittest.TestCase):
                 self.assertIn(error, result.reason)
 
     @kills.prepend(
-        checker.Mutation.check,
+        Mutation.check,
         "Outcome.BROKEN, reason=str(error))",
         "Outcome.KILLED if str(error) == self.raises else ",
         "a mutation whose source does not import counts as killed where the declaration names the import's error",
@@ -1144,7 +1148,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(declaring.check(_SUBJECT_TEST_NAME), _MutationResult(outcome=Outcome.BROKEN, reason=reported))
 
     @kills.delete(
-        checker.Mutation.check,
+        Mutation.check,
         " != self.raises",
         "a test that kills a mutation by raising the error the mutation declares is reported as broken",
     )
@@ -1154,7 +1158,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(mutation.check(_SUBJECT_TEST_NAME), _KILLED)
 
     @kills.delete(
-        checker.Mutation.check,
+        Mutation.check,
         ", reason=raised",
         "a mutation reported as broken does not name the error the test raised, which is the line to declare",
     )
@@ -1167,7 +1171,7 @@ class CheckTest(unittest.TestCase):
         )
 
     @kills.replace(
-        checker.Mutation.check,
+        Mutation.check,
         "_SourceError",
         "Exception",
         "an error in the checker itself is caught and misreported as a broken mutation",
@@ -1178,7 +1182,7 @@ class CheckTest(unittest.TestCase):
             self.assertRaises(RuntimeError, _MUTATION(anchor=is_even, old=_EVEN, new=_ODD).check, _SUBJECT_TEST_NAME)
 
     @kills.delete_statement(
-        checker.Mutation._run_test_afresh,
+        Mutation._run_test_afresh,
         "sys.modules.clear()",
         "the check leaves behind a module that the mutated source adds",
     )
@@ -1197,13 +1201,15 @@ class CheckTest(unittest.TestCase):
         self.assertEqual([name for name in names if sys.modules.get(name) is not imported.get(name)], [])
 
     @kills.delete(
-        checker.Mutation._source,
+        Mutation._source,
         "_reason(error)",
         "a mutation naming an unreadable file is reported as stale without saying why",
     )
     def test_a_mutation_whose_file_cannot_be_read(self):
         """Test that a mutation naming a file that cannot be read is reported as stale, and says so."""
-        with patch.object(checker, "_READ_TEXT", Mock(side_effect=FileNotFoundError(2, "No such file or directory"))):
+        with patch.object(
+            mutation_module, "_READ_TEXT", Mock(side_effect=FileNotFoundError(2, "No such file or directory"))
+        ):
             result = _MUTATION(anchor=is_even, old=_EVEN, new=_ODD).check(_SUBJECT_TEST_NAME)
         self.assertEqual(result.outcome, Outcome.STALE)
         self.assertIn("FileNotFoundError: [Errno 2] No such file or directory", result.reason)
@@ -1215,20 +1221,20 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(result, _KILLED)
 
     @kills.delete(
-        checker._definitions,
+        _definitions,
         "StaleError(_reason(error)) from ",
         "the run ends with a traceback where a source no longer parses, rather than reporting it stale",
         raises="SyntaxError: '(' was never closed",
         case="function anchor",
     )
     @kills.force_false(
-        checker.Mutation._mutated,
+        Mutation._mutated,
         "not self._qualified_name and (function := _function_holding(source, self.old))",
         "a module anchor on a source that no longer parses is applied rather than reported stale",
         case="module anchor",
     )
     @kills.force_true(
-        checker._span,
+        _span,
         "not qualified_name",
         "a function anchor on a source that no longer parses spans the whole source rather than being reported stale",
         case="function anchor",
@@ -1239,27 +1245,27 @@ class CheckTest(unittest.TestCase):
             ("function anchor", _MUTATION(anchor=Doubler.doubled, old=_DOUBLING, new=_TRIPLING)),
             ("module anchor", _MUTATION(anchor=mutation_subject, old="def broken(", new="def mended(")),
         ):
-            with self.subTest(case=case), patch.object(checker, "_READ_TEXT", Mock(return_value="def broken(")):
+            with self.subTest(case=case), patch.object(mutation_module, "_READ_TEXT", Mock(return_value="def broken(")):
                 result = mutation.check(_DOUBLER_TEST_NAME)
                 self.assertEqual(result.outcome, Outcome.STALE)
                 self.assertIn("SyntaxError", result.reason)
 
     @kills.replace(
-        checker._definitions,
+        _definitions,
         "definitions.setdefault(name, node)",
         "definitions[name] = node",
         "a setter hides its getter, so a module anchor is accepted around a snippet the getter holds",
         case="a getter whose property has a setter",
     )
     @kills.replace(
-        checker._function_holding,
+        _function_holding,
         '_occurrences(source, "", snippet)[0]',
         "source.index(snippet)",
         "a module anchor's message names the function whose docstring repeats the snippet, not the one holding it",
         case="a snippet an earlier docstring repeats",
     )
     @kills.replace(
-        checker._node_span,
+        _node_span,
         'source.startswith("\\n", end)',
         'source[end] == "\\n"',
         "a span reads past the end of a file that lacks a final newline, so the run ends with a traceback",
@@ -1287,12 +1293,12 @@ class CheckTest(unittest.TestCase):
                 "g",
             ),
         }.items():
-            with self.subTest(case=case), patch.object(checker, "_READ_TEXT", Mock(return_value=source)):
+            with self.subTest(case=case), patch.object(mutation_module, "_READ_TEXT", Mock(return_value=source)):
                 result = _MUTATION(anchor=mutation_subject, old=old, new=new).check(_SUBJECT_TEST_NAME)
                 self.assertEqual(result, _STALE(reason=_lies_inside(function)))
 
     @kills.force_false(
-        checker.mutated_source,
+        mutated_source,
         "new == old",
         "a mutation that changes nothing is reported as survived, blaming the test rather than the registration",
     )
@@ -1302,26 +1308,26 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(result, _STALE(reason="the snippet and its replacement are the same, so nothing changes"))
 
     @kills.force_false(
-        checker.mutated_source,
+        mutated_source,
         'old[:1] in (" ", "\\t") and new[:1] == old[:1]',
         "a registration pads its snippet with indentation, hiding the token the mutation changes",
         case="spaces",
     )
     @kills.delete(
-        checker.mutated_source,
+        mutated_source,
         ' "\\t"',
         "a registration pads its snippet with tabs, hiding the token the mutation changes",
         case="a tab",
     )
     @kills.replace(
-        checker.mutated_source,
+        mutated_source,
         '(" ", "\\t")',
         '("\\t",)',
         "a registration pads its snippet with spaces, hiding the token the mutation changes",
         case="spaces",
     )
     @kills.force_true(
-        checker.mutated_source,
+        mutated_source,
         "new[:1] == old[:1]",
         "a mutation deleting a whole line is rejected, though the line's indentation is part of what it deletes",
         case=OUTSIDE,
@@ -1339,21 +1345,21 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(deleted_line.check(_SUBJECT_TEST_NAME), _KILLED)
 
     @kills.force_false(
-        checker._function_holding,
+        _function_holding,
         "first <= start and end <= last",
         "a module anchor is accepted around a snippet one function holds, so the anchor claims the whole file",
         case="method",
     )
     @_kills_classes_skipped(case="method")
     @kills.replace(
-        checker._named,
+        _named,
         'f"{prefix}{node.name}."',
         "prefix",
         "the message names a method without its class, and an anchor cannot reach the method by that name",
         case="method",
     )
     @kills.prepend(
-        checker._named,
+        _named,
         'yield f"{prefix}{node.name}", node',
         'yield from _named(node.body, f"{prefix}{node.name}.")\n            ',
         "the message names a nested function instead of the function around it, and an anchor cannot reach it",
@@ -1372,13 +1378,13 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(result, _STALE(reason=_lies_inside(function)))
 
     @kills.force_true(
-        checker._function_holding,
+        _function_holding,
         "first <= start and end <= last",
         "a module anchor is rejected around a snippet outside every function, though a function cannot anchor it",
         case="decorator",
     )
     @kills.replace(
-        checker._node_span,
+        _node_span,
         "_offset(source, node.lineno, node.col_offset)",
         "_offset(source, min([node.lineno, "
         '*(decorator.lineno for decorator in getattr(node, "decorator_list", []))]), 0)',
@@ -1386,7 +1392,7 @@ class CheckTest(unittest.TestCase):
         case="decorator",
     )
     @kills.delete(
-        checker._function_holding,
+        _function_holding,
         "and end ",
         "a snippet starting in one function and ending in the next is rejected as if the first held it all",
         case="two functions",
@@ -1402,14 +1408,14 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(result, _SURVIVED)
 
     @kills.append(
-        checker._occurrences,
+        _occurrences,
         "start, end = _span(source, qualified_name)",
         "\n    if snippet not in source[start:end]:\n        start, end = 0, len(source)",
         "the checker falls back to the whole file, so a mutation lands outside the anchor that named it",
         case="in the file but outside the anchored function",
     )
     @kills.replace(
-        checker.mutated_source,
+        mutated_source,
         ")) != 1:",
         ")) < 1:",
         "the check applies a repeated snippet at its first occurrence",
@@ -1426,7 +1432,7 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(result, _STALE(reason=f"the snippet occurs {occurrences} times rather than once"))
 
     @kills.force_false(
-        checker._span,
+        _span,
         "definition is None",
         "the checker reads the offsets of a definition it did not find, so the run ends with a traceback",
         raises="AttributeError: 'NoneType' object has no attribute 'lineno'",
@@ -1434,14 +1440,14 @@ class CheckTest(unittest.TestCase):
     def test_an_anchor_the_source_does_not_define(self):
         """Test that an anchor the source does not define is reported as stale, naming the anchor."""
         moved_on = Mock(return_value='"""A source defining nothing that an anchor names."""\n')
-        with patch.object(checker, "_READ_TEXT", moved_on):
+        with patch.object(mutation_module, "_READ_TEXT", moved_on):
             result = _MUTATION(anchor=Doubler.doubled, old=_DOUBLING, new=_TRIPLING).check(_DOUBLER_TEST_NAME)
         self.assertEqual(result, _STALE(reason="the source does not define Doubler.doubled"))
 
 
 def _checked(mutation: Mutation, test_name: str) -> tuple[_MutationResult, int]:
     """Return what checking the mutation showed, and how many times the check executed the module afresh."""
-    with patch.object(checker, "_executed_module", wraps=checker._executed_module) as executed:
+    with patch.object(mutation_module, "_executed_module", wraps=_executed_module) as executed:
         return mutation.check(test_name), executed.call_count
 
 
@@ -1469,7 +1475,7 @@ class MutatedSourceTest(unittest.TestCase):
     """Unit tests for the source a mutation turns the file into."""
 
     @kills.replace(
-        checker._docstrings,
+        _docstrings,
         "ast.walk(tree)",
         "[tree, *tree.body]",
         "a nested function's docstring counts as code, so a snippet it repeats makes the mutation stale",
@@ -1477,14 +1483,14 @@ class MutatedSourceTest(unittest.TestCase):
         case="a nested function's docstring",
     )
     @kills.delete(
-        checker._docstrings,
+        _docstrings,
         "ast.Module, ",
         "the module's docstring counts as code, so a snippet it repeats makes a module anchor's mutation stale",
         raises=_SNIPPET_TWICE,
         case="the module's docstring",
     )
     @kills.delete(
-        checker._docstrings,
+        _docstrings,
         "ast.ClassDef, ",
         "a class's docstring counts as code, so a snippet it repeats makes a class anchor's mutation stale",
         raises=_SNIPPET_TWICE,
@@ -1513,7 +1519,7 @@ class MutatedSourceTest(unittest.TestCase):
             ),
         ):
             with self.subTest(case):
-                self.assertEqual(checker.mutated_source(source, anchor, " or None", ""), mutated)
+                self.assertEqual(mutated_source(source, anchor, " or None", ""), mutated)
 
 
 class LinesTest(unittest.TestCase):
@@ -1536,7 +1542,7 @@ class LinesTest(unittest.TestCase):
     def test_the_lines_of_the_code_rather_than_of_a_docstring_repeating_the_snippet(self):
         """Test that a mutation's lines are the code's, though the docstring above the code repeats the snippet."""
         source = 'def is_even(number):\n    """Return number or None."""\n    return number or None\n'
-        with patch.object(checker, "_READ_TEXT", Mock(return_value=source)):
+        with patch.object(mutation_module, "_READ_TEXT", Mock(return_value=source)):
             lines = _MUTATION(anchor=is_even, old=" or None", new="").lines
         self.assertEqual(lines, range(3, 4))
 
@@ -1545,14 +1551,14 @@ class NamesImportedTest(unittest.TestCase):
     """Unit tests for the names a module imports from other modules."""
 
     @kills.force_false(
-        checker._names_imported,
+        _names_imported,
         'not path.endswith(".py")',
         "a module without a Python file is read for its source, so the check ends with a traceback",
         raises="IsADirectoryError: [Errno 21] Is a directory: '.'",
     )
     def test_a_module_not_loaded_from_a_python_file_imports_no_names(self):
         """Test that a built-in module is reported to import nothing, since it does not have a source to read."""
-        self.assertEqual(checker._names_imported(sys), frozenset())
+        self.assertEqual(_names_imported(sys), frozenset())
 
 
 class CapturedMethodsTest(unittest.TestCase):
@@ -1566,7 +1572,7 @@ class CapturedMethodsTest(unittest.TestCase):
     @staticmethod
     def import_copy() -> None:
         """Import a copy of the mutation module under a name of its own, leaving the one the suite runs on alone."""
-        loader = importlib.machinery.SourceFileLoader("mutation_imported_afresh", checker.__file__)
+        loader = importlib.machinery.SourceFileLoader("mutation_imported_afresh", mutation_module.__file__)
         loader.exec_module(types.ModuleType(loader.name))
 
     def test_importing_succeeds_while_nothing_is_patched(self):
@@ -1583,21 +1589,21 @@ class FailureMessageTest(unittest.TestCase):
     """Unit tests for the message that reports a mutation the test did not kill."""
 
     @kills.replace(
-        checker.Mutation.anchor_name,
+        Mutation.anchor_name,
         '".".join(filter(None, (self.module.__name__, self._qualified_name)))',
         "self.module.__name__",
         "a report names the module alone, so it does not say which of its anchors went stale",
         case="tests.mutation_time.mutation_subject.Doubler.doubled",
     )
     @kills.replace(
-        checker.Mutation.anchor_name,
+        Mutation.anchor_name,
         "filter(None, (self.module.__name__, self._qualified_name))",
         "(self.module.__name__, self._qualified_name)",
         "a module anchor is reported with a trailing dot, as though a definition were missing from the name",
         case="tests.mutation_time.mutation_subject",
     )
     @kills.replace(
-        checker.Mutation._qualified_name,
+        Mutation._qualified_name,
         "anchor.__qualname__",
         "anchor.__name__",
         "a method is named without its class, so its snippet is looked for outside the class and the report fails",
@@ -1621,13 +1627,13 @@ class FailureMessageTest(unittest.TestCase):
                 self.assertEqual(_failure(mutation, stale), f"{_REGRESSION} — this mutation of {name} is stale: why")
 
     @kills.force_false(
-        checker._killer,
+        _killer,
         "mutation.case is OUTSIDE",
         "a survivor naming the checks outside the table is reported as if it named a case",
         case="the checks outside the table",
     )
     @kills.replace(
-        checker._killer,
+        _killer,
         'f"the case {mutation.case!r}"',
         '"the test"',
         "a survivor naming a case blames the whole test, so the report does not say which case let it through",
@@ -1652,13 +1658,13 @@ class KillsTest(unittest.TestCase):
     """Unit tests for the decorator that makes a test check its mutations."""
 
     @kills.replace(
-        checker._fail_unless_killed,
+        _fail_unless_killed,
         "for mutation in mutations:",
         "for mutation in mutations[:1]:",
         "only the first of the mutations a registration holds is checked",
     )
     @kills.append(
-        checker._fail_unless_killed,
+        _fail_unless_killed,
         "result = mutation.check(test_name",
         '.split(".")[-1]',
         "the test is named without the module it sits in, so the checker cannot load it",
@@ -1702,73 +1708,80 @@ class KillsTest(unittest.TestCase):
         return result
 
     @kills.replace(
-        checker._Kills.prepend,
+        _Kills.prepend,
         "new + old",
         "old + new",
         "prepending on kills inserts the new code after the snippet rather than before it",
         case="prepend",
     )
     @kills.replace(
-        checker._Kills.append,
+        _Kills.append,
         "old + new",
         "new + old",
         "appending on kills inserts the new code before the snippet rather than after it",
         case="append",
     )
     @kills.replace(
-        checker._Kills.uncache,
+        _Kills.uncache,
         "new=definition, regression=regression,",
         'new=definition, regression="",',
         "uncaching on kills drops the regression, so a survivor's report does not say what went wrong",
         case="uncache",
     )
     @kills.replace(
-        checker._Kills.uncache,
+        _Kills.uncache,
         "Mutation(anchor=module,",
         "Mutation(anchor=function,",
         "uncaching anchors on the function, whose span leaves out the decorator, so every uncaching is stale",
         case="uncache",
     )
     @kills.delete(
-        checker._Kills.uncache,
+        _Kills.uncache,
         "'[' if type_parameters else ",
         "uncaching a generic function quotes a parenthesis after its name, so the uncaching is stale",
         case="uncache generic",
     )
     @kills.replace(
-        checker._Kills.force_true,
+        _Kills.force_true,
         '"True", regression',
         '"False", regression',
         "forcing a condition true on kills forces it false, so the mutation stands for another regression",
         case="force_true",
     )
     @kills.replace(
-        checker._Kills.force_false,
+        _Kills.force_false,
         '"False", regression',
         '"True", regression',
         "forcing a condition false on kills forces it true, so the mutation stands for another regression",
         case="force_false",
     )
     @kills.replace(
-        checker._Kills.force_none,
+        _Kills.force_none,
         '"None", regression',
         '"False", regression',
         "forcing an expression to None on kills forces it false, so the mutation stands for another regression",
         case="force_none",
     )
     @kills.replace(
-        checker._Kills.delete_statement,
+        _Kills.delete_statement,
         '"pass", regression',
         '"", regression',
         "deleting a statement on kills leaves empty a block that held the statement alone",
         case="delete_statement",
     )
     @kills.replace(
-        checker._Kills.delete_statement,
+        _Kills.delete_statement,
         'new="pass", regression=regression,',
         'new="pass", regression="",',
         "deleting a statement on kills drops the regression, so a survivor's report does not say what went wrong",
         case="delete_statement",
+    )
+    @kills.replace(
+        _Kills.swap,
+        "second + between + first",
+        "first + between + second",
+        "swap registers the snippet unchanged, so its mutation swaps nothing",
+        case="swap",
     )
     @kills.each(
         (
@@ -1776,6 +1789,7 @@ class KillsTest(unittest.TestCase):
             "delete",
             "prepend",
             "append",
+            "swap",
             "force_true",
             "force_false",
             "force_none",
@@ -1783,7 +1797,7 @@ class KillsTest(unittest.TestCase):
             "uncache",
         ),
         lambda verb: kills.replace(
-            getattr(checker._Kills, verb),
+            getattr(_Kills, verb),
             ", **kill)",
             ")",
             f"{verb} on kills drops the error it declares and the case it names",
@@ -1798,6 +1812,12 @@ class KillsTest(unittest.TestCase):
             "delete": (kills.delete(is_even, _EVEN, _REGRESSION, **kill), is_even, _EVEN, ""),
             "prepend": (kills.prepend(is_even, _EVEN, "not ", _REGRESSION, **kill), is_even, _EVEN, f"not {_EVEN}"),
             "append": (kills.append(is_even, _EVEN, " + 1", _REGRESSION, **kill), is_even, _EVEN, f"{_EVEN} + 1"),
+            "swap": (
+                kills.swap(is_even, "number % 2", " == ", "0", _REGRESSION, **kill),
+                is_even,
+                _EVEN,
+                "0 == number % 2",
+            ),
             "uncache": (
                 kills.uncache(is_odd, _REGRESSION, **kill),
                 mutation_subject,
@@ -1826,13 +1846,13 @@ class KillsTest(unittest.TestCase):
                 self.assertEqual(getattr(decorator(_stand_in), _REGISTERED), (mutation,))
 
     @kills.replace(
-        checker._Kills.each,
+        _Kills.each,
         "for register in reversed(registrations):",
         "for register in registrations:",
         "each registers the mutations of its values in reverse, so a report lists them out of order",
     )
     @kills.replace(
-        checker._Kills.each,
+        _Kills.each,
         "reversed(registrations)",
         "reversed(registrations[:1])",
         "each registers the mutation of its first value alone, so the other values go unchecked",
@@ -1847,18 +1867,18 @@ class KillsTest(unittest.TestCase):
         self.assertEqual(getattr(decorator(_stand_in), _REGISTERED), expected)
 
     @kills.replace(
-        checker._register_above,
+        _register_above,
         "(mutation, *getattr(layer, _REGISTERED))",
         "(*getattr(layer, _REGISTERED), mutation)",
         "stacked registrations are checked bottom to top, in the reverse of the order they read in",
     )
     @kills.force_none(
-        checker._register_above,
+        _register_above,
         'getattr(layer, "__wrapped__", None)',
         "a registration stacked above a patch stops at the patch, so the test never checks its mutations",
     )
     @kills.replace(
-        checker._registration,
+        _registration,
         "getattr(wrapper, _REGISTERED)",
         "[mutation]",
         "a test checks the mutations of its lowest registration alone, leaving the ones stacked above unchecked",
@@ -1875,7 +1895,7 @@ class KillsTest(unittest.TestCase):
         self.assertEqual(registered_mutations(IsEvenTest(_STACKED_ACROSS_A_PATCH_TEST)), expected)
 
     @kills.replace(
-        checker._failure,
+        _failure,
         "{mutation.regression} — {_killer(mutation)} did not kill",
         "{_killer(mutation)} did not kill",
         "the survivor message drops the regression, so it no longer says what went wrong",
@@ -1890,27 +1910,27 @@ class KillsTest(unittest.TestCase):
         self.assertNotIn(_EVEN, message)
 
     @kills.replace(
-        checker._fail_unless_killed,
+        _fail_unless_killed,
         "with unittest.TestCase.subTest(test_case, regression=mutation.regression):",
         "if True:",
         "a test stops at the first mutation it did not kill, leaving every mutation after it unreported",
         case=OUTSIDE,
     )
     @kills.delete(
-        checker._fail_unless_killed,
+        _fail_unless_killed,
         ", regression=mutation.regression",
         "a mutation the test did not kill is reported without naming which mutation it was",
         case=_REGRESSION,
     )
     @kills.replace(
-        checker._fail_unless_killed,
+        _fail_unless_killed,
         "_failure(mutation, result))",
         "_failure(mutations[0], result))",
         "every mutation the test did not kill is reported with the first one's regression",
         case=_ONLY_THREE_REGRESSION,
     )
     @kills.replace(
-        checker._fail_unless_killed,
+        _fail_unless_killed,
         "_failure(mutation, result))",
         "_failure(mutations[-1], result))",
         "the report gives each surviving mutation the last one's regression",
@@ -1926,21 +1946,21 @@ class KillsTest(unittest.TestCase):
                 self.assertIn(regression, message)
 
     @kills.replace(
-        checker._failure,
+        _failure,
         "{mutation.regression} — this mutation of",
         "this mutation of",
         "the stale-or-broken message drops the regression, so it no longer says what went wrong",
         case="stale",
     )
     @kills.replace(
-        checker._failure,
+        _failure,
         "is {result.outcome}:",
         "is stale:",
         "a broken mutation is reported as stale, so the message sends its reader to the code rather than the mutation",
         case="broken",
     )
     @kills.replace(
-        checker._failure,
+        _failure,
         "is {result.outcome}:",
         "is broken:",
         "a stale mutation is reported as broken, so the message sends its reader to the mutation rather than the code",
@@ -1980,31 +2000,31 @@ class KillsTest(unittest.TestCase):
                 self.assertEqual(patched_while_checking, [False])
 
     @kills.delete_statement(
-        checker._unnamed_cases,
+        _unnamed_cases,
         'yield _NamingFailure(message="no registration names this case", description=(case.description,))',
         "the test passes with a case that its registrations leave unnamed, though nothing shows what that case guards",
         case="one registration names what the test checks outside its table",
     )
     @kills.force_false(
-        checker._unnamed_registrations,
+        _unnamed_registrations,
         "mutation.case is None",
         "a registration that does not name a case of the test's table passes, though nothing shows what it guards",
         case="one registration leaves its case unnamed",
     )
     @kills.force_true(
-        checker._unnamed_cases,
+        _unnamed_cases,
         "not any(case.is_named(name) for name in case_names)",
         "every case of a table fails the test as unnamed, the ones its registrations name included",
         case="one registration names what the test checks outside its table",
     )
     @kills.force_true(
-        checker._fail_unless_killed,
+        _fail_unless_killed,
         "len(names) == len(mutations)",
         "where one registration leaves its case unnamed, the cases of the table fail the test as unnamed",
         case="one registration leaves its case unnamed",
     )
     @kills.replace(
-        checker._fail_unless_killed,
+        _fail_unless_killed,
         "if mutation.case is not None]",
         "if isinstance(mutation.case, str)]",
         "a registration naming what the test checks outside its table leaves the test's cases unchecked",
@@ -2031,7 +2051,7 @@ class KillsTest(unittest.TestCase):
                 self.assertEqual((failures, result.errors), (expected, []))
 
     @kills.force_false(
-        checker._fail_unless_killed,
+        _fail_unless_killed,
         "any(result.outcome is not Outcome.KILLED for result in results)",
         "a test whose mutation survived fails on its unnamed cases too, though the survivor fails it already",
     )
@@ -2065,14 +2085,14 @@ class KillsTest(unittest.TestCase):
                 self.checked.assert_not_called()
 
     @kills.replace(
-        checker._registration,
+        _registration,
         'if os.environ.get(_CHECKED_TEST) == self.id() or os.environ.get(CHECKS_OFF) == "1":',
         "if os.environ.get(CHECKS_OFF):",
         "a test re-run against its own mutation checks its mutations again, so a run never ends",
         case="re-run against its mutation",
     )
     @kills.delete(
-        checker._registration,
+        _registration,
         ' or os.environ.get(CHECKS_OFF) == "1"',
         "a `just mutate` run checks the registered mutations too, so its kill list names tests it never broke",
         case="checks switched off",
@@ -2093,14 +2113,14 @@ class KillsTest(unittest.TestCase):
                 self.checked.assert_not_called()
 
     @kills.replace(
-        checker._sentinels,
+        _sentinels,
         "(CHECKS_OFF, _CHECKED_TEST)",
         "(_CHECKED_TEST,)",
         "a test whose class clears the environment loses the sentinel, so `just mutate` checks it after all",
         case=CHECKS_OFF,
     )
     @kills.delete(
-        checker._sentinels,
+        _sentinels,
         " _CHECKED_TEST",
         "a rerun that clears the environment checks its registrations again, so a survivor passes as killed",
         case=_CHECKED_TEST,
@@ -2112,7 +2132,7 @@ class KillsTest(unittest.TestCase):
                 self.assertEqual(os.environ.get(sentinel), value)
 
     @kills.replace(
-        checker._registration,
+        _registration,
         'if os.environ.get(_CHECKED_TEST) == self.id() or os.environ.get(CHECKS_OFF) == "1":',
         "if os.environ.get(_CHECKED_TEST) or os.environ.get(CHECKS_OFF):",
         "a decorated test the checked test reaches stands aside too, so its mutations go unchecked",
@@ -2124,14 +2144,14 @@ class KillsTest(unittest.TestCase):
         self.checked.assert_called_once()
 
     @kills.delete(
-        checker._registration,
+        _registration,
         "@functools.wraps(method)",
         "a decorated test reports under the wrapper's name, so a failing run names no test",
     )
     def test_the_decorated_test_reports_as_the_test_it_decorates(self):
         """Test that the wrapper carries the name and the docstring unittest prints for the test it decorates."""
         method = IsEvenTest.test_an_even_number
-        wrapped = checker._registration(_ODD_REPORTED_AS_EVEN)(method)
+        wrapped = _registration(_ODD_REPORTED_AS_EVEN)(method)
         self.assertEqual((wrapped.__qualname__, wrapped.__doc__), (method.__qualname__, method.__doc__))
 
 

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Final
 from unittest.mock import Mock
 from urllib.parse import urlparse
 
-from tests.http_mocks import json_response, mock_response, patching_get
+from tests.http_mocks import error_response, json_response, mock_response, patching_get
 from tests.update_time.manifests.manifest_contents import pom_parent
 
 from .github_answers import github_endpoint
@@ -93,7 +93,7 @@ def patch_maven_central(listing: str, pom: str | None, *, archived: bool = False
         if not url.endswith(".pom"):
             return mock_response(text=listing, url=url)
         if pom is None:
-            return mock_response(ok=False, status_code=404, reason="Not Found", url=url, text="")
+            return error_response(404, url=url, text="")
         return mock_response(text=pom, content=pom.encode(), url=url)
 
     return Mock(side_effect=serve)

@@ -28,17 +28,19 @@ class MergeTest(unittest.TestCase):
 class DirectiveTest(unittest.TestCase):
     """Unit tests for the directive a marker names when one of its scopes is reported."""
 
-    def test_a_scope_the_marker_leaves_live_is_named_by_nothing(self):
-        """Test that a scope the marker does not hold back names no directive."""
-        self.assertEqual(self.marker("set[stale-after=0]").scope_directive(Scope.YANKED), "")
+    def test_a_scope_is_named_alone(self):
+        """Test that a scope names its own directive alone, and none where the marker does not hold the scope back."""
+        for case, (directives, named) in {
+            # An `ignore` beside the scope's own directive may hold plenty back, so it is left out.
+            "a scope held back beside another": ("ignore[update] ignore[yanked]", "ignore[yanked]"),
+            "a live scope": ("set[stale-after=0]", ""),
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(self.marker(directives).scope_directive(Scope.YANKED), named)
 
     def marker(self, directives: str) -> Marker:
         """Return the marker the directives express."""
         return parse_directives(directives)
-
-    def test_a_scope_is_named_alone(self):
-        """Test that a scope names its own directive, leaving out an `ignore` beside it that holds plenty back."""
-        self.assertEqual(self.marker("ignore[update] ignore[yanked]").scope_directive(Scope.YANKED), "ignore[yanked]")
 
     def test_a_threshold_is_named_alone(self):
         """Test that a staleness threshold is named as its own directive, leaving out a directive beside it."""

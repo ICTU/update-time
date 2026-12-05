@@ -1,0 +1,48 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && status=$(git status --short) && printf 'Branch at the start of this turn: %s\\nWorking tree: %s\\n' \"$(git branch --show-current)\" \"${status:-clean}\""
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/deny-filtered-reports.sh"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/deny-python.sh"
+          },
+          {
+            "type": "command",
+            "command": "cmd=$(jq -r '.tool_input.command'); first=$(printf '%s\\n' \"$cmd\" | head -1); last=$(printf '%s\\n' \"$cmd\" | tail -1); printf '%s\\n' \"$first\" | grep -qE \"^just mutate [A-Za-z0-9_.:/-]+( just [a-z][a-z0-9-]*)?( > /tmp/[A-Za-z0-9_./-]+)?( 2>&1)?( <<'EOF')?( 2>&1)? *$\" && { ! printf '%s\\n' \"$first\" | grep -qF \"<<'EOF'\" || [ \"$last\" = \"EOF\" ]; } && printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"A mutation probe: it replaces one snippet, runs the command, and restores the file whatever happens.\"}}' || true"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/deny-git-writes.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -r '.tool_input.file_path' | grep -qE '[.]py$' && { out=$(just format-after-edit 2>&1) || jq -nc --arg out \"$out\" '{hookSpecificOutput:{hookEventName:\"PostToolUse\",additionalContext:(\"The file was formatted; just format-after-edit then reported:\\n\" + $out)}}'; } || true"
+          }
+        ]
+      }
+    ]
+  }
+}

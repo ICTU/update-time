@@ -1,7 +1,7 @@
 """bun: its commands, and how Update-time finds its workspace root, lock, catalogs, and cooldown."""
 
 import os
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -39,12 +39,8 @@ _INSTALL_NOT_A_TABLE: Final[str] = "its install is not a table"
 
 def _bun_locked_versions(directory: Path) -> LockedVersions:
     """Return the top-level versions that the bun.lock in the directory records, or warn why it can't."""
-    lock = directory / BUN_LOCK
-    try:
-        return BunLock.read(lock).versions()
-    except (OSError, ValueError) as error:
-        _LOG.unreadable_file(lock, error, FileContent.LOCKED_VERSIONS)
-        return {}
+    lock = BunLock.readable(directory / BUN_LOCK, partial(_LOG.unreadable_file, content=FileContent.LOCKED_VERSIONS))
+    return {} if lock is None else lock.versions()
 
 
 def _bun_cooldown_setting(directory: Path) -> str | None:

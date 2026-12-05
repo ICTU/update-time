@@ -30,7 +30,7 @@ from update_time.io.log import (
     _node_managers_reason,
     _old_yarn_reason,
 )
-from update_time.io.process import json_output, tool_version
+from update_time.io.process import json_output, run_reporting_on_stdout, tool_version
 from update_time.lock_files.bun_lock import BunLock
 from update_time.lock_files.locked_versions import yaml_lock
 from update_time.lock_files.package_lock_json import PackageLock
@@ -39,6 +39,7 @@ from update_time.lock_files.yarn_lock import _ClassicYarnLock, _is_classic, _Yar
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.npm_declaration import declaration
 from update_time.manifests.package_json import PackageJson, _marker
+from update_time.package_managers.moved_versions import log_moved_version
 from update_time.package_managers.node import marker_policy, npm, package_manager, yarn
 from update_time.package_managers.node.bun import (
     _bun_locked_versions,
@@ -68,12 +69,11 @@ from update_time.updaters.update_package_json import (
 
 from tests.environment import patch_environ
 from tests.file_mocks import FakeFiles, mock_path
-from tests.http_mocks import mock_response, patch_get
-from tests.process_mocks import SUBPROCESS_RUN_OPTIONS, RunAnswer
+from tests.http_mocks import error_response, mock_response, patch_get, requested_urls
+from tests.process_mocks import SUBPROCESS_RUN_OPTIONS, RunAnswer, executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase, LoggingTestCase
 from tests.update_time.fixtures import FRESH_DATE, SCAN_ROOT, STALE_DATE
 from tests.update_time.io.log_fields import not_run, published_version
-from tests.update_time.io.log_messages import message_of
 from tests.update_time.lock_files.lock_file_contents import bun_lock_contents
 from tests.update_time.run_settings import staleness_disabled
 from tests.update_time.sources.github_answers import github_release_json
@@ -81,6 +81,7 @@ from tests.update_time.sources.npm_answers import npm_registry
 from tests.update_time.sources.osv_answers import assert_osv_asked_about, no_vulnerabilities, osv
 
 from .fixtures import ADVISORY, VULNERABILITY
+from .scanning import PACKAGE_JSON, ScanTestCase, discovered_file
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -91,7 +92,7 @@ if TYPE_CHECKING:
     from update_time.io.log import (
         _Fields,  # simplint: ignore[private-import-path] # annotates with it
         _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
-        _LogMessage,  # simplint: ignore[private-import-path] # annotates with it
+        _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
     )
 
     from tests.process_mocks import RunStub
@@ -214,19 +215,21 @@ _UNREADABLE_ERROR: Final[json.JSONDecodeError] = json.JSONDecodeError(
 _NOT_AN_OBJECT_ERROR: Final[ValueError] = ValueError("the JSON is not an object")
 
 
-class _PatchedScanTestCase(unittest.TestCase):
+class _PatchedScanTestCase(ScanTestCase):
     """Base for the tests that scan package.json files, with the walk of the scan and the commands it runs patched."""
 
-    working_directory: ClassVar[Path] = SCAN_ROOT
     run_side_effect: ClassVar[type[Exception] | None] = None
 
     @override
     def setUp(self) -> None:
-        """Start each test with the walk of the scan from the working directory, and the commands, patched."""
+        """Start each test with the walk of the scan and the commands patched."""
         super().setUp()
-        self.enterContext(patch("pathlib.Path.cwd", Mock(return_value=self.working_directory)))
-        self.mock_glob = self.enterContext(patch("pathlib.Path.rglob", new_callable=_package_json_walk))
         self.mock_run = self.enterContext(patch("subprocess.run", side_effect=self.run_side_effect))
+
+    @override
+    def walk(self) -> Mock:
+        """Return a walk that finds the paths its return value holds where it looks for package.json files."""
+        return _package_json_walk()
 
 
 def _package_json_walk() -> Mock:
@@ -294,7 +297,7 @@ class _PackageJsonFilesTestCase(ExecutablesOnPathTestCase):
 
     def assert_range_rewrite_logged(self, **fields: _FieldValue) -> None:
         """Assert that the rewrite of a range was the only record logged at its level, with the given fields."""
-        self.assert_logged(message_of(Logger.range_rewrite), **_range_rewrite(**fields))
+        self.assert_logged(Logger.range_rewrite, **_range_rewrite(**fields))
 
     def assert_unreadable_package_json_warned(self, path: Path, error: Exception = _UNREADABLE_ERROR) -> None:
         """Assert that a warning about the unreadable package.json was the only one logged, with the error."""
@@ -302,7 +305,7 @@ class _PackageJsonFilesTestCase(ExecutablesOnPathTestCase):
 
     def assert_no_range_rewrite_logged(self) -> None:
         """Assert that no rewrite of a range was logged."""
-        self.assert_none_logged(message_of(Logger.range_rewrite), "range rewrite")
+        self.assert_none_logged(Logger.range_rewrite, "range rewrite")
 
     def update_stub(self, path: Path, saved: str, results: list) -> RunStub:
         """Return a `subprocess.run` stub that answers with the results and saves the file on an update."""
@@ -337,6 +340,15 @@ class _UpdatedPackageJsonTestCase(_PatchedScanTestCase, _PackageJsonFilesTestCas
         super().setUp()
         self.enterContext(staleness_disabled())
 
+    def assert_updated_by_the_workspace_root_logged(self, member: Path, manager: str, root: Path) -> None:
+        """Assert that the member was logged as left to the manager's run at the root of its workspace."""
+        self.assert_logged_among_others(
+            Logger.updated_by_the_workspace_root,
+            location=Location(member),
+            manager=manager,
+            root=Location(root),
+        )
+
 
 class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
     """Unit tests for updating an npm-managed package.json."""
@@ -346,7 +358,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
     def test_npm_runs_for_peer_dependencies_alone(self):
         """Test that npm runs for a package.json that declares peer dependencies alone."""
         self.create_package_json('{"peerDependencies": {"is-number": "^7.0.0"}}')
-        self.mock_run.side_effect = _npm_runs(*_npm_no_update())
+        self.mock_run.side_effect = _npm_unmoved(Mock(stdout="{}"))
         _update_package_jsons()
         self.assert_npm_called()
 
@@ -374,7 +386,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that npm runs for a project whose workspace root holds an npm-shrinkwrap.json as its lock file."""
         self.files.replace_all({SCAN_ROOT / "npm-shrinkwrap.json": ""})
         self.create_package_json()
-        self.mock_run.side_effect = _npm_runs(*_npm_no_update())
+        self.mock_run.side_effect = _npm_unmoved(Mock(stdout="{}"))
         _update_package_jsons()
         self.assert_npm_called()
 
@@ -396,7 +408,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
                 self.mock_run.side_effect = []
                 _update_package_jsons()
                 self.assert_logged_among_others(
-                    message_of(Logger.manager_not_run),
+                    Logger.manager_not_run,
                     location=Location(package_json),
                     **not_run("npm", NotRunCause.NO_LOCK_FILE, SCAN_ROOT / "a/b/package-lock.json"),
                 )
@@ -406,7 +418,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         workspace_file = {SCAN_ROOT / "pnpm-workspace.yaml": "packages:\n  - a/b\n"}
         self.files.replace_all({**workspace_file, **self.lock_file(SCAN_ROOT / "a/b")})
         self.write_package_json(json.dumps(_GIT_DEPENDENCY), SCAN_ROOT / "a/b")
-        self.mock_run.side_effect = _npm_runs(*_npm_no_update())
+        self.mock_run.side_effect = _npm_unmoved(Mock(stdout="{}"))
         _update_package_jsons()
         self.assert_npm_called(directory=SCAN_ROOT / "a/b")
 
@@ -416,38 +428,35 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         for case, (contents, error) in cases.items():
             with self.subTest(case):
                 self.run_below_package_json(contents)
-                self.assert_unreadable_file_logged(SCAN_ROOT / "package.json", FileContent.PACKAGE_MANAGER, error)
+                self.assert_unreadable_file_logged(PACKAGE_JSON, FileContent.PACKAGE_MANAGER, error)
 
     def run_below_package_json(self, contents: str) -> None:
         """Run on a project in /a without a lock, below a /package.json holding the contents, and assert npm is chosen.
 
         A lock in /a would name the manager there, so the walk up would not reach the package.json above.
         """
-        self.files.replace_all({SCAN_ROOT / "package.json": contents})
+        self.files.replace_all({PACKAGE_JSON: contents})
         package_json = self.write_package_json(json.dumps(_GIT_DEPENDENCY), SCAN_ROOT / "a")
         self.mock_run.side_effect = [Mock(stdout="/a\n")]
         _update_package_jsons()
         self.assert_logged_among_others(
-            message_of(Logger.manager_not_run),
+            Logger.manager_not_run,
             location=Location(package_json),
             **not_run("npm", NotRunCause.NO_LOCK_FILE, SCAN_ROOT / "a/package-lock.json"),
         )
 
-    @kills.replace(
+    @kills.swap(
         _update_package_jsons,
-        "_LOG.path(package_json)\n"
-        "        if (file := PackageJson.readable(package_json, _UNREADABLE_PACKAGE_JSON)) is None:\n"
-        "            continue",
-        "if (file := PackageJson.readable(package_json, _UNREADABLE_PACKAGE_JSON)) is None:\n"
-        "            continue\n"
-        "        _LOG.path(package_json)",
+        "_LOG.path(package_json)",
+        "\n        ",
+        "if (file := PackageJson.readable(package_json, _UNREADABLE_PACKAGE_JSON)) is None:\n            continue",
         "a package.json that does not parse is warned about without being logged as checked first",
     )
     def test_package_json_that_does_not_parse_is_warned_about_and_passed_over(self):
         """Test that a package.json that does not parse is logged as checked and warned about, and the others update."""
         self.write_package_json(json.dumps(_GIT_DEPENDENCY))
         fixture = self.write_package_json(_UNREADABLE, SCAN_ROOT / "fixtures")
-        self.mock_run.side_effect = _npm_runs(*_npm_no_update())
+        self.mock_run.side_effect = _npm_unmoved(Mock(stdout="{}"))
         _update_package_jsons()
         self.assert_npm_called()
         self.assert_unreadable_package_json_warned(fixture, _UNREADABLE_ERROR)
@@ -462,7 +471,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
     def test_update(self):
         """Test that a version the update moved in the lock file is logged, and package.json is kept as npm saved it."""
         package_json = self.create_package_json()
-        self.mock_run.side_effect = _npm_runs(_npm_lock(package="1.0"), Mock(stdout=""), _npm_lock(package="1.1"))
+        self.mock_run.side_effect = _npm_runs(*_listed_update(_npm_lock(package="1.0"), _npm_lock(package="1.1")))
         _update_package_jsons()
         self.assertEqual(self.files[package_json], json.dumps(_GIT_DEPENDENCY))
         self.assert_npm_called()
@@ -470,20 +479,14 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(package_json), changes="Changelog")
         self.assert_no_warnings_logged()
 
-    @kills.replace(
-        ProjectUpdate.log_moved_versions,
-        "SOURCE.dependency_version(name, new_version)",
-        "SOURCE.dependency_version(package, new_version)",
-        "Update-time looks up an alias's changelog and date under the alias, which the registry does not serve",
-    )
     def test_an_alias_is_reported_at_its_line_as_the_package_it_aliases(self):
         """Test that an alias's moved version is logged at its line for the package it aliases, looked up as that."""
         package_json = self.create_package_json('{\n  "dependencies": {\n    "baz": "npm:package@^1.0.0"\n  }\n}\n')
-        self.mock_run.side_effect = _npm_runs(_npm_lock(baz="1.0"), Mock(stdout=""), _npm_lock(baz="1.1"))
+        self.mock_run.side_effect = _npm_runs(*_listed_update(_npm_lock(baz="1.0"), _npm_lock(baz="1.1")))
         with patch_get(_package_lookup_responses()) as get:
             _update_package_jsons()
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(package_json, 3), changes="Changelog")
-        urls = [each.args[0] for each in get.call_args_list]
+        urls = requested_urls(get)
         self.assertIn("https://registry.npmjs.org/package/1.1", urls)
         self.assertEqual([url for url in urls if "baz" in url], [])
 
@@ -491,7 +494,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
     def test_new_version_alone_is_logged_at_the_line_declaring_the_dependency(self):
         """Test that the new version alone is logged at the line declaring the dependency, whose range npm rewrote."""
         package_json = self.create_package_json(_PACKAGE_RANGE)
-        runs = _npm_runs(_npm_lock(package="1.0"), Mock(stdout=""), _npm_lock(package="1.1"))
+        runs = _npm_runs(*_listed_update(_npm_lock(package="1.0"), _npm_lock(package="1.1")))
         self.mock_run.side_effect = self.update_stub(package_json, _PACKAGE_RANGE.replace("^1.0.0", "^1.1.0"), runs)
         _update_package_jsons()
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(package_json, 3), changes="Changelog")
@@ -524,18 +527,18 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
             with self.subTest(case):
                 self.mock_run.reset_mock()
                 package_json = self.create_package_json(_PACKAGE_RANGE)
-                runs = _npm_runs(Mock(stdout=listing), Mock(stdout=""), _npm_lock(package="1.1"))
+                runs = _npm_runs(*_listed_update(Mock(stdout=listing), _npm_lock(package="1.1")))
                 saved = _PACKAGE_RANGE.replace("^1.0.0", "^1.1.0")
                 self.mock_run.side_effect = self.update_stub(package_json, saved, runs)
                 _update_package_jsons()
-                self.assert_logged(message_of(Logger.command_output_unreadable), command=_NPM_LIST, error=error)
+                self.assert_logged(Logger.command_output_unreadable, command=_NPM_LIST, error=error)
                 self.assert_npm_called()
                 self.assert_no_new_version_logged()
 
     @kills.replace(
-        ProjectUpdate.log_moved_versions,
-        "_LOG.version_moved_back(manager, reference, new_version)",
-        "_LOG.version_moved_back(manager, moved[0], new_version)",
+        log_moved_version,
+        "log.version_moved_back(manager, reference, new_version)",
+        "log.version_moved_back(manager, references[0], new_version)",
         "a version moved back is reported at the first line declaring it alone",
     )
     @patch_get()
@@ -543,7 +546,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that a locked version npm moved back is logged as moved back, without a changelog or a range rewrite."""
         original = _declared_twice("package", "^1.1.0")
         package_json = self.create_package_json(original)
-        runs = _npm_runs(_npm_lock(package="1.1"), Mock(stdout=""), _npm_lock(package="1.0"))
+        runs = _npm_runs(*_listed_update(_npm_lock(package="1.1"), _npm_lock(package="1.0")))
         self.mock_run.side_effect = self.update_stub(package_json, original.replace("^1.1.0", "^1.0.0"), runs)
         _update_package_jsons()
         self.assert_moved_back_logged(
@@ -556,7 +559,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that npm moving a pre-release back to an older release is logged as moved back, ordered as semver."""
         package_json = self.create_package_json()
         self.mock_run.side_effect = _npm_runs(
-            _npm_lock(package="15.0.0-canary.5"), Mock(stdout=""), _npm_lock(package="14.2.3")
+            *_listed_update(_npm_lock(package="15.0.0-canary.5"), _npm_lock(package="14.2.3"))
         )
         _update_package_jsons()
         self.assert_moved_back_logged("npm", "package", "15.0.0-canary.5", "14.2.3", Location(package_json))
@@ -565,7 +568,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
     def test_new_version_is_logged_at_each_line_declaring_the_dependency(self):
         """Test that a dependency two sections declare has its new version logged at each of those lines."""
         package_json = self.create_package_json(_declared_twice("package", "^1.0.0"))
-        self.mock_run.side_effect = _npm_runs(_npm_lock(package="1.0"), Mock(stdout=""), _npm_lock(package="1.1"))
+        self.mock_run.side_effect = _npm_runs(*_listed_update(_npm_lock(package="1.0"), _npm_lock(package="1.1")))
         _update_package_jsons()
         self.assert_new_version_logged_among_others("package", _PUBLISHED_1_1, Location(package_json, 3), changes=ANY)
         self.assert_new_version_logged_among_others("package", _PUBLISHED_1_1, Location(package_json, 6), ANY)
@@ -575,7 +578,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that a new version for a dependency that resolves to no registry release is logged at the file."""
         contents = '{\n  "dependencies": {\n    "package": "git+https://github.com/org/package.git"\n  }\n}\n'
         package_json = self.create_package_json(contents)
-        self.mock_run.side_effect = _npm_runs(_npm_lock(package="1.0"), Mock(stdout=""), _npm_lock(package="1.1"))
+        self.mock_run.side_effect = _npm_runs(*_listed_update(_npm_lock(package="1.0"), _npm_lock(package="1.1")))
         _update_package_jsons()
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(package_json), changes="Changelog")
 
@@ -602,9 +605,8 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         self.mock_run.side_effect = self.update_stub(package_json, saved, _npm_unmoved(locked))
         _update_package_jsons()
         fields = _range_rewrite(manager="npm", **_MINIMATCH_REWRITE)
-        message = message_of(Logger.range_rewrite)
-        self.assert_logged_among_others(message, location=Location(package_json, 3), **fields)
-        self.assert_logged_among_others(message, location=Location(package_json, 6), **fields)
+        self.assert_logged_among_others(Logger.range_rewrite, location=Location(package_json, 3), **fields)
+        self.assert_logged_among_others(Logger.range_rewrite, location=Location(package_json, 6), **fields)
 
     @kills.replace(
         _log_range_rewrites,
@@ -626,7 +628,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that a range npm rewrote says so, where the lock file did not record a version before the update."""
         original = '{\n  "dependencies": {\n    "minimatch": "^3.0.0"\n  }\n}\n'
         package_json = self.create_package_json(original)
-        runs = _npm_runs(_npm_lock(), Mock(stdout=""), _npm_lock(minimatch="3.1.5"))
+        runs = _npm_runs(*_listed_update(_npm_lock(), _npm_lock(minimatch="3.1.5")))
         self.mock_run.side_effect = self.update_stub(package_json, original.replace("^3.0.0", "^3.1.5"), runs)
         _update_package_jsons()
         self.assert_range_rewrite_logged(
@@ -642,7 +644,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         package_json = self.create_package_json(_MINIMATCH_RANGE)
         saved = _MINIMATCH_RANGE.replace("^3.1.2", "^3.1.5")
         failed_listing = subprocess.CalledProcessError(cmd="", returncode=1, output="", stderr="npm error EJSONPARSE")
-        runs = _npm_runs(_npm_lock(minimatch="3.1.5"), Mock(stdout=""), failed_listing)
+        runs = _npm_runs(*_listed_update(_npm_lock(minimatch="3.1.5"), failed_listing))
         self.mock_run.side_effect = self.update_stub(package_json, saved, runs)
         _update_package_jsons()
         self.assertEqual(self.files[package_json], saved)
@@ -663,7 +665,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
     def test_package_json_unreadable_after_the_update_is_warned_about_once_while_a_version_moved(self):
         """Test that a package.json npm left unreadable is warned about once, and its new version logged at the file."""
         package_json = self.create_package_json(_PACKAGE_RANGE)
-        runs = _npm_runs(_npm_lock(package="1.0"), Mock(stdout=""), _npm_lock(package="1.1"))
+        runs = _npm_runs(*_listed_update(_npm_lock(package="1.0"), _npm_lock(package="1.1")))
         self.mock_run.side_effect = self.update_stub(package_json, _UNREADABLE, runs)
         _update_package_jsons()
         self.assert_unreadable_package_json_warned(package_json)
@@ -684,7 +686,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
             _npm_lock(package="1.0"),
         )
         _update_package_jsons()
-        self.assertEqual([run.args[0] for run in self.mock_run.call_args_list].count(_NPM_LIST), 1)
+        self.assertEqual(executed_commands(self.mock_run).count(_NPM_LIST), 1)
         self.assertEqual(self.files[package_json], json.dumps(_GIT_DEPENDENCY))
         self.assert_command_stderr_logged(stderr="npm error network")
         self.assert_dependencies_not_updated_logged(package_json, "npm")
@@ -699,7 +701,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that no cooldown option is added where the project's npm config sets `before`, and that it is named."""
         package_json = self.create_package_json()
         probes = [Mock(stdout="null\n"), Mock(stdout="2026-11-01\n")]  # min-release-age is unset, before is set
-        self.mock_run.side_effect = [*probes, *_npm_no_update()]
+        self.mock_run.side_effect = [*probes, *_listed_update(Mock(stdout="{}"))]
         _update_package_jsons()
         self.assert_npm_called(cooldown=False)
         self.assert_project_cooldown_logged(package_json, "npm before")
@@ -710,7 +712,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that the cooldown option is added when `npm config get` fails, as it does inside a workspace member."""
         self.create_package_json()
         failed = subprocess.CalledProcessError(cmd="", returncode=1, output="", stderr="npm error code ENOWORKSPACES")
-        self.mock_run.side_effect = [failed, failed, *_npm_no_update()]
+        self.mock_run.side_effect = [failed, failed, *_listed_update(Mock(stdout="{}"))]
         _update_package_jsons()
         self.assert_npm_called()
 
@@ -720,7 +722,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that a package.json in a symlinked directory has its version logged."""
         self.files.replace_all(self.lock_file(SCAN_ROOT / "link/app"))
         package_json = self.write_package_json(_PACKAGE_RANGE, SCAN_ROOT / "link/app")
-        self.mock_run.side_effect = _npm_runs(_npm_lock(package="1.0"), Mock(stdout=""), _npm_lock(package="1.1"))
+        self.mock_run.side_effect = _npm_runs(*_listed_update(_npm_lock(package="1.0"), _npm_lock(package="1.1")))
         _update_package_jsons()
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(package_json, 3))
 
@@ -740,32 +742,27 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
                 ]
                 before = _npm_workspace_lock(*(_npm_member(*member, package="1.0") for member in _MEMBERS.values()))
                 after = _npm_workspace_lock(*(_npm_member(*member, package="1.1") for member in _MEMBERS.values()))
-                self.mock_run.side_effect = _npm_runs(before, Mock(stdout=""), after)
+                self.mock_run.side_effect = _npm_runs(*_listed_update(before, after))
                 _update_package_jsons()
-                new_version = message_of(Logger.new_version)
+                new_version = Logger.new_version
                 fields = {"dependency": "package", "version": _PUBLISHED_1_1}
                 reports = [self.records_of(new_version, **fields, location=Location(member, 4)) for member in members]
                 self.assertEqual([len(member_reports) for member_reports in reports], [1, 1])
                 self.assertEqual(len(self.new_version_records()), len(members))
-                self.assert_none_logged(message_of(Logger.manager_not_run), "skipped package manager")
+                self.assert_none_logged(Logger.manager_not_run, "skipped package manager")
 
     def test_member_is_left_to_the_run_of_its_workspace_root(self):
         """Test that npm updates a workspace root, and not again for a member, which the root's run updates."""
         root = self.write_package_json(_WORKSPACE_ROOT_WITH_A_DEPENDENCY)
         member = self.write_package_json(_member_contents("a"), SCAN_ROOT / "packages/a")
         self.mock_glob.return_value = [member, root]
-        self.mock_run.side_effect = _npm_runs(*_npm_no_update())
+        self.mock_run.side_effect = _npm_unmoved(Mock(stdout="{}"))
         _update_package_jsons()
         updated_directories = [
             kwargs["cwd"] for command, kwargs in self.mock_run.call_args_list if command[0][:2] == ("npm", "update")
         ]
         self.assertEqual(updated_directories, [SCAN_ROOT])
-        self.assert_logged_among_others(
-            message_of(Logger.updated_by_the_workspace_root),
-            location=Location(member),
-            manager="npm",
-            root=Location(root),
-        )
+        self.assert_updated_by_the_workspace_root_logged(member, "npm", root)
 
     def test_range_of_a_workspace_member_the_root_rewrote_is_logged_at_the_member(self):
         """Test that a member's range npm rewrote when updating the root is logged at the member's package.json."""
@@ -789,7 +786,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
     @patch_get(_registry_publishing_version_1_1())
     def test_new_version_of_a_member_whose_package_json_cannot_be_read_is_logged_at_the_file(self):
         """Test that an unreadable member package.json is warned about, and its new versions logged at the file."""
-        root, member = SCAN_ROOT / "package.json", SCAN_ROOT / "packages/a/package.json"
+        root, member = PACKAGE_JSON, SCAN_ROOT / "packages/a/package.json"
         cases: dict[str, tuple[dict[Path, str], Exception]] = {
             "missing": ({}, FileNotFoundError(2, "No such file or directory", str(member))),
             "invalid JSON": ({member: _UNREADABLE}, _UNREADABLE_ERROR),
@@ -798,9 +795,10 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
             with self.subTest(case):
                 self.mock_glob.return_value = [root]
                 self.mock_run.side_effect = _npm_runs(
-                    _npm_workspace_lock(_npm_member("a", "packages/a", package="1.0")),
-                    Mock(stdout=""),
-                    _npm_workspace_lock(_npm_member("a", "packages/a", package="1.1")),
+                    *_listed_update(
+                        _npm_workspace_lock(_npm_member("a", "packages/a", package="1.0")),
+                        _npm_workspace_lock(_npm_member("a", "packages/a", package="1.1")),
+                    ),
                 )
                 self.files.replace_all(
                     {root: _WORKSPACE_ROOT_WITH_A_DEPENDENCY, **self.lock_file(SCAN_ROOT), **member_files}
@@ -816,13 +814,25 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         unreadable = _npm_member("c", "packages/c", package="1.0")
         new = _npm_member("d", "packages/d", package="1.1")
         self.mock_run.side_effect = _npm_runs(
-            _npm_workspace_lock(without_dependencies, unreadable),
-            Mock(stdout=""),
-            _npm_workspace_lock(without_dependencies, unreadable, new),
+            *_listed_update(
+                _npm_workspace_lock(without_dependencies, unreadable),
+                _npm_workspace_lock(without_dependencies, unreadable, new),
+            ),
         )
         _update_package_jsons()
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()
+
+
+def _npm_unmoved(locked: Mock) -> list:
+    """Return the npm runs of an update that leaves the lock file's versions as the listing holds them."""
+    return _npm_runs(*_listed_update(locked))
+
+
+def _assert_manager_called(mock_run: Mock, locked: Command, update: Command, directory: Path) -> None:
+    """Assert the manager listed the locked versions, updated, and listed them again, each in the directory."""
+    run_kwargs = {**SUBPROCESS_RUN_OPTIONS, "cwd": directory}
+    mock_run.assert_has_calls((call(locked, **run_kwargs), call(update, **run_kwargs), call(locked, **run_kwargs)))
 
 
 def _npm_runs(*results: RunAnswer) -> list[RunAnswer]:
@@ -831,15 +841,9 @@ def _npm_runs(*results: RunAnswer) -> list[RunAnswer]:
     return [unset, unset, *results]
 
 
-def _npm_no_update() -> list:
-    """Return what npm prints when the update moves nothing: an empty listing, the update, and the listing again."""
-    return [Mock(stdout="{}"), Mock(stdout=""), Mock(stdout="{}")]
-
-
-def _assert_manager_called(mock_run: Mock, locked: Command, update: Command, directory: Path) -> None:
-    """Assert the manager listed the locked versions, updated, and listed them again, each in the directory."""
-    run_kwargs = {**SUBPROCESS_RUN_OPTIONS, "cwd": directory}
-    mock_run.assert_has_calls((call(locked, **run_kwargs), call(update, **run_kwargs), call(locked, **run_kwargs)))
+def _listed_update(before: RunAnswer, after: RunAnswer | None = None) -> list[RunAnswer]:
+    """Return the answers of a listing, an update that prints nothing, and a listing after it, the first by default."""
+    return [before, Mock(stdout=""), before if after is None else after]
 
 
 def _npm_lock(**versions: str) -> Mock:
@@ -850,11 +854,6 @@ def _npm_lock(**versions: str) -> Mock:
 def _declared_twice(name: str, spec: str, dev_spec: str | None = None) -> str:
     """Return a package.json declaring the dependency under both `dependencies` and `devDependencies`."""
     return f"{json.dumps({'dependencies': {name: spec}, 'devDependencies': {name: dev_spec or spec}}, indent=2)}\n"
-
-
-def _npm_unmoved(locked: Mock) -> list:
-    """Return the npm runs of an update that leaves the lock file's versions as the listing holds them."""
-    return _npm_runs(locked, Mock(stdout=""), locked)
 
 
 def _member_contents(name: str) -> str:
@@ -891,7 +890,7 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that a dev dependency the update moved in the lock file is logged, using pnpm's list JSON shape."""
         package_json = self.create_package_json()
         self.mock_run.side_effect = _pnpm_runs(
-            _pnpm_lock("devDependencies", package="1.0"), Mock(stdout=""), _pnpm_lock("devDependencies", package="1.1")
+            *_listed_update(_pnpm_lock("devDependencies", package="1.0"), _pnpm_lock("devDependencies", package="1.1"))
         )
         _update_package_jsons()
         self.assert_pnpm_called()
@@ -924,10 +923,9 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that a pnpm list output holding a project that is not an object is warned about, and pnpm updates."""
         self.create_package_json()
         after = _pnpm_lock("devDependencies", package="1.1")
-        self.mock_run.side_effect = _pnpm_runs(Mock(stdout="[1]"), Mock(stdout=""), after)
+        self.mock_run.side_effect = _pnpm_runs(*_listed_update(Mock(stdout="[1]"), after))
         _update_package_jsons()
-        error = "its projects are not objects"
-        self.assert_logged(message_of(Logger.command_output_unreadable), command=_PNPM_LIST, error=error)
+        self.assert_logged(Logger.command_output_unreadable, command=_PNPM_LIST, error="its projects are not objects")
         self.assert_pnpm_called()
         self.assert_no_new_version_logged()
 
@@ -936,7 +934,7 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that pnpm runs at a root holding a pnpm-workspace.yaml, though its package.json declares nothing."""
         member = self.write_pnpm_workspace(_PACKAGE_RANGE)
         before = _pnpm_workspace_listing("1.0")
-        self.mock_run.side_effect = _pnpm_runs(before, Mock(stdout=""), _pnpm_workspace_listing("1.1"))
+        self.mock_run.side_effect = _pnpm_runs(*_listed_update(before, _pnpm_workspace_listing("1.1")))
         _update_package_jsons()
         self.assert_pnpm_called()
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(member, 3), changes="Changelog")
@@ -963,17 +961,12 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that pnpm runs at a workspace root that does not hold a package.json, and updates the members."""
         member = self.write_pnpm_workspace(_PACKAGE_RANGE, root=None)
         self.mock_run.side_effect = _pnpm_runs(
-            _pnpm_workspace_listing("1.0"), Mock(stdout=""), _pnpm_workspace_listing("1.1")
+            *_listed_update(_pnpm_workspace_listing("1.0"), _pnpm_workspace_listing("1.1"))
         )
         _update_package_jsons()
         self.assert_pnpm_called()
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(member, 3), changes="Changelog")
-        self.assert_logged_among_others(
-            message_of(Logger.updated_by_the_workspace_root),
-            location=Location(member),
-            manager="pnpm",
-            root=Location(SCAN_ROOT / "pnpm-workspace.yaml"),
-        )
+        self.assert_updated_by_the_workspace_root_logged(member, "pnpm", SCAN_ROOT / "pnpm-workspace.yaml")
 
     @kills.force_true(
         update_pnpm_workspace,
@@ -999,7 +992,7 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
     def test_version_moved_back_is_logged_naming_pnpm(self):
         """Test that a locked version pnpm moved back is logged as moved back by pnpm."""
         package_json = self.create_package_json()
-        self.mock_run.side_effect = _pnpm_runs(_pnpm_lock(package="1.1"), Mock(stdout=""), _pnpm_lock(package="1.0"))
+        self.mock_run.side_effect = _pnpm_runs(*_listed_update(_pnpm_lock(package="1.1"), _pnpm_lock(package="1.0")))
         _update_package_jsons()
         self.assert_moved_back_logged("pnpm", "package", "1.1", "1.0", Location(package_json))
 
@@ -1011,7 +1004,7 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
             stdout='[{"name": "root", "dependencies": {"held": {"version": "1.0"}}, '
             '"devDependencies": {"untracked": {"from": "untracked"}}}]'
         )
-        self.mock_run.side_effect = _pnpm_runs(untracked, Mock(stdout=""), untracked)
+        self.mock_run.side_effect = _pnpm_unmoved(untracked)
         _update_package_jsons()
         self.assert_pnpm_called()
         self.assert_path_logged(package_json)
@@ -1024,7 +1017,7 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         package_json = self.create_package_json(original)
         locked = _pnpm_lock(minimatch="3.1.5")
         saved = original.replace("^3.1.2", "^3.1.5")
-        self.mock_run.side_effect = self.update_stub(package_json, saved, _pnpm_runs(locked, Mock(stdout=""), locked))
+        self.mock_run.side_effect = self.update_stub(package_json, saved, _pnpm_unmoved(locked))
         _update_package_jsons()
         self.assert_range_rewrite_logged(manager="pnpm", location=Location(package_json, 4), **_MINIMATCH_REWRITE)
 
@@ -1032,7 +1025,7 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         """Test that a package.json with a sibling pnpm-lock.yaml (and no packageManager field) uses pnpm."""
         # No packageManager field; detection falls to the lockfile:
         self.create_package_json(json.dumps(_GIT_DEPENDENCY))
-        self.mock_run.side_effect = _pnpm_runs(Mock(stdout="{}"), Mock(stdout=""), Mock(stdout="[]"))
+        self.mock_run.side_effect = _pnpm_runs(*_listed_update(Mock(stdout="{}"), Mock(stdout="[]")))
         _update_package_jsons()
         self.assert_pnpm_called()
         self.assert_no_new_version_logged()
@@ -1045,7 +1038,7 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
             "a pnpm-workspace.yaml": ({SCAN_ROOT / "pnpm-workspace.yaml": "packages:\n  - a\n"}, SCAN_ROOT),
             "a pnpm-lock.yaml": ({SCAN_ROOT / "pnpm-lock.yaml": "lockfileVersion: '9.0'\n"}, SCAN_ROOT / "a"),
             "a packageManager field": (
-                {SCAN_ROOT / "package.json": '{"packageManager": "pnpm@9.15.0"}'},
+                {PACKAGE_JSON: '{"packageManager": "pnpm@9.15.0"}'},
                 SCAN_ROOT / "a",
             ),
         }
@@ -1058,7 +1051,7 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
                 self.mock_run.assert_not_called()
                 self.assert_debug_logged_after_path(
                     member,
-                    message_of(Logger.manager_not_run),
+                    Logger.manager_not_run,
                     **not_run("pnpm", NotRunCause.NO_LOCK_FILE, lock_root / "pnpm-lock.yaml"),
                 )
 
@@ -1075,7 +1068,7 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         catalogs = "catalogs:\n  testing:\n    package: ^1.0.0\n"
         self.write_pnpm_workspace('{"dependencies": {"package": "catalog:testing"}}', catalogs)
         self.mock_run.side_effect = _pnpm_runs(
-            _pnpm_workspace_listing("1.0"), Mock(stdout=""), _pnpm_workspace_listing("1.1")
+            *_listed_update(_pnpm_workspace_listing("1.0"), _pnpm_workspace_listing("1.1"))
         )
         _update_package_jsons()
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(workspace_file, 5), changes="Changelog")
@@ -1085,8 +1078,7 @@ class UpdatePnpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
         self.write_pnpm_workspace('{"dependencies": {"package": "catalog:"}}', "catalog:\n  package: ^1.0.0\n")
         original = self.files[workspace_file]
-        listing = _pnpm_workspace_listing("1.1")
-        locked = _pnpm_runs(listing, Mock(stdout=""), listing)
+        locked = _pnpm_unmoved(_pnpm_workspace_listing("1.1"))
         self.mock_run.side_effect = self.update_stub(workspace_file, original.replace("^1.0.0", "^1.1.0"), locked)
         _update_package_jsons()
         fields = {
@@ -1128,6 +1120,11 @@ def _pnpm_workspace_listing(version: str) -> Mock:
     return Mock(stdout=json.dumps([member]))
 
 
+def _pnpm_unmoved(listing: RunAnswer) -> list:
+    """Return the pnpm runs of an update that leaves the lock's versions as the listing holds them."""
+    return _pnpm_runs(*_listed_update(listing))
+
+
 class UpdateBunPackageJsonTest(_UpdatedPackageJsonTestCase):
     """Unit tests for updating a bun-managed package.json (detected via its bun.lock)."""
 
@@ -1163,12 +1160,7 @@ class UpdateBunPackageJsonTest(_UpdatedPackageJsonTestCase):
         _update_package_jsons()
         self.assert_bun_updated()
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(member, 3), changes="Changelog")
-        self.assert_logged_among_others(
-            message_of(Logger.updated_by_the_workspace_root),
-            location=Location(member),
-            manager="bun",
-            root=Location(root),
-        )
+        self.assert_updated_by_the_workspace_root_logged(member, "bun", root)
 
     @kills.replace(
         _matches,
@@ -1198,12 +1190,7 @@ class UpdateBunPackageJsonTest(_UpdatedPackageJsonTestCase):
                 self.mock_run.side_effect = self.update_stub(lock, self.files[lock], [Mock(stdout=""), Mock(stdout="")])
                 _update_package_jsons()
                 self.assert_bun_updated()
-                self.assert_logged_among_others(
-                    message_of(Logger.updated_by_the_workspace_root),
-                    location=Location(member),
-                    manager="bun",
-                    root=Location(root),
-                )
+                self.assert_updated_by_the_workspace_root_logged(member, "bun", root)
 
     @kills.delete(
         ProjectUpdate.log_moved_versions,
@@ -1251,65 +1238,27 @@ class UpdateBunPackageJsonTest(_UpdatedPackageJsonTestCase):
         fields = {"manager": "bun", "dependency": "package", "range": "^1.0.0", "new_range": "^1.1.0", "version": "1.1"}
         self.assert_range_rewrite_logged(location=Location(root, 7), **fields)
 
-    @kills.replace(
+    @kills.delete(
         _bun_locked_versions,
-        "_LOG.unreadable_file(lock, error, FileContent.LOCKED_VERSIONS)",
-        "del error",
+        ", partial(_LOG.unreadable_file, content=FileContent.LOCKED_VERSIONS)",
         "Update-time passes over a bun.lock it cannot read without a warning",
-        case="unreadable after the update",
-    )
-    @kills.replace(
-        _bun_locked_versions,
-        "except (OSError, ValueError) as error:",
-        "except OSError as error:",
-        "a bun.lock that does not hold JSON stops the run",
-        raises="ValueError: it does not hold the JSON bun writes",
-        case="not JSON before the update",
-    )
-    @kills.replace(
-        _bun_locked_versions,
-        "except (OSError, ValueError) as error:",
-        "except ValueError as error:",
-        "a bun.lock that Update-time is not allowed to read stops the run",
-        raises="PermissionError: [Errno 13] Permission denied: '/bun.lock'",
-        case="unreadable after the update",
     )
     def test_unreadable_lock_is_warned_about_and_no_version_logged(self):
-        """Test that a bun.lock that Update-time cannot read is warned about, and the run does not log a version."""
+        """Test that a bun.lock unreadable after the update is warned about, and the run does not log a version."""
         lock = SCAN_ROOT / self.lock_file_name
         denied = PermissionError(13, "Permission denied", str(lock))
-        not_json = "it does not hold the JSON bun writes"
-        cases: dict[str, tuple[str, str, dict[Path, Exception], str]] = {
-            "not JSON before the update": ("{", _bun_lock(package="1.1"), {}, not_json),
-            "unreadable after the update": (_bun_lock(package="1.0"), "", {lock: denied}, str(denied)),
-        }
-        for case, (lock_before, lock_after, read_errors_after, error) in cases.items():
-            with self.subTest(case):
-                self.run_with_lock_rewritten(lock_before, lock_after, read_errors_after)
-                self.assert_unreadable_file_logged(lock, FileContent.LOCKED_VERSIONS, error)
-                self.assert_no_new_version_logged()
-
-    def run_with_lock_rewritten(
-        self,
-        lock_before: str,
-        lock_after: str,
-        read_errors_after: dict[Path, Exception],
-    ) -> None:
-        """Run the update of a package.json whose bun.lock holds the text before, and the update leaves after."""
-        lock = SCAN_ROOT / self.lock_file_name
-        self.files.replace_all({lock: lock_before})
-        self.files.read_errors = {}
+        self.files.replace_all({lock: _bun_lock(package="1.0")})
 
         def update(_command: Command, **_kwargs: object) -> Mock:
-            """Rewrite the lock, and make it unreadable where the case says so."""
-            self.files[lock] = lock_after
-            self.files.read_errors = read_errors_after
+            """Leave the lock unreadable."""
+            self.files.read_errors = {lock: denied}
             return Mock(stdout="")
 
-        self.mock_run.reset_mock()
         self.mock_run.side_effect = update
         self.write_package_json(_PACKAGE_RANGE)
         _update_package_jsons()
+        self.assert_unreadable_file_logged(lock, FileContent.LOCKED_VERSIONS, str(denied))
+        self.assert_no_new_version_logged()
 
     @kills.replace(
         _bunfig_sets_a_cooldown,
@@ -1351,9 +1300,9 @@ class UpdateBunPackageJsonTest(_UpdatedPackageJsonTestCase):
                 self.run_beside_bunfig(bunfig, contents, environment)
                 self.assert_bun_updated(cooldown=cooldown)
                 if cooldown:
-                    self.assert_none_logged(message_of(Logger.project_cooldown), "project cooldown")
+                    self.assert_none_logged(Logger.project_cooldown, "project cooldown")
                 else:
-                    self.assert_project_cooldown_logged(SCAN_ROOT / "package.json", "bun minimumReleaseAge")
+                    self.assert_project_cooldown_logged(PACKAGE_JSON, "bun minimumReleaseAge")
 
     def run_beside_bunfig(self, bunfig: Path, contents: str, environment: dict[str, str]) -> None:
         """Run the update of a package.json beside a bun.lock and the bunfig.toml, in the environment given.
@@ -1442,7 +1391,7 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
     def test_update(self):
         """Test that yarn updates each dependency its lock records under the cooldown, and each moved one is logged."""
         package_json = self.write_package_json(_PACKAGE_RANGE)
-        self.mock_run.side_effect = _yarn_runs(_yarn_info(package="1.0"), Mock(stdout=""), _yarn_info(package="1.1"))
+        self.mock_run.side_effect = _yarn_runs(*_listed_update(_yarn_info(package="1.0"), _yarn_info(package="1.1")))
         _update_package_jsons()
         update = _YARN_UP
         versioned, configured, listed = _yarn_call(_YARN_VERSION), _yarn_call(_YARN_CONFIG), _yarn_call(_YARN_INFO)
@@ -1488,10 +1437,10 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
             root = {"value": "root@workspace:.", "children": {"Version": "0.0.0", "Dependencies": resolved}}
             return Mock(stdout=f"{json.dumps(root)}\n")
 
-        self.mock_run.side_effect = _yarn_runs(listing("1.0"), Mock(stdout=""), listing("1.1"))
+        self.mock_run.side_effect = _yarn_runs(*_listed_update(listing("1.0"), listing("1.1")))
         _update_package_jsons()
         update = Command("yarn", "up", "-R", "--mode=update-lockfile", "baz", "react-dom", "typescript")
-        self.assertIn(update, [each.args[0] for each in self.mock_run.call_args_list])
+        self.assertIn(update, executed_commands(self.mock_run))
         self.assert_new_version_logged_among_others("react-is", _PUBLISHED_1_1, Location(package_json, 3))
         self.assert_new_version_logged_among_others("react-dom", _PUBLISHED_1_1, Location(package_json, 4))
         self.assert_new_version_logged_among_others("typescript", _PUBLISHED_1_1, Location(package_json, 5))
@@ -1517,7 +1466,7 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
         self.mock_run.side_effect = _yarn_unmoved(Mock(stdout=f"{json.dumps(root)}\n"))
         _update_package_jsons()
         update = _YARN_UP
-        commands = [each.args[0] for each in self.mock_run.call_args_list]
+        commands = executed_commands(self.mock_run)
         self.assertEqual(commands, [_YARN_VERSION, _YARN_CONFIG, _YARN_INFO, update, _YARN_INFO])
         self.assert_no_new_version_logged()
 
@@ -1534,18 +1483,13 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
         member = self.write_package_json(_PACKAGE_RANGE, SCAN_ROOT / "packages/a")
         before = _yarn_workspaces_info({".": {}, "packages/a": {"package": "1.0"}})
         after = _yarn_workspaces_info({".": {}, "packages/a": {"package": "1.1"}})
-        self.mock_run.side_effect = _yarn_runs(before, Mock(stdout=""), after)
+        self.mock_run.side_effect = _yarn_runs(*_listed_update(before, after))
         _update_package_jsons()
         update = _YARN_UP
-        commands = [each.args[0] for each in self.mock_run.call_args_list]
+        commands = executed_commands(self.mock_run)
         self.assertEqual(commands, [_YARN_VERSION, _YARN_CONFIG, _YARN_INFO, update, _YARN_INFO])
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(member, 3), changes="Changelog")
-        self.assert_logged_among_others(
-            message_of(Logger.updated_by_the_workspace_root),
-            location=Location(member),
-            manager="yarn",
-            root=Location(root),
-        )
+        self.assert_updated_by_the_workspace_root_logged(member, "yarn", root)
 
     def test_a_failed_yarn_command_is_reported_with_what_yarn_printed(self):
         """Test that a yarn command that fails is reported with the output yarn printed, and the run goes on."""
@@ -1553,8 +1497,8 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
         error = "➤ YN0001: │ RequestError: getaddrinfo ENOTFOUND registry.yarnpkg.com\n➤ YN0000: · Failed with errors\n"
         failure = subprocess.CalledProcessError(1, "", output=error, stderr="")
         listing = _yarn_info(package="1.0")
-        not_updated: tuple[_LogMessage, _Fields] = (
-            message_of(Logger.tool_failed),
+        not_updated: tuple[_LogMethod[...], _Fields] = (
+            Logger.tool_failed,
             {
                 "location": Location(package_json),
                 "task": ToolTask.UPDATE,
@@ -1563,16 +1507,16 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
             },
         )
         # Each case names the runs, the command that fails, and the errors logged after yarn's own
-        cases: dict[str, tuple[list, Command, tuple[tuple[_LogMessage, _Fields], ...]]] = {
+        cases: dict[str, tuple[list, Command, tuple[tuple[_LogMethod[...], _Fields], ...]]] = {
             "yarn up": (_yarn_runs(listing, failure, listing), _YARN_UP, (not_updated,)),
-            "yarn info": (_yarn_runs(failure, Mock(stdout=""), listing), _YARN_INFO, ()),
+            "yarn info": (_yarn_runs(*_listed_update(failure, listing)), _YARN_INFO, ()),
         }
         for case, (runs, command, further_errors) in cases.items():
             with self.subTest(case):
                 self.mock_run.side_effect = runs
                 _update_package_jsons()
-                command_failed: tuple[_LogMessage, _Fields] = (
-                    message_of(Logger.command_failed),
+                command_failed: tuple[_LogMethod[...], _Fields] = (
+                    Logger.command_failed,
                     {"command": command, "output": error},
                 )
                 self.assert_errors_logged(command_failed, *further_errors)
@@ -1592,7 +1536,7 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
         self.assertIn(_yarn_call(_YARN_UP, _YARN_GATE), self.mock_run.call_args_list)
 
     @kills.delete(
-        yarn._run_yarn,
+        run_reporting_on_stdout,
         " and result.stdout",
         "a yarn command that fails without printing to stdout is reported as failed, with nothing to show",
     )
@@ -1604,7 +1548,7 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
         self.mock_run.side_effect = _yarn_runs(listing, crash, listing)
         _update_package_jsons()
         self.assert_command_stderr_logged(_YARN_UP, "Segmentation fault")
-        self.assert_none_logged(message_of(Logger.command_failed), "failed command")
+        self.assert_none_logged(Logger.command_failed, "failed command")
         self.assert_dependencies_not_updated_logged(package_json, "yarn")
 
     @kills.replace(
@@ -1626,10 +1570,8 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
         )
         self.mock_run.side_effect = _yarn_unmoved(subprocess.CalledProcessError(1, "", output=error, stderr=""))
         _update_package_jsons()
-        self.assertEqual(
-            [each.args[0] for each in self.mock_run.call_args_list], [_YARN_VERSION, _YARN_CONFIG, _YARN_INFO]
-        )
-        self.assert_errors_logged((message_of(Logger.command_failed), {"command": _YARN_INFO, "output": error}))
+        self.assertEqual(executed_commands(self.mock_run), [_YARN_VERSION, _YARN_CONFIG, _YARN_INFO])
+        self.assert_errors_logged((Logger.command_failed, {"command": _YARN_INFO, "output": error}))
 
     @kills.delete(
         yarn._yarn_cooldown_setting,
@@ -1639,7 +1581,7 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
     def test_cooldown_the_project_sets_is_respected(self):
         """Test that the update leaves yarn's cooldown to a .yarnrc.yml that sets it, and logs that."""
         self.assertEqual(self.update_environment(_yarn_config("/.yarnrc.yml")), os.environ | _YARN_ENVIRONMENT)
-        self.assert_project_cooldown_logged(SCAN_ROOT / "package.json", "yarn npmMinimalAgeGate")
+        self.assert_project_cooldown_logged(PACKAGE_JSON, "yarn npmMinimalAgeGate")
 
     def update_environment(self, settings: RunAnswer) -> Mapping[str, str]:
         """Run an update where `yarn config` gives the answer, and return the environment the update runs in."""
@@ -1692,8 +1634,8 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
             with self.subTest(case):
                 self.assertEqual(self.update_environment(answer), os.environ | _YARN_ENVIRONMENT | _YARN_GATE)
                 self.assert_logged(
-                    message_of(Logger.settings_unreadable),
-                    location=Location(SCAN_ROOT / "package.json"),
+                    Logger.settings_unreadable,
+                    location=Location(PACKAGE_JSON),
                     tool="yarn",
                     setting="npmMinimalAgeGate",
                     reason=reason,
@@ -1720,7 +1662,7 @@ def _yarn_call(command: Command, variables: Mapping[str, str] | None = None) -> 
 
 def _yarn_unmoved(listing: RunAnswer, **answers: RunAnswer) -> list[RunAnswer]:
     """Return the yarn runs of an update that leaves the lock's versions as the listing holds them."""
-    return _yarn_runs(listing, Mock(stdout=""), listing, **answers)
+    return _yarn_runs(*_listed_update(listing), **answers)
 
 
 def _yarn_workspaces_info(workspaces: dict[str, dict[str, str]]) -> Mock:
@@ -1760,19 +1702,12 @@ class SkipUnsupportedPackageManagerTest(_PatchedScanTestCase, LoggingTestCase):
 
     def test_skip_unsupported_package_manager(self):
         """Test that a package.json with an unsupported `packageManager` field is skipped without running anything."""
-        mock_package_json = _discover_package_json(self.mock_glob, '{"packageManager": "deno@2.5.0"}')
+        mock_package_json = discovered_file(self.mock_glob, '{"packageManager": "deno@2.5.0"}')
         _update_package_jsons()
         self.mock_run.assert_not_called()
         mock_package_json.write_text.assert_not_called()
         self.assert_unsupported_package_manager_logged(mock_package_json, "deno", "npm, pnpm, yarn, and bun")
         self.assert_no_new_version_logged()
-
-
-def _discover_package_json(glob: Mock, contents: str) -> Mock:
-    """Return a mock package.json holding the contents, as the only one the glob finds."""
-    package_json = mock_path(contents, parent=SCAN_ROOT)
-    glob.return_value = [package_json]
-    return package_json
 
 
 class SkipPackageJsonWithoutDependenciesTest(_PatchedScanTestCase, ExecutablesOnPathTestCase):
@@ -1802,13 +1737,13 @@ class SkipPackageJsonWithoutDependenciesTest(_PatchedScanTestCase, ExecutablesOn
         }
         for case, contents in cases.items():
             with self.subTest(case):
-                mock_package_json = _discover_package_json(self.mock_glob, contents)
+                mock_package_json = discovered_file(self.mock_glob, contents)
                 _update_package_jsons()
                 self.mock_run.assert_not_called()
                 mock_package_json.write_text.assert_not_called()
                 self.assert_debug_logged_after_path(
                     mock_package_json,
-                    message_of(Logger.manager_not_run),
+                    Logger.manager_not_run,
                     **not_run("npm", NotRunCause.NO_DEPENDENCIES_TO_INSTALL),
                 )
 
@@ -1825,19 +1760,18 @@ class NoUpdateTestCase(_CheckedPackageJsonTestCase, ExecutablesOnPathTestCase):
     def run_on_package_json(self, contents: str, published: datetime = FRESH_DATE) -> Mock:
         """Run Update-time on the only package.json, holding the contents, its newest release published then."""
         self.fail_on_any_command()
-        self.get.return_value = self.registry_doc("2.0.11", published.isoformat())
-        package_json = _discover_package_json(self.mock_glob, contents)
+        self.serve_clipboard(published)
+        package_json = discovered_file(self.mock_glob, contents)
         _update_package_jsons()
         return package_json
 
     def fail_on_any_command(self) -> None:
-        """Fail the run on any command, since npm runs none for a project without a lock file."""
+        """Fail the run on any command."""
         self.mock_run.side_effect = []
 
-    @staticmethod
-    def registry_doc(version: str, published: str) -> Mock:
-        """Mock the npm registry document dating the version it names."""
-        return mock_response({"time": {version: published}})
+    def serve_clipboard(self, published: datetime = FRESH_DATE) -> None:
+        """Have the npm registry date `clipboard` 2.0.11, the version `clipboard_contents` depends on."""
+        self.get.return_value = mock_response({"time": {"2.0.11": published.isoformat()}})
 
 
 @patch_get(_registry_without_deprecations())
@@ -1848,7 +1782,7 @@ class VulnerableDependencyTest(NoUpdateTestCase):
     def test_each_pin_of_a_name_warned_at_its_line(self):
         """Test that each pin of a name two sections declare is warned about at its own line."""
         self.fail_on_any_command()
-        package_json = _discover_package_json(self.mock_glob, _declared_twice("left-pad", "1.3.0", "1.2.0"))
+        package_json = discovered_file(self.mock_glob, _declared_twice("left-pad", "1.3.0", "1.2.0"))
         with osv(ADVISORY):
             _update_package_jsons()
         self.assert_vulnerable_dependency_logged(
@@ -1887,13 +1821,15 @@ class VulnerableDependencyTest(NoUpdateTestCase):
         _find_workspace_files(self.mock_glob, undecodable, invalid, workspace)
         with osv(ADVISORY):
             _update_package_jsons()
-        message = message_of(Logger.unreadable_file)
         error = "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"
         self.assert_logged_among_others(
-            message, content=FileContent.CATALOGS, location=Location(undecodable), error=error
+            Logger.unreadable_file, content=FileContent.CATALOGS, location=Location(undecodable), error=error
         )
         self.assert_logged_among_others(
-            message, content=FileContent.CATALOGS, location=Location(invalid), error="it is not valid YAML"
+            Logger.unreadable_file,
+            content=FileContent.CATALOGS,
+            location=Location(invalid),
+            error="it is not valid YAML",
         )
         location = Location(workspace, 2)
         self.assert_vulnerable_dependency_logged("left-pad", "1.3.0", VULNERABILITY, location, among_others=True)
@@ -1907,16 +1843,14 @@ class VulnerableDependencyTest(NoUpdateTestCase):
         """Test that OSV is asked about each exact pin, an alias's as the package it aliases, and not about a range."""
         self.fail_on_any_command()
         dependencies = '{"left-pad": "1.3.0", "react": "^17.0.2", "baz": "npm:react-is@18.0.0"}'
-        _discover_package_json(self.mock_glob, f'{{"dependencies": {dependencies}}}')
+        discovered_file(self.mock_glob, f'{{"dependencies": {dependencies}}}')
         with osv() as mock_post:
             _update_package_jsons()
         assert_osv_asked_about(mock_post, ("left-pad", "1.3.0"), ("react-is", "18.0.0"), ecosystem="npm")
 
     def test_pnpm_project_checked(self):
         """Test that a dependency a pnpm project pins to a version is looked up, as an npm project's is."""
-        _discover_package_json(
-            self.mock_glob, '{"packageManager": "pnpm@9.15.0", "dependencies": {"left-pad": "1.3.0"}}'
-        )
+        discovered_file(self.mock_glob, '{"packageManager": "pnpm@9.15.0", "dependencies": {"left-pad": "1.3.0"}}')
         with osv() as mock_post:
             _update_package_jsons()
         assert_osv_asked_about(mock_post, ("left-pad", "1.3.0"), ecosystem="npm")
@@ -1938,7 +1872,7 @@ class YankedDependencyTest(NoUpdateTestCase):
         contents = (
             '{\n  "name": "app",\n  "dependencies": {\n    "left-pad": "1.3.0",\n    "right-pad": "2.0.0"\n  }\n}\n'
         )
-        package_json = _discover_package_json(self.mock_glob, contents)
+        package_json = discovered_file(self.mock_glob, contents)
         _update_package_jsons()
         deprecation = Yank(yanked=True, reason="use 2.0 instead")
         self.assert_yanked_dependency_logged("left-pad", "1.3.0", Location(package_json, 4), deprecation)
@@ -1947,8 +1881,8 @@ class YankedDependencyTest(NoUpdateTestCase):
         """Test that a registry the yank check cannot reach is reported, and leaves the pin unreported as yanked."""
         self.fail_on_any_command()
         url = "https://registry.npmjs.org/left-pad"
-        self.get.return_value = mock_response(ok=False, status_code=503, reason="Service Unavailable", url=url)
-        _discover_package_json(self.mock_glob, _LEFT_PAD_PINNED)
+        self.get.return_value = error_response(503, url=url)
+        discovered_file(self.mock_glob, _LEFT_PAD_PINNED)
         _update_package_jsons()
         self.assert_could_not_fetch_logged(url, status=503, reason="Service Unavailable")
 
@@ -1990,7 +1924,7 @@ class StaleDependencyTest(NoUpdateTestCase):
         """Test that a declared dependency the registry has no release for is skipped without warning or crashing."""
         self.fail_on_any_command()
         self.get.return_value = mock_response({})  # the document dates no version, so newest_release returns None
-        _discover_package_json(self.mock_glob, self.clipboard_contents())
+        discovered_file(self.mock_glob, self.clipboard_contents())
         _update_package_jsons()
         self.assert_no_warnings_logged()
 
@@ -1998,7 +1932,7 @@ class StaleDependencyTest(NoUpdateTestCase):
     def test_disabled_makes_no_registry_request(self):
         """Test that `--stale-after 0` skips the staleness pass entirely, so it makes no npm registry request."""
         self.fail_on_any_command()
-        _discover_package_json(self.mock_glob, self.clipboard_contents())
+        discovered_file(self.mock_glob, self.clipboard_contents())
         _update_package_jsons()
         self.get.assert_not_called()
         self.assert_no_warnings_logged()
@@ -2020,7 +1954,7 @@ class MissingPackageManagerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
     def test_a_missing_manager_is_reported_once_and_the_checks_still_run(self):
         """Test that a missing npm is reported in one line naming the file, and that the checks still run."""
         self.leave_off_the_path("npm")
-        self.get.return_value = self.registry_doc("2.0.11", STALE_DATE.isoformat())
+        self.serve_clipboard(STALE_DATE)
         package_json = self.write_package_json(self.clipboard_contents())
         _update_package_jsons()
         self.assert_tool_not_on_path_logged(package_json, "npm")
@@ -2042,18 +1976,18 @@ class _ProjectLeftAsItIsTestCase(_PackageJsonFilesTestCase, NoUpdateTestCase):
         *,
         files: dict[Path, str],
         contents: str,
-        message: _LogMessage,
+        log_method: _LogMethod[...],
         **fields: _FieldValue,
     ) -> None:
         """Assert that the run leaves the member's package.json as it is, running nothing, and checks its dependency."""
         self.files.replace_all(files)
         package_json = self.write_package_json(contents, _MEMBER)
         self.mock_run.reset_mock()
-        self.mock_run.side_effect = []
-        self.get.return_value = self.registry_doc("2.0.11", STALE_DATE.isoformat())
+        self.fail_on_any_command()
+        self.serve_clipboard(STALE_DATE)
         _update_package_jsons()
         self.mock_run.assert_not_called()
-        self.assert_debug_logged_after_path(package_json, message, **fields)
+        self.assert_debug_logged_after_path(package_json, log_method, **fields)
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(package_json, 4))
 
 
@@ -2074,7 +2008,7 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                 self.assert_left_as_it_is(
                     files=files,
                     contents=self.clipboard_contents(),
-                    message=message_of(Logger.manager_not_run),
+                    log_method=Logger.manager_not_run,
                     **not_run("npm", NotRunCause.NO_LOCK_FILE, workspace_root / "package-lock.json"),
                 )
 
@@ -2111,7 +2045,7 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                 self.assert_left_as_it_is(
                     files=files,
                     contents=self.clipboard_contents(),
-                    message=message_of(Logger.manager_not_run),
+                    log_method=Logger.manager_not_run,
                     **not_run("bun", NotRunCause.NO_LOCK_FILE, workspace_root / "bun.lock"),
                 )
 
@@ -2137,20 +2071,18 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
         self.files.replace_all({root / "bun.lockb": "", root / "package.json": '{"workspaces": ["a"]}'})
         package_json = self.write_package_json(self.clipboard_contents(), _MEMBER)
         self.mock_glob.return_value = [path for path in self.files if path.name == "package.json"]
-        self.get.return_value = self.registry_doc("2.0.11", STALE_DATE.isoformat())
+        self.serve_clipboard(STALE_DATE)
         _update_package_jsons()
         self.mock_run.assert_not_called()
-        self.assertEqual(len(self.records_of(message_of(Logger.manager_cannot_run))), 1)
+        self.assertEqual(len(self.records_of(Logger.manager_cannot_run)), 1)
         self.assert_logged_among_others(
-            message_of(Logger.manager_cannot_run),
+            Logger.manager_cannot_run,
             location=Location(root / "package.json"),
             manager="bun",
             reason=_binary_lock_reason(root / "bun.lockb", root / "bun.lock"),
         )
         left_with_the_root = not_run("bun", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, root / "package.json")
-        pointers = self.records_of(
-            message_of(Logger.manager_not_run), location=Location(package_json), **left_with_the_root
-        )
+        pointers = self.records_of(Logger.manager_not_run, location=Location(package_json), **left_with_the_root)
         self.assertEqual(len(pointers), 1)
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(package_json, 4), among_others=True)
 
@@ -2168,7 +2100,7 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                 self.assert_left_as_it_is(
                     files=files,
                     contents=_PNPM_CLIPBOARD,
-                    message=message_of(Logger.manager_not_run),
+                    log_method=Logger.manager_not_run,
                     **not_run("pnpm", NotRunCause.NO_LOCK_FILE, workspace_root / "pnpm-lock.yaml"),
                 )
 
@@ -2208,11 +2140,11 @@ class FilesOfMoreThanOneManagerTest(_ProjectLeftAsItIsTestCase):
                 package_json = self.write_package_json(self.clipboard_contents(), _MEMBER)
                 self.mock_run.reset_mock()
                 self.mock_run.return_value = Mock(stdout="", stderr="")
-                self.get.return_value = self.registry_doc("2.0.11", STALE_DATE.isoformat())
+                self.serve_clipboard(STALE_DATE)
                 _update_package_jsons()
                 self.mock_run.assert_not_called()
                 self.assert_logged_among_others(
-                    message_of(Logger.manager_cannot_run),
+                    Logger.manager_cannot_run,
                     location=Location(package_json),
                     manager="a package manager",
                     reason=_node_managers_reason([directory / name for name in names]),
@@ -2227,7 +2159,7 @@ class FilesOfMoreThanOneManagerTest(_ProjectLeftAsItIsTestCase):
         self.mock_run.assert_not_called()
         self.get.assert_not_called()
         self.assert_logged_among_others(
-            message_of(Logger.manager_not_run),
+            Logger.manager_not_run,
             location=Location(package_json),
             **not_run("pnpm", NotRunCause.NO_DEPENDENCIES_TO_INSTALL),
         )
@@ -2251,7 +2183,7 @@ class FilesOfMoreThanOneManagerTest(_ProjectLeftAsItIsTestCase):
                 self.write_package_json(self.clipboard_contents().replace('"name": "app"', name_field), _MEMBER)
                 self.mock_run.reset_mock()
                 self.mock_run.return_value = Mock(stdout="")
-                self.get.return_value = self.registry_doc("2.0.11", FRESH_DATE.isoformat())
+                self.serve_clipboard()
                 _update_package_jsons()
                 update = Command("bun", "update", "-r", _BUN_COOLDOWN_OPTION)
                 self.mock_run.assert_called_once_with(update, **SUBPROCESS_RUN_OPTIONS, cwd=_MEMBER)
@@ -2268,7 +2200,7 @@ class WorkspaceRootOutsideTheScanTest(_ProjectLeftAsItIsTestCase):
         self.assert_left_as_it_is(
             files={**self.lock_file(_MEMBER.parent), _MEMBER.parent / "package.json": '{"workspaces": ["a"]}'},
             contents=self.clipboard_contents(),
-            message=message_of(Logger.manager_not_run),
+            log_method=Logger.manager_not_run,
             **not_run("npm", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, _MEMBER.parent / "package.json"),
         )
 
@@ -2284,8 +2216,8 @@ class WorkspaceRootOutsideTheScanTest(_ProjectLeftAsItIsTestCase):
             {**self.lock_file(workspace_root), workspace_root / "package.json": '{"workspaces": ["a"]}'}
         )
         package_json = self.write_package_json(self.clipboard_contents("ignore[update]"), _MEMBER)
-        self.mock_run.side_effect = []
-        self.get.return_value = self.registry_doc("2.0.11", FRESH_DATE.isoformat())
+        self.fail_on_any_command()
+        self.serve_clipboard()
         _update_package_jsons()
         self.assert_redundant_directive_logged(
             Cause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, "clipboard", Location(package_json, 4), "ignore[update]"
@@ -2316,7 +2248,7 @@ class WorkspaceRootOutsideTheScanTest(_ProjectLeftAsItIsTestCase):
         self.assert_left_as_it_is(
             files={workspace_file: "packages:\n  - a\n", _MEMBER.parent / "pnpm-lock.yaml": ""},
             contents=_PNPM_CLIPBOARD,
-            message=message_of(Logger.manager_not_run),
+            log_method=Logger.manager_not_run,
             **not_run("pnpm", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, workspace_file),
         )
 
@@ -2337,7 +2269,7 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         """Test that a yarn before 4.10 does not update the project, which is warned about, and checks run."""
         package_json = self.run_with_yarn_version(self.clipboard_contents(), Mock(stdout="4.9.0\n"))
         self.assert_logged_among_others(
-            message_of(Logger.manager_cannot_run),
+            Logger.manager_cannot_run,
             location=Location(package_json),
             manager="yarn",
             reason=_old_yarn_reason(SCAN_ROOT, "4.9.0"),
@@ -2349,7 +2281,7 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         package_json = self.write_package_json(contents)
         self.mock_run.reset_mock()
         self.mock_run.side_effect = [Mock(stdout="1.22.22\n") if version is None else version]
-        self.get.return_value = self.registry_doc("2.0.11", STALE_DATE.isoformat())
+        self.serve_clipboard(STALE_DATE)
         _update_package_jsons()
         self.assertEqual(self.mock_run.call_args_list, [_yarn_call(_YARN_VERSION)])
         return package_json
@@ -2366,11 +2298,11 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         self.write_package_json(root_contents)
         self.write_package_json(self.clipboard_contents(), SCAN_ROOT / "a")
         self.mock_run.side_effect = [FileNotFoundError(2, "No such file or directory", "yarn")]
-        self.get.return_value = self.registry_doc("2.0.11", STALE_DATE.isoformat())
+        self.serve_clipboard(STALE_DATE)
         _update_package_jsons()
         self.assertEqual(self.mock_run.call_args_list, [_yarn_call(_YARN_VERSION)])
         self.assert_error_logged(
-            message_of(Logger.command_not_run), command=Command("yarn", "--version"), reason="is yarn installed?"
+            Logger.command_not_run, command=Command("yarn", "--version"), reason="is yarn installed?"
         )
 
     def test_a_workspace_is_warned_about_once_at_its_root(self):
@@ -2379,16 +2311,16 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         root = self.write_package_json(self.clipboard_contents().replace('"name": "app"', '"workspaces": ["a"]'))
         member = self.write_package_json(self.clipboard_contents(), SCAN_ROOT / "a")
         self.mock_run.side_effect = [Mock(stdout="1.22.22\n")]
-        self.get.return_value = self.registry_doc("2.0.11", STALE_DATE.isoformat())
+        self.serve_clipboard(STALE_DATE)
         _update_package_jsons()
-        warning = message_of(Logger.manager_cannot_run)
+        warning = Logger.manager_cannot_run
         at_the_root = self.records_of(
             warning, location=Location(root), manager="yarn", reason=_old_yarn_reason(SCAN_ROOT, "1.22.22")
         )
         self.assertEqual(self.records_of(warning), at_the_root)
         self.assertEqual(len(at_the_root), 1)
         self.assert_logged_among_others(
-            message_of(Logger.manager_not_run),
+            Logger.manager_not_run,
             location=Location(member),
             **not_run("yarn", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, root),
         )
@@ -2409,7 +2341,7 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         """Test that yarn does not run where it prints what is not a version, which is warned about."""
         package_json = self.run_with_yarn_version(self.clipboard_contents(), Mock(stdout="yarn\n"))
         self.assert_logged_among_others(
-            message_of(Logger.tool_version_unknown),
+            Logger.tool_version_unknown,
             executable="yarn",
             directory=Location(SCAN_ROOT),
             reason="it printed yarn, which is not a version",
@@ -2439,7 +2371,7 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
         """Test that a pin the lock links to a member is looked up neither on the registry nor on OSV."""
         mock_post = self.run_checked_by_osv()
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(SCAN_ROOT / "packages/b/package.json", 4))
-        urls = [each.args[0] for each in self.get.call_args_list]
+        urls = requested_urls(self.get)
         self.assertIn("https://registry.npmjs.org/clipboard", urls)
         self.assertNotIn("https://registry.npmjs.org/a", urls)
         assert_osv_asked_about(mock_post, ("clipboard", "2.0.11"), ecosystem="npm")
@@ -2476,8 +2408,8 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
         package_json, *_others = [
             self.write_package_json(dependent, SCAN_ROOT / "packages" / folder) for folder in dependents
         ]
-        self.mock_run.side_effect = _npm_runs(*_npm_no_update()) if runs is None else runs
-        self.get.return_value = self.registry_doc("2.0.11", STALE_DATE.isoformat())
+        self.mock_run.side_effect = _npm_unmoved(Mock(stdout="{}")) if runs is None else runs
+        self.serve_clipboard(STALE_DATE)
         _update_package_jsons()
         return package_json
 
@@ -2598,7 +2530,7 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
         workspace_file = {SCAN_ROOT / "pnpm-workspace.yaml": "packages:\n  - packages/*\n"}
         listing = Mock(stdout="[]")
         locks = {**workspace_file, SCAN_ROOT / "pnpm-lock.yaml": pnpm_lock}
-        return self.run_checked_by_osv(locks, _pnpm_runs(listing, Mock(stdout=""), listing))
+        return self.run_checked_by_osv(locks, _pnpm_unmoved(listing))
 
     @kills.delete(
         package_manager._Workspace.links,
@@ -2609,7 +2541,7 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
     def test_a_dependency_on_a_member_is_checked_where_the_workspace_root_lies_outside_the_scan(self):
         """Test that the lock of a workspace root outside the scan is not read, so a pin on a member is looked up."""
         self.enterContext(patch("pathlib.Path.cwd", Mock(return_value=SCAN_ROOT / "packages")))
-        self.leave_out_of_the_walk(SCAN_ROOT / "package.json")
+        self.leave_out_of_the_walk(PACKAGE_JSON)
         assert_osv_asked_about(self.run_checked_by_osv(), ("a", "0.1.0"), ("clipboard", "2.0.11"), ecosystem="npm")
 
     @kills.replace(
@@ -2619,10 +2551,9 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
         "a dependency bun's lock links to a member is checked against the npm registry",
         case="link",
     )
-    @kills.replace(
+    @kills.delete(
         BunLock.links,
-        '.startswith(f"{dependency}@workspace:")',
-        '.startswith(f"{dependency}@")',
+        "workspace:",
         "every dependency bun's lock resolves is taken for a link to a member",
         case="registry release",
     )
@@ -2653,10 +2584,9 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
         raises="PermissionError: [Errno 13] Permission denied: '/yarn.lock'",
         case="a yarn.lock without read permission",
     )
-    @kills.replace(
+    @kills.delete(
         _is_classic,
-        "except OSError, ValueError:",
-        "except OSError:",
+        ", ValueError",
         "a yarn.lock that is not UTF-8 stops the run",
         raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
         case="a yarn.lock that is not UTF-8",
@@ -2682,10 +2612,9 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
         "Update-time takes each dependency missing from an outdated lock for a link, though it does not name a member",
         case="link",
     )
-    @kills.replace(
+    @kills.delete(
         _ClassicYarnLock.read,
-        "each.strip().strip('\"')",
-        "each.strip()",
+        ".strip('\"')",
         "yarn 1 quotes a scoped name in its lock, and Update-time takes that name's range for missing",
         case="registry release",
     )
@@ -2703,7 +2632,7 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
                 runs = [Mock(stdout="1.22.22\n")]
                 mock_post = self.run_checked_by_osv(locks, runs, dependent=dependent, member="@acme/a")
                 assert_osv_asked_about(mock_post, *looked_up, ecosystem="npm")
-                self.assert_none_logged(message_of(Logger.unreadable_file), "unreadable lock")
+                self.assert_none_logged(Logger.unreadable_file, "unreadable lock")
 
     @kills.replace(
         _YarnLock.links,
@@ -2712,10 +2641,9 @@ class WorkspaceMemberDependencyTest(_PackageJsonFilesTestCase, NoUpdateTestCase)
         "a dependency yarn's lock links to a member is checked against the npm registry",
         case="link",
     )
-    @kills.replace(
+    @kills.delete(
         _YarnLock._resolved,
-        "if self._entry_resolution(key).endswith(locator_end)",
-        "if self._entry_resolution(key)",
+        ".endswith(locator_end)",
         "the dependencies of another entry than the project's workspace are taken for the project's",
         case="link",
     )
@@ -2820,8 +2748,8 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
             with self.subTest(case):
                 self.files.replace_all(files)
                 package_json = self.write_package_json(self.clipboard_contents(directive, spec))
-                self.mock_run.side_effect = _npm_runs(*_npm_no_update()) if files else []
-                self.get.return_value = self.registry_doc("2.0.11", FRESH_DATE.isoformat())
+                self.mock_run.side_effect = _npm_unmoved(Mock(stdout="{}")) if files else []
+                self.serve_clipboard()
                 _update_package_jsons()
                 self.assert_redundant_directive_logged(reason, "clipboard", Location(package_json, 4), directive)
 
@@ -2851,8 +2779,8 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
                 files = {workspace_file: "catalog:\n  clipboard: ^2.0.11  # update-time: ignore[update]\n"}
                 self.files.replace_all(files | {SCAN_ROOT / name: text for name, text in other_files.items()})
                 _find_workspace_files(self.mock_glob, workspace_file)
-                self.mock_run.side_effect = _pnpm_runs(Mock(stdout="[]"), Mock(stdout=""), Mock(stdout="[]"))
-                self.get.return_value = self.registry_doc("2.0.11", FRESH_DATE.isoformat())
+                self.mock_run.side_effect = _pnpm_unmoved(Mock(stdout="[]"))
+                self.serve_clipboard()
                 _update_package_jsons()
                 location = Location(workspace_file, 2)
                 self.assert_redundant_directive_logged(reason, "clipboard", location, "ignore[update]")
@@ -2865,7 +2793,7 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
     )
     def test_a_directive_steering_the_update_of_a_yarn_catalog_entry_is_reported_as_deciding_nothing(self):
         """Test that an `ignore[update]` on a .yarnrc.yml's catalog entry is reported where yarn does not run."""
-        yarnrc, package_json = SCAN_ROOT / ".yarnrc.yml", SCAN_ROOT / "package.json"
+        yarnrc, package_json = SCAN_ROOT / ".yarnrc.yml", PACKAGE_JSON
         self.files.replace_all(
             {
                 yarnrc: "catalog:\n  clipboard: ^2.0.11  # update-time: ignore[update]\n",
@@ -2873,7 +2801,7 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
             }
         )
         _find_workspace_files(self.mock_glob, yarnrc, package_json)
-        self.get.return_value = self.registry_doc("2.0.11", FRESH_DATE.isoformat())
+        self.serve_clipboard()
         _update_package_jsons()
         self.mock_run.assert_not_called()
         location = Location(yarnrc, 2)
@@ -2894,7 +2822,7 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
     def test_a_warning_scope_on_a_dependency_of_a_scanned_catalog_is_reported_as_checked_at_the_catalog(self):
         """Test that an `ignore[yanked]` on a `catalog:` dependency is reported where a scanned .yarnrc.yml holds it."""
         yarn_root = {
-            SCAN_ROOT / "package.json": '{"packageManager": "yarn@4.18.1", "workspaces": ["a"]}',
+            PACKAGE_JSON: '{"packageManager": "yarn@4.18.1", "workspaces": ["a"]}',
             SCAN_ROOT / ".yarnrc.yml": "catalog:\n  clipboard: 2.0.11\n",
         }
         location = Location(self.run_on_catalog_dependency("catalog:", yarn_root), 4)
@@ -2926,10 +2854,9 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
         "a marker in a project locked in a binary bun.lockb is reported as one in a project without a lock",
         case="beside a binary lock",
     )
-    @kills.replace(
+    @kills.delete(
         _update_package_jsons,
-        "CheckedFile(file, MARKER_POLICY.policy_for_more_than_one_manager)",
-        "CheckedFile(file, MARKER_POLICY)",
+        ".policy_for_more_than_one_manager",
         "an `ignore[update]` in a project holding two managers' locks is reported as one npm decides",
         case="beside two managers' locks",
     )
@@ -2946,7 +2873,7 @@ class UpdateMarkerTest(_PackageJsonFilesTestCase, NoUpdateTestCase):
             with self.subTest(case):
                 self.files.replace_all(files)
                 package_json = self.write_package_json(self.clipboard_contents("ignore[update]"))
-                self.get.return_value = self.registry_doc("2.0.11", FRESH_DATE.isoformat())
+                self.serve_clipboard()
                 _update_package_jsons()
                 self.mock_run.assert_not_called()
                 location = Location(package_json, 4)
@@ -3038,7 +2965,7 @@ class MarkerTest(NoUpdateTestCase):
         contents = (
             '{\n  "name": "app",\n  "update-time": {\n    "dependencies": {"lodash": "set[stale-after=0]"}\n  }\n}\n'
         )
-        package_json = _discover_package_json(self.mock_glob, contents)
+        package_json = discovered_file(self.mock_glob, contents)
         _update_package_jsons()
         self.mock_run.assert_not_called()
         self.get.assert_not_called()
@@ -3081,7 +3008,7 @@ class MarkerTest(NoUpdateTestCase):
         self.assert_redundant_directive_logged(
             Cause.UNDECLARED_DEPENDENCY, "left-pad", Location(package_json, 5), "set[stale-after=0]"
         )
-        self.assert_none_logged(message_of(Logger.recognised_marker), "recognised marker", dependency="lodash")
+        self.assert_none_logged(Logger.recognised_marker, "recognised marker", dependency="lodash")
 
     def test_a_field_of_the_wrong_shape_is_reported_as_invalid_and_the_check_still_runs(self):
         """Test that an `update-time` field or section that is not an object is reported as invalid, and checked."""

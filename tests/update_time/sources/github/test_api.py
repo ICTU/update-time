@@ -17,9 +17,8 @@ from update_time.sources.github.api import (
 )
 
 from tests.environment import patch_environ
-from tests.http_mocks import mock_response, patch_get, patch_get_response
+from tests.http_mocks import error_response, mock_response, patch_get, patch_get_response
 from tests.update_time.base_test_cases import CacheClearingTestCase, LoggingTestCase
-from tests.update_time.io.log_messages import message_of
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -78,14 +77,12 @@ class GitHubRateLimitTest(LoggingTestCase):
         }
         merged = {**defaults, **(overrides or {})}
         headers = {name: value for name, value in merged.items() if value is not None}
-        return mock_response(
-            {"message": "API rate limit exceeded"}, ok=False, status_code=403, reason="Forbidden", headers=headers
-        )
+        return error_response(403, {"message": "API rate limit exceeded"}, headers=headers)
 
     def assert_used_up_rate_limit_logged(self, holder: str = "", advice: str = ADVICE) -> None:
         """Assert that the run reported the limit of 60 requests as used up until `RESET`."""
         self.assert_error_logged(
-            message_of(Logger.github_rate_limit_used_up),
+            Logger.github_rate_limit_used_up,
             limit=60,
             reset=utc_date_and_time(self.RESET),
             holder=holder,
@@ -130,7 +127,7 @@ class GitHubRateLimitTest(LoggingTestCase):
             with self.subTest(case):
                 mock_get.return_value = self.refused_response(overrides)
                 look_up_github(f"{GITHUB_API}/owner/repository")
-                self.assert_logged(message_of(Logger.unreadable_github_rate_limit), error=error)
+                self.assert_logged(Logger.unreadable_github_rate_limit, error=error)
 
 
 class ListingTest(LoggingTestCase):

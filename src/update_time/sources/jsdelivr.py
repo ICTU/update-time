@@ -8,15 +8,13 @@ jsDelivr doesn't expose it.
 from functools import partial
 from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
 
-from packaging.version import Version
-
 from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import (
     DependencyVersion,
     PinnedDependency,
     Unserved,
 )
-from update_time.domain.version import is_valid
+from update_time.domain.version import is_valid, parsed_version
 from update_time.io.fetch import fetch_json
 from update_time.io.log import get_logger
 from update_time.primitives.lookup import LookedUp
@@ -24,6 +22,8 @@ from update_time.primitives.lookup import LookedUp
 from .npmjs import deprecation, get_publication_datetime
 
 if TYPE_CHECKING:
+    from packaging.version import Version
+
     from update_time.domain.bound import NewVersionGetter, VersionBound
     from update_time.domain.name import DependencyName
     from update_time.domain.version import VersionString
@@ -71,7 +71,7 @@ def _candidate_versions(pinned: PinnedDependency, version_bound: VersionBound) -
     url = f"{_JSDELIVR_PACKAGE_API}/{pinned.name}"
     if (listing := fetch_json(url, _LOG, body=_PackageListingJSON, headers=_HEADERS).value) is None:
         return []
-    versions = [Version(entry["version"]) for entry in listing.get("versions", []) if is_valid(entry["version"])]
+    versions = [version for entry in listing.get("versions", []) if (version := parsed_version(entry["version"]))]
     return version_bound.candidates(versions, pinned.version)
 
 

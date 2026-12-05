@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from update_time.io.log import get_logger
-from update_time.io.process import run, tool_version
+from update_time.io.process import run, run_reporting_on_stdout, tool_version
 from update_time.lock_files.yarn_lock import YARN_LOCK, read_lock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.primitives.command import Command
@@ -56,14 +56,8 @@ _BUILTIN_PATCH_VERSION: Final[re.Pattern[str]] = re.compile(r"#optional!builtin<
 
 
 def _run_yarn(command: Command, directory: Path, environment: Mapping[str, str] | None = None) -> Result:
-    """Run a yarn command without color, and report what yarn printed where it failed.
-
-    yarn reports an error on stdout, and `run` reports a failed command's stderr alone.
-    """
-    result = run(command, directory, _NO_COLOR | dict(environment or {}))
-    if not result.succeeded and result.stdout:
-        _LOG.command_failed(command, result.stdout)
-    return result
+    """Run a yarn command without color, reporting what yarn printed where it failed."""
+    return run_reporting_on_stdout(command, directory, _NO_COLOR | dict(environment or {}))
 
 
 def _yarn_locked_versions(directory: Path) -> LockedVersions:

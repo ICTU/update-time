@@ -17,18 +17,11 @@ _Decorated = TypeVar("_Decorated", bound="Callable[..., object]")
 FULL_DISK: Final[OSError] = OSError(errno.ENOSPC, "No space left on device")
 
 
-def patch_pathlib_path(*methods: str, **methods_and_return_values: object) -> Callable[[_Decorated], _Decorated]:
-    """Patch pathlib.Path methods for the test's duration, as a decorator on a test method or class.
-
-    A method named alone is patched with a mock that the test receives as an argument, as `unittest.mock.patch`
-    passes one. A keyword names a method and the value it returns, and does not add an argument. So
-    `@patch_pathlib_path("rglob", exists=True)` passes the test one mock, for `rglob`.
-    """
+def patch_pathlib_path(**methods_and_return_values: object) -> Callable[[_Decorated], _Decorated]:
+    """Patch each named pathlib.Path method to return its value, as a decorator on a test method or class."""
 
     def decorate(target: _Decorated) -> _Decorated:
         decorated = target
-        for method in methods:
-            decorated = cast("_Decorated", patch(f"pathlib.Path.{method}")(decorated))
         for method, return_value in methods_and_return_values.items():
             decorated = cast("_Decorated", patch(f"pathlib.Path.{method}", Mock(return_value=return_value))(decorated))
         return decorated

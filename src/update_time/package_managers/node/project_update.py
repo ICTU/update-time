@@ -8,6 +8,7 @@ from update_time.domain.reference import Reference
 from update_time.domain.version import SEMVER
 from update_time.io.log import FileContent, get_logger
 from update_time.manifests.package_json import PackageJson
+from update_time.package_managers.moved_versions import log_moved_version
 from update_time.primitives.location import Location
 from update_time.sources.npmjs import SOURCE
 
@@ -69,15 +70,7 @@ class ProjectUpdate:
             declared = declarations.get(package, [Reference(package, "", Location(self.before.path))])
             moved = [replace(each, current_version=current) for each in declared if each.location not in reported]
             reported.update(each.location for each in moved)
-            if SEMVER.is_downgrade(current, new_version):
-                for reference in moved:
-                    _LOG.version_moved_back(manager, reference, new_version)
-                continue
-            versions = {
-                name: SOURCE.dependency_version(name, new_version) for name in {each.dependency for each in moved}
-            }
-            for reference in moved:
-                _LOG.new_version(reference, versions[reference.dependency])
+            log_moved_version(_LOG, manager, moved, new_version, scheme=SEMVER, source=SOURCE)
 
     @property
     def moved_versions(self) -> dict[DependencyName, VersionString]:

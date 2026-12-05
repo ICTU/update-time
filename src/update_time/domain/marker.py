@@ -108,14 +108,14 @@ class Marker:
 
     @property
     def bound_directive(self) -> str:
-        """Return the directive bounding the update, as the language spells it, or nothing when the marker sets none.
+        """Return the bound in force, as the language spells it, or nothing when the marker sets none."""
+        bound = self.bound_in_force
+        return "" if bound == NO_BOUND else spell(bound)
 
-        An `ignore[update]` has one spelling, so it is spelled out. Where a reference carries both, the `ignore[update]`
-        is named, since it holds every update back whatever the bound would admit.
-        """
-        if self.ignores(Scope.UPDATE):
-            return spell(BLOCK_ALL_UPDATES)
-        return self.version_bound_directive
+    @property
+    def bound_in_force(self) -> VersionBound:
+        """Return the bound an update obeys, which holds every version back where the marker ignores the update."""
+        return BLOCK_ALL_UPDATES if self.ignores(Scope.UPDATE) else self.version_bound
 
     def ignores(self, scope: Scope) -> bool:
         """Return whether the marker holds the scope back outright.
@@ -191,8 +191,8 @@ class Marker:
         A bound that leaves the current version out holds the update back, since the update would move into the bound.
         So does a bound that a specifier cannot carry.
         """
-        bound = self.version_bound
-        if self.ignores(Scope.UPDATE) or not bound.keeps(Version(current_version), current_version):
+        bound = self.bound_in_force
+        if not bound.keeps(Version(current_version), current_version):
             return None
         return bound.specifier_in_allow_form(current_version)
 

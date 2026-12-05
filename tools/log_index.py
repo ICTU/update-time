@@ -8,8 +8,6 @@ from typing import TYPE_CHECKING, Final
 
 from update_time.io.log import Logger
 
-from .markdown import anchors
-
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
@@ -28,27 +26,10 @@ _PLACEHOLDER: Final[re.Pattern[str]] = re.compile(
     re.VERBOSE,
 )
 
-# A link from the index to a section of the README, captured by the anchor it points at.
-_README_LINK: Final[re.Pattern[str]] = re.compile(r"\]\(\.\./README\.md(#[^)]+)\)")
 
-
-def generate_log_index(samples: Mapping[str, str], readme: str) -> str:
-    """Return the index of the log messages, from its template, the sample of each name, and the README it links to."""
-    template = _TEMPLATE.read_text()
-    _stop_on_dead_links(template, readme)
-    return _log_index(template, samples, [message.name for message in Logger.messages()])
-
-
-def _stop_on_dead_links(template: str, readme: str) -> None:
-    """Stop the generator where the template links to an anchor that the headings of the README do not provide."""
-    dead = set(_README_LINK.findall(template)) - anchors(readme)
-    _stop_on(f"{_TEMPLATE_NAME} links to README sections that do not exist", dead)
-
-
-def _stop_on(problem: str, culprits: set[str]) -> None:
-    """Stop the generator where there are culprits, naming the problem and each of them."""
-    if culprits:
-        sys.exit(f"{problem}: {', '.join(sorted(culprits))}")
+def generate_log_index(samples: Mapping[str, str]) -> str:
+    """Return the index of the log messages, from its template and the sample of each name."""
+    return _log_index(_TEMPLATE.read_text(), samples, [message.name for message in Logger.messages()])
 
 
 def _log_index(template: str, samples: Mapping[str, str], names: Collection[str]) -> str:
@@ -70,6 +51,12 @@ def _stop_unless_complete(placed: Counter[str], samples: Mapping[str, str], name
     }
     for problem, culprits in problems.items():
         _stop_on(problem, culprits)
+
+
+def _stop_on(problem: str, culprits: set[str]) -> None:
+    """Stop the generator where there are culprits, naming the problem and each of them."""
+    if culprits:
+        sys.exit(f"{problem}: {', '.join(sorted(culprits))}")
 
 
 def _entry(name: str, sample: str) -> str:

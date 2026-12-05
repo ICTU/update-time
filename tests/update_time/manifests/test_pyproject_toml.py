@@ -4,7 +4,13 @@ import unittest
 from typing import Final
 
 from mutation_time.mutation import kills
-from update_time.formats.toml import _add_table, _expand_inline_tables, _last_table, _remove_root_key
+from update_time.formats.toml import (
+    CommentedValue,
+    _add_table,
+    _expand_inline_tables,
+    _last_table,
+    _remove_root_key,
+)
 from update_time.manifests.pyproject_toml import PyprojectToml
 
 from tests.file_mocks import mock_path
@@ -19,20 +25,23 @@ class ToolKeyTest(unittest.TestCase):
 
     def test_value_with_comment(self):
         """Test that both the value and its trailing comment are returned."""
+        commented_value = CommentedValue("7 days", "# a note")
         contents = '[tool.uv]\nexclude-newer = "7 days" # a note\n'
-        self.assertEqual(PyprojectToml(mock_path(contents)).tool_key("uv", "exclude-newer"), ("7 days", "# a note"))
+        self.assertEqual(PyprojectToml(mock_path(contents)).tool_key("uv", "exclude-newer"), commented_value)
 
     def test_value_without_comment(self):
         """Test that a key without a trailing comment returns an empty comment string."""
-        self.assertEqual(PyprojectToml(mock_path(_UV_TABLE)).tool_key("uv", "exclude-newer"), ("7 days", ""))
+        commented_value = CommentedValue("7 days", "")
+        self.assertEqual(PyprojectToml(mock_path(_UV_TABLE)).tool_key("uv", "exclude-newer"), commented_value)
 
-    def test_absent_table(self):
-        """Test that a missing `[tool.<table>]` table yields None."""
-        self.assertIsNone(PyprojectToml(mock_path("[tool.other]\nx = 1\n")).tool_key("uv", "exclude-newer"))
-
-    def test_absent_key(self):
-        """Test that a missing key in an existing table yields None."""
-        self.assertIsNone(PyprojectToml(mock_path("[tool.uv]\nmanaged = true\n")).tool_key("uv", "exclude-newer"))
+    def test_an_absent_key_yields_none(self):
+        """Test that a key yields None where the file lacks its `[tool.<table>]` table, or the table lacks the key."""
+        for case, contents in {
+            "an absent table": "[tool.other]\nx = 1\n",
+            "an absent key": "[tool.uv]\nmanaged = true\n",
+        }.items():
+            with self.subTest(case):
+                self.assertIsNone(PyprojectToml(mock_path(contents)).tool_key("uv", "exclude-newer"))
 
 
 class SetToolKeyTest(unittest.TestCase):

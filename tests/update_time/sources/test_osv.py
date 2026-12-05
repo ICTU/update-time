@@ -25,10 +25,9 @@ from update_time.sources.osv import (
     get_vulnerabilities,
 )
 
-from tests.http_mocks import mock_response, patch_post, unparsable_response
+from tests.http_mocks import error_response, mock_response, patch_post, unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import vulnerability
-from tests.update_time.io.log_messages import message_of
 
 from .osv_answers import osv_action_entry, osv_action_package, osv_advisory, osv_api
 
@@ -103,7 +102,7 @@ class GetVulnerabilitiesTest(LoggingTestCase):
     def test_malformed_cvss_vector(self, mock_post: Mock):
         """Test that an advisory whose CVSS vector cannot be scored is read at no level, and warned about."""
         self.assert_level(mock_post, osv_advisory(_ADVISORY, _SUMMARY, vectors={"CVSS_V3": _MALFORMED_VECTOR}), "")
-        self.assert_logged(message_of(Logger.malformed_cvss_vector), advisory=_ADVISORY, error=ANY)
+        self.assert_logged(Logger.malformed_cvss_vector, advisory=_ADVISORY, error=ANY)
 
     def test_advisory_without_a_severity(self, mock_post: Mock):
         """Test that an advisory reporting no risk level is read as a vulnerability of no level, rather than failing."""
@@ -307,8 +306,7 @@ class GetVulnerabilitiesTest(LoggingTestCase):
     def test_unreachable_advisories(self, mock_post: Mock):
         """Test that a pin the batch reports advisories for is left unanswered when they can't be read."""
         status = HTTPStatus.SERVICE_UNAVAILABLE
-        unreachable = mock_response(ok=False, status_code=status, reason=status.phrase, url="https://osv")
-        mock_post.side_effect = _osv_answering_the_query_with(unreachable)
+        mock_post.side_effect = _osv_answering_the_query_with(error_response(status, url="https://osv"))
         self.assertEqual(get_vulnerabilities([_REFERENCE], Ecosystem.PYPI), [None])
         self.assert_could_not_fetch_logged("https://osv", status=status, reason=status.phrase)
 
@@ -322,7 +320,7 @@ class GetVulnerabilitiesTest(LoggingTestCase):
     def test_unreachable_osv(self, mock_post: Mock):
         """Test that an unreachable OSV returns an answer per pin, each of them none, and is warned about."""
         status = HTTPStatus.SERVICE_UNAVAILABLE
-        mock_post.return_value = mock_response(ok=False, status_code=status, reason=status.phrase, url="https://osv")
+        mock_post.return_value = error_response(status, url="https://osv")
         self.assertEqual(get_vulnerabilities([_REFERENCE, _OTHER_REFERENCE], Ecosystem.PYPI), [None, None])
         self.assert_could_not_fetch_logged("https://osv", status=status, reason=status.phrase)
 
@@ -342,7 +340,7 @@ class GetVulnerabilitiesTest(LoggingTestCase):
     def test_more_references_than_a_batch_takes_are_asked_about_in_batches(self, mock_post: Mock):
         """Test that one pin more than a batch takes is asked about in a full batch and a batch of one."""
         pins = _BATCH_SIZE + 1
-        mock_post.side_effect = _osv_answering_every_query_without_an_advisory
+        mock_post.side_effect = osv_api()
         self.assertEqual(get_vulnerabilities([_REFERENCE] * pins, Ecosystem.PYPI), [[]] * pins)
         self.assertEqual([len(call.kwargs["json"]["queries"]) for call in mock_post.call_args_list], [_BATCH_SIZE, 1])
 
@@ -355,13 +353,6 @@ def _osv_answering_the_query_with(answer: Mock) -> RequestStub:
         return batch if url.endswith("/querybatch") else answer
 
     return serve
-
-
-def _osv_answering_every_query_without_an_advisory(
-    _url: str, *, json: dict[str, list[JSON]], **_kwargs: object
-) -> Mock:
-    """Return OSV's answer to a batch, which reports an empty answer for each of its queries."""
-    return mock_response({"results": [{} for _query in json["queries"]]})
 
 
 _ACTION: Final[str] = "tj-actions/changed-files"
@@ -467,7 +458,7 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
             with self.subTest(case=case):
                 mock_post.side_effect = osv_api(advisory)
                 self.assertEqual(_action_vulnerabilities("v1"), [expected])
-                self.assert_logged(message_of(Logger.unreadable_affected_versions), advisory=_GHSA, error=ANY)
+                self.assert_logged(Logger.unreadable_affected_versions, advisory=_GHSA, error=ANY)
 
     def test_an_unreadable_version_is_warned_about_once_however_many_references_meet_it(self, mock_post: Mock):
         """Test that two references to one action, whose advisory states a version that does not parse, warn once."""
@@ -480,7 +471,7 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
                 mock_post.side_effect = osv_api(advisory)
                 for version in ("v1", "v2"):
                     _action_vulnerabilities(version)
-                self.assert_logged(message_of(Logger.unreadable_affected_versions), advisory=_GHSA, error=ANY)
+                self.assert_logged(Logger.unreadable_affected_versions, advisory=_GHSA, error=ANY)
 
     def test_a_closed_range_leaves_an_unreadable_last_known_affected_version_range_unread(self, mock_post: Mock):
         """Test that a closed range warns about nothing beside a last known affected version range it cannot read."""

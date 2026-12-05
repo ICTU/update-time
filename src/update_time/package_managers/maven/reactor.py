@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from update_time.io.log import NotRunCause, ReactorCause, ToolFailure, ToolTask, get_logger
-from update_time.io.process import is_installed, run
+from update_time.io.process import is_installed, run_reporting_on_stdout
 from update_time.manifests.pom_xml import (
     PomXml,
     has_input_locations,
@@ -200,12 +200,8 @@ class _ReactorModule:
         """Run Maven over the pom, and return what the run wrote and whether it succeeded."""
         # Every Maven run takes these options, whichever goals it runs.
         command = Command(self.maven, *("--batch-mode", "--no-transfer-progress"), *self._selection, *options, *goals)
-        result = run(command, cwd=self.root)
-        # Maven writes its [ERROR] lines to stdout and leaves stderr empty, so `run` surfaces nothing for a failed run.
-        # A run the system refused to start wrote nothing at all, and `run` reported that itself.
-        if not result.succeeded and result.stdout:
-            _LOG.command_failed(command, result.stdout)
-        return result
+        # Maven writes its [ERROR] lines to stdout and leaves stderr empty.
+        return run_reporting_on_stdout(command, self.root)
 
     @property
     def _selection(self) -> tuple[str, ...]:

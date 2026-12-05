@@ -52,11 +52,19 @@ class UpdateReferencesTest(MockLoggerTestCase):
         self.logger.new_version.assert_not_called()
 
     def test_new_version(self):
-        """Test that a reference is updated to the new version, logged at its own 1-based line."""
-        new_lines = self.rewrite(["line1", "image: python:3.14"], IMAGE_REGEXP, new_version_getter("3.15"))
-        self.assertEqual(new_lines, ["line1", "image: python:3.15"])
-        # "line1" then the reference, so the reference is on line 2.
-        self.logger.new_version.assert_called_with(self.reference(line=2), DependencyVersion(version="3.15"))
+        """Test that a reference is updated to any version the source returns, logged at its own 1-based line."""
+        for case, (current, new) in {
+            "a newer version": ("3.14", "3.15"),
+            "a newer version sorting lower as text": ("3.9", "3.10"),
+            "a lower version the source returns": ("3.14", "3.13"),
+        }.items():
+            with self.subTest(case):
+                self.logger.reset_mock()
+                new_lines = self.rewrite(["line1", f"image: python:{current}"], IMAGE_REGEXP, new_version_getter(new))
+                self.assertEqual(new_lines, ["line1", f"image: python:{new}"])
+                # "line1" then the reference, so the reference is on line 2.
+                reference = self.reference("python", current, line=2)
+                self.logger.new_version.assert_called_with(reference, DependencyVersion(version=new))
 
     def reference(
         self,
@@ -154,20 +162,6 @@ class UpdateReferencesTest(MockLoggerTestCase):
         lines = ["line1", "image: python:3.14"]
         self.assertEqual(self.rewrite(lines, _SHA_REGEXP, new_version_getter("3.14")), lines)
         self.logger.new_version.assert_not_called()
-
-    def test_new_version_sorting_lower_than_current(self):
-        """Test the regression where a newer version sorts lexicographically lower than the current one."""
-        new_lines = self.rewrite(["line1", "image: python:3.9"], IMAGE_REGEXP, new_version_getter("3.10"))
-        self.assertEqual(new_lines, ["line1", "image: python:3.10"])
-        self.logger.new_version.assert_called_with(
-            self.reference("python", "3.9", line=2), DependencyVersion(version="3.10")
-        )
-
-    def test_version_from_source_applied_even_when_lower(self):
-        """Test that any differing version the getter returns is applied, trusting the source."""
-        new_lines = self.rewrite(["line1", "image: python:3.14"], IMAGE_REGEXP, new_version_getter("3.13"))
-        self.assertEqual(new_lines, ["line1", "image: python:3.13"])
-        self.logger.new_version.assert_called_with(self.reference(line=2), DependencyVersion(version="3.13"))
 
     def test_an_ignore_marker_leaves_its_reference_untouched(self):
         """Test that an `ignore[update]` after `#` or `//` holds back the reference inline or on the line below.

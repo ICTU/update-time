@@ -12,7 +12,7 @@ class ReleaseTest(unittest.TestCase):
 
     @kills.delete(
         Release._sortable_version,
-        "Version(self.version) if is_valid(self.version) else ",
+        "parsed_version(self.version) or ",
         "releases published at one moment order by the order the source listed them in",
     )
     def test_a_tie_is_broken_by_version(self):

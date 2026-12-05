@@ -22,7 +22,6 @@ from update_time.primitives.location import Location
 from tests.file_mocks import FakeFiles, mock_path
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.fixtures import SCAN_ROOT
-from tests.update_time.io.log_messages import message_of
 from tests.update_time.manifests.manifest_contents import pyproject, uv_path_source
 
 
@@ -68,7 +67,7 @@ class WorkspaceTableTest(unittest.TestCase):
 
     @kills.replace(
         pyproject_config,
-        '"workspace"), _is_table',
+        '"workspace"), is_table',
         '"workspace"), bool',
         "a pyproject.toml whose workspace is not a table stops the walk up the tree with a traceback",
         raises="AttributeError: 'str' object has no attribute 'get'",
@@ -143,12 +142,12 @@ class ByWorkspaceTest(LoggingTestCase):
                 (),
             ),
         }
-        message = message_of(Logger.path_source_cycle)
+        path_source_cycle = Logger.path_source_cycle
         for case, (files, projects, groups, cycle) in cases.items():
             with self.subTest(case):
                 self.assertEqual(self.groups(files, projects), groups)
-                logged = self.records_of(message, workspace_roots=tuple(Location(root) for root in cycle))
-                self.assertEqual(self.records_of(message), logged if cycle else [])
+                logged = self.records_of(path_source_cycle, workspace_roots=tuple(Location(root) for root in cycle))
+                self.assertEqual(self.records_of(path_source_cycle), logged if cycle else [])
                 self.assertEqual(len(logged), 1 if cycle else 0)
 
     def groups(self, files: dict[Path, str], projects: list[Path]) -> list[list[Path]]:

@@ -9,7 +9,7 @@ from packaging.version import Version
 
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.github_repository import GITHUB, GitHubRepository
-from update_time.domain.version import is_valid
+from update_time.domain.version import is_valid, parsed_version
 from update_time.io.log import get_logger
 from update_time.primitives.lookup import DeferredLookup, LookedUp
 from update_time.primitives.timestamp import parse_timestamp
@@ -120,7 +120,7 @@ class TaggedVersion:
         if release is not None:
             return replace(cls.from_release(repository, release), sha=sha)
         tag_name = tag["name"]
-        prerelease = is_valid(tag_name) and Version(tag_name).is_prerelease
+        prerelease = (version := parsed_version(tag_name)) is not None and version.is_prerelease
         return cls(repository=repository, tag_name=tag_name, prerelease=prerelease, sha=sha, has_release=False)
 
     @classmethod
