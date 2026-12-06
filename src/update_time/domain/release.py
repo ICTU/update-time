@@ -4,13 +4,13 @@ from dataclasses import dataclass
 from functools import total_ordering
 from typing import TYPE_CHECKING
 
-from packaging.version import Version
-
-from .version import LOWEST_VERSION, is_valid
+from .version import LOWEST_VERSION, parsed_version
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from datetime import datetime
+
+    from packaging.version import Version
 
     from .version import VersionString
 
@@ -33,7 +33,7 @@ class Release:
     @property
     def _sortable_version(self) -> Version:
         """Return the version parsed, or the lowest there is when the source spells it as no version at all."""
-        return Version(self.version) if is_valid(self.version) else LOWEST_VERSION
+        return parsed_version(self.version) or LOWEST_VERSION
 
     @staticmethod
     def newest(releases: Iterable[Release]) -> Release | None:

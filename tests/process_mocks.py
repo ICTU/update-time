@@ -2,6 +2,8 @@
 
 from typing import TYPE_CHECKING, Final, Protocol
 
+from .mock_calls import first_arguments
+
 if TYPE_CHECKING:
     from unittest.mock import Mock
 
@@ -25,3 +27,8 @@ SUBPROCESS_RUN_OPTIONS: Final[dict[str, bool | None]] = {
 
 # A stubbed run returns a mock of the completed process, or raises an error.
 type RunAnswer = Mock | BaseException
+
+
+def executed_commands(run: Mock) -> list[Command]:
+    """Return the command of each call the mock of `subprocess.run` received, in the order of the calls."""
+    return first_arguments(run)

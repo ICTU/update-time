@@ -71,4 +71,20 @@ def _combining_mark(match: re.Match[str]) -> str:
     return match[0] if unicodedata.category(match[0]).startswith("M") else ""
 
 
+def sections(markdown: str, level: int) -> dict[str, str]:
+    """Return the text under each heading of the level, keyed by its title, up to the next heading at or above it.
+
+    A heading in a fenced code block is sample content, so it stays in the text of the section around it.
+    """
+    bodies: dict[str, list[str]] = {}
+    body: list[str] | None = None
+    blanked = (line for _line_number, line in lines_without_code_blocks(markdown))
+    for line, outside_code in zip(markdown.splitlines(keepends=True), blanked, strict=True):
+        if (marked := heading(outside_code)) and marked[0] <= level:
+            body = bodies.setdefault(marked[1], []) if marked[0] == level else None
+        elif body is not None:
+            body.append(line)
+    return {title: "".join(lines) for title, lines in bodies.items()}
+
+
 _ANCHOR_PATTERN: Final[re.Pattern[str]] = re.compile(r"[^\w\s-]")

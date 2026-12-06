@@ -95,10 +95,22 @@ class IsCodeTest(unittest.TestCase):
 class ExtractProseFromPythonTest(unittest.TestCase):
     """Unit tests for the prose extracted from a Python file."""
 
-    def test_standalone_comments_join(self):
-        """Test that consecutive standalone comments join, so a sentence across them is measured whole."""
-        source_code = "# A sentence that starts here\n# and ends on the next line.\nversion = 1\n"
-        self.assertEqual(self.prose(source_code), ["A sentence that starts here and ends on the next line."])
+    def test_python_prose(self):
+        """Test that standalone comments and f-strings are read as the prose a reader sees."""
+        for case, (source_code, prose) in {
+            # A sentence across consecutive standalone comments is measured whole.
+            "consecutive comments join": (
+                "# A sentence that starts here\n# and ends on the next line.\nversion = 1\n",
+                ["A sentence that starts here and ends on the next line."],
+            ),
+            # The interpolation drops out, and the spaces on either side of it stay.
+            "an f-string keeps its literal parts": (
+                'message = f"Pinned {dependency} to the latest version."\n',
+                ["Pinned  to the latest version."],
+            ),
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(self.prose(source_code), prose)
 
     def prose(self, source_code: str) -> list[str]:
         """Return the text of each run of prose the extractor finds in the source code."""
@@ -125,14 +137,6 @@ class ExtractProseFromPythonTest(unittest.TestCase):
         self.assertEqual(
             self.prose(source_code), ["the quoted string.", "the quoted f-string.", "the upper-case f-string."]
         )
-
-    def test_f_string_keeps_its_literal_parts(self):
-        """Test that an f-string's literal parts are kept and its interpolations dropped.
-
-        The parts are joined where the interpolation stood, leaving the space on either side of it.
-        """
-        source_code = 'message = f"Pinned {dependency} to the latest version."\n'
-        self.assertEqual(self.prose(source_code), ["Pinned  to the latest version."])
 
     def test_an_exception_message_is_not_prose(self):
         """Test that a string opening with an exception's name is left out, since it quotes a traceback's last line."""
@@ -161,22 +165,21 @@ class ExtractProseFromMarkdownTest(unittest.TestCase):
         """Return the text of each run of prose the extractor finds in the Markdown."""
         return [prose.text for prose in _extract_prose_from_markdown(mock_path(markdown))]
 
-    def test_table_row_is_skipped(self):
-        """Test that a table row is not prose, since its cells are not sentences."""
-        self.assertEqual(self.prose("| Marker | Effect |\n| ------ | ------ |\nA sentence.\n"), ["A sentence."])
-
-    def test_heading_is_its_own_sentence(self):
-        """Test that a heading is a sentence of its own, read without its leading hashes."""
-        self.assertEqual(self.prose("## Holding a reference back\n"), ["Holding a reference back."])
+    def test_markdown_prose(self):
+        """Test that Markdown lines are read as the sentences a reader sees."""
+        for case, (markdown, prose) in {
+            "a table row is skipped": ("| Marker | Effect |\n| ------ | ------ |\nA sentence.\n", ["A sentence."]),
+            "a heading is its own sentence": ("## Holding a reference back\n", ["Holding a reference back."]),
+            # The marker of a list item is followed by a space.
+            "a horizontal rule keeps its dashes": ("---\n", ["---."]),
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(self.prose(markdown), prose)
 
     def test_list_item_is_read_without_its_marker(self):
         """Test that a list item is read without the marker opening it, at whatever depth it sits."""
         markdown = "- A sentence.\n* Another sentence.\n  - A nested sentence.\n"
         self.assertEqual(self.prose(markdown), ["A sentence.", "Another sentence.", "A nested sentence."])
-
-    def test_a_rule_is_not_a_list_item(self):
-        """Test that a horizontal rule keeps its dashes, since the marker of a list item is followed by a space."""
-        self.assertEqual(self.prose("---\n"), ["---."])
 
     def test_blank_line_is_not_prose(self):
         """Test that a line with nothing on it but whitespace yields nothing to measure."""
@@ -269,24 +272,21 @@ class FaultsTest(unittest.TestCase):
         "a noun phrase standing beside the subject reads as a clause wedged into it, so plain prose is reported",
         case="a preposition opens the noun phrase",
     )
-    @kills.replace(
+    @kills.delete(
         readability_check,
-        'frozenset({"IN", "TO", "CC", ","})',
-        'frozenset({"TO", "CC", ","})',
+        '"IN", ',
         "the check reads the noun phrase after a preposition as a clause in the subject, so it reports plain prose",
         case="a preposition opens the noun phrase",
     )
-    @kills.replace(
+    @kills.delete(
         readability_check,
-        'frozenset({"IN", "TO", "CC", ","})',
-        'frozenset({"IN", "CC", ","})',
+        '"TO", ',
         "a noun phrase `to` opens reads as a clause wedged into the subject, so plain prose is reported",
         case="`to` opens the noun phrase",
     )
-    @kills.replace(
+    @kills.delete(
         readability_check,
-        'frozenset({"IN", "TO", "CC", ","})',
-        'frozenset({"IN", "TO", ","})',
+        '"CC", ',
         "a subject `and` joins to the first reads as a clause wedged into it, so plain prose is reported",
         case="a comma lists three subjects",
     )
@@ -610,17 +610,17 @@ class MainTest(unittest.TestCase):
         for case, (first, second) in cases.items():
             with self.subTest(case=case):
                 argv = ["check", first, "one.txt", second, "two.txt", "src"]
+                files = FakeFiles()
                 with (
                     patch.object(sys, "argv", argv),
-                    patch.object(Path, "exists", autospec=True, return_value=False),
-                    patch.object(Path, "write_text", autospec=True) as write_text,
+                    files.patched(),
                     redirect_stdout(io.StringIO()),
                     redirect_stderr(io.StringIO()),
                     self.assertRaises(SystemExit) as raised,
                 ):
                     main()
                 self.assertEqual(raised.exception.code, 2)
-                write_text.assert_not_called()
+                self.assertEqual(files.written_paths, [])
 
     def test_readable_sentence(self, tokenizer: Mock, extract: Mock):
         """Test that a sentence under every threshold is not written out, and leaves the run passing."""

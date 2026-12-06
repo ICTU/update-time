@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Final, override
 
 from update_time.domain.reference import Reference
-from update_time.formats.toml import dumps, line_of, load_document, nested_value, set_nested_value
+from update_time.formats.toml import CommentedValue, dumps, line_of, load_document, nested_value, set_nested_value
 from update_time.io.file import read_text
 from update_time.primitives.location import Location
 
@@ -30,11 +30,8 @@ class PyprojectToml(PythonDependencyToml):
         """Return the TOML, which is the whole file."""
         return toml_text
 
-    def tool_key(self, table: str, key: str) -> tuple[str, str] | None:
-        """Return the (value, trailing-comment) of `[tool.<table>] <key>`, or None when it isn't set.
-
-        The trailing comment is returned verbatim, with its leading `#`, or empty when there is none.
-        """
+    def tool_key(self, table: str, key: str) -> CommentedValue | None:
+        """Return the value of `[tool.<table>] <key>` and the comment trailing it, or None when it isn't set."""
         return nested_value(load_document(read_text(self.path)), "tool", table, key)
 
     def set_tool_key(self, table: str, key: str, value: str, *, comment: str = "") -> bool:

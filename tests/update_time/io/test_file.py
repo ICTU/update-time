@@ -28,13 +28,14 @@ _DOCKERFILE: Final[Path] = Path("Dockerfile")
 class RewriteFileTest(LoggingTestCase):
     """Unit tests for `rewrite_file`'s read/transform/write cycle."""
 
-    def test_crlf_line_endings_preserved(self):
-        """Test that a file's CRLF line endings survive a rewrite."""
-        self.assertEqual(_rewritten_text("first\r\nsecond\r\n"), "first\r\nthird\r\n")
-
-    def test_missing_final_newline_preserved(self):
-        """Test that a file without a final newline does not gain one in a rewrite."""
-        self.assertEqual(_rewritten_text("first\nsecond"), "first\nthird")
+    def test_line_endings_preserved(self):
+        """Test that a rewrite keeps a file's CRLF line endings, and ends its last line as the file ended it."""
+        for case, (text, rewritten) in {
+            "CRLF line endings": ("first\r\nsecond\r\n", "first\r\nthird\r\n"),
+            "no final newline": ("first\nsecond", "first\nthird"),
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(_rewritten_text(text), rewritten)
 
     @kills.replace(
         readable_text,
@@ -87,10 +88,9 @@ class RewriteFileTest(LoggingTestCase):
         "a failed rewrite has the yank and vulnerability checks judge versions the file does not hold",
         case="a write that fails partway, as on a full disk",
     )
-    @kills.replace(
+    @kills.force_true(
         _write_back,
-        "if not _holds(path, old_text):",
-        "if True:",
+        "not _holds(path, old_text)",
         "a file that a write failed to change is written back, and reported as not restored where that fails too",
         case="a write that fails at once, as on a read-only file",
     )
@@ -164,10 +164,9 @@ def _read_only(text: str, error: OSError) -> FakeFiles:
 class OverwriteTest(LoggingTestCase):
     """Unit tests for `overwrite`."""
 
-    @kills.replace(
+    @kills.delete(
         _holds,
-        "except OSError, UnicodeDecodeError:",
-        "except OSError:",
+        ", UnicodeDecodeError",
         "a write that cuts a character in two stops the updater instead of writing the old text back",
         raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc3 in position 0: unexpected end of data",
     )

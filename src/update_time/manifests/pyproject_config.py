@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Final, Self, cast
 
 from update_time.domain.name import normalized_python_name
 from update_time.formats import toml
-from update_time.formats.toml import load
+from update_time.formats.toml import is_array, is_table, load
 from update_time.io.file import read_text
 
 if TYPE_CHECKING:
@@ -19,31 +19,26 @@ if TYPE_CHECKING:
 type _Keys = tuple[str, ...]
 
 
-def _is_table(value: TOML) -> bool:
-    """Return whether the value is a table."""
-    return isinstance(value, dict)
-
-
 def _is_array_of_strings(value: TOML) -> bool:
     """Return whether the value is an array holding strings alone."""
-    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+    return is_array(value) and all(isinstance(item, str) for item in value)
 
 
 # The config is read from these tables and arrays of strings, each named by the keys that lead to it and paired with
 # the check its value has to pass. Each follows the table that holds it, so that table is known to be a table by the
 # time the value inside it is checked.
 _SHAPE: Final[tuple[tuple[_Keys, Callable[[TOML], bool]], ...]] = (
-    (("project",), _is_table),
-    (("project", "optional-dependencies"), _is_table),
+    (("project",), is_table),
+    (("project", "optional-dependencies"), is_table),
     (("project", "dynamic"), _is_array_of_strings),
-    (("dependency-groups",), _is_table),
-    (("tool",), _is_table),
-    (("tool", "uv"), _is_table),
-    (("tool", "uv", "sources"), _is_table),
-    (("tool", "uv", "workspace"), _is_table),
+    (("dependency-groups",), is_table),
+    (("tool",), is_table),
+    (("tool", "uv"), is_table),
+    (("tool", "uv", "sources"), is_table),
+    (("tool", "uv", "workspace"), is_table),
     (("tool", "uv", "workspace", "members"), _is_array_of_strings),
     (("tool", "uv", "workspace", "exclude"), _is_array_of_strings),
-    (("build-system",), _is_table),
+    (("build-system",), is_table),
 )
 
 # The `[project]` fields that a project can list as `dynamic`, leaving the build backend to fill in the dependencies

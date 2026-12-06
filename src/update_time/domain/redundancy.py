@@ -163,6 +163,7 @@ DIRECTIVES: Final[tuple[_Directive, ...]] = (
         is_applied_by=Source.reports_vulnerabilities,
         cause=Cause.NO_VULNERABILITY_REPORTS,
         without_a_version=Cause.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
+        consequence=Consequence.VULNERABILITIES_NEVER_CHECKED,
     ),
     _Directive(
         scope=Scope.ARCHIVED,

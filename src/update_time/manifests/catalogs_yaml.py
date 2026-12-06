@@ -10,7 +10,7 @@ from update_time.markers.parser import parse_marker
 from update_time.primitives.line import located_lines
 from update_time.primitives.location import Location
 
-from .npm_declaration import CatalogEntry, Catalogs, catalog_name, declaration
+from .npm_declaration import CATALOG, NAMED_CATALOGS, CatalogEntry, Catalogs, catalog_name, declaration
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -55,8 +55,8 @@ class CatalogsYaml(File):
 
     def _catalogs(self) -> Iterator[tuple[str, Document]]:
         """Yield the name of each catalog, empty for the unnamed one, and the catalog."""
-        yield "", self.document["catalog"]
-        yield from ((catalog_name(named.key), named.value) for named in self.document["catalogs"].keyed_values())
+        yield "", self.document[CATALOG]
+        yield from ((catalog_name(named.key), named.value) for named in self.document[NAMED_CATALOGS].keyed_values())
 
     def _location(self, entry: KeyedValue) -> Location:
         """Return where the entry's key sits."""

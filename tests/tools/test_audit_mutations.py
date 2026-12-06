@@ -104,10 +104,9 @@ class PassesUnmutatedTest(unittest.TestCase):
 class AuditTest(unittest.TestCase):
     """Unit tests for checking each registered mutation against the other tests that ran its lines."""
 
-    @kills.replace(
+    @kills.delete(
         audit_mutations._audit,
-        "return [finding for finding in findings if finding.killers]",
-        "return []",
+        "finding for finding in findings if finding.killers",
         "the audit leaves out a registration whose mutation another test kills as well",
     )
     @kills.replace(

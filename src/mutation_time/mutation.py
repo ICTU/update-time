@@ -942,6 +942,13 @@ class _Kills:
         """Return a decorator registering the mutation that inserts the new code after the snippet."""
         return _registration(Mutation(anchor=anchor, old=old, new=old + new, regression=regression, **kill))
 
+    def swap(
+        self, anchor: _Anchor, first: str, between: str, second: str, regression: str, **kill: Unpack[_Kill]
+    ) -> Registration:
+        """Return a decorator registering the mutation that swaps the two parts of the snippet around their middle."""
+        old, new = first + between + second, second + between + first
+        return _registration(Mutation(anchor=anchor, old=old, new=new, regression=regression, **kill))
+
     def force_true(self, anchor: _Anchor, condition: str, regression: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that replaces the condition with `True`."""
         return _registration(Mutation(anchor=anchor, old=condition, new="True", regression=regression, **kill))

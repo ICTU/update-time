@@ -4,9 +4,7 @@
 
 input=$(cat)
 cwd=$(printf '%s' "$input" | jq -r '.cwd // ""')
-# Heredoc bodies are text, not commands, so a probe that mentions `git reset` is not judged as running it.
-command=$(printf '%s' "$input" | jq -r '.tool_input.command' |
-    awk '/<<-?.?EOF/ {print; skip=1; next} skip && /^EOF$/ {skip=0; next} !skip')
+command=$(printf '%s' "$input" | jq -r '.tool_input.command' | "$(dirname "$0")"/strip-heredocs.sh)
 review_worktree='(^|[[:space:]/])\.claude/worktrees/'
 
 deny() {

@@ -211,25 +211,10 @@ class ConfigureExcludedPathsTest(unittest.TestCase):
     """Unit tests for setting the excluded directories that exist, and logging each directory given."""
 
     def test_a_directory_that_does_not_exist_is_left_out(self):
-        """Test that a directory that does not exist is warned about and left out, and one that exists is kept."""
+        """Test that a missing directory is warned about and left out, and one that exists is logged and kept."""
         logger = Mock()
         with patch("pathlib.Path.exists", autospec=True, side_effect=lambda self: self == _VENDOR):
             configure_excluded_paths([_VENDOR, Path("missing")], logger)
         self.assertEqual(_EXCLUDE_PATHS.get(), [_VENDOR])
         logger.missing_excluded_path.assert_called_once_with(Path("missing"))
-
-    @patch_pathlib_path(exists=True)
-    def test_an_existing_directory_is_logged(self):
-        """Test that an existing directory is logged once at DEBUG, and not warned about."""
-        logger = Mock()
-        configure_excluded_paths([_VENDOR], logger)
         logger.excluded_path.assert_called_once_with(_VENDOR)
-        logger.missing_excluded_path.assert_not_called()
-
-    @patch_pathlib_path(exists=False)
-    def test_a_missing_directory_is_warned_about(self):
-        """Test that a directory that does not exist is warned about rather than failing the run."""
-        logger = Mock()
-        configure_excluded_paths([_VENDOR], logger)
-        logger.missing_excluded_path.assert_called_once_with(_VENDOR)
-        logger.excluded_path.assert_not_called()

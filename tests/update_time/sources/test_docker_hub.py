@@ -14,6 +14,7 @@ from update_time.sources.docker_hub import _api_headers, _listing_page, _TagList
 
 from tests.environment import patch_environ
 from tests.http_mocks import (
+    error_response,
     mock_response,
     patch_get,
     patch_get_response,
@@ -173,8 +174,8 @@ class ArchivalTest(LoggingTestCase):
         The repository Docker Hub does not serve is not warned about, and the request Docker Hub fails is.
         """
         cases = {  # The response, and whether it warns
-            "unserved": (mock_response({}, ok=False, status_code=HTTPStatus.NOT_FOUND), False),
-            "unreachable": (mock_response(None, ok=False, status_code=HTTPStatus.SERVICE_UNAVAILABLE), True),
+            "unserved": (error_response(HTTPStatus.NOT_FOUND, {}), False),
+            "unreachable": (error_response(HTTPStatus.SERVICE_UNAVAILABLE, None), True),
         }
         for repository, (response, warns) in cases.items():
             with self.subTest(repository=repository):

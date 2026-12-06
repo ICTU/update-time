@@ -19,6 +19,7 @@ from unittest.mock import patch
 from coverage import Coverage
 
 from mutation_time.mutation import CHECKS_OFF, KillsTestLoader, Mutation, Outcome, registered_mutations
+from tools.run_tests import TEST_MODULES
 
 from tests.environment import time_zone
 
@@ -142,14 +143,14 @@ def main() -> int:
     A test module that does not import fails the run before any audit, since its registrations would go unaudited.
     """
     loader = unittest.TestLoader()
-    suite = loader.discover(_TESTS, top_level_dir=_TOP_LEVEL)
+    suite = loader.discover(_TESTS, pattern=TEST_MODULES, top_level_dir=_TOP_LEVEL)
     if loader.errors:
         # typeshed declares the errors as exception types, but the loader records each as the text of a traceback.
         sys.stdout.writelines(str(error) for error in loader.errors)
         return 1
     with patch.dict(os.environ, {CHECKS_OFF: "1"}):
         run = _suite_run(suite)
-    discovered = _tests(KillsTestLoader().discover(_TESTS, top_level_dir=_TOP_LEVEL))
+    discovered = _tests(KillsTestLoader().discover(_TESTS, pattern=TEST_MODULES, top_level_dir=_TOP_LEVEL))
     # The tests of the mutations themselves. They all run the checker, so they kill each other's mutations by design.
     mutation_tests = "tests.mutation_time."
     registered = [test for test in discovered if not test.id().startswith(mutation_tests)]

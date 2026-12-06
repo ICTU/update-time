@@ -2,14 +2,17 @@
 
 import subprocess  # nosec
 from itertools import repeat
-from typing import TYPE_CHECKING, ClassVar, Final, NoReturn
-from unittest.mock import DEFAULT, Mock
+from typing import TYPE_CHECKING, ClassVar, Final, NoReturn, override
+from unittest.mock import DEFAULT, Mock, patch
 
 from tests.file_mocks import FakeFiles
-from tests.http_mocks import mock_response
+from tests.http_mocks import mock_response, patch_get
+from tests.process_mocks import executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
 from tests.update_time.package_managers.uv_settings import UNSET_EXCLUDE_NEWER, uv_settings_answer
 from tests.update_time.sources.pypi_answers import pypi_metadata_without_changelog
+
+from .scanning import ScanTestCase
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -37,14 +40,9 @@ def uv_locks(run: Mock) -> list[Command]:
     """Return the uv lock commands the mock of `subprocess.run` received, in the order of the calls."""
     return [
         command
-        for command in _executed_commands(run)
+        for command in executed_commands(run)
         if command[:2] == ("uv", "lock") and not _asks_for_settings(command)
     ]
-
-
-def _executed_commands(run: Mock) -> list[Command]:
-    """Return the command of each call the mock of `subprocess.run` received, in the order of the calls."""
-    return [call.args[0] for call in run.call_args_list]
 
 
 def _asks_for_settings(command: Command) -> bool:
@@ -52,7 +50,7 @@ def _asks_for_settings(command: Command) -> bool:
     return "--show-settings" in command
 
 
-class UvLockTestCase(ExecutablesOnPathTestCase):
+class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
     """Base for the tests that run an updater delegating to uv, with uv lock faked."""
 
     manifest: ClassVar[Path]
@@ -60,11 +58,15 @@ class UvLockTestCase(ExecutablesOnPathTestCase):
     locks: list[tuple[Command, dict[Path, str]]]
     configured_exclude_newer = UNSET_EXCLUDE_NEWER
 
-    def files_after_update(  # noqa: PLR0913 — the patched mocks travel with the fixtures they are given
+    @override
+    def setUp(self) -> None:
+        """Start each test with the scan, the registry, and the commands patched."""
+        super().setUp()
+        self.mock_get = self.enterContext(patch_get())
+        self.mock_run = self.enterContext(patch("subprocess.run"))
+
+    def files_after_update(
         self,
-        run: Mock,
-        get: Mock,
-        glob: Mock,
         files: Mapping[Path, str],
         lock_after: str | tuple[str | None, ...] | None,
         *,
@@ -93,10 +95,10 @@ class UvLockTestCase(ExecutablesOnPathTestCase):
             fake_files[self.lock_file] = lock
             return DEFAULT
 
-        run.side_effect = self._answering_settings(uv_lock)
-        run.return_value = Mock(stdout="", stderr="")
-        get.return_value = mock_response(pypi_metadata_without_changelog())
-        glob.return_value = list(discovered) or [self.manifest]
+        self.mock_run.side_effect = self._answering_settings(uv_lock)
+        self.mock_run.return_value = Mock(stdout="", stderr="")
+        self.mock_get.return_value = mock_response(pypi_metadata_without_changelog())
+        self.mock_glob.return_value = list(discovered) or [self.manifest]
         with fake_files.patched():
             self.update()
         return fake_files
@@ -115,11 +117,11 @@ class UvLockTestCase(ExecutablesOnPathTestCase):
         """Run the updater."""
         raise NotImplementedError
 
-    def updated_with_failing_lock(self, run: Mock, glob: Mock, contents: str) -> FakeFiles:
+    def updated_with_failing_lock(self, contents: str) -> FakeFiles:
         """Update the manifest holding the contents, with every uv lock failing, and return the files."""
         files = FakeFiles({self.manifest: contents})
-        run.side_effect = self._answering_settings(failing_uv_lock)
-        glob.return_value = [self.manifest]
+        self.mock_run.side_effect = self._answering_settings(failing_uv_lock)
+        self.mock_glob.return_value = [self.manifest]
         with files.patched():
             self.update()
         return files

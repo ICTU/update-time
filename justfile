@@ -144,14 +144,12 @@ test *tests: install-py-dependencies install-nltk-data (test-passes tests)
 
 # The pass of `test-coverage`, without the installs it needs, so a nested `just` can run it after the outer one installed.
 [env("PYTHONDEVMODE", "1")]
-[env("PYTHONPATH", "src")]
 [private]
 coverage-pass *tests:
     {{ coverage_command(tests) }}
 
 # The pass of `test-mutations`, without the installs it needs.
 [env("PYTHONDEVMODE", "1")]
-[env("PYTHONPATH", "src")]
 [private]
 mutations-pass *tests:
     {{ mutations_command(tests) }}
@@ -206,12 +204,12 @@ mutate-help:
 # Run Python with the package importable, to probe how it behaves. See `just help py`.
 [no-cd]
 py *args: install-py-dependencies
-    PYTHONPATH={{ justfile_directory() }}/src {{ uv_run }} --project {{ justfile_directory() }} python "$@"
+    {{ uv_run }} --project {{ justfile_directory() }} python "$@"
 
 [private]
 py-help:
-    @echo "\nRun Python with src on the PYTHONPATH, so the package can be imported without installing it. Pass a"
-    @echo "snippet with -c, or a lone - to read a script from stdin:"
+    @echo "\nRun Python in the project's environment, where uv installs the package in editable mode, so it imports"
+    @echo "from src. Pass a snippet with -c, or a lone - to read a script from stdin:"
     @echo "\n    just py -c \"from update_time.sources.github.changelog import github_to_raw as raw; print(raw('https://github.com/org/repo/blob/main/CHANGELOG.md'))\""
     @echo "\n    just py - <<'EOF'"
     @echo "    from update_time.sources.npmjs import _get_changes"
@@ -223,7 +221,6 @@ py-help:
     @echo "\n    cd \"\$TMPDIR/probe\" && just --justfile {{ justfile() }} py - <<'EOF'"
 
 # Report the registered mutations that other tests of the registering test's module kill as well. See `just help audit-mutations`.
-[env("PYTHONPATH", "src")]
 audit-mutations: install-py-dependencies install-nltk-data
     {{ python_m }} tools.audit_mutations
 
@@ -306,24 +303,17 @@ pyproject-fmt: (py-check "pyproject-fmt" f"{{ pyproject_fmt }} --check pyproject
 [private]
 troml: (py-check "troml" f"{{ troml }} check")
 
-# nltk's model-artifact APIs touch files outside the roots they are given (CVE-2026-81726). nltk is a development
-# dependency, so no release of Update-time carries it, and no nltk release fixes it yet. The two auditors name the
-# advisory differently, and only uv audit drops the ignore of its own accord once a fix is published.
-nltk_advisory_for_pip_audit := "PYSEC-2026-3740"
-nltk_advisory_for_uv_audit := "GHSA-8mgp-746c-j5xp"
-
 # Run pip-audit to check Python dependencies for known security vulnerabilities.
 [private]
 pip-audit: install-py-dependencies
     {{ create_temporary_file("req") }} \
     {{ start_capture() }} uv export --quiet --color never --no-emit-local --format requirements-txt > $req && \
-    {{ uv_run }} pip-audit --requirement $req --disable-pip --progress-spinner off \
-    --ignore-vuln {{ nltk_advisory_for_pip_audit }} {{ end_capture("pip-audit") }}
+    {{ uv_run }} pip-audit --requirement $req --disable-pip --progress-spinner off {{ end_capture("pip-audit") }}
 
 # Run uv audit to check Python dependencies for known security vulnerabilities.
 [private]
 uv-audit: install-py-dependencies
-    {{ start_capture() }} uv audit --locked --quiet --ignore-until-fixed {{ nltk_advisory_for_uv_audit }} {{ end_capture("uv-audit") }}
+    {{ start_capture() }} uv audit --locked --quiet {{ end_capture("uv-audit") }}
 
 # Run bandit to check Python code for security vulnerabilities.
 [private]
@@ -378,7 +368,7 @@ check-readme-is-up-to-date: (py-check "check-readme-is-up-to-date" f"{{ python_m
 check-architecture-is-up-to-date: (py-check "check-architecture-is-up-to-date" f"{{ python_m }} tools.generate_architecture --check")
 
 # Check that the README documents every dependency type the same way, that its internal links resolve, and that the
-# log-message index names the README sections it links to as the README titles them.
+# log-message index links to sections the README has, naming each section as the README titles it.
 [private]
 check-readme-structure: (py-check "check-readme-structure" f"{{ python_m }} tools.readme_structure_check docs/README.md.in docs/log-messages.md.in")
 
@@ -553,7 +543,7 @@ architecture: install-py-dependencies
 _sonarcloud: test
     {{ coverage }} xml # SonarCloud needs a Cobertura compatible XML coverage report
     # SonarCloud needs a JUnit compatible XML report. The registered mutations are not run, because `test-mutations` ran them already and this run is here for the report alone.
-    {{ switch_mutations_off }} {{ python_m }} xmlrunner discover --output-file build/xunit.xml
+    {{ switch_mutations_off }} {{ python_m }} xmlrunner discover -s tests -t . -p 'test_*.py' --output-file build/xunit.xml
 
 # Run everything in CI
 _ci: _sonarcloud check

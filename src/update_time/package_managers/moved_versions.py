@@ -1,4 +1,4 @@
-"""Log each version of a Python dependency that a package manager resolves or moves."""
+"""Log each version of a dependency that a package manager resolves or moves."""
 
 from typing import TYPE_CHECKING
 
@@ -12,7 +12,8 @@ if TYPE_CHECKING:
 
     from update_time.domain.dependency import PinnedDependency
     from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
+    from update_time.domain.source import Source
+    from update_time.domain.version import VersionScheme, VersionString
     from update_time.io.log import Logger
     from update_time.primitives.location import Location
 
@@ -35,11 +36,8 @@ def log_moved_versions(
         name = normalized_python_name(pin.name)
         if name not in locations or (old := versions_before.get(name, "")) == pin.version:
             continue
-        if PEP_440.is_downgrade(old, pin.version):
-            for location in locations[name]:
-                log.version_moved_back(manager, Reference(pin.name, old, location), pin.version)
-        else:
-            log_new_version(log, pin.name, pin.version, locations[name])
+        references = [Reference(pin.name, old, location) for location in locations[name]]
+        log_moved_version(log, manager, references, pin.version, scheme=PEP_440, source=SOURCE)
 
 
 def by_package[ReferenceT: Reference](declarations: Iterable[ReferenceT]) -> dict[DependencyName, list[ReferenceT]]:
@@ -52,6 +50,31 @@ def by_package[ReferenceT: Reference](declarations: Iterable[ReferenceT]) -> dic
     for declaration in declarations:
         grouped.setdefault(normalized_python_name(declaration.dependency), []).append(declaration)
     return grouped
+
+
+def log_moved_version(  # noqa: PLR0913 — the version order and the source are the ecosystem's
+    log: Logger,
+    manager: str,
+    references: Sequence[Reference],
+    new_version: VersionString,
+    *,
+    scheme: VersionScheme,
+    source: Source,
+) -> None:
+    """Report a version that moved down as moved back at each reference, and any other move as a new version.
+
+    Each reference names the version it was on before the move. A new version's changelog is fetched once per
+    dependency.
+    """
+    if not references:
+        return
+    if scheme.is_downgrade(references[0].current_version, new_version):
+        for reference in references:
+            log.version_moved_back(manager, reference, new_version)
+        return
+    versions = {name: source.dependency_version(name, new_version) for name in {each.dependency for each in references}}
+    for reference in references:
+        log.new_version(reference, versions[reference.dependency])
 
 
 def log_new_version(

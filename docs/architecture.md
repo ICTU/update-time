@@ -190,12 +190,12 @@ flowchart TD
 
 ```mermaid
 flowchart TD
+  node --> moved_versions
   pip_tools --> requirements_compiler
   requirements_compiler --> moved_versions
   uv --> moved_versions
   uv --> requirements_compiler
   maven
-  node
 ```
 
 ## The `package_managers/maven` package

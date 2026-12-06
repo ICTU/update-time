@@ -57,70 +57,43 @@ class VersionBoundTest(unittest.TestCase):
         """Test that a bound is hashable, so it can thread through the cached source lookups."""
         self.assertIsInstance(hash(VersionBound(Verb.ALLOW, SpecifierSet("<3.13"))), int)
 
-    def test_redundancy_no_effect(self):
-        """Test that a bound admitting the current version and everything above it is flagged as having no effect."""
-        self.assertEqual(BoundRedundancy.NO_EFFECT, VersionBound(Verb.ALLOW, SpecifierSet(">=3.12")).redundancy("3.12"))
-
-    def test_redundancy_blocks_all_via_ignore(self):
-        """Test that an ignore bound dropping the current version and everything above it is flagged as blocking all."""
-        self.assertEqual(
-            BoundRedundancy.BLOCKS_ALL, VersionBound(Verb.IGNORE, SpecifierSet(">=3.12")).redundancy("3.12")
-        )
-
-    def test_redundancy_blocks_all_via_ceiling_below_current(self):
-        """Test that an allow ceiling below the current version blocks every update."""
-        self.assertEqual(BoundRedundancy.BLOCKS_ALL, VersionBound(Verb.ALLOW, SpecifierSet("<3.13")).redundancy("3.14"))
-
-    def test_redundancy_live_ceiling(self):
-        """Test that a ceiling above the current version is live (not redundant)."""
-        self.assertIsNone(VersionBound(Verb.ALLOW, SpecifierSet("<3.13")).redundancy("3.12"))
-
-    def test_redundancy_live_range_hole(self):
-        """Test that an ignore range above the current version (a hole) is live, not redundant."""
-        self.assertIsNone(VersionBound(Verb.IGNORE, SpecifierSet(">=3.13,<3.15")).redundancy("3.14"))
-
-    def test_redundancy_allow_range_below_current_is_live(self):
-        """Test that an allow range entirely above the current version is live: it admits updates into the range."""
-        self.assertIsNone(VersionBound(Verb.ALLOW, SpecifierSet(">=3.13,<3.15")).redundancy("3.12"))
-
-    def test_redundancy_allow_range_containing_current_is_live(self):
-        """Test that an allow range containing the current version is live (it caps updates above the range)."""
-        self.assertIsNone(VersionBound(Verb.ALLOW, SpecifierSet(">=3.13,<3.15")).redundancy("3.14"))
-
-    def test_redundancy_allow_range_above_current_blocks_all(self):
-        """Test that an allow range entirely below the current version blocks every update."""
-        self.assertEqual(
-            BoundRedundancy.BLOCKS_ALL, VersionBound(Verb.ALLOW, SpecifierSet(">=3.13,<3.15")).redundancy("3.16")
-        )
-
-    def test_redundancy_star_range_below_current_is_live(self):
-        """Test that an `==x.*` interval above the current version is live, not blocking."""
-        self.assertIsNone(VersionBound(Verb.ALLOW, SpecifierSet("==3.12.*")).redundancy("3.11"))
-
-    def test_redundancy_hard_ceiling_at_current_blocks_all(self):
-        """Test that a hard `<=` ceiling at the current version blocks every update (nothing above it survives)."""
-        self.assertEqual(
-            BoundRedundancy.BLOCKS_ALL, VersionBound(Verb.ALLOW, SpecifierSet("<=3.12")).redundancy("3.12")
-        )
-
-    def test_redundancy_with_post_release_current_version(self):
-        """Test that a live bound on a pin with a post-release segment is classified without raising."""
-        self.assertIsNone(VersionBound(Verb.ALLOW, SpecifierSet("<5")).redundancy("4.15.0.post1"))
-
-    def test_redundancy_with_prerelease_boundary(self):
-        """Test that a live bound whose specifier boundary is a pre-release is classified without raising."""
-        self.assertIsNone(VersionBound(Verb.ALLOW, SpecifierSet(">=3.13rc1")).redundancy("3.12"))
+    def test_redundancy_of_a_bound_at_the_current_version(self):
+        """Test that a bound is classified by the versions it keeps from the current version on, without raising."""
+        blocks, no_effect = BoundRedundancy.BLOCKS_ALL, BoundRedundancy.NO_EFFECT
+        for case, (verb, specifier, current, expected) in {
+            "an allow floor at the current version has no effect": (Verb.ALLOW, ">=3.12", "3.12", no_effect),
+            "an ignore floor at the current version blocks every update": (Verb.IGNORE, ">=3.12", "3.12", blocks),
+            "an allow ceiling below the current version blocks every update": (Verb.ALLOW, "<3.13", "3.14", blocks),
+            "an allow ceiling above the current version is live": (Verb.ALLOW, "<3.13", "3.12", None),
+            "an ignore range above the current version is live": (Verb.IGNORE, ">=3.13,<3.15", "3.14", None),
+            "an allow range above the current version is live": (Verb.ALLOW, ">=3.13,<3.15", "3.12", None),
+            "an allow range holding the current version is live": (Verb.ALLOW, ">=3.13,<3.15", "3.14", None),
+            "an allow range below the current version blocks every update": (
+                Verb.ALLOW,
+                ">=3.13,<3.15",
+                "3.16",
+                blocks,
+            ),
+            "a wildcard above the current version is live": (Verb.ALLOW, "==3.12.*", "3.11", None),
+            "an inclusive ceiling at the current version blocks every update": (Verb.ALLOW, "<=3.12", "3.12", blocks),
+            "a post-release current version": (Verb.ALLOW, "<5", "4.15.0.post1", None),
+            "a pre-release boundary": (Verb.ALLOW, ">=3.13rc1", "3.12", None),
+            "a current version that is not a version": (Verb.ALLOW, "<3.13", "not-a-version", None),
+            "a boundary that is not PEP 440": (Verb.ALLOW, "===foobar", "1.0", blocks),
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(VersionBound(verb, SpecifierSet(specifier)).redundancy(current), expected)
 
     def test_redundancy_of_image_tag_with_suffix(self):
         """Test that a bound on an image tag with a variant suffix is classified against the tag's main version."""
         version_bound = VersionBound(Verb.ALLOW, SpecifierSet("<3.13"))
-        self.assertEqual(BoundRedundancy.BLOCKS_ALL, version_bound.redundancy("3.14.1-bookworm-slim"))
+        self.assertEqual(version_bound.redundancy("3.14.1-bookworm-slim"), BoundRedundancy.BLOCKS_ALL)
         self.assertIsNone(version_bound.redundancy("3.12.1-bookworm-slim"))
 
     def test_redundancy_of_image_tag_with_label_prefix(self):
         """Test that a bound on an image tag with a label prefix is classified against the embedded version."""
         version_bound = VersionBound(Verb.ALLOW, SpecifierSet(">=3.12"))
-        self.assertEqual(BoundRedundancy.NO_EFFECT, version_bound.redundancy("python3.14"))
+        self.assertEqual(version_bound.redundancy("python3.14"), BoundRedundancy.NO_EFFECT)
 
     def test_redundancy_of_image_tag_naming_a_dashed_date(self):
         """Test that a bound on a tag such as `2023-10-19-slim` is classified against the whole date, as `20231019`."""
@@ -129,19 +102,9 @@ class VersionBoundTest(unittest.TestCase):
             with self.subTest(tag=tag):
                 self.assertEqual(version_bound.redundancy(tag), BoundRedundancy.BLOCKS_ALL)
 
-    def test_redundancy_invalid_current_version(self):
-        """Test that an unparsable current version yields no redundancy verdict rather than raising."""
-        self.assertIsNone(VersionBound(Verb.ALLOW, SpecifierSet("<3.13")).redundancy("not-a-version"))
-
     def test_redundancy_of_no_bound(self):
         """Test that the keep-all NO_BOUND (an empty specifier) trivially never has an effect."""
-        self.assertEqual(BoundRedundancy.NO_EFFECT, NO_BOUND.redundancy("3.12"))
-
-    def test_redundancy_with_non_pep440_boundary(self):
-        """Test that a clause whose version isn't PEP 440 (arbitrary equality) is handled without raising."""
-        self.assertEqual(
-            BoundRedundancy.BLOCKS_ALL, VersionBound(Verb.ALLOW, SpecifierSet("===foobar")).redundancy("1.0")
-        )
+        self.assertEqual(NO_BOUND.redundancy("3.12"), BoundRedundancy.NO_EFFECT)
 
 
 class LevelBoundTest(unittest.TestCase):

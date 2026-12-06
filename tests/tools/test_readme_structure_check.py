@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Final
 from unittest.mock import patch
 
+from tools import readme_structure_check
 from tools.readme_structure_check import (
     _SEPARATOR,
     _SUBSECTIONS,
@@ -24,6 +25,8 @@ from tools.readme_structure_check import (
 
 from mutation_time.mutation import kills
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
+
+from tests.file_mocks import FakeFiles
 
 # The dependency types the README has to answer for, derived here rather than read off the check, so a fixture
 # would still name them all if the check built its own list wrongly.
@@ -249,7 +252,7 @@ class AnchorTest(unittest.TestCase):
 
 
 class LinkTextTest(unittest.TestCase):
-    """Unit tests for the text of a link into the README that names a section and a subsection."""
+    """Unit tests for the anchor of a link into the README, and its text where it names a section and a subsection."""
 
     SECTION = "Node engine version, Node version, and Python version"
     SUBSECTION = "What versions are updated?"
@@ -262,14 +265,49 @@ class LinkTextTest(unittest.TestCase):
         expected = [f"the link {link} should read [{self.SECTION}{_SEPARATOR}{self.SUBSECTION}]"]
         self.assertEqual(_link_text_problems(document, self.README), expected)
 
+    @kills.delete(
+        _link_text_problem,
+        '_SEPARATOR not in link["text"] or ',
+        "a link in plain words is reported as reading other than its heading's section and subsection",
+    )
+    def test_link_in_plain_words_passes_where_its_anchor_exists(self):
+        """Test that a link in plain words is held to its anchor alone, rather than to the headings' text."""
+        document = "See [the versions](../README.md#what-versions-are-updated).\n"
+        self.assertEqual(_link_text_problems(document, self.README), [])
+
     @kills.replace(
-        _link_text_problem, "is None:", "is False:", "a link to a missing anchor is reported as reading None"
+        _link_text_problem,
+        "is None:",
+        "is False:",
+        "a link to a missing anchor is reported as reading None",
+        case="naming a section and a subsection",
+    )
+    @kills.prepend(
+        _link_text_problem,
+        '(expected := texts.get(link["anchor"])) is None',
+        '_SEPARATOR in link["text"] and ',
+        "a link in plain words to a missing anchor passes the check",
+        case="in plain words",
+    )
+    @kills.replace(
+        readme_structure_check,
+        r"(?P<text>(?:[^\[\]]|\[[^\]]*\])+)",
+        r"(?P<text>[^\]]+)",
+        "a link whose text quotes a bracket, as `ignore[update]` does, passes with a missing anchor",
+        case="holding brackets",
     )
     def test_link_to_an_anchor_no_heading_provides_is_reported(self):
-        """Test that a link to an anchor no heading of the README provides is reported, naming the anchor."""
-        document = f"See [{self.SECTION}{_SEPARATOR}{self.SUBSECTION}](../README.md#no-such-heading).\n"
-        expected = ["no heading in the README provides the anchor '#no-such-heading'"]
-        self.assertEqual(_link_text_problems(document, self.README), expected)
+        """Test that a link to an anchor no heading of the README provides is reported, whatever its text names."""
+        texts = {
+            "naming a section and a subsection": f"{self.SECTION}{_SEPARATOR}{self.SUBSECTION}",
+            "in plain words": "the versions",
+            "holding brackets": "`ignore[update]`",
+        }
+        for case, text in texts.items():
+            with self.subTest(case):
+                document = f"See [{text}](../README.md#no-such-heading).\n"
+                expected = ["no heading in the README provides the anchor '#no-such-heading'"]
+                self.assertEqual(_link_text_problems(document, self.README), expected)
 
 
 class MainTest(unittest.TestCase):
@@ -283,7 +321,7 @@ class MainTest(unittest.TestCase):
         """Return the exit code and the output of checking the documents, read from the paths on the command line."""
         stdout = io.StringIO()
         with (
-            patch.object(Path, "read_text", autospec=True, side_effect=lambda path, **_: documents[str(path)]),
+            FakeFiles({Path(path): text for path, text in documents.items()}).patched(),
             patch.object(sys, "argv", ["readme_structure_check.py", *documents]),
             redirect_stdout(stdout),
         ):

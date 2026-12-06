@@ -26,7 +26,6 @@ from update_time.package_managers.requirements_compiler import RequirementsCompi
 from update_time.primitives.location import Location
 from update_time.primitives.timestamp import days_since
 from update_time.references.vulnerability import _report
-from update_time.sources.pypi import _yank_state
 from update_time.updaters.update_requirements_txt import (
     _check_loose_requirements,
     _check_pinned_versions,
@@ -42,8 +41,11 @@ from tests.http_mocks import patch_get, requested_urls
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.fixtures import FRESH_DATE
 from tests.update_time.io.log_fields import published_version
-from tests.update_time.io.log_messages import message_of
 from tests.update_time.lock_files.lock_file_contents import (
+    COMPILED_FILE,
+    SOURCE_FILE,
+    WORKING_DIRECTORY,
+    compiled_by_uv_from,
     requirements_compiled_by_pip_compile,
     requirements_compiled_by_uv,
 )
@@ -79,11 +81,6 @@ if TYPE_CHECKING:
 
 _PUBLISHED: Final[str] = published_version("1.1", PYPI_OLD_UPLOAD)
 
-# The scan root, a compiled file in it, and `base.in`, the source that file names.
-_ROOT: Final[Path] = Path.cwd()
-_COMPILED: Final[Path] = _ROOT / "requirements.txt"
-_SOURCE: Final[Path] = _ROOT / "base.in"
-
 
 @no_vulnerabilities()
 @patch_get()
@@ -99,11 +96,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
 
     def test_no_change(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a pin already on the latest version is left unchanged."""
-        requirements_txt = self.updated(mock_rglob, mock_get, "flask==1.0\n", self.pypi("1.0"))
-        requirements_txt.write_text.assert_not_called()
-        self.assert_path_logged(requirements_txt)
-        self.assert_no_new_version_logged()
-        self.assert_no_warnings_logged()
+        self.assert_file_left_as_it_is(self.updated(mock_rglob, mock_get, "flask==1.0\n", self.pypi("1.0")))
 
     def updated(self, rglob: Mock, get: Mock, contents: str, answers: list[Mock]) -> Mock:
         """Return the requirements file holding the contents, once the run updated it against the PyPI answers."""
@@ -221,13 +214,13 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         self.assertEqual(self.queried_packages(mock_get), ["typing-extensions"])
         stale: _Fields = {"version": "4.0.0", "days": ANY, "threshold": ANY}
         self.assert_logged_among_others(
-            message_of(Logger.stale_dependency),
+            Logger.stale_dependency,
             dependency="typing_extensions",
             location=Location(requirements_txt, 1),
             **stale,
         )
         self.assert_logged_among_others(
-            message_of(Logger.stale_dependency),
+            Logger.stale_dependency,
             dependency="Typing-Extensions",
             location=Location(requirements_txt, 2),
             **stale,
@@ -361,7 +354,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
             mock_rglob, mock_get, _loose("ignore[update] allow[hash-drift]"), self.pypi("4.15.0")
         )
         location = Location(requirements_txt, 1)
-        redundant = message_of(Logger.redundant_directive)
+        redundant = Logger.redundant_directive
         fields: _Fields = {"dependency": "humanize", "location": location}
         self.assert_logged_among_others(redundant, directive="allow[hash-drift]", reason=Cause.NO_HASH_PIN, **fields)
         self.assert_logged_among_others(
@@ -382,7 +375,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
             with self.subTest(marker=marker):
                 # Undated, so the staleness warning is not given.
                 requirements_txt = self.updated(mock_rglob, mock_get, _loose(marker), self.pypi("4.15.0"))
-                redundant = message_of(Logger.redundant_directive)
+                redundant = Logger.redundant_directive
                 fields: _Fields = {"dependency": "humanize", "location": Location(requirements_txt, 1)}
                 self.assert_logged_among_others(redundant, directive="allow[floating-pin]", reason=reason, **fields)
                 self.assertEqual(len(self.records_of(redundant, directive="allow[floating-pin]")), 1)
@@ -801,7 +794,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         )
         # The advisory silences that vulnerability, so it is not reported as silencing nothing itself.
         self.assert_none_logged(
-            message_of(Logger.redundant_directive), "a redundant advisory", reason=_finding(Scope.VULNERABLE, "3.2.0")
+            Logger.redundant_directive, "a redundant advisory", reason=_finding(Scope.VULNERABLE, "3.2.0")
         )
 
     def test_ignore_vulnerable_advisory_marker_is_redundant_when_no_vulnerability_answers_to_it(
@@ -923,11 +916,8 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         # running out of responses.
         mock_get.return_value = pypi_index("1.1")
         _update_requirements_txts()
-        requirements_txt.write_text.assert_not_called()
         self.assertEqual(self.queried_packages(mock_get), ["flask", "django", "requests"])
-        self.assert_path_logged(requirements_txt)
-        self.assert_no_new_version_logged()
-        self.assert_no_warnings_logged()
+        self.assert_file_left_as_it_is(requirements_txt)
 
     def test_held_back_by_cooldown(self, mock_rglob: Mock, mock_get: Mock):
         """Test that the newest version published within the cooldown is logged as held back, past a yanked one."""
@@ -949,10 +939,8 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
     def test_a_compiled_file_is_recompiled_once_its_sources_are_updated(self, mock_rglob: Mock, mock_get: Mock):
         """Test that the recompile reads the source with its pin already bumped."""
         sources_at_the_recompile = []
-        self.mock_recompile.side_effect = lambda _compiler: sources_at_the_recompile.append(_SOURCE.read_text())
-        self.run_update(
-            mock_rglob, mock_get, {_COMPILED: requirements_compiled_by_uv("base.in"), _SOURCE: "flask==1.0\n"}
-        )
+        self.mock_recompile.side_effect = lambda _compiler: sources_at_the_recompile.append(SOURCE_FILE.read_text())
+        self.run_update(mock_rglob, mock_get, compiled_by_uv_from())
         self.assertEqual(sources_at_the_recompile, ["flask==1.1\n"])
 
     def run_update(  # noqa: PLR0913 — the run's mocks, the files, and what the scan and PyPI answer
@@ -961,7 +949,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         get: Mock,
         files: Mapping[Path, str],
         *,
-        discovered: Iterable[Path] = (_COMPILED,),
+        discovered: Iterable[Path] = (COMPILED_FILE,),
         directories: Iterable[Path] = (),
         responses: list | None = None,
         read_errors: Mapping[Path, Exception] | None = None,
@@ -988,7 +976,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
     )
     def test_a_requirements_file_that_cannot_be_read_is_reported_and_skipped(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a requirements file the run cannot read is reported, and that the other file is updated."""
-        plain, other = _ROOT / "requirements-dev.txt", _ROOT / "requirements-test.txt"
+        plain, other = WORKING_DIRECTORY / "requirements-dev.txt", WORKING_DIRECTORY / "requirements-test.txt"
         error = PermissionError(13, "Permission denied", other.name)
         files = {plain: "flask==1.0\n", other: "flask==1.0\n"}
         left = self.run_update(mock_rglob, mock_get, files, discovered=[other, plain], read_errors={other: error})
@@ -1016,11 +1004,11 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         }
         for case, (contents, reason) in cases.items():
             with self.subTest(case):
-                self.run_update(mock_rglob, mock_get, {_COMPILED: contents, _SOURCE: "flask==1.0\n"})
+                self.run_update(mock_rglob, mock_get, {COMPILED_FILE: contents, SOURCE_FILE: "flask==1.0\n"})
                 self.assert_logged_among_others(
-                    message_of(Logger.compiled_file_left_as_it_is),
-                    location=Location(_COMPILED),
-                    sources=(Location(_SOURCE),),
+                    Logger.compiled_file_left_as_it_is,
+                    location=Location(COMPILED_FILE),
+                    sources=(Location(SOURCE_FILE),),
                     reason=reason,
                 )
 
@@ -1032,24 +1020,24 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         }
         for case, compiled in cases.items():
             with self.subTest(case):
-                self.run_update(mock_rglob, mock_get, {_COMPILED: compiled, _SOURCE: "flask==1.0\n"})
+                self.run_update(mock_rglob, mock_get, {COMPILED_FILE: compiled, SOURCE_FILE: "flask==1.0\n"})
                 recompiled = [call.args[0].compiled.path for call in self.mock_recompile.call_args_list]
-                self.assertEqual(recompiled, [_COMPILED])
-                self.assertEqual(self.records_of(message_of(Logger.compiled_file_left_as_it_is)), [])
+                self.assertEqual(recompiled, [COMPILED_FILE])
+                self.assert_none_logged(Logger.compiled_file_left_as_it_is, "compiled file left as it is")
 
     def test_the_source_of_a_compiled_file_is_updated(self, mock_rglob: Mock, mock_get: Mock):
         """Test that the pin in the source of a file uv compiled to another file is bumped, the file left alone."""
         compiled = requirements_compiled_by_uv("base.in", output="other.txt")
-        files = self.run_update(mock_rglob, mock_get, {_COMPILED: compiled, _SOURCE: "flask==1.0\n"})
-        self.assertEqual(files[_SOURCE], "flask==1.1\n")
-        self.assertEqual(files[_COMPILED], compiled)
+        files = self.run_update(mock_rglob, mock_get, {COMPILED_FILE: compiled, SOURCE_FILE: "flask==1.0\n"})
+        self.assertEqual(files[SOURCE_FILE], "flask==1.1\n")
+        self.assertEqual(files[COMPILED_FILE], compiled)
         self.assert_logged_among_others(
-            message_of(Logger.compiled_file_left_as_it_is),
-            location=Location(_COMPILED),
-            sources=(Location(_SOURCE),),
+            Logger.compiled_file_left_as_it_is,
+            location=Location(COMPILED_FILE),
+            sources=(Location(SOURCE_FILE),),
             reason=Unrecompilable.OTHER_OUTPUT,
         )
-        self.assert_new_version_logged_among_others("flask", _PUBLISHED, Location(_SOURCE, 1))
+        self.assert_new_version_logged_among_others("flask", _PUBLISHED, Location(SOURCE_FILE, 1))
         self.assert_no_warnings_logged()
 
     def test_a_directive_steering_the_update_is_not_redundant_where_the_file_is_recompiled(
@@ -1067,8 +1055,8 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
             for directive in directives:
                 with self.subTest(f"{tool}: {directive}"):
                     source = f"flask>=0.1  # update-time: {directive}\n"
-                    self.run_update(mock_rglob, mock_get, {_COMPILED: compiled, _SOURCE: source})
-                    self.assert_recognised_marker_logged("flask", Location(_SOURCE, 1), parse_directives(directive))
+                    self.run_update(mock_rglob, mock_get, {COMPILED_FILE: compiled, SOURCE_FILE: source})
+                    self.assert_recognised_marker_logged("flask", Location(SOURCE_FILE, 1), parse_directives(directive))
                     self.assert_no_redundant_directive_logged()
 
     @kills.force_none(
@@ -1082,9 +1070,9 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         """Test that a cooldown on a requirement naming a range is reported in a source pip-compile recompiles from."""
         compiled = requirements_compiled_by_pip_compile("base.in")
         source = "flask>=0.1  # update-time: set[cooldown=30]\n"
-        self.run_update(mock_rglob, mock_get, {_COMPILED: compiled, _SOURCE: source})
+        self.run_update(mock_rglob, mock_get, {COMPILED_FILE: compiled, SOURCE_FILE: source})
         self.assert_redundant_directive_logged(
-            Cause.COOLDOWN_PER_RUN, "flask", Location(_SOURCE, 1), "set[cooldown=30]", among_others=True
+            Cause.COOLDOWN_PER_RUN, "flask", Location(SOURCE_FILE, 1), "set[cooldown=30]", among_others=True
         )
 
     def test_a_requirement_in_a_source_is_checked_for_a_yank_at_the_version_the_compiled_file_pins(
@@ -1093,14 +1081,14 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         """Test that a requirement without an exact pin is warned about where the compiled file pins a yank."""
         yanked = pypi_index("4.15.0", files=[yanked_file("humanize-4.15.0.tar.gz", reason="broken")])
         self.update_a_source(mock_rglob, mock_get, "humanize==4.15.0", "humanize>=4", [yanked])
-        self.assert_yanked_dependency_logged("humanize", "4.15.0", Location(_SOURCE, 1))
+        self.assert_yanked_dependency_logged("humanize", "4.15.0", Location(SOURCE_FILE, 1))
 
     def update_a_source(  # noqa: PLR0913 — the run's mocks, and what the two files hold
         self, rglob: Mock, get: Mock, pin: str, requirement: str, responses: list, *, compiled: str = ""
     ) -> None:
         """Run the update over a compiled file, uv's by default, with its `flask==1.0` replaced by the pin."""
         compiled = (compiled or requirements_compiled_by_uv("base.in")).replace("flask==1.0", pin)
-        self.run_update(rglob, get, {_COMPILED: compiled, _SOURCE: f"{requirement}\n"}, responses=responses)
+        self.run_update(rglob, get, {COMPILED_FILE: compiled, SOURCE_FILE: f"{requirement}\n"}, responses=responses)
 
     def test_the_marker_in_a_source_silences_a_vulnerability_at_the_version_the_compiled_file_pins(
         self, mock_rglob: Mock, mock_get: Mock
@@ -1110,37 +1098,33 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         with osv(DJANGO_ADVISORY):
             requirement = f"django>=3  # update-time: {directive}"
             self.update_a_source(mock_rglob, mock_get, "django==3.2.0", requirement, self.pypi("3.2.0"))
-        self.assertEqual(self.records_of(message_of(Logger.vulnerable_dependency)), [])
-        location = Location(_SOURCE, 1)
+        self.assert_none_logged(Logger.vulnerable_dependency, "vulnerable dependency")
+        location = Location(SOURCE_FILE, 1)
         self.assert_ignored_vulnerability_logged("django", location, DJANGO_VULNERABILITY.advisory, directive)
 
-    @kills.delete(
-        _yank_state,
-        "not is_valid(version) or ",
-        "a compiled pin that is not PEP 440 aborts the run",
-        raises="packaging.version.InvalidVersion: Invalid version: '3.2.0-weird.x'",
-    )
     def test_a_compiled_pin_that_is_not_pep_440_is_checked_without_a_yank(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a pinned version outside PEP 440 is checked for vulnerabilities alone."""
         with osv(DJANGO_ADVISORY):
             self.update_a_source(mock_rglob, mock_get, "django==3.2.0-weird.x", "django>=3", self.pypi("3.2.0"))
-        self.assert_vulnerable_dependency_logged("django", "3.2.0-weird.x", DJANGO_VULNERABILITY, Location(_SOURCE, 1))
+        self.assert_vulnerable_dependency_logged(
+            "django", "3.2.0-weird.x", DJANGO_VULNERABILITY, Location(SOURCE_FILE, 1)
+        )
 
     def test_a_source_two_compiled_files_share_is_checked_at_each_version_they_pin(
         self, mock_rglob: Mock, mock_get: Mock
     ):
         """Test that a requirement two compiled files pin at different versions is checked at both."""
-        other = _ROOT / "requirements-py312.txt"
+        other = WORKING_DIRECTORY / "requirements-py312.txt"
         files: dict[Path, str] = {
-            _COMPILED: requirements_compiled_by_uv("base.in").replace("flask==1.0", "django==3.2.0"),
+            COMPILED_FILE: requirements_compiled_by_uv("base.in").replace("flask==1.0", "django==3.2.0"),
             other: requirements_compiled_by_uv("base.in", output=other.name).replace("flask==1.0", "django==4.0.0"),
-            _SOURCE: "django>=3\n",
+            SOURCE_FILE: "django>=3\n",
         }
-        mock_rglob.return_value = [_COMPILED, other]
+        mock_rglob.return_value = [COMPILED_FILE, other]
         mock_get.side_effect = self.pypi("3.2.0", "4.0.0")
         with FakeFiles(files).patched(), osv(DJANGO_ADVISORY):
             _update_requirements_txts()
-        location = Location(_SOURCE, 1)
+        location = Location(SOURCE_FILE, 1)
         self.assert_vulnerable_dependency_logged("django", "3.2.0", DJANGO_VULNERABILITY, location, among_others=True)
         self.assert_vulnerable_dependency_logged("django", "4.0.0", DJANGO_VULNERABILITY, location, among_others=True)
 
@@ -1149,7 +1133,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         compiled = f"{requirements_compiled_by_uv('base.in')}django==3.2.0\n    # via flask\n"
         with osv(DJANGO_ADVISORY):
             self.update_a_source(mock_rglob, mock_get, "flask==1.0", "flask>=1", self.pypi("1.0"), compiled=compiled)
-        self.assert_vulnerable_dependency_logged("flask", "1.0", DJANGO_VULNERABILITY, Location(_SOURCE, 1))
+        self.assert_vulnerable_dependency_logged("flask", "1.0", DJANGO_VULNERABILITY, Location(SOURCE_FILE, 1))
 
     @kills.delete_statement(
         _check_pinned_versions,
@@ -1159,8 +1143,8 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
     def test_a_pin_from_a_missing_source_is_checked_for_staleness_at_its_line(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a stale pin the annotations attribute to a missing source is warned about at its line."""
         compiled = requirements_compiled_by_uv("base.in").replace("flask==1.0", "humanize==4.15.0")
-        self.run_update(mock_rglob, mock_get, {_COMPILED: compiled}, responses=self.stale_pypi("4.15.0"))
-        self.assert_stale_dependency_logged("humanize", "4.15.0", Location(_COMPILED, 3), among_others=True)
+        self.run_update(mock_rglob, mock_get, {COMPILED_FILE: compiled}, responses=self.stale_pypi("4.15.0"))
+        self.assert_stale_dependency_logged("humanize", "4.15.0", Location(COMPILED_FILE, 3), among_others=True)
 
     @kills.delete(_check_pinned_versions, ", *pins_from_missing_sources", "the pins of a missing source go unchecked")
     @kills.delete(
@@ -1176,10 +1160,10 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         compiled += "humanize==4.15.0\n    # via django\n"
         responses = [*self.pypi("3.2.0"), pypi_index("4.15.0")]
         with osv(DJANGO_ADVISORY):
-            self.run_update(mock_rglob, mock_get, {_COMPILED: compiled}, responses=responses)
-        location = Location(_COMPILED, 3)
+            self.run_update(mock_rglob, mock_get, {COMPILED_FILE: compiled}, responses=responses)
+        location = Location(COMPILED_FILE, 3)
         self.assert_vulnerable_dependency_logged("django", "3.2.0", DJANGO_VULNERABILITY, location, among_others=True)
-        self.assertEqual(len(self.records_of(message_of(Logger.vulnerable_dependency))), 1)
+        self.assertEqual(len(self.records_of(Logger.vulnerable_dependency)), 1)
 
     @kills.replace(
         _update_requirements_txts,
@@ -1198,7 +1182,7 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
             self.update_a_source(
                 mock_rglob, mock_get, "django==3.2.0", "django>=3", self.pypi("3.2.0"), compiled=compiled
             )
-        self.assert_vulnerable_dependency_logged("django", "3.2.0", DJANGO_VULNERABILITY, Location(_SOURCE, 1))
+        self.assert_vulnerable_dependency_logged("django", "3.2.0", DJANGO_VULNERABILITY, Location(SOURCE_FILE, 1))
 
     @kills.replace(
         _pins_by_source,
@@ -1209,10 +1193,10 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
     def test_a_recompiled_file_is_checked_at_the_version_the_recompile_leaves(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a requirement in a source is checked at the version the recompiled file pins, not the old one."""
         recompiled = requirements_compiled_by_uv("base.in").replace("flask==1.0", "django==4.0.0")
-        self.mock_recompile.side_effect = lambda _compiler: _COMPILED.write_text(recompiled)
+        self.mock_recompile.side_effect = lambda _compiler: COMPILED_FILE.write_text(recompiled)
         with osv(DJANGO_ADVISORY):
             self.update_a_source(mock_rglob, mock_get, "django==3.2.0", "django>=3", self.pypi("3.2.0", "4.0.0"))
-        self.assert_vulnerable_dependency_logged("django", "4.0.0", DJANGO_VULNERABILITY, Location(_SOURCE, 1))
+        self.assert_vulnerable_dependency_logged("django", "4.0.0", DJANGO_VULNERABILITY, Location(SOURCE_FILE, 1))
 
     def test_a_version_check_in_a_source_is_judged_at_the_pinned_version_or_lacks_one(
         self, mock_rglob: Mock, mock_get: Mock
@@ -1225,54 +1209,55 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
                 Scope.VULNERABLE,
             ),
         }
-        redundant = message_of(Logger.redundant_directive)
+        redundant = Logger.redundant_directive
         for directive, (lacking_a_version, scope) in cases.items():
             requirement = f"humanize>=4  # update-time: {directive}"
             with self.subTest(f"{directive}, pinned"):
                 self.update_a_source(mock_rglob, mock_get, "humanize==4.15.0", requirement, [pypi_index("4.15.0")])
-                self.assertEqual(self.records_of(redundant, reason=lacking_a_version), [])
+                self.assert_none_logged(redundant, "redundant directive", reason=lacking_a_version)
                 self.assertNotEqual(self.records_of(redundant, reason=_finding(scope, "4.15.0")), [])
             with self.subTest(f"{directive}, not pinned"):
                 self.update_a_source(mock_rglob, mock_get, "flask==1.0", requirement, [pypi_index("4.15.0")])
                 self.assertNotEqual(self.records_of(redundant, reason=lacking_a_version), [])
 
-    @kills.replace(
+    @kills.force_false(
         _check_loose_requirements,
-        "steers_the_update=policy.steers_the_update(reference)",
-        "steers_the_update=False",
+        "policy.steers_the_update(reference)",
         "an `ignore[update]` in a source Update-time recompiles is not said to hold the update back",
     )
     def test_an_ignore_update_in_a_source_uv_recompiles_from_is_logged_as_holding_the_update_back(
         self, mock_rglob: Mock, mock_get: Mock
     ):
         """Test that an `ignore[update]` on a requirement without an exact pin gets the line saying it held it back."""
-        source = "flask>=0.1  # update-time: ignore[update]\n"
-        self.run_update(mock_rglob, mock_get, {_COMPILED: requirements_compiled_by_uv("base.in"), _SOURCE: source})
-        self.assert_ignored_logged("flask", Location(_SOURCE, 1), "ignore[update]", among_others=True)
+        self.run_update(mock_rglob, mock_get, compiled_by_uv_from("flask>=0.1  # update-time: ignore[update]\n"))
+        self.assert_ignored_logged("flask", Location(SOURCE_FILE, 1), "ignore[update]", among_others=True)
 
     def test_each_source_of_a_compiled_file_is_updated(self, mock_rglob: Mock, mock_get: Mock):
         """Test that each source of a compiled file is bumped, and that one line names the sources that exist."""
-        dev, missing = _ROOT / "dev.in", _ROOT / "missing.in"
+        dev, missing = WORKING_DIRECTORY / "dev.in", WORKING_DIRECTORY / "missing.in"
         compiled = (
             f"{requirements_compiled_by_uv('base.in', output='other.txt')}    #   -r missing.in\n    #   -r dev.in\n"
         )
         files = self.run_update(
-            mock_rglob, mock_get, {_COMPILED: compiled, _SOURCE: "flask==1.0\n", dev: "flask==1.0\n"}
+            mock_rglob, mock_get, {COMPILED_FILE: compiled, SOURCE_FILE: "flask==1.0\n", dev: "flask==1.0\n"}
         )
-        self.assertEqual((files[_SOURCE], files[dev]), ("flask==1.1\n", "flask==1.1\n"))
+        self.assertEqual((files[SOURCE_FILE], files[dev]), ("flask==1.1\n", "flask==1.1\n"))
         self.assert_logged_among_others(
-            message_of(Logger.compiled_file_left_as_it_is),
-            location=Location(_COMPILED),
-            sources=(Location(_SOURCE), Location(dev)),
+            Logger.compiled_file_left_as_it_is,
+            location=Location(COMPILED_FILE),
+            sources=(Location(SOURCE_FILE), Location(dev)),
             reason=Unrecompilable.OTHER_OUTPUT,
         )
-        self.assert_logged(message_of(Logger.source_not_found), location=Location(_COMPILED), source=Location(missing))
+        self.assert_logged(Logger.source_not_found, location=Location(COMPILED_FILE), source=Location(missing))
 
     def test_a_source_is_found_relative_to_the_directory_the_file_was_compiled_in(
         self, mock_rglob: Mock, mock_get: Mock
     ):
         """Test that a source is found where the compile ran, and beside the file where the header lacks an output."""
-        compiled, source = _ROOT / "docs" / "requirements.txt", _ROOT / "docs" / "requirements.in"
+        compiled, source = (
+            WORKING_DIRECTORY / "docs" / "requirements.txt",
+            WORKING_DIRECTORY / "docs" / "requirements.in",
+        )
         cases = {
             "compiled from another directory": requirements_compiled_by_uv(
                 "docs/requirements.in", output="docs/requirements.txt"
@@ -1289,8 +1274,8 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
 
     def test_a_compiled_file_naming_a_compiled_source_is_skipped(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a compiled file with a compiled source is warned about, and neither its sources nor it change."""
-        dev_compiled, dev_source = _ROOT / "dev-requirements.txt", _ROOT / "dev.in"
-        base_compiled = _ROOT / "base.txt"
+        dev_compiled, dev_source = WORKING_DIRECTORY / "dev-requirements.txt", WORKING_DIRECTORY / "dev.in"
+        base_compiled = WORKING_DIRECTORY / "base.txt"
         files = self.run_update(
             mock_rglob,
             mock_get,
@@ -1300,14 +1285,14 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
                 ),
                 dev_source: "-r base.txt\nflask==1.0\n",
                 base_compiled: requirements_compiled_by_pip_compile("base.in", output="base.txt"),
-                _SOURCE: "flask==1.0\n",
+                SOURCE_FILE: "flask==1.0\n",
             },
             discovered=[dev_compiled],
         )
-        self.assertEqual((files[dev_source], files[_SOURCE]), ("-r base.txt\nflask==1.0\n", "flask==1.0\n"))
+        self.assertEqual((files[dev_source], files[SOURCE_FILE]), ("-r base.txt\nflask==1.0\n", "flask==1.0\n"))
         self.mock_recompile.assert_not_called()
         self.assert_logged(
-            message_of(Logger.compiled_source_unsupported),
+            Logger.compiled_source_unsupported,
             location=Location(dev_compiled),
             source=Location(base_compiled),
         )
@@ -1315,10 +1300,10 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
     def test_a_source_that_is_a_directory_is_warned_about(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a source the compiled file names but that is a directory is warned about as not found."""
         self.run_update(
-            mock_rglob, mock_get, {_COMPILED: requirements_compiled_by_uv("base.in")}, directories=[_SOURCE]
+            mock_rglob, mock_get, {COMPILED_FILE: requirements_compiled_by_uv("base.in")}, directories=[SOURCE_FILE]
         )
         self.mock_recompile.assert_not_called()
-        self.assert_logged(message_of(Logger.source_not_found), location=Location(_COMPILED), source=Location(_SOURCE))
+        self.assert_logged(Logger.source_not_found, location=Location(COMPILED_FILE), source=Location(SOURCE_FILE))
 
     def test_a_missing_source_of_a_compiled_file_is_warned_about(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a source the compiled file names but that does not exist is warned about, and nothing updated."""
@@ -1327,23 +1312,23 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
             "pip-compile": requirements_compiled_by_pip_compile("base.in"),
         }.items():
             with self.subTest(case):
-                files = self.run_update(mock_rglob, mock_get, {_COMPILED: contents})
+                files = self.run_update(mock_rglob, mock_get, {COMPILED_FILE: contents})
                 self.mock_recompile.assert_not_called()
-                self.assertEqual(dict(files), {_COMPILED: contents})
+                self.assertEqual(dict(files), {COMPILED_FILE: contents})
                 self.assert_logged(
-                    message_of(Logger.source_not_found), location=Location(_COMPILED), source=Location(_SOURCE)
+                    Logger.source_not_found, location=Location(COMPILED_FILE), source=Location(SOURCE_FILE)
                 )
                 self.assert_no_info_logged()
 
     def test_a_compiled_file_missing_one_of_its_sources_is_not_recompiled(self, mock_rglob: Mock, mock_get: Mock):
         """Test that the source that exists is bumped, and the compiled file not recompiled without the other."""
-        missing = _ROOT / "missing.in"
+        missing = WORKING_DIRECTORY / "missing.in"
         compiled = f"{requirements_compiled_by_uv('base.in')}    #   -r missing.in\n"
-        files = self.run_update(mock_rglob, mock_get, {_COMPILED: compiled, _SOURCE: "flask==1.0\n"})
-        self.assertEqual(files[_SOURCE], "flask==1.1\n")
+        files = self.run_update(mock_rglob, mock_get, {COMPILED_FILE: compiled, SOURCE_FILE: "flask==1.0\n"})
+        self.assertEqual(files[SOURCE_FILE], "flask==1.1\n")
         self.mock_recompile.assert_not_called()
         self.assert_logged_among_others(
-            message_of(Logger.source_not_found), location=Location(_COMPILED), source=Location(missing)
+            Logger.source_not_found, location=Location(COMPILED_FILE), source=Location(missing)
         )
 
     @kills.delete(
@@ -1356,50 +1341,50 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         self, mock_rglob: Mock, mock_get: Mock
     ):
         """Test that a source the run cannot read is reported, the other source bumped, and the file not recompiled."""
-        other = _ROOT / "other.in"
+        other = WORKING_DIRECTORY / "other.in"
         compiled = f"{requirements_compiled_by_uv('base.in')}    #   -r other.in\n"
         error = PermissionError(13, "Permission denied", other.name)
-        files = {_COMPILED: compiled, _SOURCE: "flask==1.0\n", other: "flask==1.0\n"}
+        files = {COMPILED_FILE: compiled, SOURCE_FILE: "flask==1.0\n", other: "flask==1.0\n"}
         left = self.run_update(mock_rglob, mock_get, files, read_errors={other: error})
-        self.assertEqual((left[_SOURCE], left[other]), ("flask==1.1\n", "flask==1.0\n"))
+        self.assertEqual((left[SOURCE_FILE], left[other]), ("flask==1.1\n", "flask==1.0\n"))
         self.mock_recompile.assert_not_called()
         self.assert_unreadable_file_logged(other, FileContent.DEPENDENCIES, error)
 
     def test_a_source_is_updated_once(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a source two compiled files name, or that the scan finds as well, is read and bumped once."""
-        dev, base_txt = _ROOT / "dev-requirements.txt", _ROOT / "requirements-base.txt"
+        dev, base_txt = WORKING_DIRECTORY / "dev-requirements.txt", WORKING_DIRECTORY / "requirements-base.txt"
         cases: dict[str, tuple[Path, dict[Path, str]]] = {
             "two compiled files": (
-                _SOURCE,
+                SOURCE_FILE,
                 {
-                    _COMPILED: requirements_compiled_by_uv("base.in"),
+                    COMPILED_FILE: requirements_compiled_by_uv("base.in"),
                     dev: requirements_compiled_by_uv("base.in", output="dev-requirements.txt"),
                 },
             ),
             "a source the scan finds": (
                 base_txt,
-                {_COMPILED: requirements_compiled_by_uv("requirements-base.txt"), base_txt: ""},
+                {COMPILED_FILE: requirements_compiled_by_uv("requirements-base.txt"), base_txt: ""},
             ),
         }
         for case, (source, compiled_files) in cases.items():
             with self.subTest(case):
                 files = {**compiled_files, source: "flask==1.0\n"}
                 self.run_update(mock_rglob, mock_get, files, discovered=[Path(path) for path in compiled_files])
-                self.assertEqual(len(self.records_of(message_of(Logger.path), location=Location(source))), 1)
+                self.assertEqual(len(self.records_of(Logger.path, location=Location(source))), 1)
                 self.assert_new_versions_logged(_PUBLISHED, Location(source, 1), "flask")
 
     @patch_environ({_EXCLUDE_PATHS.name: "vendor"})
     def test_a_source_the_scan_leaves_out_is_left_alone(self, mock_rglob: Mock, mock_get: Mock):
         """Test that a source the scan leaves out is not updated, and not looked for outside the scan root."""
         cases = {
-            "outside the scan root": ("../base.in", _ROOT.parent / "base.in", "flask==1.0\n"),
-            "outside the scan root, where no file exists": ("../base.in", _ROOT.parent / "base.in", None),
-            "under an excluded directory": ("vendor/base.in", _ROOT / "vendor" / "base.in", "flask==1.0\n"),
-            "under a hidden directory": (".venv/base.in", _ROOT / ".venv" / "base.in", "flask==1.0\n"),
+            "outside the scan root": ("../base.in", WORKING_DIRECTORY.parent / "base.in", "flask==1.0\n"),
+            "outside the scan root, where no file exists": ("../base.in", WORKING_DIRECTORY.parent / "base.in", None),
+            "under an excluded directory": ("vendor/base.in", WORKING_DIRECTORY / "vendor" / "base.in", "flask==1.0\n"),
+            "under a hidden directory": (".venv/base.in", WORKING_DIRECTORY / ".venv" / "base.in", "flask==1.0\n"),
         }
         for case, (source_name, source, contents) in cases.items():
             with self.subTest(case):
-                files: dict[Path, str] = {_COMPILED: requirements_compiled_by_uv(source_name)}
+                files: dict[Path, str] = {COMPILED_FILE: requirements_compiled_by_uv(source_name)}
                 if contents is not None:
                     files[source] = contents
                 fake_files = self.run_update(mock_rglob, mock_get, files)
@@ -1407,7 +1392,9 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
                 self.mock_recompile.assert_not_called()
                 self.assertEqual(fake_files.get(source), contents)
                 self.assert_logged(
-                    message_of(Logger.source_outside_the_scan), location=Location(_COMPILED), source=Location(source)
+                    Logger.source_outside_the_scan,
+                    location=Location(COMPILED_FILE),
+                    source=Location(source),
                 )
                 self.assert_no_info_logged()
                 self.assert_no_warnings_logged()
@@ -1422,10 +1409,12 @@ class UpdateRequirementsTxtTest(LoggingTestCase):
         }
         for case, contents in cases.items():
             with self.subTest(case):
-                self.assertEqual(self.run_update(mock_rglob, mock_get, {_COMPILED: contents})[_COMPILED], contents)
+                self.assertEqual(
+                    self.run_update(mock_rglob, mock_get, {COMPILED_FILE: contents})[COMPILED_FILE], contents
+                )
                 mock_get.assert_not_called()
                 self.mock_recompile.assert_not_called()
-                self.assert_logged(message_of(Logger.compiled_file_without_a_source), location=Location(_COMPILED))
+                self.assert_logged(Logger.compiled_file_without_a_source, location=Location(COMPILED_FILE))
                 self.assert_no_info_logged()
                 self.assert_no_new_version_logged()
                 self.assert_no_warnings_logged()

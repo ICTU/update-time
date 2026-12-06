@@ -64,7 +64,7 @@ def newest_commit_past_cooldown(
         if (response := found.value) is None:
             return found.failure()
         if (page := github_json(found, body=list[CommitJSON])).value is None:
-            return LookedUp(None, page.reason)
+            return page.failure()
         commits.extend(page.value)
         if (newest := _newest_on_the_line(commits, cooldown_days)) is not None:
             return LookedUp(_named_commit(repository, ref, newest))
@@ -98,7 +98,7 @@ def moved_on(dependency: DependencyName, pinned: str, commit: str) -> LookedUp[b
         look_up_github(f"{GITHUB_API}/{repository}/compare/{pinned}...{commit}?per_page=1"), body=_ComparisonJSON
     )
     if (comparison := found.value) is None:
-        return LookedUp(None, found.reason)
+        return found.failure()
     return LookedUp(comparison["status"] in _MOVED_ON)
 
 

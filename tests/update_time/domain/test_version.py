@@ -3,7 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
-from update_time.domain.version import PEP_440, SEMVER, _semver_order, _VersionScheme, is_valid
+from update_time.domain.version import PEP_440, SEMVER, VersionScheme, _semver_order, is_valid
 
 
 class SemverTest(unittest.TestCase):
@@ -70,19 +70,19 @@ class LowestTest(unittest.TestCase):
     """Unit tests for the lowest of several versions."""
 
     @kills.force_false(
-        _VersionScheme.lowest,
+        VersionScheme.lowest,
         "self.is_downgrade(lowest, version)",
         "the lowest of several versions is the one listed first",
         case="the lowest listed later",
     )
     @kills.force_true(
-        _VersionScheme.lowest,
+        VersionScheme.lowest,
         "self.is_downgrade(lowest, version)",
         "the lowest of several versions is the one listed last",
         case="the lowest listed first",
     )
     @kills.replace(
-        _VersionScheme.lowest,
+        VersionScheme.lowest,
         "self.is_downgrade(lowest, version)",
         "not self.is_downgrade(version, lowest)",
         "the scheme skips a version it cannot read when it picks the lowest",
@@ -104,13 +104,7 @@ class IsValidTest(unittest.TestCase):
     """Unit tests for the is_valid version checker."""
 
     def test_is_valid(self):
-        """Test that a valid version is reported as valid."""
-        self.assertTrue(is_valid("1.0"))
-
-    def test_is_invalid(self):
-        """Test that an invalid version is reported as invalid."""
-        self.assertFalse(is_valid("nope-1.0"))
-
-    def test_v_prefix_is_allowed(self):
-        """Test that a version with a v-prefix is valid."""
-        self.assertTrue(is_valid("v1.0"))
+        """Test that a version is valid, with or without a `v` before it, and that a string naming none is not."""
+        for version, valid in {"1.0": True, "v1.0": True, "nope-1.0": False}.items():
+            with self.subTest(version):
+                self.assertEqual(is_valid(version), valid)

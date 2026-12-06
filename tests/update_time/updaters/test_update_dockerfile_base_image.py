@@ -17,8 +17,7 @@ from update_time.updaters.update_dockerfile_base_image import _refusal_reason, _
 from tests.http_mocks import requested_urls
 from tests.update_time import registry
 from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2
-from tests.update_time.io.log_messages import message_of
-from tests.update_time.registry import mock_docker_registry
+from tests.update_time.registry import mock_docker_registry, registry_serving_one_digest
 from tests.update_time.sources.docker_hub_answers import docker_hub_version, docker_tag
 
 from .scanning import scanned_files
@@ -35,7 +34,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
 
     def test_scratch_base_image_is_left_alone_and_not_queried(self):
         """Test that `FROM scratch` names Docker's empty base rather than an image, so no registry is queried."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         mock_dockerfile = self.updated_file("FROM scratch AS base\n")
         self.assert_left_alone_unqueried(mock_dockerfile, "scratch", "", 1, NotLookedUp.EMPTY_BASE_IMAGE)
 
@@ -43,9 +42,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         """Test that a `FROM` naming one of the file's own build stages is left alone, no registry serving it."""
         for indentation in ("", "  "):
             with self.subTest(indentation=indentation):
-                self.requests.side_effect = mock_docker_registry(
-                    docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST)
-                )
+                self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
                 mock_dockerfile = self.updated_file(f"{indentation}FROM python:3.14 AS deps\nFROM deps\n")
                 expected = f"{indentation}FROM python:3.14.7@{DIGEST} AS deps\nFROM deps\n"
                 mock_dockerfile.write_text.assert_called_once_with(expected)
@@ -73,7 +70,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
             "3.15", dockerfile.format("3.14"), dockerfile.format("3.15"), line=2
         )
         self.assert_logged_among_others(
-            message_of(Logger.substituted_reference),
+            Logger.substituted_reference,
             dependency="python",
             tag=":$V",
             location=Location(mock_dockerfile, 2),
@@ -135,7 +132,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
 
     def test_build_argument_written_into_different_references_is_left_alone_and_reported(self):
         """Test that an `ARG` two `FROM` lines write into different references is left alone, whatever is served."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST), docker_tag("3.15-slim", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("3.15", "3.15-slim")
         mock_dockerfile = self.updated_file("ARG PY=3.14\nFROM python:$PY-slim AS build\nFROM python:$PY\n")
         reason = NotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
         self.assert_left_alone_unqueried(mock_dockerfile, "python", "3.14", 3, reason)
@@ -149,9 +146,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
     )
     def test_reference_writing_one_shared_and_one_unshared_build_argument_is_left_alone_and_reported(self):
         """Test that a `FROM` is left alone when one of its build arguments is shared, though another is not."""
-        self.requests.side_effect = mock_docker_registry(
-            docker_tag("3.15-alpine3.21", DIGEST), docker_tag("3.15", DIGEST)
-        )
+        self.requests.side_effect = registry_serving_one_digest("3.15-alpine3.21", "3.15")
         mock_dockerfile = self.updated_file(
             "ARG PY=3.14\nARG ALP=3.20\nFROM python:$PY-alpine$ALP AS build\nFROM python:$PY\n"
         )
@@ -220,15 +215,11 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         }
         for case, (dockerfile, expected, (image, floating_tag, version)) in cases.items():
             with self.subTest(case):
-                self.requests.side_effect = mock_docker_registry(
-                    docker_tag(floating_tag, DIGEST), docker_tag(version, DIGEST)
-                )
+                self.requests.side_effect = registry_serving_one_digest(floating_tag, version)
                 mock_dockerfile = self.updated_file(dockerfile)
                 mock_dockerfile.write_text.assert_called_once_with(expected)
                 location = Location(mock_dockerfile, 2)
-                self.assert_logged(
-                    message_of(Logger.pinned), dependency=image, location=location, version=version, hash=""
-                )
+                self.assert_logged(Logger.pinned, dependency=image, location=location, version=version, hash="")
                 self.assert_no_warnings_logged()
 
     def test_version_on_the_from_line_is_updated_there_when_the_image_is_a_build_argument(self):
@@ -282,7 +273,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
 
     def test_marker_keeps_a_tagless_base_image_as_it_is(self):
         """Test that `allow[floating-pin]` on a `FROM` naming no tag leaves it, naming what it resolves to."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         mock_dockerfile = self.updated_file("# update-time: allow[floating-pin]\nFROM python\n")
         mock_dockerfile.write_text.assert_not_called()
         resolved = DependencyVersion(version="3.14.7", sha=DIGEST)
@@ -325,9 +316,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         }
         for case, (dockerfile, expected, line) in cases.items():
             with self.subTest(case):
-                self.requests.side_effect = mock_docker_registry(
-                    docker_tag("latest", DIGEST), docker_tag("3.15", DIGEST)
-                )
+                self.requests.side_effect = registry_serving_one_digest("latest", "3.15")
                 mock_dockerfile = self.updated_file(dockerfile)
                 mock_dockerfile.write_text.assert_called_once_with(expected)
                 self.assert_new_version_logged("python", docker_hub_version("3.15"), Location(mock_dockerfile, line))
@@ -353,7 +342,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
     )
     def test_a_stage_is_matched_whatever_the_case_of_its_name(self):
         """Test that a `FROM` naming a stage in another case names that stage, so it is left alone."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         mock_dockerfile = self.updated_file("FROM python:3.14 AS Deps\nFROM deps\n")
         mock_dockerfile.write_text.assert_called_once_with(f"FROM python:3.14.7@{DIGEST} AS Deps\nFROM deps\n")
         self.assert_no_warnings_logged()
@@ -367,7 +356,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
     )
     def test_a_stage_named_on_a_continuation_line_is_matched(self):
         """Test that a `FROM` naming a stage whose `AS` sits on the continuation line names that stage."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         mock_dockerfile = self.updated_file("FROM python:3.14 \\\nAS deps\nFROM deps\n")
         mock_dockerfile.write_text.assert_called_once_with(f"FROM python:3.14.7@{DIGEST} \\\nAS deps\nFROM deps\n")
         self.assert_no_warnings_logged()

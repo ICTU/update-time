@@ -21,7 +21,7 @@ from update_time.domain.project import Project
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.domain.reference import DriftedPin, DriftKind, RefKind
 from update_time.domain.release import Release
-from update_time.domain.source import NotLookedUp
+from update_time.domain.source import NotLookedUp, Source
 from update_time.io.log import (
     Logger,
     _bound_reason,
@@ -76,6 +76,7 @@ from tests.update_time.sources.github_answers import (
     github_unknown_ref,
     github_version,
     patch_github,
+    patch_github_untagged,
     releases_url,
     repository_url,
 )
@@ -170,11 +171,8 @@ class UpdateGitHubActionsTest(GitHubProjectMixin, LoggingTestCase):
     def test_file_without_actions(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that YAML files without actions are left untouched."""
         dependabot_yml = _scanned_workflow(mock_glob, "version: 2\n")
-        dependabot_yml.write_text.assert_not_called()
         mock_get_latest_version.assert_not_called()
-        self.assert_path_logged(dependabot_yml)
-        self.assert_no_new_version_logged()
-        self.assert_no_warnings_logged()
+        self.assert_file_left_as_it_is(dependabot_yml)
 
     def test_vulnerable_action_warned(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that an action is warned about when an advisory names the version the run updates it to."""
@@ -216,11 +214,7 @@ class UpdateGitHubActionsTest(GitHubProjectMixin, LoggingTestCase):
     def test_pinned_action_up_to_date(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that an already pinned action that is up to date is left unchanged."""
         mock_get_latest_version.return_value = DependencyVersion(version="1.0", sha=COMMIT_SHA1)
-        workflow_yml = _scanned_workflow(mock_glob, f"uses: action/action@{COMMIT_SHA1} # v1.0\n")
-        workflow_yml.write_text.assert_not_called()
-        self.assert_path_logged(workflow_yml)
-        self.assert_no_new_version_logged()
-        self.assert_no_warnings_logged()
+        self.assert_file_left_as_it_is(_scanned_workflow(mock_glob, f"uses: action/action@{COMMIT_SHA1} # v1.0\n"))
 
     def test_moved_tag_warned_not_repinned(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that a pinned action whose tag now points at another commit is warned about, not silently re-pinned."""
@@ -360,11 +354,7 @@ class UpdateGitHubActionsTest(GitHubProjectMixin, LoggingTestCase):
     def test_unpinned_action_without_sha_is_left_alone(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that an unpinned action is not changed when no commit SHA is available to pin it to."""
         mock_get_latest_version.return_value = DependencyVersion(version="4")
-        workflow_yml = _scanned_workflow(mock_glob, "uses: actions/checkout@v4\n")
-        workflow_yml.write_text.assert_not_called()
-        self.assert_path_logged(workflow_yml)
-        self.assert_no_new_version_logged()
-        self.assert_no_warnings_logged()
+        self.assert_file_left_as_it_is(_scanned_workflow(mock_glob, "uses: actions/checkout@v4\n"))
 
     @patch("update_time.references.git_ref.project")
     def test_a_local_action_is_passed_over(self, mock_project: Mock, mock_glob: Mock, mock_get_latest_version: Mock):
@@ -431,13 +421,13 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
             "actions/checkout", "1.0", Location(workflow_ymls[0], 1), Location(workflow_ymls[1], 1)
         )
 
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2))
     def test_a_branch_reference_whose_repository_has_released_nothing(self, mock_glob: Mock):
         """Test that a branch reference is not warned about when its repository has published no release to date."""
         _scanned_workflow(mock_glob, "uses: actions/checkout@main\n")
         self.assert_no_warnings_logged()
 
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2))
     def test_a_version_whose_repository_tags_no_release_is_left_as_it_is(self, mock_glob: Mock):
         """Test that a version reference is left as it is, saying so at debug, where its repository tags nothing."""
         workflow_yml = _scanned_workflow(mock_glob, "uses: actions/checkout@v1\n")
@@ -534,10 +524,9 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         "an `allow[hash-drift]` on a workflow of the scanned repository is not reported, though it adopts nothing",
         case="allow[hash-drift]",
     )
-    @kills.replace(
-        PinUpdater._report_reference_not_looked_up,
-        "if vulnerable := reference.marker.directive_for(Scope.VULNERABLE):",
-        "if vulnerable := None:",
+    @kills.delete(
+        Source.reports_vulnerabilities,
+        " and self.why_not_looked_up(pinned) is None",
         "a vulnerability level on a workflow of the scanned repository is not reported, though it silences nothing",
         case="set[vulnerability-level=high]",
     )
@@ -733,7 +722,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         "a reference to a branch that is not in the repository is left as it is without an error",
     )
     @kills.delete(get_commit, "_NO_COMMIT_BY_THAT_NAME,", "an unknown branch is warned about as a refused request")
-    @patch_github(releases=[], tags=[], commit=github_unknown_ref("pinned"))
+    @patch_github_untagged(github_unknown_ref("pinned"))
     def test_branch_whose_commit_cannot_be_fetched_is_left_alone_and_reported_as_an_error(self, mock_glob: Mock):
         """Test that a branch GitHub does not know is left as it is, the reason logged as an error and not warned."""
         workflow_yml = _scanned_workflow(mock_glob, "uses: actions/checkout@pinned\n")
@@ -742,7 +731,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         self.assert_unpinned_ref_logged("actions/checkout", "pinned", Location(workflow_yml, 1), reason)
         self.assert_no_warnings_logged()
 
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2, date=FRESH_DATE + timedelta(days=1)))
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2, date=FRESH_DATE + timedelta(days=1)))
     def test_branch_under_a_zero_day_cooldown_moves_to_its_head_whatever_its_date(self, mock_glob: Mock):
         """Test that a branch under a zero-day cooldown lists its head alone, and moves to it however it is dated."""
         marker = "  # update-time: allow[hash-drift] set[cooldown=0]"
@@ -750,9 +739,10 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA2} # main{marker}\n")
         self.assertEqual(github_commit_listing_queries(), [{"sha": ["main"], "per_page": ["1"]}])
 
-    @kills.delete(
+    @kills.replace(
         newest_commit_past_cooldown,
-        ", page.reason",
+        "page.failure()",
+        "LookedUp(None)",
         "a branch whose commit listing is not JSON is left as it is without saying why",
         case="page that is not JSON",
     )
@@ -780,7 +770,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
             "line beyond the pages examined": ([*github_fresh_line(500, COMMIT_SHA3), past], beyond, 5, []),
         }
         for case, (listed_commits, reason, pages, warnings) in cases.items():
-            with self.subTest(case), patch_github(releases=[], tags=[], commit=commit, listed_commits=listed_commits):
+            with self.subTest(case), patch_github_untagged(commit, listed_commits=listed_commits):
                 workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # main\n")
                 workflow_yml.write_text.assert_not_called()
                 self.assert_unpinned_ref_logged("actions/checkout", "main", Location(workflow_yml, 1), reason)
@@ -835,7 +825,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         for listing, listed_commits in listings.items():
             with (
                 self.subTest(listing),
-                patch_github(releases=[], tags=[], commit=commit, listed_commits=listed_commits),
+                patch_github_untagged(commit, listed_commits=listed_commits),
             ):
                 workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # main\n")
                 workflow_yml.write_text.assert_not_called()
@@ -869,7 +859,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         for listing, listed_commits in listings.items():
             with (
                 self.subTest(listing),
-                patch_github(releases=[], tags=[], commit=commit, listed_commits=listed_commits),
+                patch_github_untagged(commit, listed_commits=listed_commits),
             ):
                 workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # main{marker}\n")
                 workflow_yml.write_text.assert_not_called()
@@ -915,7 +905,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # main\n")
         workflow_yml.write_text.assert_not_called()
         self.assert_error_logged(
-            message_of(Logger.unchecked_branch_drift),
+            Logger.unchecked_branch_drift,
             dependency="actions/checkout",
             name="main",
             location=Location(workflow_yml, 1),
@@ -1022,7 +1012,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         location, reason = Location(workflow_yml, 1), GITHUB_RATE_LIMITED_REASON
         self.assert_unpinned_ref_logged("actions/checkout", "stable-2024", location, reason, ref=RefKind.TAG)
 
-    @patch_github(releases=[], tags=[], commit=github_rate_limited())
+    @patch_github_untagged(github_rate_limited())
     def test_short_commit_sha_whose_commit_cannot_be_fetched_is_reported_as_a_short_commit_sha(self, mock_glob: Mock):
         """Test that a short commit SHA whose commit cannot be fetched is reported as a short commit SHA."""
         workflow_yml = _scanned_workflow(mock_glob, "uses: actions/checkout@3e8a870\n")
@@ -1229,7 +1219,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         self.assert_adopted_drift_logged(_drifted(workflow_yml, new_sha=COMMIT_SHA3), _ALLOW_HASH_DRIFT)
         self.assert_no_warnings_logged()
 
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2))
     def test_moved_branch_kept_floating_warned_not_repinned(self, mock_glob: Mock):
         """Test that a branch kept floating, though not opted into hash drift, is warned about when it moved."""
         marker = f"  # update-time: {_ALLOW_FLOATING_PIN}"
@@ -1265,7 +1255,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
     def test_pin_branch_by_its_whole_name(self, mock_glob: Mock):
         """Test that a branch is looked up and pinned by its whole name, a leading `v` or a slash included."""
         for branch in ("v3-node20", "release/v1"):
-            with self.subTest(branch), patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2)):
+            with self.subTest(branch), patch_github_untagged(github_commits_json(COMMIT_SHA2)):
                 workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{branch}\n")
                 workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA2} # {branch}\n")
                 self.assertEqual(github_requests("commits"), [_commits_url(branch)])
@@ -1273,7 +1263,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
     def test_pinned_branch_is_read_by_its_whole_name(self, mock_glob: Mock):
         """Test that a pinned branch is looked up by its whole name, a leading `v` or a slash included."""
         for branch in ("v3-node20", "release/v1"):
-            with self.subTest(branch), patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA1)):
+            with self.subTest(branch), patch_github_untagged(github_commits_json(COMMIT_SHA1)):
                 workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # {branch}\n")
                 workflow_yml.write_text.assert_not_called()
                 self.assertEqual(github_refs_whose_commits_were_listed(), [branch])
@@ -1305,7 +1295,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
     def test_commit_sha_whose_comment_names_no_ref_is_left_alone(self, mock_glob: Mock):
         """Test that a commit SHA is read as bare when its comment does not name a tag or branch."""
         for comment in ("ratchet:actions/checkout@v4", "pin@v4.1.1", "tag=v4.1.1", "pinned by hand", "TODO", "FIXME"):
-            with self.subTest(comment), patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2)):
+            with self.subTest(comment), patch_github_untagged(github_commits_json(COMMIT_SHA2)):
                 workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # {comment}\n")
                 workflow_yml.write_text.assert_not_called()
                 self.assertEqual(github_requests("commits"), [])
@@ -1350,7 +1340,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         " or reference.marker.ignores(Scope.UPDATE)",
         "a pinned branch held back by `ignore[update]` still lists its commits",
     )
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2))
     def test_ignore_update_holds_a_branch_back(self, mock_glob: Mock):
         """Test that `ignore[update]` leaves a pinned branch as it is, its commits unasked and its releases read."""
         marker = "  # update-time: ignore[update]"
@@ -1359,7 +1349,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         self.assertEqual(github_requests("commits"), [])
         self.assertTrue(github_requests("releases"))
 
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2))
     def test_a_floating_pin_directive_on_a_held_back_branch_is_reported(self, mock_glob: Mock):
         """Test that a branch whose update is held back stays unpinned, its `allow[floating-pin]` reported."""
         marker = "ignore[update] allow[floating-pin]"
@@ -1372,7 +1362,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
             "allow[floating-pin]",
         )
 
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2))
     def test_a_hash_drift_directive_on_a_held_back_branch_is_reported(self, mock_glob: Mock):
         """Test that a pinned branch whose update is held back keeps its pin, its `allow[hash-drift]` reported."""
         marker = "ignore[update] allow[hash-drift]"
@@ -1392,7 +1382,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         "Cause.NO_DRIFT_FOR_A_COMMIT",
         "an `allow[hash-drift]` beside a commit SHA, which cannot drift, goes unreported",
     )
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2))
     def test_a_hash_drift_directive_on_a_bare_commit_sha_is_reported(self, mock_glob: Mock):
         """Test that a bare commit SHA is left as it is, its `allow[hash-drift]` reported as redundant."""
         workflow_yml = _scanned_workflow(
@@ -1419,7 +1409,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         for (case, (ref, written)), (directive, reason) in product(commit_shas.items(), directives.items()):
             with (
                 self.subTest(case, directive=directive),
-                patch_github(releases=[], tags=[], commit=commit, listed_commits=listed_commits),
+                patch_github_untagged(commit, listed_commits=listed_commits),
             ):
                 marker = f"  # update-time: {directive}"
                 workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{ref}{marker}\n")
@@ -1427,7 +1417,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
                 self.assertEqual(workflow_yml.write_text.call_args_list, expected)
                 self.assert_redundant_directive_logged(reason, "actions/checkout", Location(workflow_yml, 1), directive)
 
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2), listed_commits=github_not_found())
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2), listed_commits=github_not_found())
     def test_an_ignore_update_on_a_bare_commit_sha_is_reported(self, mock_glob: Mock):
         """Test that a bare commit SHA is left as it is, its `ignore[update]` redundant, and holding nothing back."""
         workflow_yml = _scanned_workflow(
@@ -1464,7 +1454,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@main{marker}\n")
         workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA1} # v5.0.0{marker}\n")
         self.assert_logged(
-            message_of(Logger.redundant_directive),
+            Logger.redundant_directive,
             dependency="actions/checkout",
             location=Location(workflow_yml, 1),
             directive="allow[update<4]",
@@ -1490,7 +1480,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         location = Location(workflow_yml, 1)
         self.assert_pinned_logged("actions/checkout", "4.3.0", COMMIT_SHA2, location, among_others=True)
         self.assert_logged(
-            message_of(Logger.redundant_directive),
+            Logger.redundant_directive,
             dependency="actions/checkout",
             location=location,
             directive="allow[update<4.1]",
@@ -1523,7 +1513,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         workflow_yml = _scanned_workflow(mock_glob, "uses: owner/repo@20240101\n")
         workflow_yml.write_text.assert_called_once_with(f"uses: owner/repo@{COMMIT_SHA2} # 20240301\n")
 
-    @patch_github(releases=[], tags=[], commit=github_commits_json(full_commit_sha("1234567")))
+    @patch_github_untagged(github_commits_json(full_commit_sha("1234567")))
     def test_a_held_back_short_commit_sha_of_digits_is_not_checked_as_a_version(self, mock_glob: Mock):
         """Test that a short commit SHA that parses as a version, held back by a marker, is not checked."""
         with osv(_action_advisory("actions/checkout", {"introduced": "0"})) as mock_post:
@@ -1536,7 +1526,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         cases = {"branch": "actions/checkout@main", "bare commit SHA": f"actions/checkout@{COMMIT_SHA1}"}
         commit = github_commits_json(COMMIT_SHA1)
         for case, uses in cases.items():
-            with self.subTest(case), patch_github(releases=[], tags=[], commit=commit):
+            with self.subTest(case), patch_github_untagged(commit):
                 workflow_yml = _scanned_workflow(
                     mock_glob, f"uses: {uses}  # update-time: set[vulnerability-level=none]\n"
                 )
@@ -1576,7 +1566,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         }
         commit = github_commits_json(COMMIT_SHA1)
         for case, (uses, marker, directive) in cases.items():
-            with self.subTest(case), patch_github(releases=[], tags=[], commit=commit):
+            with self.subTest(case), patch_github_untagged(commit):
                 workflow_yml = _scanned_workflow(mock_glob, f"uses: {uses}  # update-time: {marker}\n")
                 self.assert_redundant_directive_logged(
                     bound_decides_nothing(Cause.FOLLOWS_A_BRANCH),

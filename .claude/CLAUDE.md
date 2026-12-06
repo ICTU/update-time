@@ -14,13 +14,13 @@ Consult the hooks to learn which rules they enforce:
 
 I create the branches, commit, and push. Never do any of that, and never offer to. Run only the git commands that read, such as `status`, `diff`, `log`, and `show`. Change neither the index, nor `HEAD`, nor a branch or tag, except to remove a review worktree and its branch. A piece of work is finished when you report it with the tests and checks green, not when you propose a commit.
 
-Read the branch and working tree that the hook reports at the start of every turn in which you edit. I may have committed or switched branch meanwhile, and an edit onto a tree that moved is lost without a word. Don't mention a clean branch.
+Read the branch and working tree that the hook reports at the start of every turn in which you edit. I may have committed or switched branch meanwhile, and an edit onto a tree that moved is lost without a word. Mention the branch only to warn about it.
 
 Never run a command that throws away work I have not committed: `git checkout <path>`, `git restore`, `git stash`. Undo your own experiment by editing the file back, or run it on a copy.
 
 ## Running and rewriting code
 
-Run every script with `just py`, which puts the package on the path, or with `uv run` where no recipe fits. Never call a Python interpreter yourself, neither the system one nor the one in `.venv/bin`. This holds for a heredoc that edits one file as much as for a tree-wide rewrite. `just help py` says how to run it in another directory.
+Run every script with `just py`, which syncs the environment only where it changed. Run another tool through its recipe, or else with `uv run`. Never call a Python interpreter yourself, neither the system one nor the one in `.venv/bin`. This holds for a heredoc that edits one file as much as for a tree-wide rewrite. `just help py` says how to run it in another directory.
 
 Rename a Python name with `just rename`, never by substitution. `just help rename` says how to spell the name and what the tool leaves alone.
 
@@ -62,7 +62,7 @@ Some work changes no behaviour, so no test drives it. Prepare that as a numbered
 
 A cleanup that follows from a tool's findings (SonarCloud, a linter) or from a review is a task like any other. Group the findings and say which of them change behaviour. The list of findings is the increment, however many cycles it takes, so propose the increment review once the list is done, not after each finding.
 
-Before starting an increment, warn me if the branch needs rebasing or is dirty. Don't mention an up-to-date branch.
+Before starting an increment, warn me if the branch needs rebasing or is dirty.
 
 Each cycle has three steps:
 
@@ -76,7 +76,7 @@ Each cycle has three steps:
    - If the test failed, design the smallest change that makes it pass, then run `just test` again.
    - Smallest counts what the change leaves behind. A hack that the next cycle throws away is not smaller, so say what you rejected when you pick the structural change instead.
    - Update every docstring and comment the change makes untrue. Do that now, not in the refactor step.
-   - Probe the new test, whether it failed in Red or passed: break the code it guards the way the regression it names would break it, with `just mutate <file>:<definition>`, and read which tests killed the mutation.
+   - Probe the new test, whether it failed in Red or passed: break the code it guards with `just mutate <file>:<definition>`, and read which tests killed the mutation.
      - None killed it: the test does not guard what its name claims. Fix the test, not the probe.
      - Only the new test of its module killed it: register the mutation with `@kills` on that test, unless the replacement is longer than its snippet. A test of another module killing it as well, such as an updater's test, does not count.
      - Other tests of the same module killed it too: leave it unregistered. Where the new test, or a case of its table, does not add a kill of its own, delete it. Reshape what the deletion leaves, such as a table with one case left.

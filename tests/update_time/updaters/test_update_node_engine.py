@@ -1,7 +1,7 @@
 """Unit tests for the Node engine update script."""
 
 import json
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, override
 
 from mutation_time.mutation import kills
 from update_time.domain.redundancy import Cause
@@ -12,71 +12,58 @@ from update_time.primitives.location import Location
 from update_time.references.rewrite import _reference_match
 from update_time.updaters.update_node_engine import _update_node_engine, _update_node_engines
 
-from tests.file_mocks import mock_path, patch_pathlib_path
-from tests.update_time.base_test_cases import LoggingTestCase
-from tests.update_time.fixtures import DIGEST, SCAN_ROOT
-from tests.update_time.io.log_messages import message_of
-from tests.update_time.registry import RegistryRequestsMixin, mock_docker_registry
-from tests.update_time.sources.docker_hub_answers import docker_hub_version, docker_tag
+from tests.file_mocks import mock_path
+from tests.update_time.fixtures import SCAN_ROOT
+from tests.update_time.sources.docker_hub_answers import docker_hub_version
+
+from .runtime_version_files import UNPARSABLE_JSON, RuntimeVersionFileTestCase
 
 if TYPE_CHECKING:
-    from unittest.mock import Mock
-
     from update_time.formats.json import JSON
 
 
 # The package.json a test is given unless it needs another: an engine to update, and nothing else.
-_PACKAGE_JSON: Final[str] = '{"engines": {"node": "18" }}\n'
+_NODE_18_ENGINE: Final[str] = '{"engines": {"node": "18" }}\n'
 
 
 # Another section declares this node version. It is older than the latest release, so a misread entry gets updated.
 _OTHER_NODE_VERSION: Final[str] = "16.20.2"
 
 
-@patch_pathlib_path("rglob", cwd=SCAN_ROOT)
-class UpdateNodeEnginesTest(RegistryRequestsMixin, LoggingTestCase):
+class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
     """Unit tests for the update Node engines function."""
 
-    def test_unchanged(self, mock_glob: Mock):
-        """Test that the package.json is not written if there is no new Node version."""
-        mock_package_json = self.update_engine(mock_glob, latest=("18",))
-        mock_package_json.write_text.assert_not_called()
-        self.assert_path_logged(mock_package_json)
-        self.assert_no_new_version_logged()
-        self.assert_no_warnings_logged()
+    latest = ("19",)
+    contents = _NODE_18_ENGINE
 
-    def update_engine(
-        self, mock_glob: Mock, contents: str = _PACKAGE_JSON, *, latest: tuple[str, ...] = ("19",)
-    ) -> Mock:
-        """Update the Node engine of a package.json holding these contents, and return the mock file."""
-        self.requests.side_effect = mock_docker_registry(*(docker_tag(tag, DIGEST) for tag in latest))
-        mock_package_json = mock_path(contents, parent=SCAN_ROOT)
-        mock_glob.return_value = [mock_package_json]
+    @override
+    def run_updater(self) -> None:
+        """Update the Node engine of the package.json files."""
         _update_node_engines()
-        return mock_package_json
 
-    def test_update(self, mock_glob: Mock):
+    def test_unchanged(self):
+        """Test that the package.json is not written if there is no new Node version."""
+        self.assert_file_left_as_it_is(self.update_file(latest=("18",)))
+
+    def test_update(self):
         """Test that the package.json is updated if there is a new Node version."""
-        mock_package_json = self.update_engine(mock_glob)
+        mock_package_json = self.update_file()
         mock_package_json.write_text.assert_called_once_with('{"engines": {"node": "19" }}\n')
         self.assert_path_logged(mock_package_json)
         self.assert_new_version_logged("node", docker_hub_version("19"), Location(mock_package_json, 1))
         self.assert_no_warnings_logged()
 
-    def test_a_package_json_that_does_not_parse_is_warned_about_and_passed_over(self, mock_glob: Mock):
+    def test_a_package_json_that_does_not_parse_is_warned_about_and_passed_over(self):
         """Test that a package.json that does not parse is warned about, and the one after it still gets updated."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("19", DIGEST))
         unreadable = mock_path("{", parent=SCAN_ROOT / "fixtures")
-        mock_package_json = mock_path(_PACKAGE_JSON, parent=SCAN_ROOT)
-        mock_glob.return_value = [unreadable, mock_package_json]
-        _update_node_engines()
+        mock_package_json = mock_path(self.contents, parent=SCAN_ROOT)
+        self.update_files(unreadable, mock_package_json)
         mock_package_json.write_text.assert_called_once_with('{"engines": {"node": "19" }}\n')
-        error = "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
-        self.assert_unreadable_file_logged(unreadable, FileContent.NODE_ENGINE, error)
+        self.assert_unreadable_file_logged(unreadable, FileContent.NODE_ENGINE, UNPARSABLE_JSON)
 
-    def test_a_node_version_outside_the_engines_section_is_left_as_it_is(self, mock_glob: Mock):
+    def test_a_node_version_outside_the_engines_section_is_left_as_it_is(self):
         """Test that a node version another section declares is not taken for the engine."""
-        mock_package_json = self.update_engine(mock_glob, _package_json(section="volta"))
+        mock_package_json = self.update_file(_package_json(section="volta"))
         mock_package_json.write_text.assert_called_once_with(_package_json("19", section="volta"))
         self.assert_new_version_logged("node", docker_hub_version("19"), Location(mock_package_json, 6))
         self.assert_no_warnings_logged()
@@ -86,9 +73,9 @@ class UpdateNodeEnginesTest(RegistryRequestsMixin, LoggingTestCase):
         ", declared.location.column",
         "the named line is read from its start, so the entry declared before the engine is taken for it",
     )
-    def test_the_engine_is_updated_where_another_node_entry_shares_its_line(self, mock_glob: Mock):
+    def test_the_engine_is_updated_where_another_node_entry_shares_its_line(self):
         """Test that the engine is the entry updated where another section declares a node version on its line."""
-        mock_package_json = self.update_engine(mock_glob, _compact_package_json())
+        mock_package_json = self.update_file(_compact_package_json())
         mock_package_json.write_text.assert_called_once_with(_compact_package_json("19"))
         self.assert_new_version_logged("node", docker_hub_version("19"), Location(mock_package_json, 1))
         self.assert_no_warnings_logged()
@@ -108,14 +95,14 @@ class UpdateNodeEnginesTest(RegistryRequestsMixin, LoggingTestCase):
         raises="KeyError: 'engines'",
         case="no engines section",
     )
-    def test_no_node_engine(self, mock_glob: Mock):
+    def test_no_node_engine(self):
         """Test that a package.json whose `engines` section declares no Node version is skipped."""
         for case, contents in (
             ("no engines section", "{}"),
             ("an engines section that is a string", '{"engines": "node >=18"}'),
         ):
             with self.subTest(case=case):
-                mock_package_json = self.update_engine(mock_glob, contents)
+                mock_package_json = self.update_file(contents)
                 mock_package_json.read_text.assert_called_once()
                 mock_package_json.write_text.assert_not_called()
                 self.assert_no_debug_logged()
@@ -130,71 +117,71 @@ class UpdateNodeEnginesTest(RegistryRequestsMixin, LoggingTestCase):
         "    ",
         "the run passes over an engine it cannot find the entry of, in silence",
     )
-    def test_an_engine_whose_entry_cannot_be_found(self, mock_glob: Mock):
+    def test_an_engine_whose_entry_cannot_be_found(self):
         """Test that an engine the file declares but whose entry cannot be found is warned about, not passed over."""
         # The section is declared twice: the parse reads the engine off the second, the entry off the first.
-        mock_package_json = self.update_engine(mock_glob, '{"engines": {"npm": ">=10"}, "engines": {"node": "18"}}\n')
+        mock_package_json = self.update_file('{"engines": {"npm": ">=10"}, "engines": {"node": "18"}}\n')
         mock_package_json.write_text.assert_not_called()
-        self.assert_logged(message_of(Logger.no_entry), dependency="node", location=Location(mock_package_json))
+        self.assert_logged(Logger.no_entry, dependency="node", location=Location(mock_package_json))
         self.assert_no_new_version_logged()
 
-    def test_marker_in_the_update_time_field_holds_the_engine_back(self, mock_glob: Mock):
+    def test_marker_in_the_update_time_field_holds_the_engine_back(self):
         """Test that an `ignore[update]` in the `update-time` field holds back the engine's update, and it alone."""
-        mock_package_json = self.update_engine(mock_glob, _package_json(section="volta", directives="ignore[update]"))
+        mock_package_json = self.update_file(_package_json(section="volta", directives="ignore[update]"))
         mock_package_json.write_text.assert_not_called()
         self.assert_ignored_logged("node", Location(mock_package_json, 6), "ignore[update]")
         self.assertEqual(
-            len(self.records_of(message_of(Logger.held_back), versions="every version")), 1
+            len(self.records_of(Logger.held_back, versions="every version")), 1
         )  # The volta pin is steered by no marker.
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()
 
-    def test_the_engine_is_updated_when_the_marker_field_is_declared_above_it(self, mock_glob: Mock):
+    def test_the_engine_is_updated_when_the_marker_field_is_declared_above_it(self):
         """Test that the `engines` the `update-time` field mirrors is not taken for the engine it steers."""
         marked = {"update-time": {"engines": {"node": "allow[update<20]"}}, "engines": {"node": "18"}}
-        mock_package_json = self.update_engine(mock_glob, f"{json.dumps(marked, indent=2)}\n")
+        mock_package_json = self.update_file(f"{json.dumps(marked, indent=2)}\n")
         updated = json.dumps({**marked, "engines": {"node": "19"}}, indent=2)
         mock_package_json.write_text.assert_called_once_with(f"{updated}\n")
         self.assert_new_version_logged("node", docker_hub_version("19"), Location(mock_package_json, 8))
         self.assert_no_warnings_logged()
 
-    def test_bound_in_the_update_time_field_admits_a_version_it_covers(self, mock_glob: Mock):
+    def test_bound_in_the_update_time_field_admits_a_version_it_covers(self):
         """Test that a bounded engine adopts the newest version the bound admits, rather than the newest release."""
         directives = "allow[update<20]"
-        mock_package_json = self.update_engine(mock_glob, _package_json(directives=directives), latest=("19", "20"))
+        mock_package_json = self.update_file(_package_json(directives=directives), latest=("19", "20"))
         mock_package_json.write_text.assert_called_once_with(_package_json("19", directives=directives))
         self.assert_new_version_logged("node", docker_hub_version("19"), Location(mock_package_json, 3))
         self.assert_no_warnings_logged()
 
-    def test_the_yanked_and_vulnerable_scopes_are_reported_as_redundant(self, mock_glob: Mock):
+    def test_the_yanked_and_vulnerable_scopes_are_reported_as_redundant(self):
         """Test that a `yanked` or `vulnerable` marker on the engine is reported as redundant."""
         for directives, reason in (
             ("ignore[yanked]", Cause.NO_YANK_CONCEPT),
             ("set[vulnerability-level=none]", Cause.NO_VULNERABILITY_REPORTS),
         ):
             with self.subTest(directives=directives):
-                mock_package_json = self.update_engine(mock_glob, _package_json(directives=directives))
+                mock_package_json = self.update_file(_package_json(directives=directives))
                 mock_package_json.write_text.assert_called_once_with(_package_json("19", directives=directives))
                 self.assert_redundant_directive_logged(reason, "node", Location(mock_package_json, 3), directives)
                 self.assert_new_version_logged("node", docker_hub_version("19"), Location(mock_package_json, 3))
 
-    def test_the_cooldown_scope_is_not_reported_as_redundant(self, mock_glob: Mock):
+    def test_the_cooldown_scope_is_not_reported_as_redundant(self):
         """Test that a `cooldown` marker on the engine is not reported as redundant."""
         directives = "set[cooldown=30]"
-        mock_package_json = self.update_engine(mock_glob, _package_json(directives=directives))
+        mock_package_json = self.update_file(_package_json(directives=directives))
         mock_package_json.write_text.assert_called_once_with(_package_json("19", directives=directives))
         self.assert_no_warnings_logged()
 
-    def test_the_stale_scope_warns_at_its_own_threshold(self, mock_glob: Mock):
+    def test_the_stale_scope_warns_at_its_own_threshold(self):
         """Test that a `stale` threshold on the engine warns at that threshold, rather than being redundant."""
         directives = "set[stale-after=90]"
-        mock_package_json = self.update_engine(mock_glob, _package_json(directives=directives))
+        mock_package_json = self.update_file(_package_json(directives=directives))
         mock_package_json.write_text.assert_called_once_with(_package_json("19", directives=directives))
         self.assert_stale_dependency_logged("node", "19", Location(mock_package_json, 3))
 
-    def test_invalid_item_in_the_update_time_field_is_warned_about_and_the_engine_updates(self, mock_glob: Mock):
+    def test_invalid_item_in_the_update_time_field_is_warned_about_and_the_engine_updates(self):
         """Test that an item Update-time cannot read is warned about, and the engine updates as usual."""
-        mock_package_json = self.update_engine(mock_glob, _package_json(directives="ignore[updaet]"))
+        mock_package_json = self.update_file(_package_json(directives="ignore[updaet]"))
         mock_package_json.write_text.assert_called_once_with(_package_json("19", directives="ignore[updaet]"))
         self.assert_invalid_bracket_item_logged("node", Location(mock_package_json, 3), "updaet")
 
@@ -203,10 +190,10 @@ class UpdateNodeEnginesTest(RegistryRequestsMixin, LoggingTestCase):
         ", ensure_ascii=False",
         "the field is quoted with its non-ASCII text escaped rather than as the file writes it",
     )
-    def test_the_engines_marker_is_recognised_as_the_field_the_file_holds(self, mock_glob: Mock):
+    def test_the_engines_marker_is_recognised_as_the_field_the_file_holds(self):
         """Test that the engine's marker is recognised, quoted as the JSON of its field with its text as written."""
         marker = '{"engines": {"node": "ignore[update] (wait für 23)"}}'
-        self.update_engine(mock_glob, f'{{"engines": {{"node": "18"}}, "update-time": {marker}}}\n')
+        self.update_file(f'{{"engines": {{"node": "18"}}, "update-time": {marker}}}\n')
         self.assert_recognised_marker_spelled(marker)
 
     @kills.replace(
@@ -247,7 +234,7 @@ class UpdateNodeEnginesTest(RegistryRequestsMixin, LoggingTestCase):
         raises="TypeError: expected string or bytes-like object, got 'list'",
         case="directives that are not a string",
     )
-    def test_a_field_of_the_wrong_shape_is_warned_about_and_recognised_and_the_engine_updates(self, mock_glob: Mock):
+    def test_a_field_of_the_wrong_shape_is_warned_about_and_recognised_and_the_engine_updates(self):
         """Test that an `update-time` field of the wrong shape is warned about and quoted, and the engine updates."""
         fields: dict[str, tuple[JSON, str]] = {
             "a field that is not an object": ("ignore[update]", '"ignore[update]"'),
@@ -259,7 +246,7 @@ class UpdateNodeEnginesTest(RegistryRequestsMixin, LoggingTestCase):
         }
         for case, (field, spelling) in fields.items():
             with self.subTest(case=case):
-                mock_package_json = self.update_engine(mock_glob, _package_json(field=field))
+                mock_package_json = self.update_file(_package_json(field=field))
                 mock_package_json.write_text.assert_called_once_with(_package_json("19", field=field))
                 location = Location(mock_package_json, 3)
                 self.assert_invalid_bracket_item_logged("node", location, "update-time.engines.node")

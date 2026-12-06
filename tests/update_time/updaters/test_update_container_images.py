@@ -28,7 +28,7 @@ from update_time.updaters.update_container_images import _update_container_image
 from tests.file_mocks import mock_path
 from tests.update_time import registry
 from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2, STALE_DATE
-from tests.update_time.registry import mock_docker_registry
+from tests.update_time.registry import mock_docker_registry, registry_serving_one_digest
 from tests.update_time.sources.docker_hub_answers import docker_hub_version, docker_tag
 
 if TYPE_CHECKING:
@@ -101,7 +101,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
 
     def test_reference_through_the_variable_syntax_of_its_format_is_left_alone_and_reported(self):
         """Test that a reference whose image name or tag holds a variable in its format's syntax is not looked up."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         image_line, feature_line = "image: {}\n", '    "{}": {{}}\n'
         node_feature = "ghcr.io/devcontainers/features/node"
         cases = {
@@ -135,7 +135,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
     )
     def test_machine_image_without_a_tag_is_skipped(self):
         """Test that a machine-executor image naming no tag is left unchanged and looked up nowhere."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         config = "jobs:\n  build:\n    machine:\n      image: default\n"
         self.updated_file_of(CIRCLE_CI_CONFIGS, config).write_text.assert_not_called()
         self.requests.assert_not_called()
@@ -313,10 +313,9 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
             among_others=True,
         )
 
-    @kills.replace(
+    @kills.delete(
         _warn_about_redundant_update_directives,
-        "else:\n        warn_if_the_bound_is_redundant(reference, log)",
-        "warn_if_the_bound_is_redundant(reference, log)",
+        "else:\n        ",
         "a bound on an image never looked up is reported twice, once as never having an effect",
     )
     def test_a_bound_on_a_built_image_is_redundant_once_because_of_the_build(self):
@@ -382,7 +381,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
     )
     def test_json_key_naming_no_version_is_not_read_as_a_feature(self):
         """Test that a JSON key naming no version is left alone, a feature reference always naming one."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         self.updated_file_of(DEVCONTAINER_CONFIGS, '  "customizations": {\n').write_text.assert_not_called()
         self.requests.assert_not_called()
         self.assert_no_warnings_logged()

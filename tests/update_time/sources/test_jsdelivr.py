@@ -14,7 +14,6 @@ from tests.http_mocks import mock_response, patch_get, unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import days_ago
 from tests.update_time.fixtures import FRESH_DATE, HASH, HASH1, HASH2, PAST_COOLDOWN_DATE
-from tests.update_time.io.log_messages import message_of
 
 from .npm_answers import jsdelivr_versions, npm_registry
 
@@ -169,8 +168,7 @@ class GetLatestVersionTest(LoggingTestCase):
         latest_version = _get_latest_version("clipboard", "1.0", _FILENAME)
         self.assertEqual(latest_version.version, "1.0")
         self.assertEqual(latest_version.sha, "")
-        message = message_of(Logger.no_integrity_hash)
-        self.assert_logged(message, dependency="clipboard", version="1.1", filename=_FILENAME)
+        self.assert_logged(Logger.no_integrity_hash, dependency="clipboard", version="1.1", filename=_FILENAME)
 
 
 def _get_latest_version(

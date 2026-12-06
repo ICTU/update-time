@@ -345,14 +345,11 @@ class ParseBoundTest(unittest.TestCase):
     """Unit tests for parsing an `update<specifier>` marker item into a version bound."""
 
     def test_valid_specifier(self):
-        """Test that a valid specifier parses into a bound carrying the specifier and the verb."""
-        self.assertEqual(_parse_bound(Verb.ALLOW, "update<3.13"), VersionBound(Verb.ALLOW, SpecifierSet("<3.13")))
-
-    def test_compound_specifier(self):
-        """Test that a compound specifier is accepted."""
-        self.assertEqual(
-            _parse_bound(Verb.ALLOW, "update>=3.10,<3.13"), VersionBound(Verb.ALLOW, SpecifierSet(">=3.10,<3.13"))
-        )
+        """Test that a valid specifier, of one clause or more, parses into a bound carrying it and the verb."""
+        for case, specifier in {"one clause": "<3.13", "a compound specifier": ">=3.10,<3.13"}.items():
+            with self.subTest(case):
+                expected = VersionBound(Verb.ALLOW, SpecifierSet(specifier))
+                self.assertEqual(_parse_bound(Verb.ALLOW, f"update{specifier}"), expected)
 
     def test_invalid_specifier_raises(self):
         """Test that an `update` bound with an unparsable specifier raises, distinct from a non-bound item's None."""
@@ -383,13 +380,11 @@ class ParseLevelBoundTest(unittest.TestCase):
         """Test that the verb distinguishes an `ignore` bound from an `allow` bound."""
         self.assertEqual(_parse_bound(Verb.IGNORE, "major-update"), VersionBound(Verb.IGNORE, level=UpdateLevel.MAJOR))
 
-    def test_unknown_level(self):
-        """Test that an unknown level name is not a bound."""
-        self.assertIsNone(_parse_bound(Verb.ALLOW, "mega-update"))
-
-    def test_missing_update_suffix(self):
-        """Test that a bare level name without the `-update` suffix is not a bound."""
-        self.assertIsNone(_parse_bound(Verb.ALLOW, "major"))
+    def test_an_item_naming_no_level_is_not_a_bound(self):
+        """Test that an unknown level name, or a level name without the `-update` suffix, is not a bound."""
+        for case, item in {"an unknown level": "mega-update", "a level without the suffix": "major"}.items():
+            with self.subTest(case):
+                self.assertIsNone(_parse_bound(Verb.ALLOW, item))
 
     def test_bare_update(self):
         """Test that a bare `update` item parses as the keep-all bound."""

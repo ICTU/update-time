@@ -16,7 +16,7 @@ from update_time.sources.github.commits import committer_date
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, days_ago
 from tests.update_time.fixtures import COMMIT_SHA, COMMIT_SHA1, COMMIT_SHA2, FRESH_DATE, PAST_COOLDOWN_DATE
-from tests.update_time.io.log_messages import message_of, unknown_version_date
+from tests.update_time.io.log_messages import unknown_version_date
 from tests.update_time.sources.github_answers import (
     GITHUB_RATE_LIMITED_REASON,
     github_commits_json,
@@ -95,9 +95,10 @@ class GetLatestVersionTest(LoggingTestCase):
     def test_no_commit_sha(self):
         """Test that the current version is kept when the commit SHA can't be fetched for the eligible release."""
         self.assert_version(get_latest_version("owner/no sha", "1.0"), "1.0", "", "")
-        message = message_of(Logger.no_commit_sha)
         url = "https://github.com/owner/no sha/releases/tag/1.1"
-        self.assert_error_logged(message, dependency="owner/no sha", version="1.1", reason="HTTP 404", url=url)
+        self.assert_error_logged(
+            Logger.no_commit_sha, dependency="owner/no sha", version="1.1", reason="HTTP 404", url=url
+        )
 
     @patch_github(
         releases=[
@@ -211,10 +212,10 @@ class GetLatestVersionTest(LoggingTestCase):
     def assert_tag_skipped(self, dependency: str, reason: str) -> None:
         """Assert that the dependency's v1.1 tag was skipped for the reason, leaving it on version 1.0."""
         self.assert_version(get_latest_version(dependency, "1.0"), "1.0", "", "")
-        message, fields = unknown_version_date(
+        log_method, fields = unknown_version_date(
             _UNDATED_COMMIT, dependency=dependency, candidate="v1.1", current="1.0", reason=reason
         )
-        self.assert_error_logged(message, **fields)
+        self.assert_error_logged(log_method, **fields)
 
     @patch_github(releases=[], tags=[github_tag_json("v1.1")], commit=github_commits_json())
     def test_skip_tag_whose_commit_has_no_date(self):
@@ -267,10 +268,10 @@ class GetLatestVersionTest(LoggingTestCase):
         self.assertIsNone(latest.fresh_release)
         self.assertEqual(github_requests("commits"), [f"{repository_url(dependency)}/commits/{COMMIT_SHA2}"])
         reason = GITHUB_RATE_LIMITED_REASON
-        message, fields = unknown_version_date(
+        log_method, fields = unknown_version_date(
             _UNDATED_COMMIT, dependency=dependency, candidate="v1.2", current="1.0", reason=reason
         )
-        self.assert_error_logged(message, **fields)
+        self.assert_error_logged(log_method, **fields)
 
     @patch_github(releases=[], tags=[github_tag_json("v1.1")], commit=requests.exceptions.Timeout())
     def test_skip_tag_when_the_commit_request_fails(self):

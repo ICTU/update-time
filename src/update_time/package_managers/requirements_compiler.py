@@ -98,12 +98,11 @@ class RequirementsCompiler(ABC):
         Where no source carries the managed-by comment, a cutoff the header records is the user's, and stays. Where the
         tool's settings hold a cutoff, Update-time does not pass a cooldown. Either is logged as the file's cooldown.
         """
-        if not commented and command.has_option(self.cutoff_option):
-            self.log.project_cooldown(self.compiled.path, self.setting, COOLDOWN.get())
-            return command, None
-        command = command.without_option(self.cutoff_option)
-        if self.settings_hold_cutoff(command):
-            self.log.project_cooldown(self.compiled.path, self.setting, COOLDOWN.get())
+        header_holds_users_cutoff = not commented and command.has_option(self.cutoff_option)
+        if not header_holds_users_cutoff:
+            command = command.without_option(self.cutoff_option)
+        if header_holds_users_cutoff or self.settings_hold_cutoff(command):
+            self.log.project_cooldown(self.compiled.path, self.setting)
             return command, None
         return command, self.duration(COOLDOWN.get())
 

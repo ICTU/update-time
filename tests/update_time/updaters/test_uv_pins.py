@@ -22,7 +22,6 @@ from tests.file_mocks import mock_path
 from tests.http_mocks import patch_get, requested_urls
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.fixtures import SCAN_ROOT
-from tests.update_time.io.log_messages import message_of
 from tests.update_time.manifests.manifest_contents import pyproject, pyproject_per_line, uv_path_source
 from tests.update_time.run_settings import staleness_disabled
 from tests.update_time.sources.osv_answers import no_vulnerabilities, osv, osv_queries
@@ -219,11 +218,8 @@ class VulnerablePinTest(PythonDependencyTomlTestCase):
 
     def test_a_name_pinned_twice(self):
         """Test that every pin of a name is looked up, so one pin never hides another's vulnerability."""
-        file = PyprojectToml(
-            mock_path(
-                '[project]\ndependencies = ["django==3.2.0"]\n[dependency-groups]\ndev = ["django==4.2.0"]\n',
-                parent=SCAN_ROOT,
-            )
+        file = self.file_holding(
+            '[project]\ndependencies = ["django==3.2.0"]\n[dependency-groups]\ndev = ["django==4.2.0"]\n'
         )
         self.check_pins(file, DJANGO_ADVISORY)
         vulnerable = DJANGO_VULNERABILITY
@@ -404,7 +400,7 @@ class RedundantDirectiveTest(PythonDependencyTomlTestCase):
         """Test that an `allow[hash-drift]` on a range keeps its own reason beside an `ignore[update]`."""
         file = self.dependency_toml_file("package>=1.0", marker="ignore[update] allow[hash-drift]")
         self.check_dependencies(get, file)
-        redundant = message_of(Logger.redundant_directive)
+        redundant = Logger.redundant_directive
         fields: _Fields = {"dependency": "package", "location": Location(file.path, 2)}
         self.assert_logged_among_others(redundant, directive="allow[hash-drift]", reason=Cause.NO_HASH_PIN, **fields)
         self.assert_logged_among_others(

@@ -2,7 +2,6 @@
 
 from typing import TYPE_CHECKING
 
-from update_time.domain.bound import BLOCK_ALL_UPDATES
 from update_time.domain.dependency import NO_VERSION, DependencyVersion, Unserved
 from update_time.domain.marker import Scope
 from update_time.domain.project import NO_PROJECT, Project
@@ -32,7 +31,7 @@ def latest_version(reference: Reference, source: Source, log: Logger) -> Depende
     never_updated = source.why_never_updated(reference.pinned)
     _warn_about_redundant_update_directives(reference, never_updated, log)
     report_directives_the_source_cannot_apply(reference, source, log)
-    version_bound = BLOCK_ALL_UPDATES if marker.ignores(Scope.UPDATE) else marker.version_bound
+    version_bound = marker.bound_in_force
     days = reference.cooldown_days
     not_looked_up = source.why_not_looked_up(reference.pinned)
     if new_version is None or not_looked_up is not None:

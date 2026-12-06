@@ -39,7 +39,8 @@ def first_eligible[Candidate: SupportsRichComparison](
     walk = CooldownWalk(cooldown_days)
     latest = None
     for candidate in sorted(candidates, reverse=True):
-        if walk.stopped and not is_current(candidate):
+        walk.at_current = is_current(candidate)
+        if walk.stopped and not walk.at_current:
             continue
         if (latest := resolve(candidate, walk)) is not None:
             break
@@ -57,12 +58,18 @@ class CooldownWalk:
 
     days: int
     stopped: bool = False
+    at_current: bool = False  # Whether the candidate is the current version, which the cooldown never holds back
     fresh_release: Release | None = None  # The newest candidate inside the cooldown
 
     def past(
         self, version: VersionString, publication: Lookup[datetime], report_undated: Callable[[str], None]
     ) -> bool:
-        """Return whether the candidate is older than the cooldown, stopping the walk when the source can't date it."""
+        """Return whether the candidate is older than the cooldown, stopping the walk when the source can't date it.
+
+        The current version passes, since the reference uses it already.
+        """
+        if self.at_current:
+            return True
 
         def stop_undated(reason: str) -> None:
             """Stop the walk at the candidate the source failed to date, and report why."""

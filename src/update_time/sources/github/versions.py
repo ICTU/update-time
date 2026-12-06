@@ -97,16 +97,14 @@ def _eligible_version(
 ) -> DependencyVersion | None:
     """Return the candidate with the changes of its version, or None when it is not eligible.
 
-    Eligible means older than the cooldown, which does not hold back the current version, and with a commit SHA to
-    pin to. A cooldown that applies holds back a candidate that cannot be dated, and every one between it and the
-    current version. A `v4.3.0` tag without a release takes the changes of a `v4.3` release, since the two name an
-    equal version.
+    Eligible means past the cooldown, and with a commit SHA to pin to. A cooldown that applies holds back a candidate
+    that cannot be dated, and every one between it and the current version. A `v4.3.0` tag without a release takes the
+    changes of a `v4.3` release, since the two name an equal version.
     """
-    is_current = tagged_version.version == Version(current_version)
     dependency, tag_name = tagged_version.dependency, tagged_version.tag_name
     report_undated = partial(_LOG.undated_commit, dependency, tag_name, current_version)
     version = str(tagged_version.version)
-    if not is_current and not walk.past(version, tagged_version.publication, report_undated):
+    if not walk.past(version, tagged_version.publication, report_undated):
         return None
     if (sha := tagged_version.commit_sha) is None:
         return None
