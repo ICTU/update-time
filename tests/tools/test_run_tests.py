@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 from tools.run_tests import _expanded_test_names, _run_shard, _ShardResult, main
 
-from mutation_time.mutation import KillsTestLoader
+from mutation_time.mutation import KillsTestLoader, kills
 
 
 class ExpandedTestNamesTest(unittest.TestCase):
@@ -44,6 +44,21 @@ class RunShardTest(unittest.TestCase):
         self.assertIn("AssertionError: the assertion does not hold", result.report)
         self.assertIn("ValueError: the test breaks", result.report)
         self.assertTrue(result.report.startswith("=" * 70), "the report writes a progress line before the failures")
+
+    @kills.replace(
+        _run_shard,
+        "except Exception:",
+        "except ImportError:",
+        "a module raising an error other than an ImportError while it loads aborts the whole run",
+        raises="AttributeError: type object 'X' has no attribute 'y'",
+    )
+    def test_a_module_that_raises_while_it_loads_is_reported_as_an_error_of_its_shard(self):
+        """Test that a module raising an error other than an ImportError while it loads counts as its shard's error."""
+        loader = Mock(loadTestsFromName=Mock(side_effect=AttributeError("type object 'X' has no attribute 'y'")))
+        result = _run_shard("tests.a.test_x", loader)
+        self.assertEqual((result.tests_run, result.failures, result.errors), (0, 0, 1))
+        self.assertIn("tests.a.test_x", result.report)
+        self.assertIn("AttributeError: type object 'X' has no attribute 'y'", result.report)
 
 
 def _passes() -> None:

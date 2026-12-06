@@ -22,7 +22,6 @@ from rich.text import Text
 
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.bound import BoundRedundancy
-from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
     DependencyVersion,
     FloatingPin,
@@ -444,7 +443,7 @@ def _debug_held_back_samples(log: Logger) -> None:
     published = datetime(2026, 10, 8, 13, 1, tzinfo=UTC)
     workflow = Location(Path(".github/workflows/ci.yml"), 5)
     log.held_back_by_cooldown(reference("github/codeql-action/init", workflow), Release("4.38.3", published), 7, "")
-    log.project_cooldown(Path("package.json"), "bun minimumReleaseAge", COOLDOWN.get())
+    log.project_cooldown(Path("package.json"), "bun minimumReleaseAge")
     log.keeping_floating_pin(
         reference("python", _DOCKERFILE, "latest"),
         DependencyVersion("3.14.7", sha=_ELIDED_DIGEST),

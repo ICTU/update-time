@@ -4,7 +4,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, cast
 from unittest.mock import ANY, Mock
 
-from tests.http_mocks import mock_response, patch_post
+from tests.http_mocks import error_response, mock_response, patch_post
 from tests.update_time.domain_objects import vulnerability
 
 if TYPE_CHECKING:
@@ -76,9 +76,7 @@ def osv_queries(*pins: tuple[str, str], ecosystem: str = "PyPI") -> dict[str, JS
 
 def unreachable_osv() -> _patch:
     """Return a patch failing every OSV request, as an OSV a run cannot reach does."""
-    status = HTTPStatus.SERVICE_UNAVAILABLE
-    unreachable = mock_response(ok=False, status_code=status, reason=status.phrase, url="https://api.osv.dev")
-    return patch_post(Mock(return_value=unreachable))
+    return patch_post(Mock(return_value=error_response(HTTPStatus.SERVICE_UNAVAILABLE, url="https://api.osv.dev")))
 
 
 def no_vulnerabilities() -> _patch:

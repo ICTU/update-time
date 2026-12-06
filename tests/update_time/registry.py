@@ -22,15 +22,17 @@ from update_time.sources import oci
 from update_time.sources.docker_hub import _listing_page
 
 from tests.file_mocks import mock_path
-from tests.http_mocks import mock_response
+from tests.http_mocks import error_response, mock_response
 
 from .base_test_cases import LoggingTestCase
 from .domain_objects import days_ago
-from .fixtures import DIGEST, DIGEST1, DIGEST2, FRESH_DATE, STALE_DATE
+from .fixtures import DIGEST, DIGEST1, DIGEST2, FRESH_DATE, PAST_COOLDOWN_DATE, STALE_DATE
 from .run_settings import staleness_disabled
 from .sources.docker_hub_answers import docker_hub_version, docker_tag
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from update_time.formats.json import JSON
 
     from tests.http_mocks import RequestStub
@@ -70,11 +72,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
     def test_no_changes(self) -> None:
         """Test that an image already at the latest pinned tag is left unchanged."""
         self.requests.side_effect = mock_docker_registry()
-        mock_file = self.updated_file(self.reference(f"python:3.14@{DIGEST}"))
-        mock_file.write_text.assert_not_called()
-        self.assert_path_logged(mock_file)
-        self.assert_no_new_version_logged()
-        self.assert_no_warnings_logged()
+        self.assert_file_left_as_it_is(self.updated_file(self.reference(f"python:3.14@{DIGEST}")))
 
     def updated_file(self, contents: str) -> Mock:
         """Run the updater on a file holding the contents, and return that file."""
@@ -277,7 +275,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_pinned_floating_tag_on_another_registry_drift_warned(self) -> None:
         """Test that a floating tag off Docker Hub serving another digest than it records is warned about."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST2), docker_tag("3.14.7", DIGEST2))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7", digest=DIGEST2)
         image = "ghcr.io/owner/python"
         mock_file = self.updated_file(self.reference(f"{image}:latest@{DIGEST1}"))
         mock_file.write_text.assert_not_called()
@@ -285,7 +283,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_pinned_floating_tag_on_another_registry_serving_no_concrete_version_drift_warned(self) -> None:
         """Test that a drifted floating tag off Docker Hub is warned about when only floating tags serve its image."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("dev", DIGEST2), docker_tag("prod", DIGEST2))
+        self.requests.side_effect = registry_serving_one_digest("dev", "prod", digest=DIGEST2)
         image = "ghcr.io/acme/api"
         mock_file = self.updated_file(self.reference(f"{image}:dev@{DIGEST1}"))
         mock_file.write_text.assert_not_called()
@@ -293,7 +291,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_reference_naming_no_version_is_pinned_to_the_version_latest_serves(self) -> None:
         """Test that a reference without a tag, or with a floating one, is pinned to the version `latest` serves."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         for case, image in {
             "no tag": "python",
             "a floating tag": "python:latest",
@@ -308,7 +306,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_drifted_reference_naming_a_digest_but_no_tag(self) -> None:
         """Test that a drifted reference that does not name a tag is warned about by the image's name alone."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST2), docker_tag("prod", DIGEST2))
+        self.requests.side_effect = registry_serving_one_digest("latest", "prod", digest=DIGEST2)
         mock_file = self.updated_file(self.reference(f"acme/api@{DIGEST1}"))
         mock_file.write_text.assert_not_called()
         self.assert_drift_logged(self.drifted(mock_file, "acme/api", ""))
@@ -345,7 +343,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_floating_tag_serving_no_concrete_version(self) -> None:
         """Test that a floating tag without a concrete version is left alone and reported unless its digest drifted."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("dev", DIGEST), docker_tag("prod", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("dev", "prod")
         reason = FloatingPin.NO_VERSION_TAG
         for case, image in {"no digest": "acme/api:dev", "the digest it serves": f"acme/api:dev@{DIGEST}"}.items():
             with self.subTest(case):
@@ -420,7 +418,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_pinned_floating_tag_that_drifted(self) -> None:
         """Test that a floating tag serving another digest than it is pinned to is warned about, not re-pinned."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST2), docker_tag("3.14.7", DIGEST2))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7", digest=DIGEST2)
         mock_file = self.updated_file(self.reference(f"python:latest@{DIGEST1}"))
         mock_file.write_text.assert_not_called()
         self.assert_drift_logged(self.drifted(mock_file, "python", "latest"))
@@ -428,7 +426,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_pinned_floating_tag_serving_no_concrete_version_that_drifted(self) -> None:
         """Test that a pinned floating tag is warned about when it drifted to an image only floating tags serve."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("dev", DIGEST2), docker_tag("prod", DIGEST2))
+        self.requests.side_effect = registry_serving_one_digest("dev", "prod", digest=DIGEST2)
         mock_file = self.updated_file(self.reference(f"acme/api:dev@{DIGEST1}"))
         mock_file.write_text.assert_not_called()
         self.assert_drift_logged(self.drifted(mock_file, "acme/api", "dev"))
@@ -451,7 +449,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_pinned_floating_tag_serving_no_concrete_version_drift_adopted_with_marker(self) -> None:
         """Test that a drifted floating tag adopts its new digest under `allow[hash-drift]`, and keeps its tag."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("dev", DIGEST2), docker_tag("prod", DIGEST2))
+        self.requests.side_effect = registry_serving_one_digest("dev", "prod", digest=DIGEST2)
         mock_file = self.updated_file(self.reference_adopting_drift(self.reference(f"acme/api:dev@{DIGEST1}")))
         mock_file.write_text.assert_called_once_with(
             self.reference_adopting_drift(self.reference(f"acme/api:dev@{DIGEST2}"))
@@ -461,7 +459,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_pinned_floating_tag_serving_no_concrete_version_kept_floating_that_drifted(self) -> None:
         """Test that a drifted floating tag is warned about when a marker keeps it floating."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("dev", DIGEST2), docker_tag("prod", DIGEST2))
+        self.requests.side_effect = registry_serving_one_digest("dev", "prod", digest=DIGEST2)
         mock_file = self.updated_file(
             self.marker_line("allow[floating-pin]") + self.reference(f"acme/api:dev@{DIGEST1}")
         )
@@ -471,7 +469,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_pinned_floating_tag_drift_adopted_with_marker(self) -> None:
         """Test that `allow[hash-drift]` re-pins a re-pointed floating tag to the version and digest it now serves."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST2), docker_tag("3.14.7", DIGEST2))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7", digest=DIGEST2)
         mock_file = self.updated_file(self.reference_adopting_drift(self.reference(f"python:latest@{DIGEST1}")))
         mock_file.write_text.assert_called_once_with(
             self.reference_adopting_drift(self.reference(f"python:3.14.7@{DIGEST2}"))
@@ -482,7 +480,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_marker_keeps_the_tag_floating(self) -> None:
         """Test that a marker allowing the floating pin leaves the tag as it is, naming what it resolves to."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         mock_file = self.updated_file(self.marker_line("allow[floating-pin]") + self.reference("python:latest"))
         mock_file.write_text.assert_not_called()
         resolved = DependencyVersion(version="3.14.7", sha=DIGEST)
@@ -491,7 +489,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_reference_through_a_variable_is_left_alone_and_reported(self) -> None:
         """Test that a reference whose image name or tag holds a variable is reported and not looked up."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         cases = {
             "a tag that is a variable": ("app", "${TAG}"),
             "a tag ending in $VAR": ("redis", "7.2-$VARIANT"),
@@ -540,18 +538,25 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
     )
     @kills.delete(
         redundancy,
+        "consequence=Consequence.VULNERABILITIES_NEVER_CHECKED,",
+        "a vulnerability level on an image never looked up is blamed on OSV rather than on the variable",
+        case="set[vulnerability-level=none]",
+    )
+    @kills.delete(
+        redundancy,
         "consequence=Consequence.NEVER_UPDATED,",
         "a cooldown on an image never looked up is blamed on its source rather than on the variable",
         case="set[cooldown=30]",
     )
     def test_markers_on_a_reference_through_a_variable_are_redundant_because_of_it(self) -> None:
-        """Test that an `ignore[archived]`, a cooldown, or an `ignore[update]` is redundant.
+        """Test that an `ignore[archived]`, a vulnerability level, a cooldown, or an `ignore[update]` is redundant.
 
         None of them holds anything back: the reference is reported as left alone, as it is without a marker.
         """
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
         cases = {
             "ignore[archived]": Consequence.ARCHIVAL_NEVER_CHECKED,
+            "set[vulnerability-level=none]": Consequence.VULNERABILITIES_NEVER_CHECKED,
             "set[cooldown=30]": Consequence.NEVER_UPDATED,
             "ignore[update]": Consequence.NEVER_UPDATED,
         }
@@ -566,7 +571,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     def test_reference_through_syntax_not_read_as_a_variable_is_left_alone(self) -> None:
         """Test that a tag ending in syntax Update-time does not read as a variable, `$(VARIANT)`, is not queried."""
-        self.requests.side_effect = mock_docker_registry(docker_tag("latest", DIGEST), docker_tag("3.14.7", DIGEST))
+        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         mock_file = self.updated_file(self.reference("python:3.12-$(VARIANT)"))
         mock_file.write_text.assert_not_called()
         self.requests.assert_not_called()
@@ -587,6 +592,13 @@ class Endpoint(Enum):
     TAG_NAMES = auto()  # The OCI listing of tag names.
     TAG_DIGESTS = auto()  # Docker Hub's listing of every tag with its digest.
     PUSH_DATE = auto()  # Docker Hub's per-tag metadata, which carries the push date.
+
+
+def registry_serving_one_digest(
+    *names: str, digest: str = DIGEST, pushed: datetime | None = PAST_COOLDOWN_DATE
+) -> RequestStub:
+    """Return a registry whose tags of the names all serve the digest, pushed at the date given."""
+    return mock_docker_registry(*(docker_tag(name, digest, tag_last_pushed=pushed) for name in names))
 
 
 class RepositoryState(Enum):
@@ -640,7 +652,7 @@ def probe_response(url: str, *, challenge: bool) -> Mock:
 
 def unauthorized(url: str, headers: dict[str, str] | None) -> Mock:
     """Answer a request with a 401, as a registry does for a repository it does not serve or a probe it challenges."""
-    return mock_response({}, ok=False, status_code=401, url=url, headers=headers or {})
+    return error_response(401, {}, url=url, headers=headers or {})
 
 
 def _bearer(url: str) -> str:
@@ -674,7 +686,7 @@ def _tags_list_response(url: str, tag_names: list[str], *, list_ok: bool, page_s
 
 def service_unavailable(url: str) -> Mock:
     """Answer a request with a 503, as a registry does that cannot serve the request for now."""
-    return mock_response({}, ok=False, status_code=503, url=url)
+    return error_response(503, {}, url=url)
 
 
 def _manifest_response(url: str, by_name: dict[str, dict[str, JSON]]) -> Mock:
@@ -725,12 +737,12 @@ def _tag_digests_response(url: str, tags: tuple[dict[str, JSON], ...], *, ok: bo
 
 def _forbidden(url: str) -> Mock:
     """Answer a request with a 403, as a registry's token endpoint does for a repository the registry does not serve."""
-    return mock_response({}, ok=False, status_code=403, url=url)
+    return error_response(403, {}, url=url)
 
 
 def _not_found(url: str) -> Mock:
     """Answer a request with a 404, as the registry does for an endpoint or a tag it does not serve."""
-    return mock_response({}, ok=False, status_code=404, url=url)
+    return error_response(404, {}, url=url)
 
 
 def _refusal(url: str) -> Mock:

@@ -71,9 +71,9 @@ class Source:
             and self.why_not_looked_up(pinned) is None
         )
 
-    def reports_vulnerabilities(self, _pinned: PinnedDependency) -> bool:
-        """Return whether OSV holds advisories for the dependency, which it does where the source has an ecosystem."""
-        return self.ecosystem is not None
+    def reports_vulnerabilities(self, pinned: PinnedDependency) -> bool:
+        """Return whether OSV holds advisories for the dependency, where the source has an ecosystem and is asked."""
+        return self.ecosystem is not None and self.why_not_looked_up(pinned) is None
 
     def reports_publication_dates(self, pinned: PinnedDependency) -> bool:
         """Return whether the source dates the dependency's versions, where it is asked about the dependency."""

@@ -13,7 +13,15 @@ from update_time.markers.parser import parse_directives
 from update_time.primitives.location import Location
 from update_time.primitives.text import column, line_number
 
-from .npm_declaration import CatalogEntry, Catalogs, catalog_name, declaration, is_registry_spec
+from .npm_declaration import (
+    CATALOG,
+    NAMED_CATALOGS,
+    CatalogEntry,
+    Catalogs,
+    catalog_name,
+    declaration,
+    is_registry_spec,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -31,9 +39,6 @@ type _KeyPath = tuple[str, ...]
 
 # The paths of the dependency sections.
 _DEPENDENCY_SECTION_PATHS: Final[tuple[_KeyPath, ...]] = tuple((section,) for section in DEPENDENCY_SECTIONS)
-
-# The key of the unnamed catalog, and the key that holds the named catalogs.
-_CATALOG, _NAMED_CATALOGS = "catalog", "catalogs"
 
 # The dependency sections npm, pnpm, yarn, and bun install from. A peer dependency states a range its consumer has to
 # satisfy, so Update-time does not check it, but the package managers install it all the same.
@@ -166,8 +171,8 @@ class PackageJson(File):
         A named catalog is yielded where the file or its `update-time` field names it.
         """
         holder = self._catalog_holder()
-        yield "", (*holder, _CATALOG)
-        named_catalogs = (*holder, _NAMED_CATALOGS)
+        yield "", (*holder, CATALOG)
+        named_catalogs = (*holder, NAMED_CATALOGS)
         declared = _object_at(self.contents, named_catalogs) or {}
         marked = _section_markers(self.contents, named_catalogs) or {}
         yield from ((catalog_name(name), (*named_catalogs, name)) for name in declared.keys() | marked.keys())
@@ -178,7 +183,7 @@ class PackageJson(File):
         # instead where this object holds neither.
         workspace_keys: _KeyPath = ("workspaces",)
         workspaces = _object_at(self.contents, workspace_keys) or {}
-        return workspace_keys if _CATALOG in workspaces or _NAMED_CATALOGS in workspaces else ()
+        return workspace_keys if CATALOG in workspaces or NAMED_CATALOGS in workspaces else ()
 
     def undeclared_references(self) -> Iterator[Reference]:
         """Yield a reference to each name the `update-time` field gives under a section that does not declare it.

@@ -71,9 +71,6 @@ class PinUpdater:
     def _report_reference_not_looked_up(self, reference: Reference, not_looked_up: NotLookedUp) -> None:
         """Report why the reference is left as it is, and each directive of its marker as redundant."""
         latest_version(reference, self.source, self.logger)
-        if vulnerable := reference.marker.directive_for(Scope.VULNERABLE):
-            reason = CauseAndConsequence(not_looked_up, Consequence.VULNERABILITIES_NEVER_CHECKED)
-            self.logger.redundant_directive(reference, vulnerable, reason)
         self.logger.reference_left_as_is(replace(reference, current_version=""), not_looked_up)
 
     @property

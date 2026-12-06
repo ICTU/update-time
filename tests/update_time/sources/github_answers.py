@@ -15,11 +15,12 @@ from update_time.domain.dependency import DependencyVersion
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.sources.github.api import GITHUB_API, PER_PAGE
 
-from tests.http_mocks import json_response, mock_response, patching_get, requested_urls
+from tests.http_mocks import error_response, json_response, mock_response, patching_get, requested_urls
 from tests.update_time.fixtures import COMMIT_SHA, COMMIT_SHA2, FRESH_DATE, STALE_DATE
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from contextlib import _GeneratorContextManager  # simplint: ignore[private-import-path] # no public type for it
     from datetime import datetime
 
     from update_time.domain.github_repository import GitHubRepository
@@ -120,7 +121,14 @@ GITHUB_RATE_LIMITED_REASON: Final[str] = "HTTP 403, API rate limit exceeded"
 
 def github_rate_limited() -> Mock:
     """Return the response GitHub refuses a request with once the rate limit is exceeded."""
-    return mock_response({"message": "API rate limit exceeded"}, ok=False, status_code=403)
+    return error_response(403, {"message": "API rate limit exceeded"})
+
+
+def patch_github_untagged(
+    commit: Mapping | Mock | Exception, *, listed_commits: list | Mock | None = None
+) -> _GeneratorContextManager[Mock]:
+    """Patch GitHub to serve a repository with neither a release nor a tag, its every ref at the commit."""
+    return patch_github(releases=[], tags=[], commit=commit, listed_commits=listed_commits)
 
 
 @patching_get
@@ -189,7 +197,7 @@ def _tag_ref(url: str, tags: list) -> Mapping | Mock:
 
 def github_not_found() -> Mock:
     """Return the 404 GitHub answers about a repository that does not exist, and a commit listing of an unknown ref."""
-    return mock_response({"message": "Not Found"}, ok=False, status_code=404)
+    return error_response(404, {"message": "Not Found"})
 
 
 def github_version(version: str, changes: Changes = NO_CHANGES) -> DependencyVersion:
@@ -199,7 +207,7 @@ def github_version(version: str, changes: Changes = NO_CHANGES) -> DependencyVer
 
 def github_unknown_ref(ref: str) -> Mock:
     """Return the response GitHub's commits endpoint gives for a ref that does not name a commit in the repository."""
-    return mock_response({"message": f"No commit found for SHA: {ref}"}, ok=False, status_code=422)
+    return error_response(422, {"message": f"No commit found for SHA: {ref}"})
 
 
 def github_fresh_line(length: int, parent: str) -> list[dict[str, JSON]]:

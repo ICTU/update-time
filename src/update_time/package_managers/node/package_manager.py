@@ -129,7 +129,7 @@ class PackageManager:
         """Return the arguments that apply Update-time's cooldown, or log the project's own and return none."""
         if (setting := self.cooldown.setting(path.parent)) is None:
             return self.cooldown.arguments(COOLDOWN.get())
-        _LOG.project_cooldown(path, f"{self.name} {setting}", COOLDOWN.get())
+        _LOG.project_cooldown(path, f"{self.name} {setting}")
         return CooldownArguments()
 
     def update_package_json(self, package_json: PackageJson) -> CheckedFile | None:
@@ -142,11 +142,10 @@ class PackageManager:
         if not is_installed(executable := self.update.executable):
             _LOG.tool_failed(path, ToolTask.UPDATE, executable, ToolFailure.NOT_ON_PATH)
             return CheckedFile(package_json, MARKER_POLICY)
-        directory = path.parent
-        workspace = self.workspace_of(directory)
+        workspace = self.workspace_of(path.parent)
         if (policy := workspace.policy_for_a_project_left_as_it_is(path)) is not None:
             return CheckedFile(package_json, policy)
-        if workspace.root.resolve() != directory.resolve():
+        if not workspace.is_root_of(path):
             _LOG.updated_by_the_workspace_root(path, self.name, workspace.root_file())
             return CheckedFile(package_json, MARKER_POLICY)
         after = workspace.update(package_json)
@@ -182,7 +181,7 @@ class _Workspace:
         else:
             _LOG.manager_not_run(path, manager.name, NotRunCause.NO_LOCK_FILE, self.root / manager.lock.files[0])
             return NO_LOCK_FILE_POLICY
-        if policy is not None and path.parent.resolve() != self.root.resolve():
+        if policy is not None and not self.is_root_of(path):
             _LOG.manager_not_run(path, manager.name, NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, self.root_file())
         return policy
 
@@ -193,6 +192,10 @@ class _Workspace:
     def has_a_lock(self) -> bool:
         """Return whether a lock file that Update-time reads sits at the root."""
         return self.manager.lock.path(self.root) is not None
+
+    def is_root_of(self, path: Path) -> bool:
+        """Return whether the package.json at the path sits at the workspace's root."""
+        return path.parent.resolve() == self.root.resolve()
 
     def links(self, checked: CheckedFile[PackageJson]) -> WorkspaceLinks:
         """Return the dependencies of the package.json that the lock at the root links to a member."""

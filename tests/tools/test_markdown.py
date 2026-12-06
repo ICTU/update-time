@@ -4,7 +4,15 @@ import unittest
 from typing import Final
 
 from tools import markdown
-from tools.markdown import _combining_mark, anchor, anchors, headings, lines_without_code_blocks, without_code_blocks
+from tools.markdown import (
+    _combining_mark,
+    anchor,
+    anchors,
+    headings,
+    lines_without_code_blocks,
+    sections,
+    without_code_blocks,
+)
 
 from mutation_time.mutation import kills
 
@@ -25,6 +33,33 @@ class HeadingsTest(unittest.TestCase):
     def test_heading_in_a_code_block_is_left_out(self):
         """Test that a heading inside a fenced code block is sample content rather than a heading of the document."""
         self.assertEqual(headings("## Real\n\n```markdown\n## Sample\n```\n"), [(2, "Real")])
+
+
+class SectionsTest(unittest.TestCase):
+    """Unit tests for the text under each heading of a level."""
+
+    @kills.replace(
+        sections,
+        "and marked[0] <= level:",
+        "and marked[0] == level:",
+        "a heading above the level runs on into the section before it",
+    )
+    @kills.replace(sections, "and marked[0] <= level:", ":", "a deeper heading ends the section it sits in")
+    def test_a_section_holds_the_text_up_to_the_next_heading_of_its_level_or_above(self):
+        """Test that a section keeps a deeper heading, and ends at the next heading of its level or above."""
+        markdown = (
+            "# Title\n\n## One\n\nFirst.\n\n### Deeper\n\nInside.\n\n## Two\n\nSecond.\n\n# Appendix\n\nOutside.\n"
+        )
+        expected = {"One": "\nFirst.\n\n### Deeper\n\nInside.\n\n", "Two": "\nSecond.\n\n"}
+        self.assertEqual(sections(markdown, 2), expected)
+
+    @kills.replace(
+        sections, "heading(outside_code)", "heading(line)", "a `#` line in a code sample ends the section it sits in"
+    )
+    def test_a_heading_in_a_code_block_stays_in_the_section_around_it(self):
+        """Test that a heading inside a fenced code block neither starts nor ends a section, and stays in its text."""
+        markdown = "## One\n\n```text\n# Sample\n## Sample\n```\n\n## Two\n"
+        self.assertEqual(sections(markdown, 2), {"One": "\n```text\n# Sample\n## Sample\n```\n\n", "Two": ""})
 
 
 class WithoutCodeBlocksTest(unittest.TestCase):

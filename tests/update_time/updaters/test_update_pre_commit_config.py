@@ -21,7 +21,6 @@ from update_time.references.git_ref import PinUpdater
 from update_time.sources.github.refs import _named_commit
 from update_time.updaters.update_pre_commit_config import _update_pre_commit_configs, _updated_lines
 
-from tests.file_mocks import mock_path
 from tests.http_mocks import patch_get_response
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound
@@ -35,7 +34,10 @@ from tests.update_time.sources.github_answers import (
     github_tag_json,
     github_version,
     patch_github,
+    patch_github_untagged,
 )
+
+from .scanning import discovered_file
 
 
 # GitHub does not list any tags, so a reference keeps the version its tag names.
@@ -118,7 +120,7 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
         """Return the drifted pin the moved tag or branch of the hook repository these tests use produces."""
         return DriftedPin(self.HOOK, version, Location(config_file, 3), COMMIT_SHA1, kind=kind, new_sha=COMMIT_SHA2)
 
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2))
     def test_moved_branch_warned_not_refrozen(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that a rev frozen to a branch that now points at another commit is warned about, not re-frozen."""
         config_file = _scanned_config(mock_glob, config(f"rev: {COMMIT_SHA1}  # frozen: main\n"))
@@ -207,7 +209,7 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
                 config_file.write_text.assert_called_once_with(f"{repo}    rev: {COMMIT_SHA2}  # frozen: v4.6.0\n")
                 self.assert_resolved(mock_get_latest_version)
 
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2))
     def test_stale_branch_rev_warned(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that a rev naming a branch is warned about when its repository's newest release is old."""
         self.get_project.return_value = Project(newest=Release("4.5.0", STALE_DATE))
@@ -264,7 +266,7 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
         config_file.write_text.assert_called_once_with(config(f"rev: {COMMIT_SHA2}  # frozen: 20240301\n"))
         self.assert_resolved(mock_get_latest_version, "20240101")
 
-    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2))
+    @patch_github_untagged(github_commits_json(COMMIT_SHA2))
     def test_bare_sha_without_frozen_comment_is_left_alone(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that a rev pinned to a bare commit SHA without a frozen comment is not rewritten, its commit unasked."""
         _scanned_config(mock_glob, config(f"rev: {COMMIT_SHA1}\n")).write_text.assert_not_called()
@@ -406,8 +408,7 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
 
 def _scanned_config(mock_glob: Mock, contents: str) -> Mock:
     """Run the updater on a pre-commit config holding the contents, and return that config."""
-    config_file = mock_path(contents)
-    mock_glob.return_value = [config_file]
+    config_file = discovered_file(mock_glob, contents)
     _update_pre_commit_configs()
     return config_file
 

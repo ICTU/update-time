@@ -138,10 +138,9 @@ class PropertiesTest(unittest.TestCase):
 class VersionedDeclarationsTest(unittest.TestCase):
     """Unit tests for the declarations of the dependencies and plugins a pom declares a version for."""
 
-    @kills.replace(
+    @kills.force_none(
         _artefact_declarations,
-        "[] if",
-        "None if",
+        "[]",
         "an unparsable pom takes the reading of its artefacts down with it",
         raises="TypeError: 'NoneType' object is not iterable",
     )

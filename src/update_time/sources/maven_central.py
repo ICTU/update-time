@@ -141,7 +141,7 @@ def _pom_repository(artefact: DependencyName, version: VersionString) -> LookedU
         return named
     parent_pom = _parent_pom(pom)
     if parent_pom.value is None:
-        return LookedUp(None, absent=parent_pom.absent)
+        return parent_pom.failure()
     return _named_repository(parent_pom.value, artefact)
 
 

@@ -29,10 +29,9 @@ class MemberObjectsTest(unittest.TestCase):
         case="a value that is not an object",
         raises="AttributeError: 'list' object has no attribute 'items'",
     )
-    @kills.replace(
+    @kills.force_true(
         member_objects,
-        "if len(members) == len(value) else None",
-        "if True else None",
+        "len(members) == len(value)",
         "an object with a member other than an object is read as one without that member",
         case="a member that is not an object",
     )
@@ -48,9 +47,13 @@ class EntryOffsetTest(unittest.TestCase):
     """Unit tests for the offset at which a section's own entry for a name starts."""
 
     def test_the_entry_the_section_declares(self):
-        """Test that the entry is found where the section declares it."""
-        contents = '{\n  "engines": {\n    "node": "18"\n  }\n}\n'
-        self.assertEqual(self.offset(contents), contents.index('"node"'))
+        """Test that the entry is found where the section declares it, also where it spells its name with an escape."""
+        for case, (contents, name) in {
+            "a plain name": ('{\n  "engines": {\n    "node": "18"\n  }\n}\n', '"node"'),
+            "a name spelled with a JSON escape": ('{"engines": {"\\u006eode": "18"}}', '"\\u006eode"'),
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(self.offset(contents), contents.index(name))
 
     @staticmethod
     def offset(contents: str) -> int | None:
@@ -66,11 +69,6 @@ class EntryOffsetTest(unittest.TestCase):
             "}\n"
         )
         self.assertEqual(self.offset(contents), contents.rindex('"node"'))
-
-    def test_a_name_spelled_with_an_escape(self):
-        """Test that the entry is found although it spells its name with a JSON escape."""
-        contents = '{"engines": {"\\u006eode": "18"}}'
-        self.assertEqual(self.offset(contents), contents.index('"\\u006eode"'))
 
     def test_a_document_declaring_no_such_entry(self):
         """Test that a document declaring no such entry has no offset to report."""

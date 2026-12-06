@@ -13,13 +13,14 @@ from update_time.primitives.location import Location
 from update_time.references.resolve import _archival_alone
 from update_time.updaters.update_jsdelivr import _update_jsdelivrs
 
-from tests.file_mocks import mock_path
-from tests.http_mocks import mock_response, patch_get
+from tests.http_mocks import mock_response, patch_get, requested_urls
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import days_ago
 from tests.update_time.fixtures import FRESH_DATE, HASH1, HASH2, STALE_DATE
 from tests.update_time.sources.npm_answers import jsdelivr_versions, npm_registry
 from tests.update_time.sources.osv_answers import no_vulnerabilities, osv, osv_vulnerability
+
+from .scanning import discovered_file
 
 # This npm publication date is a day older than the default cooldown. It counts back from now, so the clock decides
 # nothing.
@@ -89,8 +90,7 @@ class UpdateJsdelivrsTest(LoggingTestCase):
 
     def update(self, content: str, mock_glob: Mock) -> Mock:
         """Update the jsDelivr URLs in a Sphinx config with the given content, and return its mocked path."""
-        mock_conf = mock_path(content)
-        mock_glob.return_value = [mock_conf]
+        mock_conf = discovered_file(mock_glob, content)
         _update_jsdelivrs()
         return mock_conf
 
@@ -140,11 +140,7 @@ class UpdateJsdelivrsTest(LoggingTestCase):
     def test_unchanged(self, mock_get: Mock, mock_glob: Mock):
         """Test that the config is not rewritten if there is no new version."""
         self.offer_versions(mock_get, "2.0.11", served_hash=HASH1)
-        mock_conf = self.update(_CONF, mock_glob)
-        mock_conf.write_text.assert_not_called()
-        self.assert_path_logged(mock_conf)
-        self.assert_no_new_version_logged()
-        self.assert_no_warnings_logged()
+        self.assert_file_left_as_it_is(self.update(_CONF, mock_glob))
 
     def test_hash_mismatch_warned_not_rewritten(self, mock_get: Mock, mock_glob: Mock):
         """Test that a declared hash disagreeing with the one jsDelivr serves is warned about, not quietly rewritten."""
@@ -225,7 +221,7 @@ class UpdateJsdelivrsTest(LoggingTestCase):
         stale = npm_registry({"1.0": STALE_DATE.isoformat()})
         mock_get.side_effect = lambda url, **_options: stale if "registry.npmjs.org" in url else _served(HASH1)
         self.update(_conf(_entry(_URL.replace("2.0.11", "1."), _INTEGRITY)), mock_glob).write_text.assert_not_called()
-        requested = [request.args[0] for request in mock_get.call_args_list]
+        requested = requested_urls(mock_get)
         self.assertNotEqual(requested, [])  # The hash check asks jsDelivr, so the assertion below examines a request.
         self.assertEqual([url for url in requested if "registry.npmjs.org" in url], [])
         self.assert_no_warnings_logged()

@@ -6,7 +6,6 @@ from functools import cache, partial
 from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
 
 from packaging.utils import parse_sdist_filename, parse_wheel_filename
-from packaging.version import Version
 
 from update_time.domain.archival import Archival
 from update_time.domain.changelog import NO_CHANGES, Changes, get_version_changes_from_changelog
@@ -20,7 +19,7 @@ from update_time.domain.name import normalized_python_name
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.domain.release import Release
 from update_time.domain.source import Source, every_dependency
-from update_time.domain.version import is_valid
+from update_time.domain.version import is_valid, parsed_version
 from update_time.domain.vulnerability import Ecosystem
 from update_time.domain.yank import Yank
 from update_time.formats.markdown import is_content_type, is_file
@@ -37,6 +36,8 @@ from .github.changelog import (
 
 if TYPE_CHECKING:
     from datetime import datetime
+
+    from packaging.version import Version
 
     from update_time.domain.bound import VersionBound
     from update_time.domain.name import DependencyName
@@ -162,7 +163,7 @@ _ProjectIndexJSON = TypedDict(
 def _versions(package: str) -> list[Version]:
     """Return the releases the index lists under a version `packaging` can read, or none if the index is unreadable."""
     releases = (_project_metadata(package) or {}).get("versions", [])
-    return [Version(release) for release in releases if is_valid(release)]
+    return [version for release in releases if (version := parsed_version(release))]
 
 
 def _newest_release(package: DependencyName) -> Release | None:
@@ -233,9 +234,9 @@ def _yank_state(package: str, version: str) -> Yank | None:
     yanked when one of its files is. Files whose name doesn't parse to a version are skipped. So the Index API lists
     only versions that parse.
     """
-    if not is_valid(version) or (metadata := _project_metadata(package)) is None:
+    if (pinned := parsed_version(version)) is None or (metadata := _project_metadata(package)) is None:
         return None
-    if (pinned := Version(version)) not in _versions(package):
+    if pinned not in _versions(package):
         return None
     for file in metadata.get("files", []):
         if (yanked := file.get("yanked")) and _distribution_version(file.get("filename", "")) == pinned:

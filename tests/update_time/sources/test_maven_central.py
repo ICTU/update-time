@@ -37,10 +37,16 @@ from update_time.sources.maven_central import (
 )
 
 from tests.environment import time_zone
-from tests.http_mocks import mock_response, patch_get, patch_get_response, requested_urls, respond_per_url
+from tests.http_mocks import (
+    error_response,
+    mock_response,
+    patch_get,
+    patch_get_response,
+    requested_urls,
+    respond_per_url,
+)
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import days_ago
-from tests.update_time.io.log_messages import message_of
 from tests.update_time.manifests.manifest_contents import GUAVA, properties_element
 
 from .github_answers import (
@@ -117,10 +123,9 @@ class ProjectTest(LoggingTestCase):
         "a pom naming its repository in a developer connection alone is read as naming none",
         case="developerConnection",
     )
-    @kills.replace(
+    @kills.delete(
         pom_xml,
-        '("url", "connection", "developerConnection")',
-        '("connection", "developerConnection")',
+        '"url", ',
         "a pom naming its repository in its scm's url alone is read as naming none",
         case="url",
     )
@@ -310,9 +315,10 @@ class LacksAGitHubRepositoryTest(LoggingTestCase):
         "a pom that fails to fetch reads as lacking a repository, so its `archived` scope is reported as redundant",
         case="a pom that fails to fetch",
     )
-    @kills.force_true(
-        _pom_repository,
-        "parent_pom.absent",
+    @kills.append(
+        _parent_pom,
+        "LookedUp(_pom(parent_pom.name, parent_pom.version)",
+        ", absent=True",
         "a parent pom that fails to fetch reads as lacking a repository, so the `archived` scope is reported too",
         case="a parent pom that fails to fetch",
     )
@@ -340,7 +346,7 @@ class LacksAGitHubRepositoryTest(LoggingTestCase):
     def test_an_artefact_lacks_a_github_repository_only_where_its_poms_say_so(self):
         """Test that an artefact lacks a GitHub repository where its poms say so, not where they could not be read."""
         outside_github = maven_central_pom(GITBOX_SCM)
-        failed = mock_response(ok=False, status_code=503, reason="Service Unavailable", text="")
+        failed = error_response(503, text="")
         cases = {
             "a pom naming a repository outside GitHub": (
                 {_GUAVA_POM: mock_response(content=outside_github.encode())},
@@ -471,10 +477,9 @@ class GetChangesTest(LoggingTestCase):
         "a release tagged with a prefix other than `v` and without the version's qualifier goes unmatched",
         case="prefix without the qualifier",
     )
-    @kills.replace(
+    @kills.delete(
         maven_central,
-        '_VERSION_PREFIXES: Final[tuple[str, ...]] = ("r", "version-", "REL")',
-        '_VERSION_PREFIXES: Final[tuple[str, ...]] = ("r", "REL")',
+        '"version-", ',
         "a release tagged with the version behind `version-` goes unmatched",
         case="version-",
     )
@@ -597,19 +602,17 @@ class VersionsHeldBackTest(LoggingTestCase):
         """Test that an unserved listing is reported at debug, and that the run holds nothing back."""
         # The repository serves this error page beside the status. A run that read it as a listing would find nothing.
         error_page = "<html><head><title>404 Not Found</title></head><body>404 Not Found</body></html>"
-        answer = mock_response(ok=False, status_code=404, reason="Not Found", url=_GUAVA_LISTING, text=error_page)
-        mock_get = Mock(return_value=answer)
+        mock_get = Mock(return_value=error_response(404, url=_GUAVA_LISTING, text=error_page))
         with patch_get(mock_get):
             self.assertEqual(versions_held_back(GUAVA, COOLDOWN.default), ())
         # Asserting the request was made, so holding nothing back says something about the answer rather than
         # about a request that was never sent.
         self.assertEqual(requested_urls(mock_get), [_GUAVA_LISTING])
-        self.assert_logged(message_of(Logger.unserved_listing), url=_GUAVA_LISTING, reason="HTTP 404")
+        self.assert_logged(Logger.unserved_listing, url=_GUAVA_LISTING, reason="HTTP 404")
 
     def test_an_error_other_than_a_missing_listing_is_warned_about(self):
         """Test that a repository answering with a server error warns, and that nothing is held back."""
-        answer = mock_response(ok=False, status_code=503, reason="Service Unavailable", url=_GUAVA_LISTING, text="")
-        with patch_get(Mock(return_value=answer)):
+        with patch_get(Mock(return_value=error_response(503, url=_GUAVA_LISTING, text=""))):
             self.assertEqual(versions_held_back(GUAVA, COOLDOWN.default), ())
         self.assert_could_not_fetch_logged(_GUAVA_LISTING, status=503, reason="Service Unavailable")
 
@@ -617,7 +620,7 @@ class VersionsHeldBackTest(LoggingTestCase):
         """Test that a listing request that times out is reported as a timeout, and that nothing is held back."""
         with patch_get(Mock(side_effect=requests.exceptions.Timeout)):
             self.assertEqual(versions_held_back(GUAVA, COOLDOWN.default), ())
-        self.assert_logged(message_of(Logger.request_failed), url=_GUAVA_LISTING, failure="the request timed out")
+        self.assert_timeout_logged(_GUAVA_LISTING)
 
     @kills.replace(
         _published,
@@ -645,7 +648,7 @@ class VersionsHeldBackTest(LoggingTestCase):
         with patch_get_response(text=maven_central_listing(unreadable, fresh)):
             self.assertEqual(versions_held_back(GUAVA, COOLDOWN.default), ("33.7.2-jre", "33.7.1-jre"))
         self.assert_logged(
-            message_of(Logger.unreadable_publication_date),
+            Logger.unreadable_publication_date,
             dependency=GUAVA,
             version="33.7.2-jre",
             date="2026-13-45 99:99",
@@ -699,8 +702,8 @@ class ServesTest(LoggingTestCase):
     )
     def test_an_artefact_is_unserved_only_where_the_repository_lacks_its_listing(self):
         """Test that a missing listing reads as an unserved artefact, and a failed request as a served one."""
-        missing = mock_response(ok=False, status_code=404, reason="Not Found", url=_GUAVA_LISTING, text="")
-        failed = mock_response(ok=False, status_code=503, reason="Service Unavailable", url=_GUAVA_LISTING, text="")
+        missing = error_response(404, url=_GUAVA_LISTING, text="")
+        failed = error_response(503, url=_GUAVA_LISTING, text="")
         cases = {
             "a missing listing": (Mock(return_value=missing), False),
             "a server error": (Mock(return_value=failed), True),

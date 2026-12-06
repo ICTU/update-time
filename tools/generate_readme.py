@@ -81,7 +81,7 @@ def _render() -> dict[Path, str]:
     samples = sample_log_lines()
     for placeholder, log_lines in samples.blocks.items():
         readme = readme.replace(placeholder, log_lines)
-    return {_README: readme, _SCREENSHOT: log_output.svg, LOG_INDEX: generate_log_index(samples.by_name, readme)}
+    return {_README: readme, _SCREENSHOT: log_output.svg, LOG_INDEX: generate_log_index(samples.by_name)}
 
 
 def main() -> None:

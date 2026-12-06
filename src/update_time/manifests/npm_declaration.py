@@ -32,6 +32,10 @@ _EXACT_VERSION: Final[re.Pattern[str]] = re.compile(
 # The protocol of a spec that takes its version from a catalog, followed by the catalog's name, if it has one.
 _CATALOG_PROTOCOL: Final[str] = "catalog:"
 
+# The key of the unnamed catalog, and the key that holds the named catalogs, in each file that holds catalogs.
+CATALOG: Final[str] = "catalog"
+NAMED_CATALOGS: Final[str] = "catalogs"
+
 # A spec that aliases a registry package, naming the package and the range it takes, as in `npm:react-is@^18.0.0`.
 _ALIAS: Final[re.Pattern[str]] = re.compile(
     r"""

@@ -262,15 +262,14 @@ def _newest_release(image: Image) -> Release | None:
 def _eligible_tag(image: Image, current: ImageTag, candidate: ImageTag, walk: CooldownWalk) -> DependencyVersion | None:
     """Return the candidate, resolved to its digest, when it is eligible, or None when it isn't.
 
-    The cooldown does not hold the current tag back, since the reference uses it already. A cooldown that applies
-    holds back a candidate whose push date Docker Hub failed to report, and every tag between it and the current one.
+    A cooldown that applies holds back a candidate whose push date Docker Hub failed to report, and every tag between
+    it and the current one.
     """
-    is_current = candidate.name == current.name
     latest = _get_tag(image, candidate.name)
     if latest is None:
         return None
     report_undated = partial(_LOG.undated_push, image.name, candidate.name, current.name)
-    if not is_current and not walk.past(candidate.name, latest.pushed, report_undated):
+    if not walk.past(candidate.name, latest.pushed, report_undated):
         return None
     return DependencyVersion(version=candidate.name, sha=latest.digest, publication=latest.pushed)
 

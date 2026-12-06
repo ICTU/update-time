@@ -15,7 +15,6 @@ from update_time.sources import pypi
 from .base_test_cases import CacheClearingTestCase, LoggingTestCase, all_loggers
 from .fixtures import VULNERABILITY_LEVEL_NONE
 from .io.log_fields import create_location
-from .io.log_messages import message_of
 
 
 class CacheClearingTest(unittest.TestCase):
@@ -105,9 +104,8 @@ class LoggingTestCaseTest(unittest.TestCase):
 
             def test_table(self) -> None:
                 """Log an error in both cases, asserting it in the first only."""
-                message = message_of(Logger.no_commit_sha)
                 for case, handle_error in (
-                    ("expects an error", lambda: self.assert_error_logged(message, **_NO_COMMIT_SHA)),
+                    ("expects an error", lambda: self.assert_error_logged(Logger.no_commit_sha, **_NO_COMMIT_SHA)),
                     ("logs an error", lambda: None),
                 ):
                     with self.subTest(case):

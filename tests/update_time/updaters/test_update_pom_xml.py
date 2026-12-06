@@ -5,7 +5,7 @@ import dataclasses
 import re
 from pathlib import Path
 from subprocess import CalledProcessError  # nosec
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, override
 from unittest.mock import Mock, call, patch
 
 from mutation_time.mutation import kills
@@ -28,6 +28,7 @@ from update_time.io.log import (
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _reactor_clauses,
 )
+from update_time.io.process import run_reporting_on_stdout
 from update_time.manifests.pom_xml import (
     _command_line_configuration,
     _declaration,
@@ -50,7 +51,7 @@ from update_time.package_managers.maven.marker_policy import (
     _report_scopes_checked_at_the_managing_declaration,
     report_markers,
 )
-from update_time.package_managers.maven.version_range import _Boundary, _complement, _Interval, _tighter
+from update_time.package_managers.maven.version_range import _Boundary, _complement, _Interval
 from update_time.package_managers.maven.versions_plugin import OverrideConsequence
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
@@ -63,14 +64,14 @@ from update_time.updaters.update_pom_xml import (
 )
 
 from tests.environment import patch_environ
-from tests.file_mocks import mock_path, patch_pathlib_path
+from tests.file_mocks import mock_path
 from tests.http_mocks import patch_get_response, requested_urls
+from tests.mock_calls import first_arguments
 from tests.process_mocks import SUBPROCESS_RUN_OPTIONS
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
 from tests.update_time.domain_objects import bound, days_ago
-from tests.update_time.fixtures import SCAN_ROOT, VULNERABILITY_LEVEL_NONE
+from tests.update_time.fixtures import SCAN_ROOT, STALE_DATE, VULNERABILITY_LEVEL_NONE
 from tests.update_time.io.log_fields import not_run, published_version
-from tests.update_time.io.log_messages import message_of
 from tests.update_time.manifests.manifest_contents import (
     EFFECTIVE_GUAVA,
     GUAVA,
@@ -107,6 +108,7 @@ from tests.update_time.sources.maven_central_answers import (
 from tests.update_time.sources.osv_answers import assert_osv_asked_about, no_vulnerabilities, osv
 
 from .fixtures import ADVISORY, VULNERABILITY
+from .scanning import ScanTestCase
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -292,10 +294,15 @@ _CHILDS_EFFECTIVE_POM_LISTING_A_PROFILE: Final[str] = effective_pom_declaring(
 @patch.object(maven_central, "lacks_a_github_repository", Mock(return_value=False))
 @_maven_central_source(changes=Mock(return_value=NO_CHANGES), publication_date=Mock(return_value=None))
 @patch.object(maven_central, "versions_held_back", Mock(return_value=()))
-@patch_pathlib_path("rglob", cwd=SCAN_ROOT, exists=False)
-@patch("subprocess.run")
-class UpdatePomXmlTest(ExecutablesOnPathTestCase):
+class UpdatePomXmlTest(ScanTestCase, ExecutablesOnPathTestCase):
     """Unit tests for finding the pom.xml files and running Maven over each of them."""
+
+    @override
+    def setUp(self) -> None:
+        """Start each test with the scan and the commands patched, and every path missing."""
+        super().setUp()
+        self.enterContext(patch("pathlib.Path.exists", Mock(return_value=False)))
+        self.mock_run = self.enterContext(patch("subprocess.run"))
 
     @kills.delete(
         report_markers,
@@ -309,7 +316,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "a bound holding every version back is not reported as holding the update back",
         case="a bound naming a pre-release",
     )
-    def test_a_marker_holding_every_version_back_is_reported_as_holding_it_back(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_marker_holding_every_version_back_is_reported_as_holding_it_back(self):
         """Test that a marker holding every version back is reported once as holding the update, with its directive."""
         cases = {
             "a version": ("ignore[update]", "ignore[update]"),
@@ -317,28 +324,22 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         }
         for case, (directives, directive) in cases.items():
             with self.subTest(case=case):
-                pom = self.updated_pom(mock_run, mock_glob, _pom_marking_guava(directives))
+                pom = self.updated_pom(_pom_marking_guava(directives))
                 self.assert_ignored_logged(GUAVA, Location(pom, 6), directive, among_others=True)
-                self.assertEqual(len(self.records_of(message_of(Logger.held_back), versions="every version")), 1)
+                self.assertEqual(len(self.records_of(Logger.held_back, versions="every version")), 1)
                 self.assert_no_redundant_directive_logged()
 
-    def updated_pom(
-        self, mock_run: Mock, mock_glob: Mock, contents: str = "<project/>", effective_pom: str = _EMPTY_EFFECTIVE_POM
-    ) -> Mock:
+    def updated_pom(self, contents: str = "<project/>", effective_pom: str = _EMPTY_EFFECTIVE_POM) -> Mock:
         """Run the updater on a single mock pom.xml holding the contents, and return that pom."""
-        pom = self.find_pom(mock_run, mock_glob, contents, effective_pom)
+        pom = self.find_pom(contents, effective_pom)
         _update_pom_xmls()
         return pom
 
-    def find_pom(
-        self, mock_run: Mock, mock_glob: Mock, contents: str = "<project/>", effective_pom: str = _EMPTY_EFFECTIVE_POM
-    ) -> Mock:
+    def find_pom(self, contents: str = "<project/>", effective_pom: str = _EMPTY_EFFECTIVE_POM) -> Mock:
         """Discover a single mock pom.xml holding the contents, with Maven stubbed to print nothing."""
-        return self.find_poms(mock_run, mock_glob, contents, effective_pom=effective_pom)[0]
+        return self.find_poms(contents, effective_pom=effective_pom)[0]
 
-    def find_poms(
-        self, mock_run: Mock, mock_glob: Mock, *contents: str, effective_pom: str = _EMPTY_EFFECTIVE_POM
-    ) -> list[Mock]:
+    def find_poms(self, *contents: str, effective_pom: str = _EMPTY_EFFECTIVE_POM) -> list[Mock]:
         """Discover a mock pom.xml per given contents, with Maven stubbed to print nothing and its past runs forgotten.
 
         The file Maven writes the effective pom to holds `effective_pom`. That file of a real run is gone by the time
@@ -346,9 +347,9 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         the rule set each Maven run reads.
         """
         poms = [mock_path(text, parent=_PROJECT, name="pom.xml") for text in contents]
-        mock_glob.return_value = poms
-        mock_run.reset_mock()
-        mock_run.return_value = _maven_succeeded()
+        self.mock_glob.return_value = poms
+        self.mock_run.reset_mock()
+        self.mock_run.return_value = _maven_succeeded()
         written = mock_path(effective_pom, name=_EFFECTIVE_POM)
         self.rule_sets: list[str] = []
 
@@ -365,27 +366,27 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         self.enterContext(patch.object(versions_plugin, "_rule_set_file", rule_set_file))
         return poms
 
-    def test_a_cooldown_or_a_bound_is_not_reported_as_holding_the_update_back(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_cooldown_or_a_bound_is_not_reported_as_holding_the_update_back(self):
         """Test that a marker setting a cooldown or a bound is reported as recognised, and not as holding back."""
         for directives, marker in {
             "set[cooldown=30]": Marker(cooldown=Threshold(value=30)),
             "allow[update<34]": Marker(version_bound=bound(Verb.ALLOW, "update<34")),
         }.items():
             with self.subTest(directives=directives):
-                pom = self.updated_pom(mock_run, mock_glob, _pom_marking_guava(directives))
+                pom = self.updated_pom(_pom_marking_guava(directives))
                 self.assert_recognised_marker_logged(GUAVA, Location(pom, 6), marker)
                 self.assert_no_ignored_logged()
 
-    def test_a_redundant_bound_on_a_version_maven_updates_is_warned_about(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_redundant_bound_on_a_version_maven_updates_is_warned_about(self):
         """Test that a bound that never has an effect or blocks every update is warned about."""
         for directives, redundancy in {
             "allow[update>=33]": BoundRedundancy.NO_EFFECT,
             "ignore[update>=33]": BoundRedundancy.BLOCKS_ALL,
         }.items():
             with self.subTest(directives=directives):
-                pom = self.updated_pom(mock_run, mock_glob, _pom_marking_guava(directives))
+                pom = self.updated_pom(_pom_marking_guava(directives))
                 self.assert_logged(
-                    message_of(Logger.redundant_directive),
+                    Logger.redundant_directive,
                     dependency=GUAVA,
                     location=Location(pom, 6),
                     directive=directives,
@@ -398,14 +399,14 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "report_markers(resolved,",
         "the marker on a property two declarations of one artefact name is reported once per declaration",
     )
-    def test_a_marker_two_declarations_of_one_artefact_share_is_reported_once(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_marker_two_declarations_of_one_artefact_share_is_reported_once(self):
         """Test that a marker on a property both declarations of an artefact name, and its range, are reported once."""
         properties = _marked_property("guava.version", "33.0.0-jre", "ignore[update>=34] set[stale-after=0]")
-        pom = self.updated_pom(mock_run, mock_glob, _guava_twice_by_property(properties))
+        pom = self.updated_pom(_guava_twice_by_property(properties))
         marker = Marker(stale=Threshold(value=0), version_bound=bound(Verb.IGNORE, "update>=34"))
         self.assert_recognised_marker_logged(GUAVA, Location(pom, 3), marker)
-        self.assertEqual(len(self.records_of(message_of(Logger.recognised_marker))), 1)
-        self.assertEqual(len(self.records_of(message_of(Logger.held_back), versions="the versions [34,)")), 1)
+        self.assertEqual(len(self.records_of(Logger.recognised_marker)), 1)
+        self.assertEqual(len(self.records_of(Logger.held_back, versions="the versions [34,)")), 1)
 
     @kills.replace(
         _update_pom_xml,
@@ -413,16 +414,15 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "with_resolved_coordinates(resolved)",
         "an artefact two declarations name by one property is warned about once per declaration, at one line",
     )
-    def test_two_declarations_of_one_artefact_sharing_a_line_are_checked_once(self, mock_run: Mock, mock_glob: Mock):
+    def test_two_declarations_of_one_artefact_sharing_a_line_are_checked_once(self):
         """Test that two declarations of an artefact naming one property are warned about once, at the property."""
-        properties = properties_element({"guava.version": "33.0.0-jre"})
-        pom = self.find_pom(mock_run, mock_glob, _guava_twice_by_property(properties))
+        pom = self.find_pom(_guava_twice_by_property(properties_element({"guava.version": "33.0.0-jre"})))
         with osv(ADVISORY), _stale_release():
             _update_pom_xmls()
         self.assert_stale_dependency_logged(GUAVA, "33.0.0-jre", Location(pom, 3), among_others=True)
-        self.assertEqual(len(self.records_of(message_of(Logger.vulnerable_dependency))), 1)
+        self.assertEqual(len(self.records_of(Logger.vulnerable_dependency)), 1)
 
-    def test_a_marker_on_a_parents_property_is_redundant(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_marker_on_a_parents_property_is_redundant(self):
         """Test that a marker steering the update of a version a parent's property gives is redundant."""
         markers = {
             "ignore[update]": Marker(ignored_scopes=Scope.UPDATE),
@@ -431,15 +431,15 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         }
         for directive, marker in markers.items():
             with self.subTest(directive=directive):
-                pom = self.find_pom_versioned_by_a_parent(mock_run, mock_glob, directive)
+                pom = self.find_pom_versioned_by_a_parent(directive)
                 with patch.object(maven_central, "serves", Mock(return_value=False)):
                     _update_pom_xmls()
                 self.assert_reported_as_held_elsewhere(Location(pom, 6), marker, directive)
 
-    def find_pom_versioned_by_a_parent(self, mock_run: Mock, mock_glob: Mock, directives: str) -> Mock:
+    def find_pom_versioned_by_a_parent(self, directives: str) -> Mock:
         """Discover a single mock pom.xml declaring guava at a property its parent declares, marked on line 6."""
         declared = pom_declaring(marked_at_its_version(guava_element("${guava.version}"), directives))
-        return self.find_pom(mock_run, mock_glob, declared, effective_pom_declaring(EFFECTIVE_GUAVA))
+        return self.find_pom(declared, effective_pom_declaring(EFFECTIVE_GUAVA))
 
     def assert_reported_as_held_elsewhere(self, location: Location, marker: Marker, directive: str) -> None:
         """Assert that guava's marker was recognised and reported as redundant, not as holding the update back."""
@@ -447,17 +447,17 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         self.assert_no_ignored_logged()
         self.assert_redundant_directive_logged(Cause.VERSION_HELD_ELSEWHERE, GUAVA, location, directive)
 
-    def test_an_ignored_update_beside_a_bound_on_a_parents_property_is_redundant(self, mock_run: Mock, mock_glob: Mock):
+    def test_an_ignored_update_beside_a_bound_on_a_parents_property_is_redundant(self):
         """Test that a marker ignoring the update and setting a bound is reported as a redundant `ignore[update]`."""
-        pom = self.find_pom_versioned_by_a_parent(mock_run, mock_glob, "ignore[update] allow[update<34]")
+        pom = self.find_pom_versioned_by_a_parent("ignore[update] allow[update<34]")
         _update_pom_xmls()
         self.assert_redundant_directive_logged(Cause.VERSION_HELD_ELSEWHERE, GUAVA, Location(pom, 6), "ignore[update]")
 
-    def test_a_marker_on_a_dependency_without_a_version_is_redundant(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_marker_on_a_dependency_without_a_version_is_redundant(self):
         """Test that a marker steering the update of a version the parent pom manages is redundant here."""
         unversioned = _pom_marking_unversioned_guava("ignore[update]")
         managed_guava = effective_dependency_element(GUAVA, "33.0.0-jre", line=5, managed_at=(PARENT_POM_ID, 12))
-        pom = self.updated_pom(mock_run, mock_glob, unversioned, effective_pom_declaring(managed_guava))
+        pom = self.updated_pom(unversioned, effective_pom_declaring(managed_guava))
         self.assert_reported_as_held_elsewhere(Location(pom, 3), Marker(ignored_scopes=Scope.UPDATE), "ignore[update]")
 
     @kills.delete(
@@ -473,7 +473,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "a marker on a plugin's literal version is said to steer a version held elsewhere",
         case="a literal version",
     )
-    def test_a_marker_on_a_plugin_maven_does_not_update_is_redundant(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_marker_on_a_plugin_maven_does_not_update_is_redundant(self):
         """Test that a marker steering a plugin's update is redundant where Maven does not update its version."""
         cases = {
             "a literal version": ("3.5.0", Cause.PLUGIN_NOT_UPDATED),
@@ -482,27 +482,26 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         for case, (version, reason) in cases.items():
             with self.subTest(case=case):
                 surefire = marked_at_its_version(plugin_element("maven-surefire-plugin", version), "ignore[update]")
-                pom = self.updated_pom(mock_run, mock_glob, pom_declaring(build=build_element(surefire)))
-                location = Location(pom, 9)
+                location = Location(self.updated_pom(pom_declaring(build=build_element(surefire))), 9)
                 self.assert_recognised_marker_logged(SUREFIRE, location, Marker(ignored_scopes=Scope.UPDATE))
                 self.assert_no_ignored_logged()
                 self.assert_redundant_directive_logged(reason, SUREFIRE, location, "ignore[update]")
 
-    def test_a_marker_silences_the_staleness_warning(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_marker_silences_the_staleness_warning(self):
         """Test that a dependency whose marker sets `stale-after=0` is reported as silenced rather than as stale."""
-        pom = self.find_marked_pom(mock_run, mock_glob, "set[stale-after=0]")
+        pom = self.find_marked_pom("set[stale-after=0]")
         with _stale_release():
             _update_pom_xmls()
         self.assert_no_warnings_logged()
         self.assert_ignored_warning_logged(Scope.STALE, GUAVA, Location(pom, 6), "set[stale-after=0]")
 
-    def find_marked_pom(self, mock_run: Mock, mock_glob: Mock, directives: str) -> Mock:
+    def find_marked_pom(self, directives: str) -> Mock:
         """Discover a single mock pom.xml declaring guava, with a marker carrying the directives at its version."""
-        return self.find_pom(mock_run, mock_glob, _pom_marking_guava(directives))
+        return self.find_pom(_pom_marking_guava(directives))
 
-    def test_a_marker_silences_the_vulnerability_warning(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_marker_silences_the_vulnerability_warning(self):
         """Test that a dependency whose marker ignores vulnerabilities is reported as silenced, not as vulnerable."""
-        pom = self.find_marked_pom(mock_run, mock_glob, "set[vulnerability-level=none]")
+        pom = self.find_marked_pom("set[vulnerability-level=none]")
         with osv(ADVISORY):
             _update_pom_xmls()
         self.assert_ignored_vulnerability_logged(
@@ -516,12 +515,12 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "declaration, declaration.marker.raw, Cause",
         "the warning quotes every item of the marker, so it calls an `ignore[update]` beside the yank redundant",
     )
-    def test_the_yanked_scope_is_reported_as_redundant(self, mock_run: Mock, mock_glob: Mock):
+    def test_the_yanked_scope_is_reported_as_redundant(self):
         """Test that the `yanked` scope is reported as redundant, named alone beside another item."""
-        pom = self.updated_pom(mock_run, mock_glob, _pom_marking_guava("ignore[update,yanked]"))
+        pom = self.updated_pom(_pom_marking_guava("ignore[update,yanked]"))
         self.assert_redundant_directive_logged(Cause.NO_YANK_CONCEPT, GUAVA, Location(pom, 6), "ignore[yanked]")
 
-    def test_an_opt_in_is_reported_as_redundant(self, mock_run: Mock, mock_glob: Mock):
+    def test_an_opt_in_is_reported_as_redundant(self):
         """Test that each opt-in is reported for the reason it decides nothing, with or without a version."""
         cases = {
             "floating": ("allow[floating-pin]", _pom_marking_guava, 6, Cause.PIN_NOT_FLOATING),
@@ -530,14 +529,14 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         }
         for case, (directive, pom_marking_guava, line, reason) in cases.items():
             with self.subTest(case=case):
-                pom = self.updated_pom(mock_run, mock_glob, pom_marking_guava(directive))
+                pom = self.updated_pom(pom_marking_guava(directive))
                 self.assert_redundant_directive_logged(reason, GUAVA, Location(pom, line), directive)
 
-    def test_a_scope_on_an_artefact_maven_central_does_not_serve_is_redundant(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_scope_on_an_artefact_maven_central_does_not_serve_is_redundant(self):
         """Test that a scope on an artefact whose listing Maven Central does not serve is reported as redundant."""
         for directive in ("set[cooldown=30]", "set[stale-after=0]", "set[stale-after=90]", "ignore[archived]"):
             with self.subTest(directive=directive):
-                pom = self.find_marked_pom(mock_run, mock_glob, directive)
+                pom = self.find_marked_pom(directive)
                 with (
                     patch.object(maven_central, "serves", serves),
                     patch_get_response(ok=False, status_code=404, reason="Not Found", text=""),
@@ -545,22 +544,18 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
                     _update_pom_xmls()
                 self.assert_redundant_directive_logged(Cause.NOT_ON_MAVEN_CENTRAL, GUAVA, Location(pom, 6), directive)
 
-    def test_a_vulnerable_scope_on_an_artefact_maven_central_does_not_serve_is_not_redundant(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_a_vulnerable_scope_on_an_artefact_maven_central_does_not_serve_is_not_redundant(self):
         """Test that a `vulnerable` scope on an artefact Maven Central does not serve is not redundant."""
-        pom = self.find_marked_pom(mock_run, mock_glob, "set[stale-after=0] set[vulnerability-level=none]")
+        pom = self.find_marked_pom("set[stale-after=0] set[vulnerability-level=none]")
         with osv(ADVISORY), patch.object(maven_central, "serves", Mock(return_value=False)):
             _update_pom_xmls()
         self.assert_redundant_directive_logged(
             Cause.NOT_ON_MAVEN_CENTRAL, GUAVA, Location(pom, 6), "set[stale-after=0]"
         )
 
-    def test_an_archived_scope_on_an_artefact_without_a_github_repository_is_redundant(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_an_archived_scope_on_an_artefact_without_a_github_repository_is_redundant(self):
         """Test that an `archived` scope is redundant where the artefact's pom names a repository outside GitHub."""
-        pom = self.find_marked_pom(mock_run, mock_glob, "ignore[archived]")
+        pom = self.find_marked_pom("ignore[archived]")
         with self.maven_central_answering(_POM_OUTSIDE_GITHUB):
             _update_pom_xmls()
         self.assert_redundant_directive_logged(Cause.NO_GITHUB_REPOSITORY, GUAVA, Location(pom, 6), "ignore[archived]")
@@ -576,16 +571,14 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         ):
             yield mock_get
 
-    def test_an_archived_scope_on_an_artefact_with_a_github_repository_is_not_redundant(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_an_archived_scope_on_an_artefact_with_a_github_repository_is_not_redundant(self):
         """Test that an `archived` scope is not redundant where the artefact's pom names a repository on GitHub."""
-        self.find_marked_pom(mock_run, mock_glob, "ignore[archived]")
+        self.find_marked_pom("ignore[archived]")
         with self.maven_central_answering(_POM_ON_GITHUB) as mock_get:
             _update_pom_xmls()
         self.assertIn(maven_central_pom_url(GUAVA, "33.0.0-jre"), requested_urls(mock_get))
         self.assert_none_logged(
-            message_of(Logger.redundant_directive), "redundant archived scope", reason=Cause.NO_GITHUB_REPOSITORY
+            Logger.redundant_directive, "redundant archived scope", reason=Cause.NO_GITHUB_REPOSITORY
         )
 
     @kills.delete(
@@ -593,23 +586,21 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "archived and ",
         "Maven Central's poms are read for every artefact, whether or not its marker carries an `archived` scope",
     )
-    def test_an_artefact_without_a_cooldown_stale_or_archived_scope_is_not_asked_about(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_an_artefact_without_a_cooldown_stale_or_archived_scope_is_not_asked_about(self):
         """Test that Maven Central is asked only about the artefact marked with a `cooldown`, `stale`, or `archived`."""
         commons_io = dependency_element("commons-io", "commons-io", "2.16.1")
         declared = pom_declaring(
             marked_at_its_version(guava_element("33.0.0-jre"), "set[vulnerability-level=none]"),
             marked_at_its_version(commons_io, "ignore[archived] set[stale-after=0]"),
         )
-        self.find_pom(mock_run, mock_glob, declared)
+        self.find_pom(declared)
         with (
             patch.object(maven_central, "serves", Mock(return_value=True)) as mock_serves,
             patch.object(maven_central, "lacks_a_github_repository", Mock(return_value=False)) as mock_lacks,
         ):
             _update_pom_xmls()
-        self.assertEqual(_artefacts_asked(mock_serves), ["commons-io:commons-io"])
-        self.assertEqual(_artefacts_asked(mock_lacks), ["commons-io:commons-io"])
+        self.assertEqual(first_arguments(mock_serves), ["commons-io:commons-io"])
+        self.assertEqual(first_arguments(mock_lacks), ["commons-io:commons-io"])
 
     @kills.replace(
         _warn_about_vulnerabilities,
@@ -617,9 +608,9 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "declaration.marker.scope_directive(Scope.VULNERABLE)",
         "a `set` item on a version Maven leaves unresolved is not reported, nor is an advisory",
     )
-    def test_a_vulnerable_scope_on_an_unresolved_version_is_redundant(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_vulnerable_scope_on_an_unresolved_version_is_redundant(self):
         """Test that a `vulnerable` scope on a version Maven leaves unresolved is reported as redundant."""
-        pom = self.find_unresolved_pom(mock_run, mock_glob, "set[vulnerability-level=high]")
+        pom = self.find_unresolved_pom("set[vulnerability-level=high]")
         _update_pom_xmls()
         self.assert_redundant_directive_logged(
             Cause.NO_RESOLVED_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
@@ -628,7 +619,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             "set[vulnerability-level=high]",
         )
 
-    def find_unresolved_pom(self, mock_run: Mock, mock_glob: Mock, directives: str) -> Mock:
+    def find_unresolved_pom(self, directives: str) -> Mock:
         """Discover a single mock pom.xml managing guava at an undeclared property, marked on line 7.
 
         The effective pom copies the managed version from the pom, without resolving it.
@@ -636,42 +627,40 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         managed = dependency_management_element(marked_at_its_version(guava_element("${guava.version}"), directives))
         effective_guava = effective_dependency_element(GUAVA, "${guava.version}", line=6)
         effective_pom = effective_pom_declaring(managed=dependency_management_element(effective_guava))
-        return self.find_pom(mock_run, mock_glob, pom_declaring(managed=managed), effective_pom)
+        return self.find_pom(pom_declaring(managed=managed), effective_pom)
 
     @kills.delete(
         _warn_about_vulnerabilities,
         "declaration.resolved_by_effective_pom and ",
         "without an effective pom, a version from a parent's property reads as one Maven leaves unresolved",
     )
-    def test_a_vulnerable_scope_without_an_effective_pom_is_not_redundant(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_vulnerable_scope_without_an_effective_pom_is_not_redundant(self):
         """Test that a `vulnerable` scope on a parent's version, without an effective pom, is not reported."""
         element = marked_at_its_version(guava_element("${guava.version}"), "set[vulnerability-level=none]")
-        pom = self.updated_pom(mock_run, mock_glob, pom_declaring(element), effective_pom="")
+        pom = self.updated_pom(pom_declaring(element), effective_pom="")
         self.assert_recognised_marker_logged(GUAVA, Location(pom, 6), VULNERABILITY_LEVEL_NONE)
         self.assert_no_redundant_directive_logged()
 
-    def test_osv_is_asked_about_the_version_the_run_lands_on(self, mock_run: Mock, mock_glob: Mock):
+    def test_osv_is_asked_about_the_version_the_run_lands_on(self):
         """Test that OSV is asked in the Maven ecosystem about the version after the run, not the effective pom's."""
         before, after = _POM_DECLARING_GUAVA, pom_declaring(guava_element("33.7.1-jre"))
-        self.find_rewritten_pom(mock_run, mock_glob, before, after, effective_pom_declaring(EFFECTIVE_GUAVA))
+        self.find_rewritten_pom(before, after, effective_pom_declaring(EFFECTIVE_GUAVA))
         with osv() as mock_post:
             _update_pom_xmls()
         _assert_osv_asked_about_maven(mock_post, (GUAVA, "33.7.1-jre"))
 
-    def find_rewritten_pom(
-        self, mock_run: Mock, mock_glob: Mock, before: str, after: str, effective_pom: str = _EMPTY_EFFECTIVE_POM
-    ) -> Mock:
+    def find_rewritten_pom(self, before: str, after: str, effective_pom: str = _EMPTY_EFFECTIVE_POM) -> Mock:
         """Discover a single mock pom.xml that reads as `before` until the versions plugin's goals rewrite it."""
 
         def contents() -> bytes:
             """Return what the pom holds, which the versions plugin's goals change."""
-            return (after if _versions_goals_ran(mock_run) else before).encode()
+            return (after if _versions_goals_ran(self.mock_run) else before).encode()
 
-        pom = self.find_pom(mock_run, mock_glob, before, effective_pom)
+        pom = self.find_pom(before, effective_pom)
         pom.read_bytes = Mock(side_effect=contents)
         return pom
 
-    def test_a_version_maven_rejects_is_asked_about_for_staleness_alone(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_version_maven_rejects_is_asked_about_for_staleness_alone(self):
         """Test that a version Maven rejects reaches Maven Central but not OSV, and that Maven's error is reported."""
         # Maven stops before any goal runs, so it prints its error but does not write an effective pom.
         spring = "'dependencies.dependency.version' for org.springframework:spring-core:jar"
@@ -686,8 +675,8 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         for case, (version, output) in cases.items():
             with self.subTest(case=case):
                 unversioned = dependency_element("org.springframework", "spring-core", version)
-                self.find_pom(mock_run, mock_glob, pom_declaring(guava_element("33.0.0-jre"), unversioned), "")
-                mock_run.side_effect = _maven_failed(output)
+                self.find_pom(pom_declaring(guava_element("33.0.0-jre"), unversioned), "")
+                self.mock_run.side_effect = _maven_failed(output)
                 mock_project = Mock(return_value=Project())
                 with osv() as mock_post, patch.object(maven_central, "project", mock_project):
                     _update_pom_xmls()
@@ -695,9 +684,9 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
                 # Guava is asked about, so the dependency beside it going unasked says something about its version.
                 _assert_osv_asked_about_maven(mock_post, (GUAVA, "33.0.0-jre"))
                 # Staleness judges the coordinates alone, so the dependency OSV skips still reaches Maven Central.
-                self.assertEqual(_artefacts_asked(mock_project), [GUAVA, "org.springframework:spring-core"])
+                self.assertEqual(first_arguments(mock_project), [GUAVA, "org.springframework:spring-core"])
 
-    def test_a_vulnerable_artefact_is_warned_about_as_maven_resolves_it(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_vulnerable_artefact_is_warned_about_as_maven_resolves_it(self):
         """Test that a dependency or plugin an advisory names is warned about as Maven resolves it."""
         # Maven lists the properties the parent declares in the effective pom.
         effective_guava_pom = effective_pom_declaring(
@@ -733,12 +722,12 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         }
         for case, (declared, effective_pom, name, version, line) in cases.items():
             with self.subTest(case=case):
-                pom = self.find_pom(mock_run, mock_glob, declared, effective_pom)
+                pom = self.find_pom(declared, effective_pom)
                 with osv(ADVISORY):
                     _update_pom_xmls()
                 self.assert_vulnerable_dependency_logged(name, version, VULNERABILITY, Location(pom, line))
 
-    def test_a_plugin_its_own_pom_manages_is_warned_about_once(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_plugin_its_own_pom_manages_is_warned_about_once(self):
         """Test that a plugin the pom declares without a version, and manages, is warned about once."""
         managed = plugin_element("maven-surefire-plugin", "3.5.0")
         build = build_element(plugin_element("maven-surefire-plugin", None), managed=managed)
@@ -747,14 +736,12 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         effective_managed = effective_plugin_element(SUREFIRE, "3.5.0", line=11)
         unversioned = effective_plugin_element(SUREFIRE, "3.5.0", line=19, managed_at=(SCANNED_POM_ID, 12))
         effective_pom = effective_pom_declaring(build=build_element(unversioned, managed=effective_managed))
-        pom = self.find_pom(mock_run, mock_glob, declared, effective_pom)
+        pom = self.find_pom(declared, effective_pom)
         with _stale_release("3.5.0"):
             _update_pom_xmls()
         self.assert_stale_dependency_logged(SUREFIRE, "3.5.0", Location(pom, 12))
 
-    def test_a_declaration_in_an_inactive_profile_is_warned_about_at_its_managing_declaration(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_a_declaration_in_an_inactive_profile_is_warned_about_at_its_managing_declaration(self):
         """Test that a versionless declaration in a profile Maven does not activate is skipped for its managing one."""
         child = _child_declaring_in_a_profile(guava_element(None))
         # The pom manages surefire's version on line 12, and declares surefire without a version on line 27, in the
@@ -802,26 +789,24 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         }
         for case, (contents, effective_pom, artefact, version, line) in cases.items():
             with self.subTest(case=case):
-                managing, *_ = self.find_poms(mock_run, mock_glob, *contents, effective_pom=effective_pom)
+                managing, *_ = self.find_poms(*contents, effective_pom=effective_pom)
                 with _stale_release(version):
                     _update_pom_xmls()
                 self.assert_stale_dependency_logged(artefact, version, Location(managing, line))
 
-    def test_an_unmanaged_declaration_in_an_inactive_profile_is_checked_for_staleness_alone(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_an_unmanaged_declaration_in_an_inactive_profile_is_checked_for_staleness_alone(self):
         """Test that a versionless declaration in a profile no management section covers is checked by coordinates."""
         declared = _child_declaring_in_a_profile(guava_element(None))
         effective_pom = effective_pom_declaring(
             profiles=profiles_element(effective_dependency_element(GUAVA, None, line=12))
         )
-        pom = self.find_pom(mock_run, mock_glob, declared, effective_pom)
+        pom = self.find_pom(declared, effective_pom)
         with _stale_release(), osv(ADVISORY) as mock_post:
             _update_pom_xmls()
         self.assert_stale_dependency_logged(GUAVA, "33.0.0-jre", Location(pom, 10))
         mock_post.assert_not_called()  # OSV needs a version to match an advisory to.
 
-    def test_a_version_a_scanned_pom_manages_is_warned_about_where_it_resolves(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_version_a_scanned_pom_manages_is_warned_about_where_it_resolves(self):
         """Test that a version a scanned parent manages is warned about in the parent, or in both poms.
 
         The child is warned about as well where the parent manages the version by a property the parent inherits. The
@@ -836,7 +821,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         for case, (parent, child_warned_about) in cases.items():
             with self.subTest(case=case):
                 child, parent_pom = self.find_poms(
-                    mock_run, mock_glob, _CHILD_LEAVING_GUAVAS_VERSION, parent, effective_pom=_CHILDS_EFFECTIVE_POM
+                    _CHILD_LEAVING_GUAVAS_VERSION, parent, effective_pom=_CHILDS_EFFECTIVE_POM
                 )
                 with _stale_release():
                     _update_pom_xmls()
@@ -868,27 +853,25 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "a risk level on a declaration leaving its version to a scanned pom goes unreported",
         case="set[vulnerability-level=high]",
     )
-    def test_a_check_scope_on_a_version_a_scanned_pom_manages_is_redundant(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_check_scope_on_a_version_a_scanned_pom_manages_is_redundant(self):
         """Test that a scope steering a check of a child leaving its version to a scanned parent is redundant."""
         for directive in ("set[stale-after=90]", "ignore[archived]", "set[vulnerability-level=high]"):
             with self.subTest(directive=directive):
-                child_pom = self.find_child_leaving_its_version(mock_run, mock_glob, directive)
+                child_pom = self.find_child_leaving_its_version(directive)
                 with patch.object(maven_central, "serves", Mock(return_value=False)):
                     _update_pom_xmls()
                 self.assert_redundant_directive_logged(
                     Cause.CHECKED_AT_THE_MANAGING_DECLARATION, GUAVA, Location(child_pom, 5), directive
                 )
 
-    def find_child_leaving_its_version(self, mock_run: Mock, mock_glob: Mock, directives: str) -> Mock:
+    def find_child_leaving_its_version(self, directives: str) -> Mock:
         """Discover a child leaving guava's version to the scanned parent, marked on line 5, and return the child."""
         marked = _marked_at_its_element(guava_element(None), directives)
         child = pom_declaring(marked, coordinates=SCANNED_POM_COORDINATES)
-        child_pom, _ = self.find_poms(
-            mock_run, mock_glob, child, _PARENT_MANAGING_GUAVA, effective_pom=_CHILDS_EFFECTIVE_POM
-        )
+        child_pom, _ = self.find_poms(child, _PARENT_MANAGING_GUAVA, effective_pom=_CHILDS_EFFECTIVE_POM)
         return child_pom
 
-    def test_a_child_overriding_its_managed_version_keeps_its_checks_and_marker(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_child_overriding_its_managed_version_keeps_its_checks_and_marker(self):
         """Test that a child overriding its managed version is checked at its own, and its marker is not redundant."""
         child = pom_declaring(
             _marked_at_its_element(guava_element(None), "set[stale-after=0]"),
@@ -898,8 +881,6 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         # The child declares guava without a version on line 8, and its `<artifactId>` on line 10.
         unversioned = effective_dependency_element(GUAVA, "33.7.1-jre", line=10, managed_at=(PARENT_POM_ID, 13))
         child_pom, parent_pom = self.find_poms(
-            mock_run,
-            mock_glob,
             child,
             _PARENT_MANAGING_GUAVA_BY_PROPERTY,
             effective_pom=effective_pom_declaring(unversioned),
@@ -920,12 +901,10 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "version.text for",
         "a managed version naming a property never matches a child's, so every child is warned about again",
     )
-    def test_a_version_managed_by_a_parents_own_property_is_warned_about_there(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_version_managed_by_a_parents_own_property_is_warned_about_there(self):
         """Test that a child is skipped where the parent manages its version by a property the parent declares."""
         unversioned = effective_dependency_element(GUAVA, "33.0.0-jre", line=7, managed_at=(PARENT_POM_ID, 13))
         _, parent_pom = self.find_poms(
-            mock_run,
-            mock_glob,
             _CHILD_LEAVING_GUAVAS_VERSION,
             _PARENT_MANAGING_GUAVA_BY_PROPERTY,
             effective_pom=effective_pom_declaring(unversioned),
@@ -934,11 +913,9 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             _update_pom_xmls()
         self.assert_vulnerable_dependency_logged(GUAVA, "33.0.0-jre", VULNERABILITY, Location(parent_pom, 6))
 
-    def test_a_dependency_whose_managing_pom_no_longer_parses_is_warned_about(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_dependency_whose_managing_pom_no_longer_parses_is_warned_about(self):
         """Test that a child's dependency is checked when Maven left the parent managing its version unparsable."""
         parent_pom, child_pom = self.find_poms(
-            mock_run,
-            mock_glob,
             _PARENT_MANAGING_GUAVA,
             _CHILD_LEAVING_GUAVAS_VERSION,
             effective_pom=_CHILDS_EFFECTIVE_POM,
@@ -946,13 +923,13 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
 
         def parent_contents() -> bytes:
             """Return what the parent holds, which the versions plugin's goals of its own run leave unparsable."""
-            return b"<project><broken>" if _versions_goals_ran(mock_run) else _PARENT_MANAGING_GUAVA.encode()
+            return b"<project><broken>" if _versions_goals_ran(self.mock_run) else _PARENT_MANAGING_GUAVA.encode()
 
         parent_pom.read_bytes = Mock(side_effect=parent_contents)
         with _stale_release():
             _update_pom_xmls()
         self.assert_error_logged(
-            message_of(Logger.pom_unreadable_after_update), location=Location(parent_pom), error="it is not valid XML"
+            Logger.pom_unreadable_after_update, location=Location(parent_pom), error="it is not valid XML"
         )
         self.assert_stale_dependency_logged(GUAVA, "33.0.0-jre", Location(child_pom, 5))
 
@@ -961,10 +938,10 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "_LOG.effective_pom_unreadable(self.pom_xml)",
         "Update-time says nothing when it cannot read the effective pom, so the unchecked versions go unnoticed",
     )
-    def test_an_effective_pom_a_successful_run_left_unreadable_is_warned_about(self, mock_run: Mock, mock_glob: Mock):
+    def test_an_effective_pom_a_successful_run_left_unreadable_is_warned_about(self):
         """Test that a Maven run that succeeded without writing an effective pom is warned about."""
-        pom = self.updated_pom(mock_run, mock_glob, pom_declaring(guava_element("${guava.version}")), effective_pom="")
-        self.assert_logged(message_of(Logger.effective_pom_unreadable), location=Location(pom))
+        pom = self.updated_pom(pom_declaring(guava_element("${guava.version}")), effective_pom="")
+        self.assert_logged(Logger.effective_pom_unreadable, location=Location(pom))
 
     @kills.delete_statement(
         reactor_module._ReactorModule._run_goals_writing_effective_pom,
@@ -982,15 +959,15 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "return _InputLocation(line=5)",
         "without input locations, a dependency takes the version of any entry the line number happens to match",
     )
-    def test_effective_pom_without_input_locations_resolves_nothing_and_warns(self, mock_run: Mock, mock_glob: Mock):
+    def test_effective_pom_without_input_locations_resolves_nothing_and_warns(self):
         """Test that an effective pom lacking input locations leaves each version to the pom, and is warned about."""
         # A project configuring the help plugin's `<verbose>` as false gets an effective pom without input locations.
         effective_pom = _POM_DECLARING_GUAVA
         declared = pom_declaring(guava_element("${guava.version}"), dependency_element("junit", "junit", "4.13.2"))
-        pom = self.find_pom(mock_run, mock_glob, declared, effective_pom)
+        pom = self.find_pom(declared, effective_pom)
         with osv() as mock_post:
             _update_pom_xmls()
-        self.assert_logged(message_of(Logger.effective_pom_without_input_locations), location=Location(pom))
+        self.assert_logged(Logger.effective_pom_without_input_locations, location=Location(pom))
         _assert_osv_asked_about_maven(mock_post, ("junit:junit", "4.13.2"))
 
     @kills.append(
@@ -999,12 +976,11 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         " if result.succeeded else None",
         "a failed run discards the effective pom it wrote, so the versions the parent declares go unchecked",
     )
-    def test_a_run_failing_after_the_effective_pom_resolves_a_parents_version(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_run_failing_after_the_effective_pom_resolves_a_parents_version(self):
         """Test that the effective pom a failed run wrote before its failure gives a parent's version all the same."""
-        declared = pom_declaring(guava_element("${guava.version}"))
-        self.find_pom(mock_run, mock_glob, declared, effective_pom_declaring(EFFECTIVE_GUAVA))
+        self.find_pom(pom_declaring(guava_element("${guava.version}")), effective_pom_declaring(EFFECTIVE_GUAVA))
         output = "[ERROR] Failed to execute goal org.codehaus.mojo:versions-maven-plugin:2.22.0:use-latest-releases"
-        mock_run.side_effect = _maven_failed(output)
+        self.mock_run.side_effect = _maven_failed(output)
         with osv() as mock_post:
             _update_pom_xmls()
         self.assert_command_failed_logged(_maven_command(), output)
@@ -1021,13 +997,13 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         " if result.succeeded else None",
         "a failed run discards the effective pom it wrote elsewhere, so what the parent declares goes unchecked",
     )
-    def test_an_effective_pom_written_elsewhere_is_read_where_maven_says(self, mock_run: Mock, mock_glob: Mock):
+    def test_an_effective_pom_written_elsewhere_is_read_where_maven_says(self):
         """Test that the effective pom is read at the path Maven prints, also where a later goal of the run failed."""
         # The project configures the help plugin's `<output>`, which wins over Update-time's, so its file stays empty.
         printed = "[INFO] Effective-POM written to: /project/target/effective-pom.xml\n"
-        self.find_pom(mock_run, mock_glob, pom_declaring(guava_element("${guava.version}")), effective_pom="")
+        self.find_pom(pom_declaring(guava_element("${guava.version}")), effective_pom="")
         failed = "[ERROR] Failed to execute goal org.codehaus.mojo:versions-maven-plugin:2.22.0:use-latest-releases\n"
-        mock_run.side_effect = [_maven_failed(printed + failed)]
+        self.mock_run.side_effect = [_maven_failed(printed + failed)]
         written = effective_pom_declaring(EFFECTIVE_GUAVA).encode()
         read_bytes = patch.object(Path, "read_bytes", autospec=True, return_value=written)
         with read_bytes as mock_read_bytes, osv() as mock_post:
@@ -1043,44 +1019,42 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "the repository reports no archival, so a switched-off staleness check skips the pom it reads",
     )
     @staleness_disabled()
-    def test_staleness_disabled_still_warns_about_an_archived_dependency(self, mock_run: Mock, mock_glob: Mock):
+    def test_staleness_disabled_still_warns_about_an_archived_dependency(self):
         """Test that an archived dependency is warned about when the staleness check is switched off.
 
         Maven Central answers here, so the archival comes from the source itself rather than from a stub.
         """
-        pom = self.find_pom(mock_run, mock_glob, _POM_DECLARING_GUAVA)
+        pom = self.find_pom(_POM_DECLARING_GUAVA)
         with self.maven_central_answering(_POM_ON_GITHUB, archived=True):
             _update_pom_xmls()
         self.assert_archived_repository_logged(GUAVA, Location(pom, 6))
 
-    def test_an_artefact_holding_nothing_back_gets_a_rule_keeping_it_on_its_variant(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_an_artefact_holding_nothing_back_gets_a_rule_keeping_it_on_its_variant(self):
         """Test that the rule set Maven reads keeps an artefact on its variant where nothing else is held back."""
-        self.updated_pom(mock_run, mock_glob, _POM_DECLARING_GUAVA)
+        self.updated_pom(_POM_DECLARING_GUAVA)
         self.assertEqual(self.rule_sets, [_GUAVA_ON_ITS_VARIANT])
-        self.assert_maven_ran(mock_run, rules=_RULES)
+        self.assert_maven_ran(rules=_RULES)
 
-    def assert_maven_ran(self, mock_run: Mock, executable: str = "mvn", rules: Path | None = None) -> None:
+    def assert_maven_ran(self, executable: str = "mvn", rules: Path | None = None) -> None:
         """Assert that the Maven command ran once, with the given executable, in the project directory."""
-        self.assert_maven_runs(mock_run, _maven_command(executable, rules))
+        self.assert_maven_runs(_maven_command(executable, rules))
 
-    def assert_maven_runs(self, mock_run: Mock, *commands: Command, directory: Path = _PROJECT) -> None:
+    def assert_maven_runs(self, *commands: Command, directory: Path = _PROJECT) -> None:
         """Assert that Maven ran the given commands, in this order, in the directory."""
-        self.assertEqual(mock_run.call_args_list, [_maven_run(command, directory) for command in commands])
+        self.assertEqual(self.mock_run.call_args_list, [_maven_run(command, directory) for command in commands])
 
     @kills.delete(
         versions_plugin._artefact_rule,
         ' if ignored else ""',
         "a pom holding nothing back gets a rule set holding an empty rule",
     )
-    def test_a_pom_holding_nothing_back_gets_no_rule_set(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_pom_holding_nothing_back_gets_no_rule_set(self):
         """Test that a run over a pom where nothing holds a version back does not write a rule set or hand Maven one."""
-        self.updated_pom(mock_run, mock_glob, pom_declaring(guava_element("r09")))
+        self.updated_pom(pom_declaring(guava_element("r09")))
         self.assertEqual(self.rule_sets, [])
-        self.assert_maven_ran(mock_run)
+        self.assert_maven_ran()
 
-    def test_a_run_advances_the_properties_its_pom_declares_and_names_alone(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_run_advances_the_properties_its_pom_declares_and_names_alone(self):
         """Test that the run lists each property the pom declares and its declarations name, once, and those alone."""
         pom = pom_declaring(
             guava_element("${guava.version}"),
@@ -1089,8 +1063,8 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             properties=properties_element({"guava.version": "33.0.0-jre"}),
             managed=dependency_management_element(guava_element("${guava.version}")),
         )
-        self.updated_pom(mock_run, mock_glob, pom)
-        self.assert_maven_runs(mock_run, _maven_command(rules=_RULES, properties="guava.version"))
+        self.updated_pom(pom)
+        self.assert_maven_runs(_maven_command(rules=_RULES, properties="guava.version"))
 
     @kills.delete(
         _plugin_entry,
@@ -1153,7 +1127,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "an empty rule set of the versions plugin's own goes unreported",
         case="an empty rule set",
     )
-    def test_a_pom_overriding_an_option_the_versions_plugin_takes_is_reported(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_pom_overriding_an_option_the_versions_plugin_takes_is_reported(self):
         """Test that a versions plugin, managed or not, whose configuration overrides an option is reported."""
         # Maven locates the leaves of a rule set alone, so the rule set is located where its first leaf is.
         ignore_version = located_setting("ignoreVersion", "nothing", (PARENT_POM_ID, 14))
@@ -1197,10 +1171,8 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         }
         for case, (build, fields) in cases.items():
             with self.subTest(case=case):
-                pom = self.updated_pom(mock_run, mock_glob, _POM_DECLARING_GUAVA, _effective_pom_building(build))
-                self.assert_logged_among_others(
-                    message_of(Logger.option_overridden_by_the_pom), location=Location(pom), **fields
-                )
+                pom = self.updated_pom(_POM_DECLARING_GUAVA, _effective_pom_building(build))
+                self.assert_logged_among_others(Logger.option_overridden_by_the_pom, location=Location(pom), **fields)
 
     @kills.force_true(
         versions_plugin._overrides_the_option,
@@ -1245,22 +1217,18 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "the plugin's own configuration is read where the execution for the command line configures the goals",
         case="a setting the execution for the command line leaves out",
     )
-    @kills.replace(
+    @kills.swap(
         _plugin_entry,
-        'None if build is None else build.child("plugins"),\n'
-        '        None if management is None else management.child("plugins"),',
-        'None if management is None else management.child("plugins"),\n'
-        '        None if build is None else build.child("plugins"),',
+        'None if build is None else build.child("plugins")',
+        ",\n        ",
+        'None if management is None else management.child("plugins")',
         "the managed entry of the versions plugin is read where the plugin has an entry of its own",
         case="a managed setting the plugin's own entry leaves out",
     )
-    def test_a_pom_configuring_the_versions_plugin_without_overriding_an_option_is_not_reported(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_a_pom_configuring_the_versions_plugin_without_overriding_an_option_is_not_reported(self):
         """Test that a versions plugin configured without overriding an option leaves markers be."""
         recorder_setting = located_setting("changeRecorderFormat", "none", _SET_BY_THE_PARENT)
         recorder = _versions_configured(recorder_setting)
-        overridden = message_of(Logger.option_overridden_by_the_pom)
         for case, effective_pom in {
             # Maven ignores an empty element of a setting that holds a value.
             "an empty rules URI": _effective_pom_building(build_element(_versions_set_by_the_parent("rulesUri", ""))),
@@ -1285,19 +1253,19 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             ),
         }.items():
             with self.subTest(case=case):
-                pom = self.updated_pom(mock_run, mock_glob, _pom_marking_guava("ignore[update>=34]"), effective_pom)
-                self.assert_none_logged(overridden, "overridden option")
+                pom = self.updated_pom(_pom_marking_guava("ignore[update>=34]"), effective_pom)
+                self.assert_none_logged(Logger.option_overridden_by_the_pom, "overridden option")
                 self.assert_logged_among_others(
-                    message_of(Logger.held_back),
+                    Logger.held_back,
                     dependency=GUAVA,
                     location=Location(pom, 6),
                     versions="the versions [34,)",
                     directive="ignore[update>=34]",
                 )
 
-    def test_a_version_without_a_number_puts_no_variant_in_its_rule(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_version_without_a_number_puts_no_variant_in_its_rule(self):
         """Test that the rule for an artefact on a version without a number holds the cooldown's versions alone."""
-        self.find_pom(mock_run, mock_glob, pom_declaring(guava_element("r09")))
+        self.find_pom(pom_declaring(guava_element("r09")))
         with self.hold_back({GUAVA: ("33.7.1-jre",)}):
             _update_pom_xmls()
         held_back_rule = _rule_ignoring("com.google.guava", "guava", _exact_version_element("33.7.1-jre"))
@@ -1313,20 +1281,20 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         with patch.object(maven_central, "versions_held_back", versions_held_back):
             yield
 
-    def test_each_artefact_gets_a_rule_naming_its_own_held_back_versions(self, mock_run: Mock, mock_glob: Mock):
+    def test_each_artefact_gets_a_rule_naming_its_own_held_back_versions(self):
         """Test that the rule set Maven reads names each artefact's held-back versions under that artefact alone."""
         pom = pom_declaring(
             guava_element("33.0.0-jre"), dependency_element("org.springframework", "spring-core", "6.1.0")
         )
-        self.find_pom(mock_run, mock_glob, pom)
+        self.find_pom(pom)
         with self.hold_back({GUAVA: ("33.7.0-jre", "33.7.1-jre"), "org.springframework:spring-core": ("7.1.0",)}):
             _update_pom_xmls()
         guava = _rule("com.google.guava", "guava", "33.0.0-jre", "33.7.0-jre", "33.7.1-jre")
         spring = _rule("org.springframework", "spring-core", "6.1.0", "7.1.0")
         self.assertEqual(self.rule_sets, [_rule_set(guava, spring)])
-        self.assert_maven_ran(mock_run, rules=_RULES)
+        self.assert_maven_ran(rules=_RULES)
 
-    def test_a_marker_holding_every_version_back_gets_a_rule_for_every_version(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_marker_holding_every_version_back_gets_a_rule_for_every_version(self):
         """Test that `ignore[update]`, or a bound naming a non-release, holds every version back."""
         for directives in (
             "ignore[update]",
@@ -1335,12 +1303,12 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             "ignore[update===nightly]",
         ):
             with self.subTest(directives=directives):
-                self.find_marked_pom(mock_run, mock_glob, directives)
+                self.find_marked_pom(directives)
                 with self.asked_about() as asked:
                     _update_pom_xmls()
                 self.assertEqual(self.rule_sets, [_GUAVA_HELD_BACK])
                 self.assertEqual(asked, [])  # The repository is not asked which versions to hold back.
-                self.assert_maven_ran(mock_run, rules=_RULES)
+                self.assert_maven_ran(rules=_RULES)
 
     @contextlib.contextmanager
     def asked_about(self) -> Generator[list[str]]:
@@ -1354,7 +1322,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         with patch.object(maven_central, "versions_held_back", versions_held_back):
             yield asked
 
-    def test_a_bound_holds_back_the_range_it_names(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_bound_holds_back_the_range_it_names(self):
         """Test that a bound holds back the range of versions each kind of clause drops, rather than every version."""
         for directive, maven_range in {
             "ignore[update<34]": "(,34)",
@@ -1369,14 +1337,14 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             "ignore[update~=34.1]": "[34.1,35)",
         }.items():
             with self.subTest(directive=directive):
-                self.updated_pom(mock_run, mock_glob, _pom_marking_guava(directive))
+                self.updated_pom(_pom_marking_guava(directive))
                 self.assertEqual(self.rule_sets, [_guava_range_held_back(maven_range)])
-                self.assert_maven_ran(mock_run, rules=_RULES)
+                self.assert_maven_ran(rules=_RULES)
 
-    @kills.delete(
-        _tighter,
-        "other if boundary.included else ",
-        "two clauses ending at one version keep the first one's end, so `===34.1` holds 34.1 back despite `!=34.1`",
+    @kills.force_false(
+        _Interval.empty,
+        "not (self.lower.included and self.upper.included)",
+        "two ends at one version, one of them open, read as holding it, so `===34.1,!=34.1` holds 34.1 back",
         case="ignore[update===34.1,!=34.1]",
     )
     @kills.replace(
@@ -1386,14 +1354,14 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "two clauses keep the later of their upper ends, so `!=34.1,<35` holds back every version from 34.1 on",
         case="ignore[update!=34.1,<35]",
     )
-    def test_a_bound_holds_back_the_versions_all_its_clauses_match(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_bound_holds_back_the_versions_all_its_clauses_match(self):
         """Test that a bound of several clauses holds back the versions every clause matches, and nothing where none."""
         for directive, rule_sets_written in {
             "ignore[update!=34.1,<35]": [_guava_range_held_back("(,34.1),[34.1.0.0.0.1,35)")],
             "ignore[update===34.1,!=34.1]": [_GUAVA_ON_ITS_VARIANT],
         }.items():
             with self.subTest(directive=directive):
-                self.updated_pom(mock_run, mock_glob, _pom_marking_guava(directive))
+                self.updated_pom(_pom_marking_guava(directive))
                 self.assertEqual(self.rule_sets, rule_sets_written)
 
     @kills.delete(
@@ -1409,17 +1377,17 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "a gap between two allowed ranges starts open, so `allow[update!=34.1]` holds back every version below 34.1",
         case="allow[update!=34.1]",
     )
-    def test_an_allow_bound_holds_back_the_versions_outside_it(self, mock_run: Mock, mock_glob: Mock):
+    def test_an_allow_bound_holds_back_the_versions_outside_it(self):
         """Test that an `allow` bound holds back the ranges of versions its clauses do not match."""
         for directive, maven_range in {
             "allow[update!=34.1]": "[34.1,34.1.0.0.0.1)",
             "allow[update===34.1]": "(,34.1),(34.1,)",
         }.items():
             with self.subTest(directive=directive):
-                self.updated_pom(mock_run, mock_glob, _pom_marking_guava(directive))
+                self.updated_pom(_pom_marking_guava(directive))
                 self.assertEqual(self.rule_sets, [_guava_range_held_back(maven_range)])
 
-    def test_a_level_bound_holds_back_what_it_drops_from_its_version(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_level_bound_holds_back_what_it_drops_from_its_version(self):
         """Test that a level bound holds back what it drops from its declaration's version on, or every version."""
         own_property = _marked_property("guava.version", "32.1.0-jre", "ignore[minor-update]")
         cases = {
@@ -1436,40 +1404,40 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         }
         for case, (pom, rule_sets_written) in cases.items():
             with self.subTest(case=case):
-                self.updated_pom(mock_run, mock_glob, pom)
+                self.updated_pom(pom)
                 self.assertEqual(self.rule_sets, rule_sets_written)
 
-    def test_the_range_a_bound_holds_back_is_reported(self, mock_run: Mock, mock_glob: Mock):
+    def test_the_range_a_bound_holds_back_is_reported(self):
         """Test that the range of versions a bound holds back is reported at its declaration, naming the bound."""
-        pom = self.updated_pom(mock_run, mock_glob, _pom_marking_guava("ignore[update>=34]"))
+        pom = self.updated_pom(_pom_marking_guava("ignore[update>=34]"))
         self.assert_logged_among_others(
-            message_of(Logger.held_back),
+            Logger.held_back,
             dependency=GUAVA,
             location=Location(pom, 6),
             versions="the versions [34,)",
             directive="ignore[update>=34]",
         )
 
-    def test_a_bound_is_redundant_where_the_pom_names_rules_of_its_own(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_bound_is_redundant_where_the_pom_names_rules_of_its_own(self):
         """Test that a bound on a pom whose versions plugin names rules of its own holds nothing back."""
-        pom = self.find_pom_naming_rules_of_its_own(mock_run, mock_glob, "ignore[update>=34]")
+        pom = self.find_pom_naming_rules_of_its_own("ignore[update>=34]")
         _update_pom_xmls()
         self.assert_redundant_directive_logged(Cause.RULES_OF_THE_POM, GUAVA, Location(pom, 6), "ignore[update>=34]")
-        self.assert_none_logged(message_of(Logger.held_back), "range held back")
+        self.assert_none_logged(Logger.held_back, "range held back")
 
-    def find_pom_naming_rules_of_its_own(self, mock_run: Mock, mock_glob: Mock, directives: str) -> Mock:
+    def find_pom_naming_rules_of_its_own(self, directives: str) -> Mock:
         """Discover a single mock pom.xml marking guava on line 6, whose versions plugin names rules of its own."""
         effective_pom = _effective_pom_building(build_element(_VERSIONS_NAMING_RULES))
-        return self.find_pom(mock_run, mock_glob, _pom_marking_guava(directives), effective_pom)
+        return self.find_pom(_pom_marking_guava(directives), effective_pom)
 
-    def test_a_cooldown_where_the_pom_names_rules_of_its_own_is_redundant_once(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_cooldown_where_the_pom_names_rules_of_its_own_is_redundant_once(self):
         """Test that a cooldown on an artefact Maven Central does not serve, in a pom naming rules, warns once."""
-        pom = self.find_pom_naming_rules_of_its_own(mock_run, mock_glob, "set[cooldown=30]")
+        pom = self.find_pom_naming_rules_of_its_own("set[cooldown=30]")
         with patch.object(maven_central, "serves", Mock(return_value=False)):
             _update_pom_xmls()
         self.assert_redundant_directive_logged(Cause.RULES_OF_THE_POM, GUAVA, Location(pom, 6), "set[cooldown=30]")
 
-    def test_a_marker_on_a_version_maven_leaves_holds_back_nothing(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_marker_on_a_version_maven_leaves_holds_back_nothing(self):
         """Test that a marker on a version Maven does not update leaves the artefact to the cooldown."""
         parents = marked_at_its_version(guava_element("${parent.guava.version}"), "ignore[update]")
         marked_surefire = marked_at_its_version(plugin_element("maven-surefire-plugin", "3.5.0"), "ignore[update]")
@@ -1493,7 +1461,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         }
         for case, (pom, artefact, current, held_back) in cases.items():
             with self.subTest(case=case):
-                self.find_pom(mock_run, mock_glob, pom)
+                self.find_pom(pom)
                 with self.hold_back({artefact: (held_back,)}):
                     _update_pom_xmls()
                 self.assertEqual(self.rule_sets, [_rule_set(_rule(*artefact.split(":"), current, held_back))])
@@ -1539,7 +1507,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "the first declaration of an artefact sets its variant, so the second declaration's variant is held back",
         case="the declarations on two variants",
     )
-    def test_an_artefact_declared_twice_gets_one_rule_for_both_declarations(self, mock_run: Mock, mock_glob: Mock):
+    def test_an_artefact_declared_twice_gets_one_rule_for_both_declarations(self):
         """Test that a twice-declared artefact's rule holds back what either marker does, and keeps either variant."""
         guava = guava_element("33.0.0-jre")
         shorter = marked_at_its_version(guava, "set[cooldown=0]")
@@ -1577,18 +1545,17 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         }
         for case, (managed, declared, rule_set) in cases.items():
             with self.subTest(case=case):
-                pom = pom_declaring(declared, managed=dependency_management_element(managed))
-                self.find_pom(mock_run, mock_glob, pom)
+                self.find_pom(pom_declaring(declared, managed=dependency_management_element(managed)))
                 with self.hold_back({GUAVA: ("33.7.1-jre",)}):
                     _update_pom_xmls()
                 self.assertEqual(self.rule_sets, rule_set)
 
     @patch_environ({COOLDOWN.name: "0"})
-    def test_a_marker_holds_the_update_back_with_the_cooldown_switched_off(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_marker_holds_the_update_back_with_the_cooldown_switched_off(self):
         """Test that the rule set holds back every version of a marked artefact when the cooldown holds nothing back."""
-        self.updated_pom(mock_run, mock_glob, _pom_marking_guava("ignore[update]"))
+        self.updated_pom(_pom_marking_guava("ignore[update]"))
         self.assertEqual(self.rule_sets, [_GUAVA_HELD_BACK])
-        self.assert_maven_ran(mock_run, rules=_RULES)
+        self.assert_maven_ran(rules=_RULES)
 
     @kills.delete(
         with_resolved_coordinates,
@@ -1616,7 +1583,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "is_resolved(declaration.dependency) and ",
         "Maven Central is asked whether it serves coordinates holding a parent's property, to judge a cooldown",
     )
-    def test_coordinates_without_an_effective_pom_are_not_asked_about(self, mock_run: Mock, mock_glob: Mock):
+    def test_coordinates_without_an_effective_pom_are_not_asked_about(self):
         """Test that every check passes over a dependency whose group the parent declares, without an effective pom."""
         # A pom can spell a dependency's group as a property its parent declares, which this pom does not hold. Maven
         # rewrote the pom, but Update-time cannot read the effective pom that would resolve the group.
@@ -1627,7 +1594,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             properties=_marked_property("spring.version", "6.1.0", "set[cooldown=30]"),
         )
         after = before.replace("33.0.0-jre", "33.7.1-jre").replace("6.1.0", "7.1.0")
-        self.find_rewritten_pom(mock_run, mock_glob, before, after, effective_pom="")
+        self.find_rewritten_pom(before, after, effective_pom="")
         mock_project = Mock(return_value=Project())
         mock_changes, mock_publication = Mock(return_value=NO_CHANGES), Mock(return_value=None)
         with (
@@ -1640,13 +1607,13 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             _update_pom_xmls()
         # Guava reaches every check, so the dependency beside it reaching none says something about its coordinates.
         self.assertEqual(asked, [GUAVA])
-        self.assertEqual(_artefacts_asked(mock_serves), [GUAVA])
+        self.assertEqual(first_arguments(mock_serves), [GUAVA])
         _assert_osv_asked_about_maven(mock_post, (GUAVA, "33.7.1-jre"))
-        self.assertEqual(_artefacts_asked(mock_project), [GUAVA])
-        self.assertEqual(_artefacts_asked(mock_changes), [GUAVA])
-        self.assertEqual(_artefacts_asked(mock_publication), [GUAVA])
+        self.assertEqual(first_arguments(mock_project), [GUAVA])
+        self.assertEqual(first_arguments(mock_changes), [GUAVA])
+        self.assertEqual(first_arguments(mock_publication), [GUAVA])
 
-    def test_the_cooldown_skips_a_dependency_without_a_version(self, mock_run: Mock, mock_glob: Mock):
+    def test_the_cooldown_skips_a_dependency_without_a_version(self):
         """Test that the repository is not asked which versions to hold back for a dependency Maven does not update."""
         # In the last case guava's group names a parent's property, so the rule set reads the effective pom, which gives
         # spring the version the parent manages.
@@ -1668,25 +1635,25 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         for case, (guava, version, effective_pom) in cases.items():
             with self.subTest(case=case):
                 unversioned = dependency_element("org.springframework", "spring-core", version)
-                self.find_pom(mock_run, mock_glob, pom_declaring(guava, unversioned), effective_pom)
+                self.find_pom(pom_declaring(guava, unversioned), effective_pom)
                 with self.asked_about() as asked:
                     _update_pom_xmls()
                 # Guava is asked about, so the dependency beside it going unasked says something about its version.
                 self.assertEqual(asked, [GUAVA])
 
     @patch_environ({COOLDOWN.name: "30"})
-    def test_the_repository_is_asked_about_the_window_the_run_sets(self, mock_run: Mock, mock_glob: Mock):
+    def test_the_repository_is_asked_about_the_window_the_run_sets(self):
         """Test that the cooldown the repository is asked about is the one --cooldown sets, not the default one."""
-        self.find_pom(mock_run, mock_glob, _POM_DECLARING_GUAVA)
+        self.find_pom(_POM_DECLARING_GUAVA)
         with self.hold_back({GUAVA: ("33.7.1-jre",)}, cooldown_days=30):
             _update_pom_xmls()
         self.assertEqual(self.rule_sets, [_GUAVA_33_7_1_HELD_BACK])
 
-    def test_a_marker_cooldown_holds_back_the_versions_inside_its_window(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_marker_cooldown_holds_back_the_versions_inside_its_window(self):
         """Test that the rule names the versions inside the cooldown the marker sets, whatever cooldown the run sets."""
         for case, run_cooldown in {"no cooldown": "0", "a longer cooldown": "60"}.items():
             with self.subTest(case=case), patch_environ({COOLDOWN.name: run_cooldown}):
-                self.find_marked_pom(mock_run, mock_glob, "set[cooldown=30]")
+                self.find_marked_pom("set[cooldown=30]")
                 with self.hold_back({GUAVA: ("33.7.1-jre",)}, cooldown_days=30):
                     _update_pom_xmls()
                 self.assertEqual(self.rule_sets, [_GUAVA_33_7_1_HELD_BACK])
@@ -1703,31 +1670,29 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "self._run_goals_writing_effective_pom(options, VERSIONS_GOALS)",
         "the updates write the effective pom again, costing a goal per pom that the first run already paid for",
     )
-    def test_coordinates_from_a_parent_get_a_rule_as_maven_resolves_them(self, mock_run: Mock, mock_glob: Mock):
+    def test_coordinates_from_a_parent_get_a_rule_as_maven_resolves_them(self):
         """Test that the rule set names a dependency whose group the parent declares, as Maven resolves it."""
-        self.find_pom(
-            mock_run, mock_glob, pom_declaring(_SPRING_LEAVING_ITS_GROUP), effective_pom_declaring(_EFFECTIVE_SPRING)
-        )
+        self.find_pom(pom_declaring(_SPRING_LEAVING_ITS_GROUP), effective_pom_declaring(_EFFECTIVE_SPRING))
         with self.hold_back({"org.springframework:spring-core": ("7.1.0",)}):
             _update_pom_xmls()
         self.assertEqual(self.rule_sets, [_rule_set(_rule("org.springframework", "spring-core", "6.1.0", "7.1.0"))])
         versions_command = Command("mvn", *_options(), *_versions_options(_RULES, ""), *_VERSIONS_GOALS)
-        self.assert_maven_runs(mock_run, _effective_pom_command(), versions_command)
+        self.assert_maven_runs(_effective_pom_command(), versions_command)
 
     @kills.force_true(
         reactor_module._ReactorModule.update,
         "result.succeeded",
         "the updates run on a model Maven could not build, so its failure is reported a second time",
     )
-    def test_a_failed_effective_pom_run_is_reported_once_and_skips_the_updates(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_failed_effective_pom_run_is_reported_once_and_skips_the_updates(self):
         """Test that a failed run writing the effective pom is reported with its output, and the updates do not run."""
         # Maven stops before any goal runs, so the file for the effective pom stays empty.
-        self.find_pom(mock_run, mock_glob, pom_declaring(_SPRING_LEAVING_ITS_GROUP), effective_pom="")
+        self.find_pom(pom_declaring(_SPRING_LEAVING_ITS_GROUP), effective_pom="")
         output = "[ERROR] Non-resolvable parent POM for org.example:child:1.0"
-        mock_run.side_effect = _maven_failed(output)
+        self.mock_run.side_effect = _maven_failed(output)
         _update_pom_xmls()
         self.assert_command_failed_logged(_effective_pom_command(), output)
-        self.assert_maven_runs(mock_run, _effective_pom_command())
+        self.assert_maven_runs(_effective_pom_command())
         self.assert_no_warnings_logged()
 
     @kills.replace(
@@ -1742,25 +1707,23 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "self.marker.cooldown.value or COOLDOWN.get()",
         "a marker's cooldown of zero days falls back to the run's, so the repository is asked about the artefact",
     )
-    def test_the_cooldown_skips_the_repository_when_it_is_switched_off(self, mock_run: Mock, mock_glob: Mock):
+    def test_the_cooldown_skips_the_repository_when_it_is_switched_off(self):
         """Test that a marker switching the cooldown off skips the repository while Maven still runs."""
-        self.find_pom(
-            mock_run, mock_glob, pom_declaring(marked_at_its_version(guava_element("33.0.0-jre"), "set[cooldown=0]"))
-        )
+        self.find_pom(pom_declaring(marked_at_its_version(guava_element("33.0.0-jre"), "set[cooldown=0]")))
         with self.asked_about() as asked:
             _update_pom_xmls()
         self.assertEqual(asked, [])
         # Asserting Maven ran, so the cooldown rather than a pom that was never read is what left the artefacts alone.
         # The staleness check asks the repository whatever the cooldown is, so this says nothing about that request.
-        self.assert_maven_ran(mock_run, rules=_RULES)
+        self.assert_maven_ran(rules=_RULES)
 
-    def test_a_failed_maven_run_is_reported_with_its_output(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_failed_maven_run_is_reported_with_its_output(self):
         """Test that a Maven run exiting non-zero is reported with what it wrote, and with nothing else."""
         # Maven stops before any goal runs, so the file for the effective pom stays empty.
-        self.find_pom(mock_run, mock_glob, _POM_DECLARING_GUAVA, effective_pom="")
+        self.find_pom(_POM_DECLARING_GUAVA, effective_pom="")
         # Maven writes its errors to stdout and leaves stderr empty, so the failure travels in the output.
         output = "[ERROR] Non-readable POM /project/pom.xml"
-        mock_run.side_effect = _maven_failed(output)
+        self.mock_run.side_effect = _maven_failed(output)
         _update_pom_xmls()
         self.assert_command_failed_logged(_maven_command(rules=_RULES), output)
         self.assert_no_new_version_logged()
@@ -1772,7 +1735,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "report_new_versions(before, after, after)",
         "the report names a dependency as the pom spells it, so a group the parent declares stays a property",
     )
-    def test_each_moved_dependency_is_reported_as_maven_names_it_with_changes(self, mock_run: Mock, mock_glob: Mock):
+    def test_each_moved_dependency_is_reported_as_maven_names_it_with_changes(self):
         """Test that each dependency Maven rewrote is reported at its line, as Maven names it, with its changes."""
         # The parent declares spring's group, so the report takes spring's name from the effective pom.
         before = pom_declaring(
@@ -1782,7 +1745,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         effective_pom = effective_pom_declaring(
             EFFECTIVE_GUAVA, effective_dependency_element("org.springframework:spring-core", "6.1.0", line=10)
         )
-        pom = self.find_rewritten_pom(mock_run, mock_glob, before, after, effective_pom)
+        pom = self.find_rewritten_pom(before, after, effective_pom)
 
         def changes(artefact: str, version: str) -> Changes:
             return Changes(f"Changes in {artefact} {version}", markdown=False, url="")
@@ -1800,12 +1763,11 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         )
         self.assertEqual(len(self.new_version_records()), 2)
 
-    def test_a_moved_dependency_is_dated_from_the_listing_the_other_checks_fetch(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_moved_dependency_is_dated_from_the_listing_the_other_checks_fetch(self):
         """Test that a moved dependency is dated from the one listing request the cooldown and the checks share."""
         published = days_ago(30).replace(second=0, microsecond=0)
         listing = maven_central_listing(maven_central_version_row("33.7.1-jre", published))
-        after = pom_declaring(guava_element("33.7.1-jre"))
-        pom = self.find_rewritten_pom(mock_run, mock_glob, _POM_DECLARING_GUAVA, after)
+        pom = self.find_rewritten_pom(_POM_DECLARING_GUAVA, pom_declaring(guava_element("33.7.1-jre")))
         mock_held_back = Mock(side_effect=maven_central.versions_held_back)
         mock_project = Mock(side_effect=project)
         with (
@@ -1816,26 +1778,24 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         ):
             _update_pom_xmls()
         # The cooldown and the project checks each read the listing, so the one request serves them as well.
-        self.assertEqual(_artefacts_asked(mock_held_back), [GUAVA])
-        self.assertEqual(_artefacts_asked(mock_project), [GUAVA])
+        self.assertEqual(first_arguments(mock_held_back), [GUAVA])
+        self.assertEqual(first_arguments(mock_project), [GUAVA])
         self.assert_new_version_logged(GUAVA, published_version("33.7.1-jre", published), Location(pom, 6))
         self.assertEqual(requested_urls(mock_get).count(maven_central_listing_url(GUAVA)), 1)
 
-    def test_a_dependency_and_plugin_sharing_a_property_are_each_reported(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_dependency_and_plugin_sharing_a_property_are_each_reported(self):
         """Test that a dependency and a plugin naming the same property are both reported, at that property's line."""
         provider = dependency_element("org.apache.maven.surefire", "surefire-junit-platform", "${surefire.version}")
         plugin = build_element(plugin_element("maven-surefire-plugin", "${surefire.version}", group=None))
         before = pom_declaring(provider, properties=properties_element({"surefire.version": "3.5.0"}), build=plugin)
         after = pom_declaring(provider, properties=properties_element({"surefire.version": "3.5.2"}), build=plugin)
-        pom = self.find_rewritten_pom(mock_run, mock_glob, before, after)
+        pom = self.find_rewritten_pom(before, after)
         _update_pom_xmls()
         self.assert_new_versions_logged(
             "3.5.2", Location(pom, 3), "org.apache.maven.surefire:surefire-junit-platform", SUREFIRE
         )
 
-    def test_unserved_artefacts_naming_a_served_artefacts_property_are_not_reported(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_unserved_artefacts_naming_a_served_artefacts_property_are_not_reported(self):
         """Test that no new version is reported for an unserved artefact whose property a served artefact names."""
         client = dependency_element("org.glassfish.jersey.core", "jersey-client", "${jersey.version}")
         mistaken = [
@@ -1844,7 +1804,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         ]
         before = pom_declaring(client, *mistaken, properties=properties_element({"jersey.version": "3.1.11"}))
         after = pom_declaring(client, *mistaken, properties=properties_element({"jersey.version": "3.1.12"}))
-        pom = self.find_rewritten_pom(mock_run, mock_glob, before, after)
+        pom = self.find_rewritten_pom(before, after)
         mock_changes = Mock(return_value=NO_CHANGES)
         with (
             patch.object(maven_central, "serves", Mock(side_effect=_on_jersey_core)),
@@ -1855,7 +1815,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         mock_changes.assert_called_once_with("org.glassfish.jersey.core:jersey-client", "3.1.12")
         unreported = [
             self._expected_call(
-                message_of(Logger.new_version_not_reported),
+                Logger.new_version_not_reported,
                 {
                     "dependency": artefact,
                     "location": Location(pom, 3),
@@ -1865,30 +1825,26 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             )
             for artefact in ("org.glassfish.jersey:jersey-client", "org.glassfish.jersey:jersey-common")
         ]
-        self.assertEqual(self.records_of(message_of(Logger.new_version_not_reported)), unreported)
+        self.assertEqual(self.records_of(Logger.new_version_not_reported), unreported)
 
-    def test_unserved_artefacts_whose_property_no_served_artefact_names_are_reported(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_unserved_artefacts_whose_property_no_served_artefact_names_are_reported(self):
         """Test that unserved artefacts get a new version where every artefact naming their property is unserved."""
         lib = dependency_element("nl.example", "lib", "${internal.version}")
         tools = dependency_element("nl.example", "tools", "${internal.version}")
         before = pom_declaring(lib, tools, properties=properties_element({"internal.version": "1.0"}))
         after = pom_declaring(lib, tools, properties=properties_element({"internal.version": "1.1"}))
-        pom = self.find_rewritten_pom(mock_run, mock_glob, before, after)
+        pom = self.find_rewritten_pom(before, after)
         with patch.object(maven_central, "serves", Mock(return_value=False)):
             _update_pom_xmls()
         self.assert_new_versions_logged("1.1", Location(pom, 3), "nl.example:lib", "nl.example:tools")
-        self.assert_none_logged(message_of(Logger.new_version_not_reported), "unreported new version")
+        self.assert_none_logged(Logger.new_version_not_reported, "unreported new version")
 
     @kills.delete(
         versions_plugin._unreportable_updates,
         "update.new.version_property in ",
         "an unserved artefact goes unreported whenever a served artefact moved, whatever property each names",
     )
-    def test_unserved_artefacts_with_a_version_or_a_property_of_their_own_are_reported(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_unserved_artefacts_with_a_version_or_a_property_of_their_own_are_reported(self):
         """Test that unserved artefacts with a version or a property of their own are reported beside a served one."""
         client = dependency_element("org.glassfish.jersey.core", "jersey-client", "${jersey.version}")
         tools = dependency_element("nl.example", "tools", "${internal.version}")
@@ -1898,8 +1854,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
             tools,
             properties=properties_element({"jersey.version": "3.1.11", "internal.version": "1.0"}),
         )
-        after = before.replace(">1.0<", ">1.1<").replace("3.1.11", "3.1.12")
-        pom = self.find_rewritten_pom(mock_run, mock_glob, before, after)
+        pom = self.find_rewritten_pom(before, before.replace(">1.0<", ">1.1<").replace("3.1.11", "3.1.12"))
         with patch.object(maven_central, "serves", Mock(side_effect=_on_jersey_core)):
             _update_pom_xmls()
         self.assert_new_version_logged_among_others(
@@ -1907,7 +1862,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         )
         self.assert_new_version_logged_among_others("nl.example:lib", "1.1", Location(pom, 15))
         self.assert_new_version_logged_among_others("nl.example:tools", "1.1", Location(pom, 4))
-        self.assert_none_logged(message_of(Logger.new_version_not_reported), "unreported new version")
+        self.assert_none_logged(Logger.new_version_not_reported, "unreported new version")
 
     @kills.replace(
         versions_plugin.report_new_versions,
@@ -1915,20 +1870,20 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "in zip(before, after, resolved, strict=True)",
         "a property two declarations of one artefact name is reported as moved once per declaration, at one line",
     )
-    def test_a_new_version_two_declarations_share_is_reported_once(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_new_version_two_declarations_share_is_reported_once(self):
         """Test that the new version of a property two declarations of one artefact name is reported once, at it."""
         before = _guava_twice_by_property(properties_element({"guava.version": "33.0.0-jre"}))
         after = _guava_twice_by_property(properties_element({"guava.version": "33.7.1-jre"}))
-        pom = self.find_rewritten_pom(mock_run, mock_glob, before, after)
+        pom = self.find_rewritten_pom(before, after)
         _update_pom_xmls()
         self.assert_new_version_logged(GUAVA, "33.7.1-jre", Location(pom, 3))
 
-    def test_a_name_two_sections_declare_is_reported_per_declaration(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_name_two_sections_declare_is_reported_per_declaration(self):
         """Test that a managed dependency Maven moved is reported, though another section declares the same name."""
         before = pom_declaring(
             guava_element("33.7.1-jre"), managed=dependency_management_element(guava_element("33.0.0-jre"))
         )
-        pom = self.find_rewritten_pom(mock_run, mock_glob, before, before.replace("33.0.0-jre", "33.7.1-jre"))
+        pom = self.find_rewritten_pom(before, before.replace("33.0.0-jre", "33.7.1-jre"))
         _update_pom_xmls()
         self.assert_new_version_logged(GUAVA, "33.7.1-jre", Location(pom, 7))
 
@@ -1938,7 +1893,7 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "report_new_versions(before, resolved, resolved)",
         "Update-time reports a move from the parent's property to the version it holds, though Maven moved nothing",
     )
-    def test_a_dependency_maven_left_alone_is_neither_reported_nor_asked_about(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_dependency_maven_left_alone_is_neither_reported_nor_asked_about(self):
         """Test that nothing in a pom Maven left alone is reported or asked about, what the parent versions included."""
         spring = dependency_element("org.springframework", "spring-core", "${spring.version}")
         unchanged = pom_declaring(guava_element("33.7.1-jre"), spring, dependency_element("junit", "junit", None))
@@ -1946,51 +1901,51 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         effective_spring = effective_dependency_element("org.springframework:spring-core", "6.1.0", line=10)
         effective_junit = effective_dependency_element("junit:junit", "4.13.2", line=15, managed_at=(PARENT_POM_ID, 20))
         effective_pom = effective_pom_declaring(effective_guava, effective_spring, effective_junit)
-        self.find_rewritten_pom(mock_run, mock_glob, unchanged, unchanged, effective_pom)
+        self.find_rewritten_pom(unchanged, unchanged, effective_pom)
         get_changes = Mock()
         with _maven_central_source(changes=get_changes):
             _update_pom_xmls()
-        self.assert_maven_ran(mock_run, rules=_RULES)  # The pom was examined, so reporting nothing says something.
+        self.assert_maven_ran(rules=_RULES)  # The pom was examined, so reporting nothing says something.
         self.assert_no_new_version_logged()
         get_changes.assert_not_called()
 
-    def test_an_unparsable_pom_is_skipped(self, mock_run: Mock, mock_glob: Mock):
+    def test_an_unparsable_pom_is_skipped(self):
         """Test that a pom whose XML does not parse is warned about, and leaves the next pom checked as usual."""
         poms = {"broken": "<project><broken>", "app": pom_declaring(guava_element("33.7.1-jre"))}
-        broken, second = self.find_reactor(mock_run, mock_glob, poms)
+        broken, second = self.find_reactor(poms)
         _update_pom_xmls()
         self.assert_invalid_file_logged(broken, "XML")
         self.assert_path_logged(second)
         # Maven ran for the pom that parsed, and not for the one that did not.
-        self.assert_maven_runs(mock_run, _maven_command(rules=_RULES), directory=_PROJECT / "app")
+        self.assert_maven_runs(_maven_command(rules=_RULES), directory=_PROJECT / "app")
 
-    def find_reactor(self, mock_run: Mock, mock_glob: Mock, poms: dict[str, str]) -> list[Mock]:
+    def find_reactor(self, poms: dict[str, str]) -> list[Mock]:
         """Discover a mock pom.xml per directory below the project directory, holding the contents given for it."""
-        found = self.find_poms(mock_run, mock_glob, *poms.values())
+        found = self.find_poms(*poms.values())
         for pom, directory in zip(found, poms, strict=True):
             pom.parent = _PROJECT / directory
         return found
 
-    def test_an_unreadable_pom_is_warned_about_and_skipped(self, mock_run: Mock, mock_glob: Mock):
+    def test_an_unreadable_pom_is_warned_about_and_skipped(self):
         """Test that a pom the run cannot read is warned about as unreadable, and the next pom checked as usual."""
         poms = {
             "unreadable": pom_declaring(guava_element("33.7.1-jre")),
             "app": pom_declaring(guava_element("33.7.1-jre")),
         }
-        unreadable, second = self.find_reactor(mock_run, mock_glob, poms)
+        unreadable, second = self.find_reactor(poms)
         unreadable.read_bytes.side_effect = denied = PermissionError(13, "Permission denied", "pom.xml")
         _update_pom_xmls()
         self.assert_unreadable_file_logged(unreadable, FileContent.DEPENDENCIES, denied)
         self.assert_path_logged(second)
-        self.assert_maven_runs(mock_run, _maven_command(rules=_RULES), directory=_PROJECT / "app")
+        self.assert_maven_runs(_maven_command(rules=_RULES), directory=_PROJECT / "app")
 
-    def test_a_pom_that_no_longer_parses_after_the_run_is_an_error(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_pom_that_no_longer_parses_after_the_run_is_an_error(self):
         """Test that a pom Maven left unparsable is reported as a failed update, and then left alone."""
-        pom = self.find_rewritten_pom(mock_run, mock_glob, _POM_DECLARING_GUAVA, "<project><broken>")
+        pom = self.find_rewritten_pom(_POM_DECLARING_GUAVA, "<project><broken>")
         with osv() as mock_post:
             _update_pom_xmls()
         self.assert_error_logged(
-            message_of(Logger.pom_unreadable_after_update), location=Location(pom), error="it is not valid XML"
+            Logger.pom_unreadable_after_update, location=Location(pom), error="it is not valid XML"
         )
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()  # The pom was not skipped: Maven ran and rewrote it.
@@ -2002,23 +1957,21 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         'error="it is not valid XML"',
         "a pom that cannot be read after the run is reported as not valid XML",
     )
-    def test_a_pom_that_cannot_be_read_after_the_run_is_an_error_naming_why(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_pom_that_cannot_be_read_after_the_run_is_an_error_naming_why(self):
         """Test that a pom the run cannot read after Maven ran is reported with the read error, not as invalid XML."""
-        pom = self.find_pom(mock_run, mock_glob, _POM_DECLARING_GUAVA)
+        pom = self.find_pom(_POM_DECLARING_GUAVA)
         denied = PermissionError(13, "Permission denied", "pom.xml")
 
         def contents() -> bytes:
             """Return what the pom holds, until the versions plugin's goals have run."""
-            if _versions_goals_ran(mock_run):
+            if _versions_goals_ran(self.mock_run):
                 raise denied
             return _POM_DECLARING_GUAVA.encode()
 
         pom.read_bytes = Mock(side_effect=contents)
         with osv() as mock_post:
             _update_pom_xmls()
-        self.assert_error_logged(
-            message_of(Logger.pom_unreadable_after_update), location=Location(pom), error=str(denied)
-        )
+        self.assert_error_logged(Logger.pom_unreadable_after_update, location=Location(pom), error=str(denied))
         mock_post.assert_not_called()  # There is no reading to check, so OSV is asked about nothing.
 
     @kills.replace(
@@ -2034,34 +1987,32 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "\n        warn_about_projects(before, maven_central.project, _LOG)",
         "a pom Update-time gave up on is checked for staleness all the same, beside the error saying it was not",
     )
-    def test_a_pom_holding_fewer_declarations_after_the_run_is_an_error(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_pom_holding_fewer_declarations_after_the_run_is_an_error(self):
         """Test that a pom Maven removed a declaration from is reported as an error, and left unchecked."""
         before = pom_declaring(
             guava_element("33.0.0-jre"), dependency_element("org.springframework", "spring-core", "6.1.0")
         )
-        pom = self.find_rewritten_pom(mock_run, mock_glob, before, pom_declaring(guava_element("33.7.1-jre")))
+        pom = self.find_rewritten_pom(before, pom_declaring(guava_element("33.7.1-jre")))
         mock_project = Mock(return_value=Project())
         with patch.object(maven_central, "project", mock_project):
             _update_pom_xmls()
-        self.assert_error_logged(message_of(Logger.declarations_changed), location=Location(pom), before=2, after=1)
+        self.assert_error_logged(Logger.declarations_changed, location=Location(pom), before=2, after=1)
         self.assert_no_new_version_logged()
         mock_project.assert_not_called()  # The pom is reported, not checked on a reading it cannot pair up.
 
     @kills.delete(
-        reactor_module._ReactorModule._run_goals,
+        run_reporting_on_stdout,
         " and result.stdout",
         "a refused Maven run is reported twice: once by `run`, and again as a failed run that wrote nothing",
     )
-    def test_a_maven_the_system_refuses_to_run_is_reported_and_the_next_pom_is_still_checked(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_a_maven_the_system_refuses_to_run_is_reported_and_the_next_pom_is_still_checked(self):
         """Test that a Maven the system refuses to run is reported once, and leaves the next pom checked as usual."""
-        second = self.find_poms(mock_run, mock_glob, "<project/>", "<project/>")[1]
+        second = self.find_poms("<project/>", "<project/>")[1]
         refusal = PermissionError(13, "Permission denied")
-        mock_run.side_effect = [refusal, _maven_succeeded()]
+        self.mock_run.side_effect = [refusal, _maven_succeeded()]
         _update_pom_xmls()
-        self.assert_error_logged(message_of(Logger.command_not_run), command=_maven_command(), reason=str(refusal))
-        self.assertEqual(mock_run.call_count, 2)
+        self.assert_error_logged(Logger.command_not_run, command=_maven_command(), reason=str(refusal))
+        self.assertEqual(self.mock_run.call_count, 2)
         self.assert_path_logged(second)
 
     @kills.replace(
@@ -2082,13 +2033,13 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "_maven(pom_xml.parent)",
         "the wrapper is looked for beside the module, so a module's run from the reactor root passes it over",
     )
-    def test_the_maven_wrapper_runs_when_it_sits_in_the_reactor_root(self, mock_run: Mock, mock_glob: Mock):
+    def test_the_maven_wrapper_runs_when_it_sits_in_the_reactor_root(self):
         """Test that the wrapper in the reactor root runs for each pom of the reactor, even without mvn on the path."""
         self.leave_off_the_path("mvn", "./mvnw")
-        self.find_reactor(mock_run, mock_glob, {".": _aggregator("app"), "app": "<project/>"})
+        self.find_reactor({".": _aggregator("app"), "app": "<project/>"})
         with patch("pathlib.Path.exists", lambda self: self == _PROJECT / "mvnw"):
             _update_pom_xmls()
-        self.assert_maven_runs(mock_run, _maven_command("./mvnw"), _maven_command("./mvnw", directory="app"))
+        self.assert_maven_runs(_maven_command("./mvnw"), _maven_command("./mvnw", directory="app"))
 
     @kills.replace(
         module_directories,
@@ -2096,36 +2047,35 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         'next(project.descendants("modules"), None)',
         "Maven runs a module from a reactor root whose inactive profile leaves that module out, so the run fails",
     )
-    def test_a_module_a_profile_lists_runs_maven_on_its_own(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_module_a_profile_lists_runs_maven_on_its_own(self):
         """Test that a module only a profile lists runs Maven from its own directory."""
         root = "<project><profiles><profile><modules><module>app</module></modules></profile></profiles></project>"
-        self.find_reactor(mock_run, mock_glob, {".": root, "app": "<project/>"})
+        self.find_reactor({".": root, "app": "<project/>"})
         _update_pom_xmls()
-        self.assertEqual(mock_run.call_args_list[1], _maven_run(_maven_command(), _PROJECT / "app"))
+        self.assertEqual(self.mock_run.call_args_list[1], _maven_run(_maven_command(), _PROJECT / "app"))
 
-    def test_a_module_listed_by_another_path_runs_maven_from_the_reactor_root(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_module_listed_by_another_path_runs_maven_from_the_reactor_root(self):
         """Test that a module listed by a path outside its aggregator, or by its pom, runs from the reactor root."""
         root = _PROJECT / "root"
         # Each case lists a module by the path given, puts it in the directory given, and selects it by the path given.
         cases = {"a sibling": ("../sibling", "sibling", "../sibling"), "a pom file": ("app/pom.xml", "root/app", "app")}
         for case, (listed, directory, selected) in cases.items():
             with self.subTest(case=case):
-                self.find_reactor(mock_run, mock_glob, {"root": _aggregator(listed), directory: "<project/>"})
+                self.find_reactor({"root": _aggregator(listed), directory: "<project/>"})
                 _update_pom_xmls()
-                commands = (_maven_command(), _maven_command(directory=selected))
-                self.assert_maven_runs(mock_run, *commands, directory=root)
+                self.assert_maven_runs(*(_maven_command(), _maven_command(directory=selected)), directory=root)
 
-    def test_a_pom_listing_itself_as_a_module_runs_maven_selecting_itself(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_pom_listing_itself_as_a_module_runs_maven_selecting_itself(self):
         """Test that a pom listing its own directory as a module runs Maven once, from its own directory."""
-        self.updated_pom(mock_run, mock_glob, _aggregator("."))
-        self.assert_maven_ran(mock_run)
+        self.updated_pom(_aggregator("."))
+        self.assert_maven_ran()
 
-    def test_each_pom_of_a_reactor_runs_maven_from_the_topmost_aggregator(self, mock_run: Mock, mock_glob: Mock):
+    def test_each_pom_of_a_reactor_runs_maven_from_the_topmost_aggregator(self):
         """Test that each pom of a reactor runs Maven from the topmost aggregator's directory, selecting itself."""
         reactor = {".": _aggregator("config"), "config": _aggregator("spring"), "config/spring": "<project/>"}
-        self.find_reactor(mock_run, mock_glob, reactor)
+        self.find_reactor(reactor)
         _update_pom_xmls()
-        self.assert_maven_runs(mock_run, *(_maven_command(directory=directory) for directory in reactor))
+        self.assert_maven_runs(*(_maven_command(directory=directory) for directory in reactor))
 
     @kills.replace(
         reactor_module,
@@ -2133,16 +2083,16 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "1 project",
         "a reactor holding more than one pom Maven cannot read is taken for a readable one",
     )
-    def test_an_unreadable_reactor_stops_maven_for_its_later_poms_alone(self, mock_run: Mock, mock_glob: Mock):
+    def test_an_unreadable_reactor_stops_maven_for_its_later_poms_alone(self):
         """Test that a run that cannot read its reactor stops Maven for the reactor's later poms, not another's."""
         poms = {".": _aggregator("app", "lib"), "app": "<project/>", "lib": "<project/>", "other": "<project/>"}
-        _, *later_poms, _ = self.find_reactor(mock_run, mock_glob, poms)
+        _, *later_poms, _ = self.find_reactor(poms)
         output = "[ERROR] The build could not read 2 projects -> [Help 1]"
-        mock_run.side_effect = [_maven_failed(output), *[_maven_succeeded()] * (len(poms) - 1)]
+        self.mock_run.side_effect = [_maven_failed(output), *[_maven_succeeded()] * (len(poms) - 1)]
         _update_pom_xmls()
         self.assert_unreadable_reactor_logged(ReactorCause.AS_FOUND, 2, output=output)
         runs = [_maven_run(_maven_command()), _maven_run(_maven_command(), _PROJECT / "other")]
-        self.assertEqual(mock_run.call_args_list, runs)
+        self.assertEqual(self.mock_run.call_args_list, runs)
         self.assert_maven_not_run_logged(*later_poms)
 
     def assert_unreadable_reactor_logged(
@@ -2156,41 +2106,41 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         """Assert that the run's errors were the failed run over the directory, then the error about the reactor."""
         failed = _maven_command(directory=directory)
         self.assert_errors_logged(
-            (message_of(Logger.command_failed), {"command": failed, "output": output}),
+            (Logger.command_failed, {"command": failed, "output": output}),
             (
-                message_of(Logger.unreadable_reactor),
+                Logger.unreadable_reactor,
                 {"location": Location(_PROJECT), **_reactor_clauses(cause, poms, pom)},
             ),
         )
 
     def assert_maven_not_run_logged(self, *poms: Mock) -> None:
         """Assert that the poms, and no others, were logged as left without a Maven run, in this order."""
-        message, not_run_fields = message_of(Logger.manager_not_run), not_run("Maven", NotRunCause.REACTOR_UNREADABLE)
-        expected = [self._expected_call(message, {"location": Location(pom), **not_run_fields}) for pom in poms]
-        self.assertEqual(self.records_of(message), expected)
+        not_run_fields = not_run("Maven", NotRunCause.REACTOR_UNREADABLE)
+        expected = [
+            self._expected_call(Logger.manager_not_run, {"location": Location(pom), **not_run_fields}) for pom in poms
+        ]
+        self.assertEqual(self.records_of(Logger.manager_not_run), expected)
 
-    def test_an_unreadable_reactor_is_reported_as_broken_by_the_pom_update_time_updated(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_an_unreadable_reactor_is_reported_as_broken_by_the_pom_update_time_updated(self):
         """Test that the error names the pom an earlier run changed, and the poms left where there are any."""
         cases = {"poms left": (("app", "lib"), 1), "the reactor's last pom": (("app",), 0)}
         for case, (later, poms_left) in cases.items():
             with self.subTest(case=case):
-                bom = self.find_reactor_updated_by_bom(mock_run, mock_glob, *later, failing="app")
+                bom = self.find_reactor_updated_by_bom(*later, failing="app")
                 _update_pom_xmls()
                 self.assert_unreadable_reactor_logged(ReactorCause.UPDATED_POM, poms_left, bom, "app")
 
-    def find_reactor_updated_by_bom(self, mock_run: Mock, mock_glob: Mock, *later: str, failing: str) -> Mock:
+    def find_reactor_updated_by_bom(self, *later: str, failing: str) -> Mock:
         """Discover a reactor whose run over `bom` moves guava, and whose run over `failing` cannot read it.
 
         The other runs change nothing. The poms in the `later` directories, `failing` among them, come after `bom`, in
         this order.
         """
         poms = {".": _aggregator("bom", *later), "bom": _POM_DECLARING_GUAVA}
-        _, bom, *_ = self.find_reactor(mock_run, mock_glob, poms | dict.fromkeys(later, "<project/>"))
-        _rewrite_on_its_own_run(mock_run, bom, pom_declaring(guava_element("33.7.1-jre")))
+        _, bom, *_ = self.find_reactor(poms | dict.fromkeys(later, "<project/>"))
+        _rewrite_on_its_own_run(self.mock_run, bom, pom_declaring(guava_element("33.7.1-jre")))
         runs_read = [_maven_succeeded()] * (".", "bom", *later).index(failing)
-        mock_run.side_effect = [*runs_read, _maven_failed(_UNREADABLE_REACTOR_OUTPUT)]
+        self.mock_run.side_effect = [*runs_read, _maven_failed(_UNREADABLE_REACTOR_OUTPUT)]
         return bom
 
     @kills.replace(
@@ -2204,22 +2154,19 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "self._first_run",
         "the error says the scan found the reactor unreadable, although an earlier run read it",
     )
-    def test_a_reactor_read_after_the_update_is_reported_without_a_cause(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_reactor_read_after_the_update_is_reported_without_a_cause(self):
         """Test that the error leaves the update out where a later run read the reactor without changing a pom."""
-        self.find_reactor_updated_by_bom(mock_run, mock_glob, "app", "lib", "web", failing="lib")
+        self.find_reactor_updated_by_bom("app", "lib", "web", failing="lib")
         _update_pom_xmls()
         self.assert_unreadable_reactor_logged(ReactorCause.READ_EARLIER, 1, directory="lib")
 
-    def test_a_reactor_holding_a_pom_that_does_not_parse_runs_maven_over_none_of_its_poms(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_a_reactor_holding_a_pom_that_does_not_parse_runs_maven_over_none_of_its_poms(self):
         """Test that a pom that does not parse leaves every pom of its reactor without a Maven run, logging why once."""
-        poms = {".": _aggregator("app", "lib"), "app": "<project>", "lib": "<project/>"}
-        root, app, lib = self.find_reactor(mock_run, mock_glob, poms)
+        root, app, lib = self.find_reactor({".": _aggregator("app", "lib"), "app": "<project>", "lib": "<project/>"})
         _update_pom_xmls()
-        self.assertEqual(mock_run.call_args_list, [])
+        self.assertEqual(self.mock_run.call_args_list, [])
         self.assert_error_logged(
-            message_of(Logger.unreadable_reactor),
+            Logger.unreadable_reactor,
             location=Location(_PROJECT),
             **_reactor_clauses(ReactorCause.UNPARSABLE_POM, 2, app),
         )
@@ -2231,17 +2178,15 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "ReactorCause.UNPARSABLE_POM",
         "a pom that cannot be read is reported as one that does not parse",
     )
-    def test_a_reactor_holding_a_pom_that_cannot_be_read_names_the_read_as_the_cause(
-        self, mock_run: Mock, mock_glob: Mock
-    ):
+    def test_a_reactor_holding_a_pom_that_cannot_be_read_names_the_read_as_the_cause(self):
         """Test that a pom that cannot be read leaves its reactor without a Maven run, and is not said not to parse."""
         poms = {".": _aggregator("app", "lib"), "app": pom_declaring(), "lib": pom_declaring()}
-        root, app, lib = self.find_reactor(mock_run, mock_glob, poms)
+        root, app, lib = self.find_reactor(poms)
         app.read_bytes.side_effect = denied = PermissionError(13, "Permission denied", "pom.xml")
         _update_pom_xmls()
-        self.assertEqual(mock_run.call_args_list, [])
+        self.assertEqual(self.mock_run.call_args_list, [])
         self.assert_error_logged(
-            message_of(Logger.unreadable_reactor),
+            Logger.unreadable_reactor,
             location=Location(_PROJECT),
             **_reactor_clauses(ReactorCause.UNREADABLE_POM, 2, app),
         )
@@ -2254,15 +2199,14 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         "_LOG.tool_failed(pom_xml, ToolTask.UPDATE, _MVN, ToolFailure.NOT_ON_PATH)",
         "a missing Maven is reported, and the pom is then handled as if Maven were on the path",
     )
-    def test_a_missing_maven_is_reported_once_for_each_pom_that_parses(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_missing_maven_is_reported_once_for_each_pom_that_parses(self):
         """Test that a missing mvn is reported once for each pom that parses, where another pom does not parse."""
         self.leave_off_the_path("mvn")
-        poms = {".": _aggregator("app", "lib"), "app": "<project>", "lib": "<project/>"}
-        root, _app, lib = self.find_reactor(mock_run, mock_glob, poms)
+        root, _app, lib = self.find_reactor({".": _aggregator("app", "lib"), "app": "<project>", "lib": "<project/>"})
         _update_pom_xmls()
         self.assert_errors_logged(
             (
-                message_of(Logger.tool_failed),
+                Logger.tool_failed,
                 {
                     "task": ToolTask.UPDATE,
                     "location": Location(root),
@@ -2271,30 +2215,30 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
                 },
             ),
             (
-                message_of(Logger.tool_failed),
+                Logger.tool_failed,
                 {"task": ToolTask.UPDATE, "location": Location(lib), "tool": "mvn", "failure": ToolFailure.NOT_ON_PATH},
             ),
         )
         self.assert_maven_not_run_logged()
 
-    def test_a_single_pom_maven_cannot_read_gets_mavens_error_alone(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_single_pom_maven_cannot_read_gets_mavens_error_alone(self):
         """Test that a pom forming a reactor of its own, which Maven cannot read, gets Maven's error alone."""
-        self.find_pom(mock_run, mock_glob)
-        mock_run.side_effect = _maven_failed(_UNREADABLE_REACTOR_OUTPUT)
+        self.find_pom()
+        self.mock_run.side_effect = _maven_failed(_UNREADABLE_REACTOR_OUTPUT)
         _update_pom_xmls()
         self.assert_command_failed_logged(_maven_command(), _UNREADABLE_REACTOR_OUTPUT)
 
-    def test_a_pom_left_without_a_maven_run_is_still_checked(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_pom_left_without_a_maven_run_is_still_checked(self):
         """Test that the dependencies of a pom Maven does not run over still reach Maven Central and OSV."""
-        self.find_reactor(mock_run, mock_glob, {".": _aggregator("app"), "app": _POM_DECLARING_GUAVA})
-        mock_run.side_effect = _maven_failed(_UNREADABLE_REACTOR_OUTPUT)
+        self.find_reactor({".": _aggregator("app"), "app": _POM_DECLARING_GUAVA})
+        self.mock_run.side_effect = _maven_failed(_UNREADABLE_REACTOR_OUTPUT)
         mock_project = Mock(return_value=Project())
         with osv() as mock_post, patch.object(maven_central, "project", mock_project):
             _update_pom_xmls()
         self.assert_unreadable_reactor_logged(ReactorCause.AS_FOUND, 1)
-        self.assert_maven_runs(mock_run, _maven_command())
+        self.assert_maven_runs(_maven_command())
         _assert_osv_asked_about_maven(mock_post, (GUAVA, "33.0.0-jre"))
-        self.assertEqual(_artefacts_asked(mock_project), [GUAVA])
+        self.assertEqual(first_arguments(mock_project), [GUAVA])
 
     @kills.replace(
         reactor_module,
@@ -2302,14 +2246,14 @@ class UpdatePomXmlTest(ExecutablesOnPathTestCase):
         r'"\[ERROR\]"',
         "any failed run that reports an error stops Maven for the rest of its reactor",
     )
-    def test_a_goal_failing_for_one_pom_still_runs_maven_over_the_next(self, mock_run: Mock, mock_glob: Mock):
+    def test_a_goal_failing_for_one_pom_still_runs_maven_over_the_next(self):
         """Test that Maven still runs over the next pom of the reactor after a run that failed a goal."""
-        self.find_reactor(mock_run, mock_glob, {".": _aggregator("app"), "app": "<project/>"})
+        self.find_reactor({".": _aggregator("app"), "app": "<project/>"})
         output = "[ERROR] Failed to execute goal org.codehaus.mojo:versions-maven-plugin on project root"
-        mock_run.side_effect = [_maven_failed(output), _maven_succeeded()]
+        self.mock_run.side_effect = [_maven_failed(output), _maven_succeeded()]
         _update_pom_xmls()
         self.assert_command_failed_logged(_maven_command(), output)
-        self.assert_maven_runs(mock_run, _maven_command(), _maven_command(directory="app"))
+        self.assert_maven_runs(_maven_command(), _maven_command(directory="app"))
         self.assert_maven_not_run_logged()
 
 
@@ -2336,19 +2280,14 @@ def _guava_twice_by_property(properties: str) -> str:
 
 @contextlib.contextmanager
 def _stale_release(version: str = "33.0.0-jre") -> Generator[None]:
-    """Have Maven Central report the version as the newest release of every artefact, published 500 days ago."""
-    with patch.object(maven_central, "project", Mock(return_value=Project(newest=Release(version, days_ago(500))))):
+    """Have Maven Central report the version as the stale newest release of every artefact."""
+    with patch.object(maven_central, "project", Mock(return_value=Project(newest=Release(version, STALE_DATE)))):
         yield
 
 
 def _pom_marking_unversioned_guava(directives: str) -> str:
     """Return a pom declaring guava without a version, with a marker carrying the directives on line 3."""
     return pom_declaring(_marked_at_its_element(guava_element(None), directives))
-
-
-def _artefacts_asked(mock: Mock) -> list[str]:
-    """Return the artefact each call to the mock named, in the order of the calls."""
-    return [call.args[0] for call in mock.call_args_list]
 
 
 def _assert_osv_asked_about_maven(mock_post: Mock, *pins: tuple[str, str]) -> None:

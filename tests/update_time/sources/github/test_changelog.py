@@ -8,7 +8,6 @@ import requests
 
 from mutation_time.mutation import kills
 from update_time.domain.github_repository import GitHubRepository
-from update_time.io.log import Logger
 from update_time.sources.github.changelog import (
     _changelog_file,
     _changes_from_files,
@@ -24,9 +23,15 @@ from update_time.sources.github.changelog import (
 )
 from update_time.sources.github.tags import TaggedVersion
 
-from tests.http_mocks import mock_response, patch_get, patch_get_response, requested_urls, respond_per_url
+from tests.http_mocks import (
+    error_response,
+    mock_response,
+    patch_get,
+    patch_get_response,
+    requested_urls,
+    respond_per_url,
+)
 from tests.update_time.base_test_cases import CacheClearingTestCase, LoggingTestCase
-from tests.update_time.io.log_messages import message_of
 from tests.update_time.sources.github_answers import (
     contents_entry,
     contents_json,
@@ -52,15 +57,14 @@ class GitHubURLtoRawTest(unittest.TestCase):
         non_github_url = "https://notgithub.com/blob/example.md"
         self.assertEqual(github_to_raw(non_github_url), non_github_url)
 
-    def test_github_url_with_blob(self):
-        """Test that a GitHub blob URL is rewritten to its raw URL, dropping the `/blob` segment."""
-        github_url = "https://github.com/user/repo/blob/example.md"
-        self.assertEqual(github_to_raw(github_url), "https://raw.githubusercontent.com/user/repo/example.md")
-
-    def test_github_url_without_blob(self):
-        """Test that a GitHub URL without a `/blob` segment is rewritten to its raw URL."""
-        github_url = "https://github.com/user/repo/example.md"
-        self.assertEqual(github_to_raw(github_url), "https://raw.githubusercontent.com/user/repo/example.md")
+    def test_github_url(self):
+        """Test that a GitHub URL is rewritten to its raw URL, dropping a `/blob` segment where it has one."""
+        for case, github_url in {
+            "a blob URL": "https://github.com/user/repo/blob/example.md",
+            "a URL without a blob segment": "https://github.com/user/repo/example.md",
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(github_to_raw(github_url), "https://raw.githubusercontent.com/user/repo/example.md")
 
 
 class GetReleaseTest(LoggingTestCase):
@@ -153,10 +157,11 @@ class GetReleaseTest(LoggingTestCase):
         ]
         self.assert_releases("monorepo tagging the version too", cases)
 
-    @kills.replace(
+    @kills.swap(
         release_tags,
-        '"-v", "-"',
-        '"-", "-v"',
+        '"-v"',
+        ", ",
+        '"-"',
         "a repository spelling one version's tag both ways has the wrong release reported for it",
     )
     @patch_get_response(
@@ -204,8 +209,7 @@ class GetReleaseTest(LoggingTestCase):
         self.assertIsNone(
             _get_release(GitHubRepository("owner", "repo without releases for get_release"), release_tags("any", "1.0"))
         )
-        url = releases_url("owner/repo without releases for get_release")
-        self.assert_logged(message_of(Logger.request_failed), url=url, failure="the request timed out")
+        self.assert_timeout_logged(releases_url("owner/repo without releases for get_release"))
 
 
 class ChangesFromReleaseTest(CacheClearingTestCase):
@@ -367,7 +371,7 @@ class ChangesFromChangelogFileTest(LoggingTestCase):
         }
         for case, (status, refused) in cases.items():
             with self.subTest(case):
-                unlisted = mock_response(ok=False, status_code=status, reason=status.phrase, url="https://not/listed")
+                unlisted = error_response(status, url="https://not/listed")
                 gone = contents_url(self.MONOREPO, "packages/gone")
                 self.create_responses(mock_get, {"": ("CHANGELOG.md",)}, {gone: unlisted})
                 self.assertEqual(changes_from_changelog_file(self.MONOREPO, "1.1", "packages/gone"), self.CHANGES)

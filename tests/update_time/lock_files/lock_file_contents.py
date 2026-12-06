@@ -1,10 +1,16 @@
 """The contents of the lock files and the compiled requirements files the tests read."""
 
 import json
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
     from update_time.formats.json import JSON
+
+# The run works in this directory. A compiled file sits in it, beside `base.in`, the source the file names.
+WORKING_DIRECTORY: Final[Path] = Path.cwd()
+COMPILED_FILE: Final[Path] = WORKING_DIRECTORY / "requirements.txt"
+SOURCE_FILE: Final[Path] = WORKING_DIRECTORY / "base.in"
 
 
 def bun_lock_contents(workspaces: dict, packages: dict[str, str]) -> str:
@@ -28,6 +34,11 @@ def _value(value: JSON, indent: int) -> str:
         f"{' ' * (indent + 2)}{json.dumps(key)}: {_value(item, indent + 2)},\n" for key, item in value.items()
     )
     return f"{{\n{members}{' ' * indent}}}"
+
+
+def compiled_by_uv_from(source: str = "flask==1.0\n") -> dict[Path, str]:
+    """Return the compiled file uv compiled from `base.in`, and that source holding the requirements."""
+    return {COMPILED_FILE: requirements_compiled_by_uv("base.in"), SOURCE_FILE: source}
 
 
 def requirements_compiled_by_uv(source_name: str, output: str | None = "requirements.txt", options: str = "") -> str:

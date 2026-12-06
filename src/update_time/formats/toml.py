@@ -1,6 +1,7 @@
 """Read, parse, and edit TOML files."""
 
 import tomllib
+from dataclasses import dataclass
 from functools import reduce
 from operator import getitem
 from typing import TYPE_CHECKING, Final, TypeIs, cast
@@ -87,14 +88,22 @@ def nested_array(document: tomlkit.TOMLDocument, *keys: str) -> tomlkit.items.Ar
     return cast("tomlkit.items.Array", reduce(getitem, keys, document))
 
 
-def nested_value(document: tomlkit.TOMLDocument, *keys: str) -> tuple[str, str] | None:
+def nested_value(document: tomlkit.TOMLDocument, *keys: str) -> CommentedValue | None:
     """Return the value the nested keys hold and the comment trailing it, or None when they hold nothing."""
     item: tomlkit.TOMLDocument | tomlkit.items.Item | None = document
     for key in keys:
         item = item.get(key) if isinstance(item, dict) else None
     if not isinstance(item, tomlkit.items.Item):
         return None
-    return str(item), item.trivia.comment
+    return CommentedValue(str(item), item.trivia.comment)
+
+
+@dataclass(frozen=True)
+class CommentedValue:
+    """A value of a TOML document and the comment trailing it, with its leading `#`, or empty where there is none."""
+
+    value: str
+    comment: str
 
 
 def set_nested_value(document: tomlkit.TOMLDocument, *keys: str, value: str, comment: str = "") -> bool:

@@ -128,10 +128,9 @@ class LockedVersionsTest(unittest.TestCase):
 class LinksTest(unittest.TestCase):
     """Unit tests for the dependencies a bun.lock links to members of the workspace."""
 
-    @kills.replace(
+    @kills.delete(
         BunLock.links,
-        '"" if folder == Path() else folder.as_posix()',
-        "folder.as_posix()",
+        '"" if folder == Path() else ',
         "a dependency of the workspace root on a member is checked against the npm registry",
     )
     def test_a_dependency_of_the_root_on_a_member_is_linked(self):

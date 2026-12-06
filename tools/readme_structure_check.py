@@ -6,9 +6,9 @@ per dependency type, and each of those sections answers the same questions in th
 of one type's section is invisible in prose review, so it is checked here, and so is each internal link, since an
 anchor that no heading provides fails no other check and shows up only when a reader clicks it.
 
-A document linking into the README, such as the log-message index, names the section and the subsection a link points
-at. That text and the anchor are checked against the README's headings, since renaming a section leaves both stale
-without a word.
+A document linking into the README, such as the log-message index, has the anchor of each link checked against the
+README's headings. Where a link's text names the section and the subsection it points at, that text is checked too,
+since renaming a section leaves both stale without a word.
 """
 
 import re
@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Final
 
-from tools.markdown import anchor, anchored_headings, anchors, headings, without_code_blocks
+from tools.markdown import anchor, anchored_headings, anchors, headings, sections, without_code_blocks
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
 
 # The dependency types every table has to answer for, in the order the tables have to list them in.
@@ -44,31 +44,18 @@ _SUBSECTIONS: Final[tuple[str, ...]] = (
 )
 
 
-_CHAPTERS_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?m)^(?=## )")
-
-
-def _details_chapter(markdown: str) -> str:
-    """Return the text of the details chapter, or the empty string when the document has none."""
-    chapters = _CHAPTERS_PATTERN.split(markdown)
-    details_chapter = "Details per dependency type"
-    return "".join(chapter for chapter in chapters if details_chapter in chapter.partition("\n")[0])
-
-
-_SECTION_BODIES_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?m)^### (.+)$")
-
-
 def _section_bodies(markdown: str) -> dict[str, str]:
     """Return the text of each dependency type section in the details chapter, keyed by its title."""
-    parts = _SECTION_BODIES_PATTERN.split(_details_chapter(markdown))[1:]  # Title, body, title, body, ...
-    return dict(zip(parts[::2], parts[1::2], strict=True))
-
-
-_SECTIONS_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?m)^#### (.+)$")
+    chapters = sections(markdown, 2).items()
+    return sections(next((body for title, body in chapters if "Details per dependency type" in title), ""), 3)
 
 
 def _sections(markdown: str) -> dict[str, list[str]]:
     """Return each dependency type section in the details chapter with its subsection titles, in document order."""
-    return {title: _SECTIONS_PATTERN.findall(body) for title, body in _section_bodies(markdown).items()}
+    return {
+        title: [subsection for _level, subsection in headings(body, 4, 4)]
+        for title, body in _section_bodies(markdown).items()
+    }
 
 
 _LINKS_PATTERN: Final[re.Pattern[str]] = re.compile(r"\]\((#[^)]+)\)")
@@ -84,11 +71,12 @@ def _anchor_problems(markdown: str) -> list[str]:
 # What separates the section from the subsection in the text of a link into the README.
 _SEPARATOR: Final[str] = " \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} "
 
-# A link into the README whose text names a section and a subsection, such as a link to Hash drift under Pinning.
-_SECTION_LINK: Final[re.Pattern[str]] = re.compile(
-    rf"""
-    \[(?P<text>[^\]]+?{re.escape(_SEPARATOR)}[^\]]+)\]  # the section and the subsection
-    \(\.\./README\.md(?P<anchor>\#[^)]+)\)  # the anchor of the subsection
+# A link into the README, with its text, which can name a section and a subsection, as a link to Hash drift under
+# Pinning does.
+_README_LINK: Final[re.Pattern[str]] = re.compile(
+    r"""
+    \[(?P<text>(?:[^\[\]]|\[[^\]]*\])+)\]  # the text, which can quote a bracket, as in `ignore[update]`
+    \(\.\./README\.md(?P<anchor>\#[^)]+)\)  # the anchor of the heading
     """,
     re.VERBOSE,
 )
@@ -97,14 +85,16 @@ _SECTION_LINK: Final[re.Pattern[str]] = re.compile(
 def _link_text_problems(document: str, readme: str) -> list[str]:
     """Return a message for each link into the README that does not match the README's headings."""
     texts = _section_link_texts(readme)
-    return [problem for link in _SECTION_LINK.finditer(document) if (problem := _link_text_problem(link, texts))]
+    return [problem for link in _README_LINK.finditer(document) if (problem := _link_text_problem(link, texts))]
 
 
 def _link_text_problem(link: re.Match[str], texts: dict[str, str]) -> str | None:
     """Return a message where the README lacks the link's anchor, or where the link's text names other headings."""
     if (expected := texts.get(link["anchor"])) is None:
         return f"no heading in the README provides the anchor '{link['anchor']}'"
-    return None if link["text"] == expected else f"the link [{link['text']}] should read [{expected}]"
+    if _SEPARATOR not in link["text"] or link["text"] == expected:
+        return None
+    return f"the link [{link['text']}] should read [{expected}]"
 
 
 def _section_link_texts(readme: str) -> dict[str, str]:

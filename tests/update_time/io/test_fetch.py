@@ -12,10 +12,8 @@ from update_time.io.fetch import _failure_reason, fetch, fetch_json, json_body, 
 from update_time.io.log import Logger, get_logger
 from update_time.primitives.lookup import LookedUp
 
-from tests.http_mocks import mock_response, patch_get, patch_get_response, unparsable_response
+from tests.http_mocks import error_response, mock_response, patch_get, patch_get_response, unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
-
-from .log_messages import message_of
 
 _LOG: Final[Logger] = get_logger("fetch")
 
@@ -42,13 +40,9 @@ class FetchTest(LoggingTestCase):
     @patch_get()
     def test_non_ok_response_is_logged_and_dropped(self, mock_get: Mock):
         """Test that a non-OK response is logged and reported as None by default."""
-        mock_get.return_value = mock_response(
-            {}, ok=False, status_code=503, url="https://example.org", reason="Service Unavailable"
-        )
+        mock_get.return_value = error_response(503, {}, url="https://example.org")
         self.assertIsNone(fetch("https://example.org", _LOG))
-        self.assert_logged(
-            message_of(Logger.request_failed), url="https://example.org", failure="HTTP 503 Service Unavailable"
-        )
+        self.assert_logged(Logger.request_failed, url="https://example.org", failure="HTTP 503 Service Unavailable")
 
     @patch_get()
     def test_non_ok_response_is_returned_when_status_is_not_required(self, mock_get: Mock):
@@ -63,9 +57,7 @@ class FetchTest(LoggingTestCase):
         """Test that a timeout is logged and reported as None rather than raised."""
         mock_get.side_effect = requests.exceptions.Timeout
         self.assertIsNone(fetch("https://example.org", _LOG))
-        self.assert_logged(
-            message_of(Logger.request_failed), url="https://example.org", failure="the request timed out"
-        )
+        self.assert_timeout_logged("https://example.org")
 
     @patch_get()
     def test_network_error_is_logged_and_dropped(self, mock_get: Mock):
@@ -73,7 +65,7 @@ class FetchTest(LoggingTestCase):
         error = requests.exceptions.ConnectionError("connection refused")
         mock_get.side_effect = error
         self.assertIsNone(fetch("https://example.org", _LOG))
-        self.assert_logged(message_of(Logger.request_failed), url="https://example.org", failure=str(error))
+        self.assert_logged(Logger.request_failed, url="https://example.org", failure=str(error))
 
 
 class FetchJsonTest(LoggingTestCase):
@@ -98,11 +90,9 @@ class FetchJsonTest(LoggingTestCase):
         self.assertEqual(
             fetch_json("https://example.org", _LOG, body=dict[str, str]), LookedUp(None, "the request failed")
         )
-        self.assert_logged(
-            message_of(Logger.request_failed), url="https://example.org", failure="the request timed out"
-        )
+        self.assert_timeout_logged("https://example.org")
 
-    @patch_get_response(ok=False, status_code=503, url="https://example.org", reason="Service Unavailable")
+    @patch_get(Mock(return_value=error_response(503, url="https://example.org")))
     def test_a_refused_request_gives_its_status_and_is_logged_once(self):
         """Test that a refusal with a status other than one meaning absent gives the status, and logs one warning."""
         self.assertEqual(
@@ -111,9 +101,7 @@ class FetchJsonTest(LoggingTestCase):
             ),
             LookedUp(None, "HTTP 503"),
         )
-        self.assert_logged(
-            message_of(Logger.request_failed), url="https://example.org", failure="HTTP 503 Service Unavailable"
-        )
+        self.assert_logged(Logger.request_failed, url="https://example.org", failure="HTTP 503 Service Unavailable")
 
     @patch_get_response(ok=False, status_code=404)
     def test_a_status_meaning_absent_gives_an_absent_lookup_and_logs_nothing(self):
@@ -161,7 +149,7 @@ class FailureReasonTest(unittest.TestCase):
     )
     def test_a_json_body_other_than_an_object_gives_the_status_alone(self):
         """Test that a JSON body that is a list rather than an object gives the status code alone."""
-        self.assertEqual(_failure_reason(mock_response(["x"], ok=False, status_code=429)), "HTTP 429")
+        self.assertEqual(_failure_reason(error_response(429, ["x"])), "HTTP 429")
 
     @kills.delete(
         _failure_reason,

@@ -11,10 +11,9 @@ from tests.file_mocks import mock_path
 class RecordedVersionsTest(unittest.TestCase):
     """Unit tests for the versions a uv.lock records for the dependencies of a project."""
 
-    @kills.replace(
+    @kills.force_true(
         _all_read,
-        "if len(read_values) == len(every) else None",
-        "if True else None",
+        "len(read_values) == len(every)",
         "a lock holding a package it cannot read records the versions of the packages it can",
     )
     def test_a_lock_holding_a_package_it_cannot_read_records_no_versions(self):

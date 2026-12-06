@@ -30,18 +30,15 @@ _MANY_ENTRIES: Final[tuple[str, ...]] = tuple(f"- Fixed thing {number}." for num
 class VersionAnchorTest(unittest.TestCase):
     """Unit tests for the line a version's changes start at."""
 
-    def test_empty_changelog(self):
-        """Test that an empty changelog results in an empty change."""
-        self.assertEqual(get_version_changes_from_changelog("", "1.0"), "")
-
-    def test_version_number_not_found(self):
-        """Test that a changelog that does not name the version yields no changes."""
-        self.assertEqual(get_version_changes_from_changelog("Changelog\n\n## Version 0.9\n\n- Fixed ...", "1.0"), "")
-
-    def test_version_in_prose_link_target_does_not_anchor_parsing(self):
-        """Test that a version named in a prose link's target alone does not anchor parsing."""
-        text = "# Changelog\n\n## 1.0.1\n\n- Fixed a regression, see [the diff](https://example.org/compare/v1.0.0...v1.0.1)."
-        self.assertEqual(get_version_changes_from_changelog(text, "1.0.0"), "")
+    def test_a_changelog_that_does_not_name_the_version_yields_no_changes(self):
+        """Test that the changes are empty where the changelog does not name the version, or names it in a link."""
+        for case, text in {
+            "an empty changelog": "",
+            "another version": "## 0.9\n\n- Fixed ...",
+            "the version in a link's target alone": "## 1.1\n\n- Fixed, see [the diff](https://example.org/compare/v1.0...v1.1).",
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(get_version_changes_from_changelog(text, "1.0"), "")
 
     def test_version_number_found(self):
         """Test that a changelog with the version number returns the text after the version number."""
@@ -229,11 +226,18 @@ class VersionAnchorTest(unittest.TestCase):
 class SectionEndTest(unittest.TestCase):
     """Unit tests for the line a version's changes end at."""
 
-    def test_skip_older_versions(self):
-        """Test that an older version's entry, which sits below the version's own, is left out."""
-        v1_change = "## Version 1.0\n\n- Fixed ...\n- Changed ..."
-        text = f"Changelog\n\n{v1_change}\n\n## Version 0.9\n\n- Fixed ...\n"
-        self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
+    def test_the_section_holds_the_entry_of_the_version_alone(self):
+        """Test that a section ends at the next version's heading or a shallower one, and runs past a subsection."""
+        for case, (entry, after) in {
+            "an older version below": ("## Version 1.0\n\n- Fixed ...", "## Version 0.9\n\n- Fixed ..."),
+            "a deeper Markdown heading": ("## 1.0\n\n### Fixed\n\n- Fixed ...", "## 0.9\n\n- Changed ..."),
+            "a shallower heading": ("## 1.0\n\n- Fixed ...", "# Links\n\n[1.0]: https://example.org/releases/1.0"),
+            "the next version's underlined heading": ("1.0\n===\n\n- Fixed ...", "0.9\n===\n\n- Fixed ..."),
+            "an underlined subsection": ("1.0\n===\n\nFixed\n-----\n\n- Fixed ...", "0.9\n===\n\n- Fixed ..."),
+            "a prose mention": ("Upgrading to 1.0 is recommended.\n\n- Fixed ...", "### 0.9\n\n- Fixed ..."),
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(get_version_changes_from_changelog(f"Changelog\n\n{entry}\n\n{after}\n", "1.0"), entry)
 
     def test_next_version_heading_ends_the_section_at_any_level(self):
         """Test that a section ends at the next version's Markdown heading, at whatever level that heading is."""
@@ -242,12 +246,6 @@ class SectionEndTest(unittest.TestCase):
                 v1_change = f"{level} 1.0\n\n- Fixed ..."
                 text = f"# Changelog\n\n{v1_change}\n\n{level} 0.9\n\n- Changed ...\n"
                 self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
-
-    def test_deeper_markdown_heading_does_not_end_the_section(self):
-        """Test that a Markdown subsection, headed one level deeper than the version, does not end the section."""
-        v1_change = "## 1.0\n\n### Fixed\n\n- Fixed ..."
-        text = f"# Changelog\n\n{v1_change}\n\n## 0.9\n\n- Changed ...\n"
-        self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
     @kills.delete(
         _next_version_index,
@@ -270,18 +268,6 @@ class SectionEndTest(unittest.TestCase):
         code_block = "~~~sh\n# install the parser\npip install parser\n~~~"
         v1_change = f"## 1.0\n\n- Fixed the parser. Install it with:\n\n{code_block}"
         text = f"# Changelog\n\n{v1_change}\n\n## 0.9\n\n- Changed ...\n"
-        self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
-
-    def test_shallower_heading_ends_the_section(self):
-        """Test that a section ends at a heading shallower than the version's, such as a footer's."""
-        v1_change = "## 1.0\n\n- Fixed ..."
-        text = f"# Changelog\n\n{v1_change}\n\n# Links\n\n[1.0]: https://example.org/releases/1.0\n"
-        self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
-
-    def test_underlined_heading_of_next_version_ends_the_section(self):
-        """Test that a section ends at the next version's underlined heading, as reStructuredText spells one."""
-        v1_change = "1.0\n===\n\n- Fixed ...\n- Changed ..."
-        text = f"Changelog\n=========\n\n{v1_change}\n\n0.9\n===\n\n- Fixed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
     @kills.force_false(
@@ -346,12 +332,6 @@ class SectionEndTest(unittest.TestCase):
         text = f"Changes\n\n{v1_change}\n\n## 0.9\n\n- Fixed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
-    def test_subsection_heading_does_not_end_the_section(self):
-        """Test that a subsection, underlined with another character than the version, does not end the section."""
-        v1_change = "1.0\n===\n\nBugs fixed\n----------\n\n- Fixed ..."
-        text = f"Changelog\n=========\n\n{v1_change}\n\n0.9\n===\n\n- Fixed ...\n"
-        self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
-
     @kills.delete(
         heading_underline,
         "title.strip()\n        and ",
@@ -406,12 +386,6 @@ class SectionEndTest(unittest.TestCase):
                 v1_change = f"{v1_line}\n\n- Fixed ...\n- Changed ..."
                 text = f"Changelog\n\n{v1_change}\n\n{v0_line}\n\n- Fixed ...\n"
                 self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
-
-    def test_prose_anchored_section_ends_at_the_next_heading(self):
-        """Test that a section a prose mention introduced ends at the next Markdown heading, however deep."""
-        v1_change = "Upgrading to 1.0 is recommended.\n\n- Fixed ...\n- Changed ..."
-        text = f"# Changelog\n\n{v1_change}\n\n### 0.9\n\n- Fixed ...\n"
-        self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
     @kills.replace(
         changelog,
