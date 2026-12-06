@@ -46,9 +46,7 @@ def update_yaml_files(
             update_file(path, regexp, source=tag_source, logger=logger)
 
 
-@dataclass(  # simplint: ignore[dataclass-slots] # its cached property needs the instance's __dict__
-    frozen=True, kw_only=True
-)
+@dataclass(frozen=True, kw_only=True)
 class _ImagesNotPulled:
     """Which images a file does not pull, and why."""
 

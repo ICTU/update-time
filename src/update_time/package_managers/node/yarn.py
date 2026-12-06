@@ -41,7 +41,7 @@ _YARN_INFO: Final[Command] = Command("yarn", "info", "--all", "--json")
 _YARNRC: Final[str] = ".yarnrc.yml"  # The file at the workspace root that holds yarn's catalogs
 _YARN_CONFIG: Final[Command] = Command("yarn", "config", "--json")
 _FIRST_YARN_WITH_A_COOLDOWN: Final[tuple[int, ...]] = (4, 10)  # The first version of yarn that knows npmMinimalAgeGate
-# yarn colours its output wherever COLORTERM is set, even where its output goes to a pipe.
+# yarn colors its output wherever COLORTERM is set, even where its output goes to a pipe.
 _NO_COLOR: Final[dict[str, str]] = {"NO_COLOR": "1"}
 _YARN_COOLDOWN: Final[str] = "npmMinimalAgeGate"  # The setting that holds yarn's cooldown
 _UNSET: Final[str] = "<default>"  # Where `yarn config` reports a setting that nothing sets to come from
@@ -56,7 +56,7 @@ _BUILTIN_PATCH_VERSION: Final[re.Pattern[str]] = re.compile(r"#optional!builtin<
 
 
 def _run_yarn(command: Command, directory: Path, environment: Mapping[str, str] | None = None) -> Result:
-    """Run a yarn command without colour, and report what yarn printed where it failed.
+    """Run a yarn command without color, and report what yarn printed where it failed.
 
     yarn reports an error on stdout, and `run` reports a failed command's stderr alone.
     """

@@ -83,7 +83,6 @@ Check each requirement that pins no exact version.
 Converting is what the bands, which are floats, compare against; an unset score would band as no level.
 Coverage stays at 100%, and `just test` enforces it, so you need no separate coverage command.
 Create PyPI release metadata without project URLs, so the test needs no changelog response mocked.
-Don't say "Updating …" when checking whether there are any updates because there may well be no updates.
 Drop a test from the list only once every test on it passes, or when I tell you to drop it.
 Each case declares the same package with a specifier that pins no exact version: another of the PEP 440 operators, or a `==` naming a range.
 Each case: the directive list, the marker it expresses, and the verbatim text the marker keeps.

@@ -276,13 +276,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Changed
 
-- Check and cool down a Maven dependency or plugin whose group, artifact, or version another pom decides, and report its new version under the coordinates Maven resolves. Closes [#379](https://github.com/ICTU/update-time/issues/379).
+- Check and hold back a Maven dependency or plugin whose group, artifact, or version another pom decides, and report its new version under the coordinates Maven resolves. Closes [#379](https://github.com/ICTU/update-time/issues/379).
 
 ### Fixed
 
 - Warn about a Maven plugin the run leaves on a vulnerable version. Closes [#389](https://github.com/ICTU/update-time/issues/389).
 - Keep a Maven dependency off a pre-release such as `2.0-a1`, `2.0-b1`, or `2.0-milestone-1`. Closes [#383](https://github.com/ICTU/update-time/issues/383).
-- Check and cool down a Maven dependency or plugin whose group, artifact, or version names a property of its own pom in part, such as `akka-actor_${scala.binary}`. Part of [#379](https://github.com/ICTU/update-time/issues/379).
+- Check and hold back a Maven dependency or plugin whose group, artifact, or version names a property of its own pom in part, such as `akka-actor_${scala.binary}`. Part of [#379](https://github.com/ICTU/update-time/issues/379).
 
 ## 0.0.40 - 2026-09-26
 
@@ -546,12 +546,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 - Bound how far a line-based reference may update by adding a version specifier to the `update` scope. For example, `# update-time: allow[update<3.13]` limits updates to those smaller than 3.13, so a `python:3.12.x` pin keeps getting `3.12` patches without jumping to `3.13`. Closes [#58](https://github.com/ICTU/update-time/issues/58).
 - Update exact `==` pins in the [PEP 723](https://peps.python.org/pep-0723/) inline script metadata (`# /// script` blocks) of standalone `*.py` files, using uv, the same way `pyproject.toml` dependencies are updated. Closes [#29](https://github.com/ICTU/update-time/issues/29).
 - Refuse to run when the scanned directory is not inside a git repository, so Update-time's in-place rewrites always have a `git restore` safety net. Pass `--force` to run anyway. Closes [#81](https://github.com/ICTU/update-time/issues/81).
-- Colour the dependency name in bold white in the log output, so it stands out from the surrounding message when skimming a run. Closes [#128](https://github.com/ICTU/update-time/issues/128).
+- Color the dependency name in bold white in the log output, so it stands out from the surrounding message when skimming a run. Closes [#128](https://github.com/ICTU/update-time/issues/128).
 
 ### Fixed
 
 - Keep pnpm-managed `package.json` dependencies within their declared version ranges, as npm-managed dependencies already were, instead of bumping every dependency to the newest release regardless of the declared range. Closes [#135](https://github.com/ICTU/update-time/issues/135).
-- Colour a `sha256:` digest as a single token in the log output. Rich's automatic highlighting previously matched only a fragment of a digest — reading for example `a256:a4fd` as an IPv6 address — so the digest came out partly coloured and partly plain.
+- Color a `sha256:` digest as a single token in the log output. Rich's automatic highlighting previously matched only a fragment of a digest — reading for example `a256:a4fd` as an IPv6 address — so the digest came out partly colored and partly plain.
 
 ## 0.0.18 - 2026-07-10
 
@@ -569,7 +569,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 - Warn when a dependency's newest release is older than a threshold, surfacing pins on abandoned or long-unmaintained projects. The threshold defaults to 365 days and is set with the new `--stale-after DAYS` option. Closes [#116](https://github.com/ICTU/update-time/issues/116).
 - Scope the `# update-time: ignore` marker with an optional `[update]` or `[stale]` suffix: `ignore[update]` holds back the version update but still warns when the dependency is stale, and `ignore[stale]` silences the staleness warning while still updating. A bare `ignore` holds back both.
-- Discover and update requirements files named `<purpose>-requirements.txt` (for example `dev-requirements.txt`), in addition to the already recognized `requirements.txt`, `requirements-<purpose>.txt` (for example `requirements-dev.txt`), and `requirements/*.txt`. Closes [#114](https://github.com/ICTU/update-time/issues/114).
+- Discover and update requirements files named `<purpose>-requirements.txt` (for example `dev-requirements.txt`), in addition to the already recognised `requirements.txt`, `requirements-<purpose>.txt` (for example `requirements-dev.txt`), and `requirements/*.txt`. Closes [#114](https://github.com/ICTU/update-time/issues/114).
 
 ## 0.0.16 - 2026-07-07
 
@@ -591,7 +591,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Fixed
 
-- Keep uv-managed projects reproducible after an update: `uv sync --locked` no longer fails with "Resolving despite existing lockfile due to removal of global exclude newer." Update-time now writes its cooldown into `[tool.uv] exclude-newer` in `pyproject.toml` instead of passing it to uv only on the command line, so uv applies the same cooldown on every command. Closes [#94](https://github.com/ICTU/update-time/issues/94).
+- Keep uv-managed projects reproducible after an update: `uv sync --locked` no longer fails with “Resolving despite existing lockfile due to removal of global exclude newer.” Update-time now writes its cooldown into `[tool.uv] exclude-newer` in `pyproject.toml` instead of passing it to uv only on the command line, so uv applies the same cooldown on every command. Closes [#94](https://github.com/ICTU/update-time/issues/94).
 
 ## 0.0.14 - 2026-07-03
 
@@ -606,7 +606,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 ### Fixed
 
 - Report a user-facing error for a non-integer `--cooldown` value; the message now reads `invalid days value: 'abc'` instead of leaking an internal identifier.
-- Stop logging routine `npm`/`pnpm outdated` (and `list`) output as a failure. These commands exit non-zero as a normal "there are updates" signal, and pnpm additionally prints deprecation warnings to stderr, which Update-time surfaced as a misleading `WARNING Error running ...` on every run. Their stderr is now logged only on a genuine failure (when the command produced no usable output); action commands (`npm`/`pnpm update`, `uv lock`) still warn when they actually fail.
+- Stop logging routine `npm`/`pnpm outdated` (and `list`) output as a failure. These commands exit non-zero as a normal “there are updates” signal, and pnpm additionally prints deprecation warnings to stderr, which Update-time surfaced as a misleading `WARNING Error running ...` on every run. Their stderr is now logged only on a genuine failure (when the command produced no usable output); action commands (`npm`/`pnpm update`, `uv lock`) still warn when they actually fail.
 
 ## 0.0.13 - 2026-07-02
 
@@ -630,7 +630,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Added
 
-- Resolve image versions on registries other than Docker Hub (for example `ghcr.io`, `mcr.microsoft.com`, `gcr.io`, `quay.io`), wherever Update-time finds image references (Dockerfiles, Docker Compose / Helm manifests, CircleCI, GitLab CI). This reverses the earlier "skip non-Docker Hub images" behavior. The cooldown still only applies to Docker Hub, because the OCI protocol exposes no publication date. Closes [#48](https://github.com/ICTU/update-time/issues/48).
+- Resolve image versions on registries other than Docker Hub (for example `ghcr.io`, `mcr.microsoft.com`, `gcr.io`, `quay.io`), wherever Update-time finds image references (Dockerfiles, Docker Compose / Helm manifests, CircleCI, GitLab CI). This reverses the earlier “skip non-Docker Hub images” behavior. The cooldown still only applies to Docker Hub, because the OCI protocol exposes no publication date. Closes [#48](https://github.com/ICTU/update-time/issues/48).
 - Update image tags whose version carries a non-numeric label prefix, such as `ghcr.io/astral-sh/uv:python3.12-bookworm-slim` (bumped to `python3.13-bookworm-slim` and digest-pinned), preserving the prefix and suffix. Previously these tags were left unchanged. Closes [#55](https://github.com/ICTU/update-time/issues/55).
 - Leave a reference unchanged when its line carries an `# update-time: ignore` comment, so an update can be pinned deliberately. It works for Dockerfiles, Docker Compose / Helm manifests, CircleCI, GitLab CI, GitHub Actions, and `requirements.txt`, inline or as a comment on the line directly above, and each ignored reference is logged at `DEBUG`. Closes [#56](https://github.com/ICTU/update-time/issues/56).
 
@@ -651,7 +651,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Fixed
 
-- Include the file being updated in the "New version available" and "Pinned" messages, so it is clear which file each change applies to.
+- Include the file being updated in the “New version available” and “Pinned” messages, so it is clear which file each change applies to.
 
 ## 0.0.9 - 2026-06-29
 
@@ -667,7 +667,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Changed
 
-- Log available new versions at the `INFO` level instead of `WARNING`, so the `WARNING` level is reserved for genuinely unexpected situations. The per-file "Checking …" progress now logs at `DEBUG`.
+- Log available new versions at the `INFO` level instead of `WARNING`, so the `WARNING` level is reserved for genuinely unexpected situations. The per-file “Checking …” progress now logs at `DEBUG`.
 
 ## 0.0.7 - 2026-06-28
 
@@ -717,7 +717,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Fixed
 
-- Don't say "Updating …" when checking whether there are any updates because there may well be no updates.
+- Don't say “Updating …” when checking whether there are any updates because there may well be none.
 
 ## 0.0.2 - 2026-06-22
 

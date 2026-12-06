@@ -86,9 +86,9 @@ class StaleDependencyTest(PythonDependencyTomlTestCase):
     @kills.replace(
         parse_document,
         "except tomlkit.exceptions.TOMLKitError:",
-        "except tomlkit.exceptions.ParseError:",
-        "TOML that tomlkit rejects with the base error aborts the run instead of leaving the file out",
-        raises="tomlkit.exceptions.TOMLKitError: Redefinition of an existing table",
+        "except tomllib.TOMLDecodeError:",
+        "TOML that tomlkit rejects aborts the run instead of leaving the file out",
+        raises="tomlkit.exceptions.ParseError: Redefinition of an existing table at line 5 col 0",
     )
     def test_a_script_whose_block_does_not_parse_leaves_the_other_files_checked(self, get: Mock):
         """Test that a script whose metadata block redefines a table leaves the files after it checked."""

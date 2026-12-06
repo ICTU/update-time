@@ -164,7 +164,7 @@ test-passes *tests: (coverage-pass tests) (mutations-pass tests)
 # Check that a test guards a behaviour: break the code it names, run the tests, and restore the file. See `just help mutate`.
 mutate file *command: install-py-dependencies
     # FORCE_COLOR is unset rather than emptied: a tool reads it as set whatever its value, and the probe pipes
-    # what the command writes, so colour there would only stand between the words the probe reads back.
+    # what the command writes, so color there would only stand between the words the probe reads back.
     env -u FORCE_COLOR {{ python_m }} tools.mutate "$@"
 
 [private]
@@ -572,11 +572,11 @@ prose := "docs *.md .claude/CLAUDE.md"
 # Pick a tool-flag value based on `$_color` set by `start_capture`. Useful for tools whose color flag values aren't `auto`/`always`/`never` (e.g. bandit's `screen`/`txt`, yamllint's `colored`/`auto`).
 when_color(yes, no) := f'$([ "$_color" = always ] && echo {{ yes }} || echo {{ no }})'
 
-# Prefix and suffix that wrap a command (such as a check): `{{ start_capture() }} <cmd> {{ end_capture(name) }}` captures stdout+stderr, prints `<recipe-name> PASS` or `FAIL`, and replays the captured output on failure. These lines, the SKIP line, and the spinner go to stderr, so stdout holds only what a recipe's command writes, such as the output of `just py`. Neither token contains the other, so a run's outcome cannot be misread by matching on a substring. The word is coloured only on a terminal, so a run whose output is piped or captured is plain throughout and a reader of it needs no escape codes stripped.
+# Prefix and suffix that wrap a command (such as a check): `{{ start_capture() }} <cmd> {{ end_capture(name) }}` captures stdout+stderr, prints `<recipe-name> PASS` or `FAIL`, and replays the captured output on failure. These lines, the SKIP line, and the spinner go to stderr, so stdout holds only what a recipe's command writes, such as the output of `just py`. Neither token contains the other, so a run's outcome cannot be misread by matching on a substring. The word is colored only on a terminal, so a run whose output is piped or captured is plain throughout and a reader of it needs no escape codes stripped.
 start_capture() := f'_color=auto; _green=; _red=; _normal=; [ -t 2 ] && { _color=always; _green="{{ GREEN }}"; _red="{{ RED }}"; _normal="{{ NORMAL }}"; export FORCE_COLOR=1; }; output=$({'
 end_capture(name) := f'; } 2>&1) || { status=$?; printf "%s ${_red}FAIL${_normal}\n%s\n" {{ name }} "$output" >&2; exit "$status"; }; printf "%s ${_green}PASS${_normal}\n" {{ name }} >&2'
 
-# A line saying the step was skipped, and why. The word is coloured only on a terminal, as PASS and FAIL are.
+# A line saying the step was skipped, and why. The word is colored only on a terminal, as PASS and FAIL are.
 skipped(name, reason) := f'if [ -t 2 ]; then _yellow="{{ YELLOW }}"; _normal="{{ NORMAL }}"; else _yellow=; _normal=; fi; printf "%s ${_yellow}SKIP${_normal} (%s)\n" {{ name }} "{{ reason }}" >&2'
 
 # Like start_capture/end_capture, but for slow commands (e.g. tests): run them in the background and animate a spinner while they run. The spinner only shows on a terminal, and leaves the cursor at the start of its line, so a PASS line printed beside it overwrites it instead of being prefixed by it. `verify` prints such lines, running the tests and the checks at the same time.

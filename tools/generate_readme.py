@@ -28,8 +28,8 @@ _SCREENSHOT: Final[Path] = _DOCS / "log-output.svg"
 def _help_output() -> str:
     """Return the `update-time -h` output, wrapped to 80 columns (argparse renders it two narrower)."""
     os.environ["COLUMNS"] = "80"  # argparse reads this to size its help; must be set before parse_args runs
-    # ...and this to keep the colour argparse would otherwise add out of the captured help. Without it the README
-    # would carry escape sequences whenever it is generated somewhere colour is wanted, such as from a terminal.
+    # ...and this to keep the color argparse would otherwise add out of the captured help. Without it the README
+    # would carry escape sequences whenever it is generated somewhere color is wanted, such as from a terminal.
     os.environ["PYTHON_COLORS"] = "0"
     from update_time.io.cli import parse_args  # noqa: PLC0415 — imported here so COLUMNS is already set
 

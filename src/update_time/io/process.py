@@ -76,7 +76,7 @@ def _log_version(executable: str, directory: Path) -> None:
 def _tool_version(executable: str, directory: Path) -> str | OSError | None:
     """Return the version the executable reports, the error keeping the system from running it, or else None.
 
-    Warn why the version is unknown where the executable runs. The query runs without colour, which a tool such as
+    Warn why the version is unknown where the executable runs. The query runs without color, which a tool such as
     yarn prints into a pipe as well, so the version and the reason why it is unknown are plain text.
     """
     outcome = _run_unlogged(Command(executable, "--version"), directory, {"NO_COLOR": "1"})

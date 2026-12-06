@@ -26,11 +26,11 @@ classifiers = [
 dependencies = [
     "cvss==3.6",
     "node-semver==0.9.1",
-    "packaging==26.3",
+    "packaging==26.4",
     "pyyaml==6.0.4",
     "requests==2.34.2",
     "rich==15.0.0",
-    "tomlkit==0.15.2",
+    "tomlkit==0.15.3",
 ]
 urls.Changelog = "https://github.com/ICTU/update-time/blob/main/CHANGELOG.md"
 urls.Issues = "https://github.com/ICTU/update-time/issues"
@@ -42,7 +42,7 @@ dev = [
     "archunitpython==1.8.1",
     "bandit==1.9.4",
     "codespell==2.4.3",
-    "coverage==7.17.4",
+    "coverage==7.17.5",
     "fixit==2.2.1",
     "libcst==1.9.0",
     "mypy==2.4.1",
@@ -50,25 +50,23 @@ dev = [
     "pip-audit==2.10.1",
     "pyproject-fmt==2.31.2",
     "ruff==0.17.6",
-    "simplint==0.14.6",
+    "simplint==0.14.8",
     "troml==0.4.1",
-    "ty==0.0.107",
+    "ty==0.0.113",
     "types-pyyaml==6.0.12.20261122",
     "types-requests==2.33.0.20261030",
     "unittest-xml-reporting==4.0.0",
-    "vale==3.27.0.0",
+    "vale==3.28.1.0",
     "vulture==2.16",
     "yamllint==1.38.0",
-    "zizmor==1.32.0",
+    "zizmor==1.33.1",
 ]
 
 [tool.uv]
 override-dependencies = [
-    "certifi==2026.10.19", # GHSA-6q48-6c7w-9gw2 (certifi bundles emSign root CAs with compromised intermediate CA keys) is fixed in certifi 2026.10.19, released 2026-10-20, which exclude-newer would block; remove after 2026-10-27
-    "filelock==4.2.4",     # filelock 4.2.0 has 6 known vulnerabilities; remove after 2026-10-26
+    "filelock>=4.3.0", # filelock 4.2.4 has 30 known vulnerabilities
 ]
 exclude-newer = "7 days"  # managed by Update-time — remove this comment to prevent Update-time from changing it
-exclude-newer-package = { certifi = false, filelock = false }
 
 [tool.ruff]
 line-length = 120

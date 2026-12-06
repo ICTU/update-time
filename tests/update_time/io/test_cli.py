@@ -27,9 +27,9 @@ class CommandLineInterfaceTest(unittest.TestCase):
     """Unit tests for the command-line interface."""
 
     def setUp(self) -> None:
-        """Treat the PATH as inside a git repository, and keep argparse's help colourless whatever the run sets."""
+        """Treat the PATH as inside a git repository, and keep argparse's help colorless whatever the run sets."""
         self.enterContext(patch("update_time.io.cli.inside_git_repository", Mock(return_value=True)))
-        self.enterContext(patch_environ({"NO_COLOR": "1"}, clear=False))  # Make argparse write colourless help
+        self.enterContext(patch_environ({"NO_COLOR": "1"}, clear=False))  # Make argparse write colorless help
 
     def test_version(self):
         """Test that the --version option shows the version and exits."""

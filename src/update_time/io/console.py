@@ -229,7 +229,7 @@ class _ChangelogMarkdown(Markdown):
 
 
 class _LogHighlighter(ReprHighlighter):
-    """Rich highlighter that colours a whole `sha256:` digest, dependency name, and file location as single tokens.
+    """Rich highlighter that colors a whole `sha256:` digest, dependency name, and file location as single tokens.
 
     Rich's built-in rules otherwise match only fragments of a digest: the `256` reads as a number and a run such as
     `a256:a4fd` reads as an IPv6 address. Dropping those sub-spans styles the digest uniformly, while every other
@@ -255,7 +255,7 @@ class _LogHighlighter(ReprHighlighter):
         """Style each delimiter-bracketed run as `style` and remove its two delimiters from the text.
 
         The run is rebuilt from slices of the text, so Rich remaps the surrounding spans across the removed
-        delimiters. With `keep_inner` the run keeps Rich's inner colours; without it the whole run takes `style`,
+        delimiters. With `keep_inner` the run keeps Rich's inner colors; without it the whole run takes `style`,
         so a location's `path:line` reads as one token.
         """
         matches = list(pattern.finditer(text.plain))
@@ -265,7 +265,7 @@ class _LogHighlighter(ReprHighlighter):
         for index, match in enumerate(matches):
             inner = text[match.start() + 1 : match.end() - 1]  # the run itself, without its two delimiters
             if not keep_inner:
-                inner.spans.clear()  # Drop Rich's path/filename/number fragments so the run colours uniformly.
+                inner.spans.clear()  # Drop Rich's path/filename/number fragments so the run colors uniformly.
             inner.stylize(style)
             result += inner
             result += text[match.end() : (matches[index + 1].start() if index + 1 < len(matches) else len(text.plain))]
