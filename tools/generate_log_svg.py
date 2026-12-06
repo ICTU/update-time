@@ -1,7 +1,7 @@
 """Render the log-output screenshot (docs/log-output.svg) shown in the README.
 
 A handful of representative log lines are emitted through Update-time's own `Logger` and rendered by the handler
-and theme a run uses, then exported as an SVG, so the README shows exactly how the coloured output looks.
+and theme a run uses, then exported as an SVG, so the README shows exactly how the colored output looks.
 """
 
 import io

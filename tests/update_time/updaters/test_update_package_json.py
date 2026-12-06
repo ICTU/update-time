@@ -1713,7 +1713,7 @@ def _yarn_info(**versions: str) -> Mock:
 
 
 def _yarn_call(command: Command, variables: Mapping[str, str] | None = None) -> _Call:
-    """Return the call running the yarn command in the scan root without colour, with the variables added."""
+    """Return the call running the yarn command in the scan root without color, with the variables added."""
     environment = {**os.environ, **_YARN_ENVIRONMENT, **(variables or {})}
     return call(command, **(SUBPROCESS_RUN_OPTIONS | {"env": environment}), cwd=SCAN_ROOT)
 

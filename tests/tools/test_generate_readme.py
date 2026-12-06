@@ -70,7 +70,7 @@ class HelpOutputTest(unittest.TestCase):
     """Unit tests for the command-line help the README quotes."""
 
     def test_help_is_wrapped_and_plain(self):
-        """Test that the CLI's own help comes back fitting 80 columns, with none of the escape sequences colour adds."""
+        """Test that the CLI's own help comes back fitting 80 columns, with none of the escape sequences color adds."""
         help_output = _help_output()
         self.assertIn("usage: update-time", help_output)
         self.assertLessEqual(max(len(line) for line in help_output.splitlines()), 80)

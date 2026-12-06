@@ -441,8 +441,8 @@ class LogHighlighterTests(TestCase):
         # The line number is part of the single location token, not highlighted as a separate number.
         self.assertNotIn(("42", "repr.number"), styled)
 
-    def test_no_colour_output_is_plain_text(self):
-        """Test that with colour disabled the styled name renders as the same plain text, markers and all removed."""
+    def test_no_color_output_is_plain_text(self):
+        """Test that with color disabled the styled name renders as the same plain text, markers and all removed."""
         highlighted = _LogHighlighter()(Text(f"Pinned {dependency('python')} in Dockerfile"))
         console = Console(no_color=True, force_terminal=False)
         with console.capture() as capture:
