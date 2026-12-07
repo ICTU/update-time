@@ -450,9 +450,13 @@ class LoggingTestCase(CacheClearingTestCase):
             reason=reason,
         )
 
-    def assert_archived_repository_logged(self, dependency: str, location: Location) -> None:
+    def assert_archived_repository_logged(
+        self, dependency: str, location: Location, *, among_others: bool = False
+    ) -> None:
         """Assert that a repository GitHub or Docker Hub declares archived was warned about, neither giving a reason."""
-        self.assert_archived_dependency_logged(dependency, location, reason="", subject=ArchivedSubject.REPOSITORY)
+        self.assert_archived_dependency_logged(
+            dependency, location, reason="", subject=ArchivedSubject.REPOSITORY, among_others=among_others
+        )
 
     def assert_archived_dependency_logged(
         self,

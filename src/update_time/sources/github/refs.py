@@ -12,7 +12,7 @@ from update_time.primitives.lookup import LookedUp
 
 from .api import GITHUB_API, PER_PAGE, github_json, look_up_github
 from .commits import CommitJSON, GitRef, committer_date, get_commit
-from .tags import highest_version_at, list_tags
+from .tags import highest_version_at, list_tags, lists_every_tag
 
 if TYPE_CHECKING:
     from update_time.domain.name import DependencyName
@@ -124,7 +124,7 @@ def is_tag(dependency: DependencyName, ref: GitRef) -> bool | None:
         return None
     if any(tag["name"] == ref for tag in tags):
         return True
-    if len(tags) < PER_PAGE:  # A page with room to spare lists every tag
+    if lists_every_tag(tags):
         return False
     return _looked_up_tag(repository, ref)
 

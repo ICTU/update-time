@@ -478,9 +478,9 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         "an `ignore[update]` on a workflow of the scanned repository is not reported, though it holds nothing back",
         case="ignore[update]",
     )
-    @kills.delete(
+    @kills.force_true(
         PinUpdater.steers_the_update,
-        " and self.why_not_looked_up(reference.pinned) is None",
+        "self.why_not_looked_up(reference.pinned) is None",
         "an `ignore[update]` on a workflow of the scanned repository is logged as holding the update back",
         case="ignore[update]",
     )
@@ -794,7 +794,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
     )
     @kills.force_false(
         is_tag,
-        "len(tags) < PER_PAGE",
+        "lists_every_tag(tags)",
         "a branch in a repository whose tags fit on one page is looked up as a tag as well",
         case="no tags",
     )
@@ -1235,6 +1235,88 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         self.assert_pinned_logged("actions/checkout", "4.3.1", COMMIT_SHA1, Location(workflow_yml, 1))
         self.assert_no_warnings_logged()
 
+    @kills.replace(
+        PinUpdater._reference_named_by_its_version_tag,
+        "replace(reference, current_version=tagged.version_string)",
+        "reference",
+        "the bare commit SHA of a tagged version stays without a comment",
+    )
+    @patch_github(
+        releases=[github_release_json("v6.0.0", published_at=PAST_COOLDOWN_DATE)],
+        tags=[github_tag_json("v6.0.0", COMMIT_SHA1)],
+    )
+    def test_bare_commit_sha_a_version_tag_names_is_pinned_as_that_version(self, mock_glob: Mock):
+        """Test that a bare commit SHA gets a comment naming the version tag at its commit, its commit unasked."""
+        workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}\n")
+        workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA1} # v6.0.0\n")
+        self.assert_pinned_logged("actions/checkout", "6.0.0", COMMIT_SHA1, Location(workflow_yml, 1))
+        self.assertEqual(github_requests("commits"), [])
+
+    @kills.delete(
+        PinUpdater._reference_named_by_its_version_tag,
+        " and not opens_with_a_marker(rest)",
+        "a marker after a bare commit SHA keeps the SHA from being named by its version tag",
+    )
+    @patch_github(
+        releases=[github_release_json("v6.0.0", published_at=PAST_COOLDOWN_DATE)],
+        tags=[github_tag_json("v6.0.0", COMMIT_SHA1)],
+    )
+    def test_bare_commit_sha_followed_by_a_marker_is_pinned_as_its_version(self, mock_glob: Mock):
+        """Test that a marker after a bare commit SHA does not count as a comment keeping the SHA as it is."""
+        marker = "  # update-time: set[cooldown=30]"
+        workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}{marker}\n")
+        workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA1} # v6.0.0{marker}\n")
+
+    @kills.delete_statement(
+        PinUpdater._reference_named_by_its_version_tag,
+        'self.logger.reference_left_as_is(replace(reference, current_version=""), reason)',
+        "a bare commit SHA without a version tag is left as it is without saying why",
+        case="some tags",
+    )
+    @kills.force_true(
+        PinUpdater._reference_named_by_its_version_tag,
+        "lists_every_tag(tags)",
+        "a bare commit SHA is said to have no version tag where a full page of tags leaves the rest unread",
+        case="a full page of tags",
+    )
+    def test_bare_commit_sha_no_version_tag_names_is_left_as_it_is(self, mock_glob: Mock):
+        """Test that a bare commit SHA is left as it is, saying at debug which of its repository's tags were read."""
+        releases = [github_release_json("v6.0.0", published_at=PAST_COOLDOWN_DATE)]
+        cases = {
+            "some tags": ([github_tag_json("v6.0.0", COMMIT_SHA2)], Unserved.VERSION_TAG),
+            "a full page of tags": (_FULL_PAGE_OF_TAGS, Unserved.VERSION_TAG_ON_THE_FIRST_PAGE),
+        }
+        for case, (tags, reason) in cases.items():
+            with self.subTest(case), patch_github(releases=releases, tags=tags):
+                workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}\n")
+                workflow_yml.write_text.assert_not_called()
+                self.assert_left_as_is_logged("actions/checkout", "", Location(workflow_yml, 1), reason)
+
+    @kills.force_false(
+        PinUpdater._reference_named_by_its_version_tag,
+        "tags is None",
+        "a bare commit SHA whose tags cannot be listed ends the run",
+        raises="TypeError: object of type 'NoneType' has no len()",
+    )
+    @patch_github(releases=[github_release_json("v6.0.0", published_at=PAST_COOLDOWN_DATE)], tags=None)
+    def test_bare_commit_sha_whose_tags_cannot_be_listed_is_left_as_it_is(self, mock_glob: Mock):
+        """Test that only the failed fetch is reported where the tags of a bare commit SHA cannot be listed."""
+        marker = "  # update-time: allow[update<7] set[cooldown=30] ignore[vulnerable=GHSA-2gwj-7jmv-h26r]"
+        _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}{marker}\n").write_text.assert_not_called()
+        self.assert_could_not_fetch_logged(f"{repository_url('actions/checkout')}/tags?per_page={PER_PAGE}")
+        self.assert_none_logged(Logger.reference_left_as_is, "reference left as it is")
+
+    @kills.delete_statement(
+        PinUpdater._reference_named_by_its_version_tag,
+        "self._report_what_the_marker_decides(reference, names_a_commit=True)",
+        "a bare commit SHA whose tags cannot be listed goes unchecked for archival",
+    )
+    @patch_github(releases=[], tags=None, archived=True)
+    def test_bare_commit_sha_whose_tags_cannot_be_listed_is_checked_for_archival(self, mock_glob: Mock):
+        """Test that a bare commit SHA whose tags cannot be listed is warned about when its repository is archived."""
+        workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}\n")
+        self.assert_archived_repository_logged("actions/checkout", Location(workflow_yml, 1), among_others=True)
+
     def test_unmoved_branch_kept_floating_is_left_alone_and_reported_as_kept(self, mock_glob: Mock):
         """Test that a pinned branch kept floating, still at its commit, is reported with what it resolves to."""
         marker = f"  # update-time: {_ALLOW_FLOATING_PIN}"
@@ -1293,9 +1375,11 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
                 )
 
     def test_commit_sha_whose_comment_names_no_ref_is_left_alone(self, mock_glob: Mock):
-        """Test that a commit SHA is read as bare when its comment does not name a tag or branch."""
+        """Test that a commit SHA commented by hand is left alone, though a version tag points at it."""
+        releases = [github_release_json("v6.0.0", published_at=PAST_COOLDOWN_DATE)]
+        tags, commit = [github_tag_json("v6.0.0", COMMIT_SHA1)], github_commits_json(COMMIT_SHA2)
         for comment in ("ratchet:actions/checkout@v4", "pin@v4.1.1", "tag=v4.1.1", "pinned by hand", "TODO", "FIXME"):
-            with self.subTest(comment), patch_github_untagged(github_commits_json(COMMIT_SHA2)):
+            with self.subTest(comment), patch_github(releases=releases, tags=tags, commit=commit):
                 workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # {comment}\n")
                 workflow_yml.write_text.assert_not_called()
                 self.assertEqual(github_requests("commits"), [])
@@ -1383,8 +1467,8 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         "an `allow[hash-drift]` beside a commit SHA, which cannot drift, goes unreported",
     )
     @patch_github_untagged(github_commits_json(COMMIT_SHA2))
-    def test_a_hash_drift_directive_on_a_bare_commit_sha_is_reported(self, mock_glob: Mock):
-        """Test that a bare commit SHA is left as it is, its `allow[hash-drift]` reported as redundant."""
+    def test_a_hash_drift_directive_on_a_bare_commit_sha_no_version_tag_names_is_reported(self, mock_glob: Mock):
+        """Test that an untagged bare commit SHA is left as it is, its `allow[hash-drift]` reported as redundant."""
         workflow_yml = _scanned_workflow(
             mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}  # update-time: allow[hash-drift]\n"
         )
@@ -1417,20 +1501,15 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
                 self.assertEqual(workflow_yml.write_text.call_args_list, expected)
                 self.assert_redundant_directive_logged(reason, "actions/checkout", Location(workflow_yml, 1), directive)
 
-    @patch_github_untagged(github_commits_json(COMMIT_SHA2), listed_commits=github_not_found())
-    def test_an_ignore_update_on_a_bare_commit_sha_is_reported(self, mock_glob: Mock):
-        """Test that a bare commit SHA is left as it is, its `ignore[update]` redundant, and holding nothing back."""
+    @patch_github(releases=[], tags=[])
+    def test_ignore_update_holds_a_bare_commit_sha_back(self, mock_glob: Mock):
+        """Test that `ignore[update]` on a bare commit SHA is logged as holding the update back, not as redundant."""
         workflow_yml = _scanned_workflow(
             mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}  # update-time: ignore[update]\n"
         )
         workflow_yml.write_text.assert_not_called()
-        self.assert_redundant_directive_logged(
-            CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.NEVER_UPDATED),
-            "actions/checkout",
-            Location(workflow_yml, 1),
-            "ignore[update]",
-        )
-        self.assert_no_ignored_logged()
+        self.assert_ignored_logged("actions/checkout", Location(workflow_yml, 1), among_others=True)
+        self.assert_no_warnings_logged()
 
     def test_a_live_bound_on_a_branch_pinned_to_a_version_tag_is_not_reported(self, mock_glob: Mock):
         """Test that a bound on a branch this run pins to a version tag is not reported when it bounds that version."""
@@ -1522,7 +1601,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         self.assert_no_warnings_logged()
 
     def test_a_vulnerability_level_none_marker_on_a_reference_naming_no_version_is_reported(self, mock_glob: Mock):
-        """Test that `set[vulnerability-level=none]` on a branch or a bare commit SHA is reported as redundant."""
+        """Test that `set[vulnerability-level=none]` on a branch or an untagged bare commit SHA is redundant."""
         cases = {"branch": "actions/checkout@main", "bare commit SHA": f"actions/checkout@{COMMIT_SHA1}"}
         commit = github_commits_json(COMMIT_SHA1)
         for case, uses in cases.items():

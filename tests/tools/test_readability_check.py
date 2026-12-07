@@ -316,6 +316,7 @@ class FaultsTest(unittest.TestCase):
     NEGATED_NOUN = r"The repository is asked about no artefact whose coordinates name a property."
     NEGATED_VERB = r"The repository is not asked about an artefact whose coordinates name a property."
     NEGATED_SUBJECT = r"No artefact whose coordinates name a property is asked about."
+    NEGATED_CLAUSE_SUBJECT = r"The action names a commit that no version tag points at."
     NEGATED_EXISTENCE = r"The check passes when there is no new version."
     NEGATED_POSSESSION = r"A body that isn't JSON has no message to include."
 
@@ -346,6 +347,12 @@ class FaultsTest(unittest.TestCase):
     )
     @kills.delete(
         readability_check._is_plain,
+        " or opens_a_clause_subject",
+        "`a commit that no version tag points at` is reported, though the negation belongs to the clause's verb",
+        case="a negation opening the subject of a clause",
+    )
+    @kills.delete(
+        readability_check._is_plain,
         " or denies_possession",
         "`has no message to include` is reported, though that is how plain prose says it",
         case="a negation denying that the subject has something",
@@ -359,6 +366,7 @@ class FaultsTest(unittest.TestCase):
             ),
             "a negation on the verb": (self.NEGATED_VERB, ""),
             "a negation opening the subject": (self.NEGATED_SUBJECT, ""),
+            "a negation opening the subject of a clause": (self.NEGATED_CLAUSE_SUBJECT, ""),
             "a negation denying that anything exists": (self.NEGATED_EXISTENCE, ""),
             "a negation denying that the subject has something": (self.NEGATED_POSSESSION, ""),
         }

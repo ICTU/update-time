@@ -199,3 +199,8 @@ class TaggedVersion:
     def _commit_ref(self) -> GitRef:
         """Return the ref the commits endpoint knows the tagged commit by: its listed SHA, or else the tag name."""
         return self.sha or self.tag_name
+
+
+def lists_every_tag(tags: tuple[_TagJSON, ...]) -> bool:
+    """Return whether the listing holds every tag of the repository, as a page with room to spare does."""
+    return len(tags) < PER_PAGE

@@ -39,6 +39,8 @@ class Unserved(StrEnum):
     VERSION = "the registry serves the repository, but not the tag the reference names"
     REPOSITORY = "the registry does not serve the image's repository"
     RELEASES = "the repository does not tag a release to update to"
+    VERSION_TAG = "no version tag points at its commit"
+    VERSION_TAG_ON_THE_FIRST_PAGE = "no version tag on the first page of tags points at its commit"
 
 
 class FloatingPin(StrEnum):

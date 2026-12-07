@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Changed
+
+- Name a GitHub Action's or pre-commit hook's full commit SHA without a comment by the version tag that points at its commit, and update it from there, rather than leave it alone. Closes [#595](https://github.com/ICTU/update-time/issues/595).
 
 ## 0.0.65 - 2026-12-06
 

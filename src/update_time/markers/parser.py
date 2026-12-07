@@ -206,3 +206,8 @@ def _parse_bound(verb: Verb, item: str) -> VersionBound | None:
     if item.startswith("update"):
         return VersionBound(verb, SpecifierSet(item.removeprefix("update")), item=item)
     return None
+
+
+def opens_with_a_marker(text: str) -> bool:
+    """Return whether the text, leading whitespace aside, opens with an `# update-time:` prefix."""
+    return _MARKER_PREFIX.match(text.lstrip()) is not None

@@ -15,6 +15,7 @@ from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequenc
 from update_time.domain.reference import DriftKind, RefKind
 from update_time.domain.source import Source, every_dependency, every_dependency_looked_up
 from update_time.domain.version import is_valid
+from update_time.markers.parser import opens_with_a_marker
 from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 from update_time.primitives.digest import SHORT_COMMIT_SHA
 from update_time.primitives.lookup import DeferredLookup
@@ -28,6 +29,7 @@ from update_time.sources.github.refs import (
     newest_commit_past_cooldown,
     pinned_ref,
 )
+from update_time.sources.github.tags import highest_version_at, list_tags, lists_every_tag
 from update_time.sources.github.versions import get_latest_version, version_at_tag
 
 from .drift import adopts_drift
@@ -56,17 +58,19 @@ class PinUpdater:
 
     def steers_the_update(self, reference: Reference) -> bool:
         """Return whether a marker steers the reference's update, as it does unless the reference is never updated."""
-        return not reference.names_a_full_sha and self.why_not_looked_up(reference.pinned) is None
+        return self.why_not_looked_up(reference.pinned) is None
 
     def update_line(self, match: re.Match[str], reference: Reference) -> str:
         """Return the line with the reference (re)pinned, or the line as it is when the reference stays put."""
         if (not_looked_up := self.why_not_looked_up(reference.pinned)) is not None:
             self._report_reference_not_looked_up(reference, not_looked_up)
             return match.string
-        latest = self._latest_pin(reference)
+        if (named := self._reference_named_by_its_version_tag(match, reference)) is None:
+            return match.string
+        latest = self._latest_pin(named)
         if latest is None:
             return match.string
-        return replace_match(match, self.spell(reference, latest.sha, latest.tag_name or latest.version))
+        return replace_match(match, self.spell(named, latest.sha, latest.tag_name or latest.version))
 
     def _report_reference_not_looked_up(self, reference: Reference, not_looked_up: NotLookedUp) -> None:
         """Report why the reference is left as it is, and each directive of its marker as redundant."""
@@ -83,6 +87,37 @@ class PinUpdater:
             dates_versions_of=every_dependency,
             why_not_looked_up=self.why_not_looked_up,
         )
+
+    def _reference_named_by_its_version_tag(self, match: re.Match[str], reference: Reference) -> Reference | None:
+        """Return a full commit SHA without a comment as the highest version tag at its commit, or else as it is.
+
+        The reference uses the commit that version tag points at, so it updates as if it named that tag. Where no
+        version tag points at the commit, it logs why the reference stays put. Where the tags cannot be listed, it
+        returns None, since what the marker's directives decide depends on the tags.
+        """
+        rest = match.string[match.end() :].strip()
+        comment_of_its_own = bool(rest) and not opens_with_a_marker(rest)
+        if comment_of_its_own or not reference.names_a_full_sha or reference.marker.ignores(Scope.UPDATE):
+            return reference
+        repository = GitHubRepository.of(reference.dependency)
+        tags = list_tags(repository)
+        if tags is None:  # The failed request says why
+            self._report_what_the_marker_decides(reference, names_a_commit=True)
+            return None
+        tagged = highest_version_at(repository, reference.current_version)
+        if tagged is None:
+            reason = Unserved.VERSION_TAG if lists_every_tag(tags) else Unserved.VERSION_TAG_ON_THE_FIRST_PAGE
+            self.logger.reference_left_as_is(replace(reference, current_version=""), reason)
+            return reference
+        return replace(reference, current_version=tagged.version_string)
+
+    def _report_what_the_marker_decides(self, reference: Reference, *, names_a_commit: bool) -> None:
+        """Report the directives that set nothing, the project checks, and a floating-pin opt-in that keeps nothing."""
+        log = self.logger
+        report_directives_the_source_cannot_apply(reference, self.source, log)
+        report_project_checks(reference, log, project)
+        pin_does_not_float = Cause.PIN_NOT_FLOATING if names_a_commit else None
+        warn_if_the_opt_in_is_redundant(reference, Scope.FLOATING_PIN, pin_does_not_float, log)
 
     def _latest_pin(self, reference: Reference) -> DependencyVersion | None:
         """Return the version or ref to pin the GitHub reference to, or None to leave the reference as it is."""
@@ -118,7 +153,6 @@ class PinUpdater:
         self._report_what_the_marker_decides(reference, names_a_commit=names_a_commit)
         pin = None if commit_sha is _CommitSha.FULL else self._ref_pin(reference, commit_sha)
         self._report_redundant_directives(reference, pin, names_a_commit=names_a_commit)
-        self._warn_if_the_hold_back_is_redundant(reference, commit_sha)
         if pin is not None and commit_sha is _CommitSha.SHORT and not pin.tag_name:
             return replace(pin, version="")  # The full SHA names the commit, so the pin does not need a comment
         return pin
@@ -136,14 +170,6 @@ class PinUpdater:
         if reference.current_sha and _ref_kind(reference) is RefKind.BRANCH:
             return newest_commit_past_cooldown(dependency, ref, reference.cooldown_days)
         return pinned_ref(dependency, ref)
-
-    def _report_what_the_marker_decides(self, reference: Reference, *, names_a_commit: bool) -> None:
-        """Report the directives that set nothing, the project checks, and a floating-pin opt-in that keeps nothing."""
-        log = self.logger
-        report_directives_the_source_cannot_apply(reference, self.source, log)
-        report_project_checks(reference, log, project)
-        pin_does_not_float = Cause.PIN_NOT_FLOATING if names_a_commit else None
-        warn_if_the_opt_in_is_redundant(reference, Scope.FLOATING_PIN, pin_does_not_float, log)
 
     def _ref_pin(self, reference: Reference, commit_sha: _CommitSha) -> DependencyVersion | None:
         """Return the ref's commit, named by a version tag or by the ref, or None to leave the reference as it is."""
@@ -232,13 +258,6 @@ class PinUpdater:
             vulnerable := marker.directive_for(Scope.VULNERABLE)
         ):
             log.redundant_directive(reference, vulnerable, Cause.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY)
-
-    def _warn_if_the_hold_back_is_redundant(self, reference: Reference, commit_sha: _CommitSha) -> None:
-        """Warn about an `ignore[update]` on a bare full commit SHA, which Update-time never updates."""
-        if commit_sha is _CommitSha.FULL and (hold_back := reference.marker.scope_directive(Scope.UPDATE)):
-            self.logger.redundant_directive(
-                reference, hold_back, CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.NEVER_UPDATED)
-            )
 
     def _drifted_pin(
         self, kind: DriftKind, reference: Reference, pin: DependencyVersion, *, publication: Lookup[datetime]
