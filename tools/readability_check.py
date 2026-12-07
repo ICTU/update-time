@@ -63,6 +63,10 @@ _BESIDE_THE_SUBJECT: Final[frozenset[str]] = frozenset({"IN", "TO", "CC", ","})
 # the subject lacks something.
 _HAVE: Final[frozenset[str]] = frozenset({"has", "have", "had", "having"})
 
+# The words that open a clause, so a negation right after one opens the clause's subject, as in `a commit that no
+# version tag points at`: the negation then belongs to the clause's verb.
+_CLAUSE_OPENERS: Final[frozenset[str]] = frozenset({"that", "which", "where", "when", "who", "whom", "whose"})
+
 # A parenthesised aside without an aside of its own, so repeating the substitution reaches the nested ones too.
 _ASIDE: Final[re.Pattern[str]] = re.compile(r"\([^()]*\)")
 # Parentheses that dropped inline code left without words, e.g. `(/)`. They do not mark an aside.
@@ -317,7 +321,7 @@ def _negates_a_noun_phrase(tagged: list[tuple[str, str]]) -> bool:
 
     Reported: `reports no publication date`, `asked about no artefact whose coordinates name a property`.
     Left alone: `does not report a publication date`, `no artefact is asked about`, `there is no new version`,
-    `has no message to include`.
+    `has no message to include`, `a commit that no version tag points at`.
     """
     seen_verb = False
     for index, (word, tag) in enumerate(tagged):
@@ -329,14 +333,19 @@ def _negates_a_noun_phrase(tagged: list[tuple[str, str]]) -> bool:
 
 
 def _is_plain(tagged: list[tuple[str, str]], index: int) -> bool:
-    """Return whether the negation at the index is how plain prose says it, denying existence or possession."""
+    """Return whether the negation at the index is how plain prose says it, denying existence or possession.
+
+    A negation opening the subject of a clause is plain too, since it carries the negation to the clause's verb.
+    """
     # The `there` of `there is no new version`, which sits two words before the negation it introduces: itself, and the
     # `is` or `are` between them.
     existential = "EX"
     existential_reach = 2
     denies_existence = any(tag == existential for _word, tag in tagged[max(0, index - existential_reach) : index])
-    denies_possession = tagged[index - 1][0].lower() in _HAVE
-    return denies_existence or denies_possession
+    previous_word = tagged[index - 1][0].lower()
+    denies_possession = previous_word in _HAVE
+    opens_a_clause_subject = previous_word in _CLAUSE_OPENERS
+    return denies_existence or denies_possession or opens_a_clause_subject
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

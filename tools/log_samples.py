@@ -267,9 +267,6 @@ def _redundant_for_the_dependency_type(log: Logger, capture: _Capture) -> None:
     variable = reference("redis", Location(Path("docker-compose.yml"), 7))
     never_updated = CauseAndConsequence(NotLookedUp.THROUGH_A_VARIABLE, Consequence.NEVER_UPDATED)
     log.redundant_directive(variable, "allow[update<8]", never_updated)
-    log.redundant_directive(
-        commit, "ignore[update]", CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.NEVER_UPDATED)
-    )
     capture.block("@@REDUNDANT_UPDATE_DIRECTIVE_WARNINGS@@")
 
     log.redundant_directive(managed, "set[cooldown=30]", Cause.COOLDOWN_PER_RUN)

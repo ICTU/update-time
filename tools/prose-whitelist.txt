@@ -99,11 +99,9 @@ Given no titles, the chapter documents every declared dependency type, so `_prob
 In a file that can hold no comment, the directives are the value of an `update-time` field instead.
 Inside a block, a run of fence characters closes it, since code holds no headings to underline.
 It checks a requirement that pins no exact version as well, wherever the file declares it.
-It is also the most urgent, because the browser silently refuses to load the script until the hash matches, which no build step catches.
 It is no number of days, so nothing is ever older than it.
 It is no risk level, so it sits outside `RISK_LEVELS`.
 It then prints an error, exits with a non-zero status, and touches no files.
-Keep an image tag's spelling when the registry lists the same version under another name: a reference pinned to, for example, `node:22.15.0` was sometimes rewritten to the alias tag `node:22.15` — the same version, spelled shorter — when no newer version was eligible.
 Leave a `requirements.txt` requirement combining `==` with another specifier unchanged, instead of rewriting it into one no version satisfies.
 Leave the Node engine version alone when the Node base image's tag carries no version to sync it to, such as `node:22.x`, instead of writing the tag's digits into the `package.json`.
 Match a `repo:` key and capture its value: a repository URL (`https://github.com/owner/repo`), or the `local` / `meta` sentinels that carry no `rev:`.
@@ -129,7 +127,6 @@ Report each name the docstring quotes that the code mentions only under the oppo
 Report each reference a file accounts for itself at log level DEBUG, naming why.
 Report every pin of a dependency that a `pyproject.toml` or PEP 723 inline script metadata file pins more than once, instead of only the last one, so no pin's available new version, staleness, or vulnerability goes unreported.
 Report no changes for a version the changelog does not name, instead of the changelog's opening lines.
-Report the changelog of a dependency whose repository URL is an ssh URL, instead of reporting that no changelog is available.
 Report the changes for a Python dependency whose changelog lives in a file in its repository, such as gevent's `CHANGES.rst`, instead of reporting no changelog available.
 Report the changes for a dependency whose repository tags a release `<package>-<version>` or `<package>@<version>`, such as selenium and astro, instead of reporting no changelog available.
 Report the changes for a release its changelog heads one component shorter, such as mypy heading version `1.11.0` as `Mypy 1.11`, instead of reporting no changelog available.
@@ -145,12 +142,8 @@ Return every id this vulnerability is known by: its own advisory id and its alia
 Return the Authorization header for pulling from the registry, or no header for anonymous access.
 Return the first child carrying the tag, or None where this element holds no such child.
 Return the floating tag as it is, carrying why no version was pinned in its place.
-Return the index of the line heading the next version's section, or None when no line heads one.
 Return the level the vector's base score bands into, or no level when the vector cannot be scored.
 Return the marker an advisory bracket item expresses, or None when the item names no advisory.
-Return the public module-level constants that no module other than the one assigning them refers to.
-Return the public module-level definitions that no module other than the defining one refers to.
-Return the public names each module yields that no module other than the one defining them refers to.
 Return the record's risk level, or no level at all when it reports none Update-time can read.
 Return the root listing entry for the name, one with no file to fetch when the name maps to no text.
 Return the script's metadata block as the TOML it comments out, or None when the file carries no block.
@@ -164,7 +157,6 @@ Such a cooldown excludes every release anyway, so clamping keeps the meaning.
 Such a requirement pins no version to resolve an update for, so it takes the project checks instead.
 Such a requirement pins no version to update, but the project behind it is checked all the same.
 Such a warning previously named no directive at all.
-Test that None is returned when no tag matches the requested version.
 Test that `--stale-after 0` skips the staleness pass entirely, so it makes no npm registry request.
 Test that `allow[floating-pin]` is not reported for a floating pin the source resolved no version for.
 Test that `allow[floating-pin]` on a `FROM` naming no tag leaves it, naming what it resolves to.
@@ -238,19 +230,14 @@ Test that an action in the repository itself names no GitHub repository, so none
 Test that an advisory giving no summary is rendered without a quotation, rather than with an empty one.
 Test that an advisory reporting no risk level is read as a vulnerability of no level, rather than failing.
 Test that an advisory whose CVSS vector cannot be scored is read at no level, and warned about.
-Test that an anonymous registry token is requested (no basic auth) when no credentials are set.
 Test that an archived project is warned about although the index lists no release for it.
 Test that an artefact whose listing dates no version has no pom to read, so nothing follows the listing.
 Test that an entry named like a changelog with no file to fetch is passed over without a request.
-Test that an unpinned action is not changed when no commit SHA is available to pin it to.
-Test that an unpinned reference is not pinned when no digest is available.
-Test that an unpinned tag is not changed when no commit SHA is available to pin it to.
 Test that an unreachable registry yields no changelog instead of crashing.
 Test that an unreachable registry yields no publication date instead of crashing.
 Test that an unreachable registry yields no release instead of crashing.
 Test that every scope a marker can hold back has a row, so a scope added later is judged as the rest are.
 Test that metadata naming no GitHub URL yields no changelog, without raising and without asking GitHub.
-Test that no authorization header is built when no credentials are configured.
 Test that no header is built, and no token requested, when only one of the two credentials is set.
 Test that no newest release is reported for non-Docker-Hub registries, which expose no push date.
 Test that no newest release is set when the registry lists no tags at all.
@@ -260,10 +247,8 @@ Test that rendering a Markdown changelog at debug level adds no record of its ow
 Test that switching the staleness check off leaves such a source unasked, so it costs no request.
 Test that the bands name each risk level once, most severe first, and no level the domain doesn't order.
 Test that the changes are empty if no changelog URL is returned by PyPI.
-Test that the changes are empty when no release matches the version.
 Test that the changes are empty when the release GitHub answers carries no body.
 Test that the changes are returned when the changelog URL's server sends no Content-Type header.
-Test that the current version is returned unchanged when no candidate is eligible.
 Test that the field named `dependency` is wrapped, so no log method has to render one itself.
 Test that the filter keeps the record, so pinning the time drops no line from the screenshot.
 Test that the full digest gets a single `repr.digest` span and no leftover fragment sub-spans inside it.
@@ -303,7 +288,6 @@ The hexadecimal characters of the git commit SHA an action or a hook is pinned t
 The host these tests serve a repository's files at, one URL per file name.
 The host these tests serve a repository's trees at, one URL per directory name.
 The identifier is opaque to Update-time, so whatever follows the `=` is taken as the user spelled it, and an item with nothing after the `=` names no advisory.
-The increment is the one an issue lists, or the whole session where no issue lists one.
 The inline directive, the one on the line above, and the marker the two of them merge to.
 The keyword bracket items each verb recognises, and the marker each expresses.
 The kinds of token a changelog writes for its reader: its prose and its raw HTML.
@@ -367,7 +351,6 @@ Unit tests for the patterns that tell an exact pin from a requirement pinning no
 Unit tests for the versions the declarations a file makes pin.
 Update a Python dependency whose PyPI metadata reports no project URLs, instead of ending the run with a traceback and leaving every pin in the file it was rewriting unchanged.
 Update every docstring and comment the change makes untrue.
-Update the Node engine to the latest [Node](https://hub.docker.com/_/node) release on Docker Hub when no Dockerfile declares a numeric Node base image to derive it from, instead of logging an error.
 Update-time adds no hash pin to a Maven dependency, since a pom has nowhere to hold one: a `<version>` element names a version.
 Update-time adds no hash pin to a Python dependency.
 Update-time checks each pin a Python file declares against the newest release of its package on PyPI and reports the stale ones.
@@ -428,9 +411,7 @@ a version that is no `.0` release reports the changes of the release one compone
 a version the registry dates nowhere in its time map ends the run with a traceback.
 an unknown tag reaches no constructor, so a Compose override file reads as unparsable.
 every mutation the test did not kill is reported with the first one's regression.
-it names the empty base image Docker builds from, which no registry serves.
 noqa: FBT003 # `isfinal` is positional: pyexpat takes no keyword.
-npm normalizes specs such as `git+https://...` URLs to the `github:` shorthand whenever it saves the manifest, which previously produced a spurious diff even when no version changed; the original file is now restored unless a registry version was actually updated.
 on disk but registered for no dependency type.
 only the first of the mutations a registration holds is checked.
 standard input holds no line separating the snippet from its replacement.

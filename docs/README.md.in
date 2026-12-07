@@ -653,7 +653,7 @@ Update-time also leaves these references unchecked, although it checks other ref
 - a GitHub Action that names a workflow or action of the scanned repository, since Update-time does not ask GitHub or OSV about it (see [GitHub Actions and pre-commit hooks](#what-dependencies-are-updated-3))
 - for the `stale` and `archived` scopes, an image on a registry other than Docker Hub, since Update-time reads an image's publication dates and archival from Docker Hub alone
 - a `pom.xml` declaration that leaves its version to the declaration managing it (see [Maven dependencies](#markers-2))
-- for the `yanked` and `vulnerable` scopes, which judge a version, a reference that does not name one, such as a `pom.xml` declaration whose version Maven leaves unresolved, or a GitHub Action that names a full commit SHA without a comment
+- for the `yanked` and `vulnerable` scopes, which judge a version, a reference that does not name one, such as a `pom.xml` declaration whose version Maven leaves unresolved, or a GitHub Action that names a branch, or a commit SHA that Update-time does not read as a version
 - for the same two scopes, a `requirements.txt` requirement that does not pin an exact version, outside the source of a compiled file
 - for the `archived` scope, a `pom.xml` artefact whose poms do not name a GitHub repository (see [Archived dependencies](#archived-dependencies-2))
 
@@ -711,7 +711,6 @@ An `ignore[update]`, a bound, and a `set[cooldown=…]` each steer the update. U
 - a dependency of a `package.json` whose project does not have a lock file, has a binary `bun.lockb` or a yarn that cannot apply a cooldown, or holds the files of more than one package manager
 - an image that the file does not pull, or a reference that goes through a variable or a template Update-time cannot substitute (see [Docker images](#what-dependencies-are-updated-5))
 - a GitHub Action that names a workflow or action of the scanned repository (see [GitHub Actions and pre-commit hooks](#what-dependencies-are-updated-3))
-- a GitHub Action or pre-commit hook that names a full commit SHA without a comment (see [GitHub Actions and pre-commit hooks](#pinning-3))
 
 Update-time reports a directive on those references as:
 
@@ -727,7 +726,7 @@ Update-time also reports a `set[cooldown=…]` as redundant on a reference whose
 - an image on a registry other than Docker Hub, or an artefact Maven Central does not serve, since their sources do not report a publication date
 - a GitHub Action or pre-commit hook that names a commit SHA
 
-Two references are exceptions. uv takes a cooldown per package where it recompiles a requirements file, so a `set[cooldown=…]` on such a package holds versions back. Update-time pins a short SHA that a version tag names as that version, so the cooldown governs its later updates.
+Two references are exceptions. uv takes a cooldown per package where it recompiles a requirements file, so a `set[cooldown=…]` on such a package holds versions back. Update-time reads a short commit SHA, or a full one without a comment, as the version whose tag points at its commit, so the cooldown governs its updates.
 
 Update-time reports a directive on those references as:
 
@@ -768,7 +767,7 @@ An `allow[hash-drift]` adopts what a drifted hash pin points at (see [Adopting h
 
 - a reference of a dependency type that does not get a hash pin (see [Which dependencies get a hash pin](#which-dependencies-get-a-hash-pin))
 - a jsDelivr URL, since Update-time never adopts an integrity hash mismatch
-- a GitHub Action or pre-commit hook that names a commit SHA, since a commit cannot drift
+- a GitHub Action or pre-commit hook that names a commit SHA that Update-time does not read as a version, since a commit cannot drift
 - an image that the file does not pull, a reference that goes through a variable or a template Update-time cannot substitute, or a Dockerfile `FROM` that names build arguments, since none of them gets a digest
 - a GitHub Action that names a workflow or action of the scanned repository, since Update-time never pins it
 
@@ -807,9 +806,9 @@ Update-time also reports a bound as redundant on a reference whose version the b
 - a `pyproject.toml` or inline script metadata dependency with an `ignore[update]` beside the bound, since the `ignore[update]` holds the dependency where it is
 - a GitHub Action or pre-commit hook that names a branch, a tag such as `stable-2024`, or a commit SHA, since it does not name a version to bound
 
-In the run that pins such a GitHub Action or pre-commit hook to a version tag, Update-time judges the bound at that version.
+Where Update-time pins such a GitHub Action or pre-commit hook to a version tag, or reads its commit SHA as a version, it judges the bound at that version.
 
-Update-time reports an `ignore[update]` on such a reference as redundant as well, except in two cases. Beside a bound on a `pyproject.toml` or inline script metadata dependency, the `ignore[update]` is what holds the dependency where it is. On a GitHub Action or pre-commit hook that names a branch, a tag, or a short commit SHA, the `ignore[update]` keeps the reference from being pinned.
+Update-time reports an `ignore[update]` on such a reference as redundant as well, except in two cases. Beside a bound on a `pyproject.toml` or inline script metadata dependency, the `ignore[update]` is what holds the dependency where it is. On a GitHub Action or pre-commit hook that names a branch, a tag, or a commit SHA, the `ignore[update]` keeps the reference as the file writes it.
 
 Update-time reports those bounds as:
 
@@ -1238,7 +1237,7 @@ In a workflow or action definition, the actions in the `uses:` references.
 
 In a `.pre-commit-config.yaml`, the `rev:` of each hook repository hosted on GitHub.
 
-A `uses:` or a `rev:` can also name a branch, such as `@main` or `rev: main`, a tag such as `stable-2024`, or a short commit SHA. Update-time pins such a reference rather than updating it.
+A `uses:` or a `rev:` can also name a branch, such as `@main` or `rev: main`, a tag such as `stable-2024`, or a short commit SHA. Update-time pins such a reference rather than updating it. A full commit SHA without a comment is updated as the version whose tag points at its commit (see [Pinning](#pinning-3)).
 
 Update-time leaves a `uses:` that names a workflow or action of the scanned repository as it is. In the repository `react/react`, that is a reference such as `uses: react/react/.github/workflows/shared.yml@main`. A workflow or action of the repository itself changes along with the workflows that call it, so Update-time does not pin it. Update-time recognises the scanned repository by the remotes of the git repository the scan root sits in, and reports such a reference at `DEBUG`:
 
@@ -1250,7 +1249,7 @@ Update-time does not ask GitHub or OSV about such a reference, so it gets none o
 
 #### What versions are updated?
 
-Update-time moves a reference given as a version tag to the latest version. Such a tag is `@v4` or `@v4.1.1` for an action, and `v4.5.0` for a `rev:`. It also moves a reference already pinned to a commit SHA with a version comment, such as `@<sha> # v4.1.1` or `rev: <sha>  # frozen: v4.5.0`.
+Update-time moves a reference given as a version tag to the latest version. Such a tag is `@v4` or `@v4.1.1` for an action, and `v4.5.0` for a `rev:`. It also moves a reference already pinned to a commit SHA with a version comment, such as `@<sha> # v4.1.1` or `rev: <sha>  # frozen: v4.5.0`, and a full commit SHA without a comment that a version tag points at.
 
 The latest version is the newest version that is neither a draft nor a pre-release, whether the repository published it as a GitHub release or only tagged it.
 
@@ -1266,7 +1265,11 @@ Where the latest version is newer than the version the tag names, the reference 
 
 Update-time pins an action referenced by a branch to the commit the branch points at. When a version tag points at that commit, the comment names it, so `uses: actions/checkout@main` becomes `uses: actions/checkout@<sha> # v4.3.0`. When several do, the comment names the most precise: `v4.3.0` rather than `v4.3` or `v4`. When no version tag points at the commit, the comment names the branch, so `@main` becomes `@<sha> # main`. Update-time pins a `rev:` that names a branch the same way, in a `# frozen:` comment. It pins a tag such as `stable-2024` the way it pins a branch.
 
-Update-time pins a short commit SHA to the full SHA, so `rev: 3e8a870` becomes `rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c`. When a version tag points at the commit, the comment names that tag, as for a branch: `rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0`. It leaves a full commit SHA without a comment alone, in a `uses:` and a `rev:` alike. So does a full commit SHA whose comment does not name a version, tag, or branch, such as `# pinned by hand` or `# ratchet:actions/checkout@v4`.
+Update-time pins a short commit SHA to the full SHA, so `rev: 3e8a870` becomes `rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c`. When a version tag points at the commit, the comment names that tag, as for a branch: `rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0`.
+
+Update-time reads a full commit SHA without a comment as the version whose tag points at its commit, and names that tag in a comment, so `uses: tsickert/discord-webhook@86dc739f3f165f16dadc5666051c367efa1692f4` becomes `uses: tsickert/discord-webhook@86dc739f3f165f16dadc5666051c367efa1692f4 # v6.0.0`. When several version tags point at the commit, the comment names the most precise, as for a branch. A `rev:` gets a `# frozen:` comment the same way. The reference is then a version pin like any other, so in the same run it moves to the latest version. Where no version tag points at the commit, Update-time leaves the reference as it is, and reports why at `DEBUG`. To keep a commit you pinned by hand, mark the reference `# update-time: ignore[update]`.
+
+Update-time leaves a full commit SHA whose comment does not name a version, tag, or branch alone, such as `# pinned by hand` or `# ratchet:actions/checkout@v4`.
 
 Update-time leaves a reference naming a branch, a tag such as `stable-2024`, or a short commit SHA as it is when it cannot fetch the commit the reference points at. It logs why at `ERROR`.
 
@@ -1295,7 +1298,7 @@ GitHub does not record a yank, so Update-time checks neither an action nor a hoo
 
 Update-time checks an action against OSV's GitHub Actions advisories. It checks the version that the action is on when the run ends. It reads `v4.1.1` as `4.1.1`, and `v4` as `4.0.0`. So Update-time checks an action left on `v4` against the advisories of `4.0.0`, not of the `4.x` release the tag points at. It looks an action up under its repository, so `github/codeql-action/init` counts as `github/codeql-action`, and a reusable workflow as the repository holding it.
 
-Update-time does not check a workflow or action of the scanned repository, or a reference that names a branch, a tag such as `stable-2024`, or a commit SHA rather than a version. A run that pins such a reference to a version tag checks it at that version.
+Update-time does not check a workflow or action of the scanned repository, or a reference that names a branch, a tag such as `stable-2024`, or a commit SHA rather than a version. A run that names such a reference by a version tag checks it at that version.
 
 Update-time reads what it can of an advisory, and warns about a value it cannot read.
 

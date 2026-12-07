@@ -11,7 +11,7 @@ from update_time.domain.dependency import (
     PinnedDependency,
 )
 from update_time.domain.project import Project
-from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
+from update_time.domain.redundancy import Cause
 from update_time.domain.reference import DriftedPin, DriftKind
 from update_time.domain.release import Release
 from update_time.manifests import pre_commit_config
@@ -19,12 +19,12 @@ from update_time.primitives import digest
 from update_time.primitives.location import Location
 from update_time.references.git_ref import PinUpdater
 from update_time.sources.github.refs import _named_commit
-from update_time.updaters.update_pre_commit_config import _update_pre_commit_configs, _updated_lines
+from update_time.updaters.update_pre_commit_config import _update_pre_commit_configs
 
 from tests.http_mocks import patch_get_response
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound
-from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, FRESH_DATE, PAST_COOLDOWN_DATE, STALE_DATE
+from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, PAST_COOLDOWN_DATE, STALE_DATE
 from tests.update_time.sources.github_answers import (
     GitHubProjectMixin,
     full_commit_sha,
@@ -267,33 +267,43 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
         self.assert_resolved(mock_get_latest_version, "20240101")
 
     @patch_github_untagged(github_commits_json(COMMIT_SHA2))
-    def test_bare_sha_without_frozen_comment_is_left_alone(self, mock_glob: Mock, mock_get_latest_version: Mock):
-        """Test that a rev pinned to a bare commit SHA without a frozen comment is not rewritten, its commit unasked."""
+    def test_bare_sha_no_version_tag_names_is_left_alone(self, mock_glob: Mock, mock_get_latest_version: Mock):
+        """Test that a rev pinned to an untagged bare commit SHA is not rewritten, its commit unasked."""
         _scanned_config(mock_glob, config(f"rev: {COMMIT_SHA1}\n")).write_text.assert_not_called()
         mock_get_latest_version.assert_not_called()
         self.assertEqual(github_requests("commits"), [])
         self.get_project.assert_called_once_with(self.HOOK)
         self.assert_no_warnings_logged()
 
+    @kills.force_false(
+        PinUpdater._reference_named_by_its_version_tag,
+        "bool(rest) and not opens_with_a_marker(rest)",
+        "a commit SHA commented by hand is named by its version tag and updated",
+    )
+    @patch_github(releases=[], tags=[github_tag_json("v4.5.0", COMMIT_SHA1)])
+    def test_bare_sha_with_a_comment_of_its_own_is_left_alone(self, mock_glob: Mock, mock_get_latest_version: Mock):
+        """Test that a rev pinned to a commit SHA and commented by hand is not rewritten, though a tag names it."""
+        mock_get_latest_version.return_value = github_version("4.6.0")
+        _scanned_config(mock_glob, config(f"rev: {COMMIT_SHA1}  # pinned by hand\n")).write_text.assert_not_called()
+        mock_get_latest_version.assert_not_called()
+
     @kills.delete(
-        _updated_lines,
-        ", steers_the_update=_REV.steers_the_update",
-        "an `ignore[update]` on a rev pinned to a bare commit SHA is logged as holding the update back",
+        PinUpdater._reference_named_by_its_version_tag,
+        " or reference.marker.ignores(Scope.UPDATE)",
+        "the source resolves a held-back bare commit SHA as its tagged version",
     )
     @patch_github(
-        releases=[github_release_json("v4.5.0", published_at=FRESH_DATE)],
-        tags=[],
-        commit=github_commits_json(COMMIT_SHA2),
+        releases=[github_release_json("v4.5.0", published_at=PAST_COOLDOWN_DATE)],
+        tags=[github_tag_json("v4.5.0", COMMIT_SHA1)],
     )
-    def test_an_ignore_update_on_a_bare_commit_sha_is_reported(self, mock_glob: Mock, _mock_get_latest_version: Mock):
-        """Test that a bare commit SHA is left as it is, its `ignore[update]` redundant, and holding nothing back."""
+    def test_ignore_update_holds_a_bare_commit_sha_back(self, mock_glob: Mock, mock_get_latest_version: Mock):
+        """Test that `ignore[update]` keeps a bare commit SHA a version tag names without a frozen comment."""
+        mock_get_latest_version.return_value = github_version("4.6.0")
         config_file = _scanned_config(mock_glob, config(f"rev: {COMMIT_SHA1}  # update-time: ignore[update]\n"))
         config_file.write_text.assert_not_called()
-        location = Location(config_file, 3)
-        self.assert_redundant_directive_logged(
-            CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.NEVER_UPDATED), self.HOOK, location, "ignore[update]"
-        )
-        self.assert_no_ignored_logged()
+        mock_get_latest_version.assert_not_called()
+        self.assert_ignored_logged(self.HOOK, Location(config_file, 3), among_others=True)
+        self.assert_no_warnings_logged()
 
     def test_no_sha_available_leaves_rev_alone(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that an unpinned tag is not changed when no commit SHA is available to pin it to."""

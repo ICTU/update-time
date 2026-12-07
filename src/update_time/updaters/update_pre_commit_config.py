@@ -28,12 +28,7 @@ def _updated_lines(lines: list[Line]) -> list[str]:
             repository = GitHubRepository.from_url(repo_match.group("repo"))
             result.append(line.text)
         elif (rev_match := REV_REFERENCE.search(line.text)) and repository is not None:
-            dependency = str(repository)
-            result.append(
-                apply_marker(
-                    line, rev_match, _REV.update_line, _LOG, dependency, steers_the_update=_REV.steers_the_update
-                )
-            )
+            result.append(apply_marker(line, rev_match, _REV.update_line, _LOG, str(repository)))
         else:
             result.append(line.text)
     return result
