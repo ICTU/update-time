@@ -92,7 +92,6 @@ Every module logs, so `get_logger` reads the log level for each of them, and how
 Expected no to be logged.
 Find requirements files, bump the exact pins in them, and check the requirements that pin no exact version.
 Fixed bug A Fixed bug B - and a dash that is no bullet.
-For example, if `python:3.12.1` is the current version pin and `python:3.13` is available, but no `python:3.13.0`, the version pin moves to `python:3.13`.
 GitHub publishes no reason beside the flag, so the warning gives none.
 GitHub serves its sponsorship pages under this path, which it reserves, so no owner can go by this name.
 Given no titles, the chapter documents every declared dependency type, so `_problems` reports nothing.

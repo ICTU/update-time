@@ -818,4 +818,4 @@ A source did not answer for a newer version, so Update-time cannot check it, and
 
 - Docker Hub did not say when a newer image tag was pushed, so Update-time cannot check the cooldown. See [Docker images › Cooldown](../README.md#cooldown-5).
 - GitHub did not say when the commit of a newer version was made, so Update-time cannot check the cooldown. See [GitHub Actions and pre-commit hooks › Cooldown](../README.md#cooldown-3).
-- PyPI did not serve the metadata of a newer release, so Update-time cannot tell whether it was yanked, or when it was published. See [Python dependencies › What versions are updated?](../README.md#what-versions-are-updated).
+- PyPI did not serve the metadata of a newer release, so Update-time cannot tell whether it was yanked, or when it was published. See [Updating](../README.md#-updating).
