@@ -27,7 +27,7 @@ from update_time.domain.dependency import (
     FloatingPin,
 )
 from update_time.domain.marker import Marker, Scope, Threshold
-from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
+from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.domain.reference import DriftedPin, DriftKind, RefKind
 from update_time.domain.release import Release
 from update_time.domain.source import NotLookedUp
@@ -149,7 +149,7 @@ def _blocks(log: Logger, capture: _Capture) -> dict[str, str]:
 
     for samples in (
         _redundant_directives,
-        _redundant_for_the_dependency_type,
+        _redundant_update_directives,
         _invalid_items,
         _unpinned_floating_tags,
         _understood_markers,
@@ -179,128 +179,48 @@ def _redundant_directives(log: Logger, capture: _Capture) -> None:
     capture.block("@@REDUNDANT_VULNERABLE_LEVEL_WARNING@@")
 
     log.redundant_directive(reference("python", _DOCKERFILE), "ignore[yanked]", Cause.NO_YANK_CONCEPT)
-    capture.block("@@REDUNDANT_YANK_SCOPE_WARNING@@")
-
     log.redundant_directive(
         reference("humanize", _REQUIREMENTS), "ignore[yanked]", Cause.NO_VERSION_TO_CHECK_FOR_A_YANK
     )
-    capture.block("@@REDUNDANT_YANK_WITHOUT_A_VERSION_WARNING@@")
-
-    commons_lang = reference("org.apache.commons:commons-lang3", Location(Path("pom.xml"), 12))
-    log.redundant_directive(commons_lang, "ignore[archived]", Cause.NO_GITHUB_REPOSITORY)
-    capture.block("@@REDUNDANT_ARCHIVED_WITHOUT_A_GITHUB_REPOSITORY_WARNING@@")
+    capture.block("@@REDUNDANT_YANK_SCOPE_WARNINGS@@")
 
     internal_lib = reference("nl.example:internal-lib", Location(Path("pom.xml"), 12))
     log.redundant_directive(internal_lib, "set[cooldown=30]", Cause.NOT_ON_MAVEN_CENTRAL)
     capture.block("@@REDUNDANT_UNSERVED_MAVEN_ARTEFACT_WARNING@@")
 
-    log.redundant_directive(
-        reference("humanize", _REQUIREMENTS),
-        "set[vulnerability-level=none]",
-        Cause.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
-    )
-    capture.block("@@REDUNDANT_VULNERABLE_WITHOUT_A_VERSION_WARNINGS@@")
-
     held_elsewhere = reference("commons-io:commons-io", Location(Path("child/pom.xml"), 5))
     log.redundant_directive(held_elsewhere, "set[stale-after=0]", Cause.CHECKED_AT_THE_MANAGING_DECLARATION)
     capture.block("@@REDUNDANT_SCOPE_ON_A_MANAGED_VERSION_WARNING@@")
 
-    log.redundant_directive(reference("ghcr.io/astral-sh/uv", _DOCKERFILE), "set[cooldown=30]", Cause.NO_COOLDOWN_DATES)
-    capture.block("@@REDUNDANT_COOLDOWN_ITEM_WARNING@@")
-
-    log.redundant_directive(
-        reference("ghcr.io/astral-sh/uv", _DOCKERFILE), "set[stale-after=90]", Cause.NO_STALENESS_DATES
-    )
-    capture.block("@@REDUNDANT_STALE_SOURCE_WARNING@@")
-
-    variable = reference("redis", Location(Path("docker-compose.yml"), 7))
-    stale_never_checked = CauseAndConsequence(NotLookedUp.THROUGH_A_VARIABLE, Consequence.STALENESS_NEVER_CHECKED)
-    log.redundant_directive(variable, "set[stale-after=90]", stale_never_checked)
-    capture.block("@@REDUNDANT_STALE_NOT_LOOKED_UP_WARNING@@")
-
     log.redundant_directive(reference("python", _DOCKERFILE), "allow[floating-pin]", Cause.PIN_NOT_FLOATING)
-    capture.block("@@REDUNDANT_FLOATING_PIN_WARNING@@")
-
     log.redundant_directive(reference("humanize", _REQUIREMENTS), "allow[floating-pin]", Cause.RANGE_NEVER_PINNED)
-    capture.block("@@REDUNDANT_RANGE_FLOATING_PIN_WARNING@@")
-
-    log.redundant_directive(
-        reference("python", _DOCKERFILE),
-        "allow[floating-pin]",
-        CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.NEVER_PINNED),
-    )
-    capture.block("@@REDUNDANT_HELD_BACK_FLOATING_PIN_WARNING@@")
-
-    log.redundant_directive(
-        reference("python", _DOCKERFILE),
-        "allow[hash-drift]",
-        CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.DRIFT_NEVER_ADOPTED),
-    )
-    capture.block("@@REDUNDANT_HELD_BACK_HASH_DRIFT_WARNING@@")
-
-    built = reference("acme/api", Location(Path("docker-compose.yml"), 4), "dev")
-    log.redundant_directive(
-        built, "allow[floating-pin]", CauseAndConsequence(NotLookedUp.BUILT_IMAGE, Consequence.NEVER_PINNED)
-    )
-    capture.block("@@REDUNDANT_NOT_PULLED_FLOATING_PIN_WARNING@@")
+    capture.block("@@REDUNDANT_FLOATING_PIN_WARNINGS@@")
 
 
-def _redundant_for_the_dependency_type(log: Logger, capture: _Capture) -> None:
-    """Log a sample per redundant cooldown, drift opt-in, and bound, under the block's placeholder."""
-    managed = reference("humanize", Location(Path("pyproject.toml"), 12))
-    unmanaged = reference("humanize", Location(Path("legacy/pyproject.toml"), 4))
-    unlocked = reference("left-pad", Location(Path("web/package.json"), 4))
-    member = reference("humanize", Location(Path("app/pyproject.toml"), 5))
+def _redundant_update_directives(log: Logger, capture: _Capture) -> None:
+    """Log a sample per redundant update directive, cooldown, drift opt-in, and bound, under the block's placeholder."""
     loose = reference("humanize", _REQUIREMENTS)
-    commit = reference("actions/checkout", _WORKFLOW)
-    branch = reference("actions/setup-python", Location(Path(".github/workflows/ci.yml"), 18))
-    held_elsewhere = reference("commons-io:commons-io", Location(Path("child/pom.xml"), 5))
-    plugin = reference("org.apache.maven.plugins:maven-surefire-plugin", Location(Path("pom.xml"), 30))
     under_rules = reference("com.google.guava:guava", Location(Path("pom.xml"), 6))
     log.redundant_directive(loose, "allow[update<5]", Cause.NO_VERSION_TO_UPDATE)
-    log.redundant_directive(held_elsewhere, "set[cooldown=30]", Cause.VERSION_HELD_ELSEWHERE)
-    log.redundant_directive(plugin, "allow[update<4]", Cause.PLUGIN_NOT_UPDATED)
     log.redundant_directive(under_rules, "ignore[update]", Cause.RULES_OF_THE_POM)
-    log.redundant_directive(unmanaged, "ignore[update]", Cause.UNMANAGED_FILE)
-    log.redundant_directive(unlocked, "set[cooldown=30]", Cause.NO_LOCK_FILE)
-    log.redundant_directive(member, "allow[update<5]", bound_decides_nothing(Cause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN))
-    variable = reference("redis", Location(Path("docker-compose.yml"), 7))
-    never_updated = CauseAndConsequence(NotLookedUp.THROUGH_A_VARIABLE, Consequence.NEVER_UPDATED)
-    log.redundant_directive(variable, "allow[update<8]", never_updated)
     capture.block("@@REDUNDANT_UPDATE_DIRECTIVE_WARNINGS@@")
 
-    log.redundant_directive(managed, "set[cooldown=30]", Cause.COOLDOWN_PER_RUN)
     log.redundant_directive(
-        commit, "set[cooldown=30]", CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.COOLDOWN_HOLDS_NOTHING_BACK)
+        reference("humanize", Location(Path("pyproject.toml"), 12)), "set[cooldown=30]", Cause.COOLDOWN_PER_RUN
     )
+    log.redundant_directive(reference("ghcr.io/astral-sh/uv", _DOCKERFILE), "set[cooldown=30]", Cause.NO_COOLDOWN_DATES)
     capture.block("@@REDUNDANT_COOLDOWN_WARNINGS@@")
 
     log.redundant_directive(loose, "allow[hash-drift]", Cause.NO_HASH_PIN)
     clipboard = reference("clipboard", Location(Path("docs/conf.py"), 4))
     log.redundant_directive(clipboard, "allow[hash-drift]", Cause.INTEGRITY_MISMATCH_NEVER_ADOPTED)
-    built = reference("acme/api", Location(Path("docker-compose.yml"), 4))
-    never_checked = CauseAndConsequence(NotLookedUp.BUILT_IMAGE, Consequence.HASH_PIN_NEVER_CHECKED)
-    log.redundant_directive(built, "allow[hash-drift]", never_checked)
-    log.redundant_directive(commit, "allow[hash-drift]", Cause.NO_DRIFT_FOR_A_COMMIT)
     capture.block("@@REDUNDANT_HASH_DRIFT_WARNINGS@@")
 
-    script = reference("humanize", Location(Path("tool.py"), 4))
-    log.redundant_directive(script, "allow[update<5]", bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION))
-    build_requirement = reference("hatchling", Location(Path("pyproject.toml"), 3))
-    log.redundant_directive(
-        build_requirement, "allow[update<2]", bound_decides_nothing(Cause.BUILD_REQUIREMENT_NOT_LOCKED)
-    )
-    url = reference("internal-lib", Location(Path("pyproject.toml"), 9))
-    log.redundant_directive(url, "allow[update<2]", bound_decides_nothing(Cause.URL_RATHER_THAN_VERSION))
-    log.redundant_directive(managed, "allow[update<5]", bound_decides_nothing(Cause.ENVIRONMENT_MARKER_PIN))
-    log.redundant_directive(managed, "allow[update<5]", bound_decides_nothing(Cause.UPDATE_HELD_BACK))
+    commit = reference("actions/checkout", _WORKFLOW)
+    branch = reference("actions/setup-python", Location(Path(".github/workflows/ci.yml"), 18))
     log.redundant_directive(commit, "allow[update<5]", bound_decides_nothing(Cause.PINS_A_COMMIT))
     log.redundant_directive(branch, "allow[update<6]", bound_decides_nothing(Cause.FOLLOWS_A_BRANCH))
     capture.block("@@REDUNDANT_BOUND_WARNINGS@@")
-
-    log.redundant_directive(managed, "ignore[major-update]", Cause.NO_LOCKED_VERSION)
-    log.redundant_directive(managed, "ignore[update]", Cause.SEVERAL_LOCKED_VERSIONS)
-    capture.block("@@REDUNDANT_UNANCHORED_WARNINGS@@")
 
 
 def _invalid_items(log: Logger, capture: _Capture) -> None:
@@ -332,16 +252,11 @@ def _understood_markers(log: Logger, capture: _Capture) -> None:
 
 
 def _references_left_alone(log: Logger, capture: _Capture) -> None:
-    """Log references whose source Update-time does not ask, one per reason, under the placeholder of their section."""
+    """Log references whose source Update-time does not ask, under the placeholder of their section."""
     compose = reference("acme/api", Location(Path("docker-compose.yml"), 4), "1.2.3")
     log.reference_left_as_is(compose, NotLookedUp.BUILT_IMAGE)
     variable = reference("redis", Location(Path("docker-compose.yml"), 7), "7.2-${VARIANT}")
     log.reference_left_as_is(variable, NotLookedUp.THROUGH_A_VARIABLE)
-    log.reference_left_as_is(reference("python", _DOCKERFILE, "3.14"), NotLookedUp.VERSION_ACROSS_LINES)
-    log.reference_left_as_is(
-        reference("python", _DOCKERFILE, "3.14"), NotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
-    )
-    log.reference_left_as_is(reference("python", _DOCKERFILE, "$PY"), NotLookedUp.DIGEST_OVERRULES_BUILD_ARGUMENTS)
     capture.block("@@IMAGES_NOT_LOOKED_UP@@")
     workflow = reference("react/react/.github/workflows/shared.yml", Location(Path(".github/workflows/ci.yml"), 28))
     log.reference_left_as_is(workflow, NotLookedUp.SCANNED_REPOSITORY)
@@ -349,19 +264,11 @@ def _references_left_alone(log: Logger, capture: _Capture) -> None:
 
 
 def _redundant_suppressions(log: Logger, capture: _Capture) -> None:
-    """Log a sample per warning about a staleness threshold, yank, or archival directive that decides nothing."""
+    """Log a sample warning about a yank directive and one about a staleness threshold that decide nothing."""
     recent = Release("4.15.0", datetime.now(UTC) - timedelta(days=30))
     standing = DependencyVersion("4.15.0", yank=Yank())
     log.redundant_ignore(resolved("humanize", _REQUIREMENTS, standing), Scope.YANKED, "ignore[yanked]", "4.15.0")
     capture.block("@@REDUNDANT_YANK_SUPPRESSION_WARNING@@")
-    log.redundant_ignore(
-        reference("humanize", _REQUIREMENTS), Scope.ARCHIVED, "ignore[archived]", ArchivedSubject.PROJECT
-    )
-    active_repository = Archival(subject=ArchivedSubject.REPOSITORY)
-    log.redundant_ignore(
-        reference("actions/checkout", _WORKFLOW), Scope.ARCHIVED, "ignore[archived]", active_repository.subject
-    )
-    capture.block("@@REDUNDANT_ARCHIVED_SUPPRESSION_WARNINGS@@")
     threshold = Threshold(value=90, directive="set[stale-after=90]")
     log.redundant_stale_threshold(reference("humanize", _REQUIREMENTS), threshold, recent, STALE_AFTER.get())
     capture.block("@@REDUNDANT_STALE_THRESHOLD_WARNING@@")

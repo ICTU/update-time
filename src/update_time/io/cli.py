@@ -86,12 +86,10 @@ def parse_args() -> argparse.Namespace:
         metavar="PATHS",
         help="comma-separated list of directories, relative to the scan root, to exclude from the scan, for example "
         "vendor,packages/legacy. Every file under an excluded directory is skipped, on top of the always-ignored "
-        f"directories {prose_list(ALWAYS_IGNORED_DIRECTORIES)}. Hidden directories and files are skipped too, "
-        "except the ones Update-time looks for, such as .github/ and .devcontainer/. "
+        f"directories {prose_list(ALWAYS_IGNORED_DIRECTORIES)}. "
         "Directories are matched by relative path, not by name: "
-        "--exclude-path vendor excludes vendor/ at the root but not sub/vendor/. Directories that don't exist are "
-        "ignored and logged at log-level WARNING. Absolute paths, or paths that escape the scan root (../…), "
-        "are rejected. Run with --log-level DEBUG to see excluded directories",
+        "--exclude-path vendor excludes vendor/ at the root but not sub/vendor/. "
+        "Absolute paths, or paths that escape the scan root (../…), are rejected",
     )
     parser.add_argument(
         "--force",

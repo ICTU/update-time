@@ -14,6 +14,8 @@ from tools.log_samples import sample_log_lines
 from tools.markdown import anchor, headings
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
 from update_time.domain.staleness import STALE_AFTER
+from update_time.io.filesystem import ALWAYS_IGNORED_DIRECTORIES
+from update_time.primitives.text import prose_list
 
 if TYPE_CHECKING:
     from update_time.domain.file_type import FileType
@@ -72,6 +74,8 @@ def _render() -> dict[Path, str]:
     template = _TEMPLATE.read_text()
     readme = template.replace("@@TABLE_OF_CONTENTS@@", _table_of_contents(template))
     readme = readme.replace("@@HELP_OUTPUT@@", _help_output()).replace("@@LOG_OUTPUT@@", log_output.text)
+    ignored = prose_list(f"`{directory}`" for directory in ALWAYS_IGNORED_DIRECTORIES)
+    readme = readme.replace("@@ALWAYS_IGNORED_DIRECTORIES@@", ignored)
     docker_image_files = [  # A row per file Docker images are declared in, saying how Update-time finds it
         f"| {file_type.name} | {_globs(file_type)} | {_folder(file_type)} | {'✅' if file_type.recursive else ''} |"
         for file_type in DEPENDENCY_TYPES.docker_images.file_types

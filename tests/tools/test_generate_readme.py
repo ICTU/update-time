@@ -24,7 +24,13 @@ _PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"@@\w+@@")
 
 # The placeholders `render` fills itself, rather than from the log samples.
 _FILLED_BY_RENDER: Final[frozenset[str]] = frozenset(
-    {"@@DOCKER_IMAGE_FILES_TABLE@@", "@@HELP_OUTPUT@@", "@@LOG_OUTPUT@@", "@@TABLE_OF_CONTENTS@@"}
+    {
+        "@@ALWAYS_IGNORED_DIRECTORIES@@",
+        "@@DOCKER_IMAGE_FILES_TABLE@@",
+        "@@HELP_OUTPUT@@",
+        "@@LOG_OUTPUT@@",
+        "@@TABLE_OF_CONTENTS@@",
+    }
 )
 
 _TABLE_OF_CONTENTS_HEADER: Final[str] = "## ☰ Table of contents\n\n"
