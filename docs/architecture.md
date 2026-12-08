@@ -167,6 +167,8 @@ flowchart TD
   pyproject_toml --> python_dependency_toml
   pyproject_toml --> python_version
   python_dependency_toml --> pyproject_config
+  requirements_txt_source --> pyproject_toml
+  requirements_txt_source --> requirements_txt
   yaml_image --> image_reference
   circle_ci_config
   docker_compose
@@ -174,7 +176,6 @@ flowchart TD
   nvmrc
   pom_xml
   pre_commit_config
-  requirements_txt
   sphinx_config
 ```
 
@@ -193,6 +194,9 @@ flowchart TD
   node --> moved_versions
   pip_tools --> requirements_compiler
   requirements_compiler --> moved_versions
+  requirements_txt_files --> pip_tools
+  requirements_txt_files --> requirements_compiler
+  requirements_txt_files --> uv
   uv --> moved_versions
   uv --> requirements_compiler
   maven

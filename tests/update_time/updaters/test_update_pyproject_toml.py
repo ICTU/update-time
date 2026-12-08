@@ -36,6 +36,10 @@ from update_time.lock_files.uv_lock import (
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_dependency_toml import PythonDependencyToml
+from update_time.markers.parser import parse_directives
+from update_time.markers.report import _redundant_warning_directives
+from update_time.package_managers.requirements_compiler import RequirementsCompiler
+from update_time.package_managers.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
 from update_time.package_managers.uv.lock import (
     _LockBeforeUpdate,
     _LockTarget,
@@ -66,6 +70,10 @@ from tests.file_mocks import FakeFiles, mock_path
 from tests.http_mocks import mock_response
 from tests.update_time.fixtures import CHANGELOG, SCAN_ROOT
 from tests.update_time.io.log_fields import not_run, published_version
+from tests.update_time.lock_files.lock_file_contents import (
+    requirements_compiled_by_pip_compile,
+    requirements_compiled_by_uv,
+)
 from tests.update_time.manifests.manifest_contents import pyproject, pyproject_per_line, uv_path_source
 from tests.update_time.package_managers.uv_settings import CONFIGURED_EXCLUDE_NEWER
 from tests.update_time.sources.osv_answers import no_vulnerabilities
@@ -122,6 +130,12 @@ _UV_TABLE_UNMANAGED: Final[str] = "[tool.uv]\nmanaged = false\n"
 _PDM_TABLE: Final[str] = "[tool.pdm]\ndistribution = true\n"
 _POETRY_TABLE: Final[str] = '[tool.poetry]\nname = "x"\n'
 
+# A requirements file that uv compiled from the pyproject.toml at the scan root, pinning `package==1.0`, and its path.
+_COMPILED_FROM_PYPROJECT: Final[str] = requirements_compiled_by_uv("pyproject.toml").replace(
+    "flask==1.0", "package==1.0"
+)
+_COMPILED_FILE: Final[Path] = SCAN_ROOT / "requirements.txt"
+
 
 # The lock files of uv, pdm, and Poetry beside the pyproject.toml at the root of the scan.
 _UV_LOCK: Final[Path] = SCAN_ROOT / "uv.lock"
@@ -175,6 +189,13 @@ class _PyprojectTomlLockTestCase(UvLockTestCase):
 
     manifest = PYPROJECT_TOML
     lock_file = _UV_LOCK
+
+    @override
+    def walk(self) -> Mock:
+        """Return a walk that finds the paths its return value holds, each where the pattern it walks for matches."""
+        walk = Mock(return_value=[])
+        walk.side_effect = lambda pattern, **_kwargs: [path for path in walk.return_value if path.match(pattern)]
+        return walk
 
     @override
     def update(self) -> None:
@@ -1208,11 +1229,6 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
             fields = not_run("uv", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, PYPROJECT_TOML)
             self.assert_debug_logged_after_path(_MEMBER, Logger.manager_not_run, **fields)
 
-    @kills.delete(
-        _update_pyproject_tomls,
-        "report_file_markers(pyproject_toml, _LOG, policy)",
-        "the markers of a pyproject.toml uv does not manage go unreported",
-    )
     def test_a_marker_in_a_file_uv_does_not_run_for_is_recognised(self):
         """Test that the marker on a build requirement of a pyproject.toml that uv does not run for is reported."""
         build_requirement = '[build-system]\nrequires = ["hatchling==1.20.0"]  # update-time: set[stale-after=0]\n'
@@ -1430,12 +1446,6 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
                     reason, dependency, Location(PYPROJECT_TOML, line), "allow[update<2]"
                 )
 
-    @kills.replace(
-        policy_for_a_project_left_as_it_is,
-        "return UNMANAGED_FILE_POLICY",
-        "return MARKER_POLICY",
-        "the markers of a file uv does not manage are judged as if it declared nothing to resolve",
-    )
     def test_an_ignore_update_in_a_file_uv_does_not_manage_is_reported(self):
         """Test that an `ignore[update]` in a file uv does not manage is reported."""
         contents = pyproject("package==1.0", marker="ignore[update]")
@@ -1444,6 +1454,162 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
             Cause.UNMANAGED_FILE, "package", Location(PYPROJECT_TOML, 2), "ignore[update]"
         )
         self.assert_no_ignored_logged()
+
+    @kills.replace(
+        RequirementsCompiler.steering_policy,
+        "policy.hold_back_redundancy(reference) if reference.current_version else None",
+        "policy.hold_back_redundancy(reference)",
+        "an ignore[update] holding back the recompile is reported as redundant where its file is left as it is",
+        case="ignore[update]",
+    )
+    @kills.replace(
+        RequirementsCompiler.steering_policy,
+        "policy.bound_redundancy(reference) if reference.current_version else None",
+        "policy.bound_redundancy(reference)",
+        "a bound narrowing the recompile is reported as redundant where its file is left as it is",
+        case="allow[update<2]",
+    )
+    def test_a_directive_steering_the_update_is_not_redundant_in_a_source_of_a_recompiled_file(self):
+        """Test that a directive steering the recompile is not redundant in a pyproject.toml uv does not manage."""
+        for directive in ("ignore[update]", "allow[update<2]"):
+            with self.subTest(directive):
+                self.update_a_source(pyproject("package>=1", marker=directive))
+                location = Location(PYPROJECT_TOML, 2)
+                self.assert_recognised_marker_logged("package", location, parse_directives(directive))
+                self.assert_no_redundant_directive_logged()
+
+    def update_a_source(
+        self, source: str, compiled_text: str = _COMPILED_FROM_PYPROJECT, *, uv_lock: str | None = None
+    ) -> None:
+        """Run the update over the pyproject.toml holding the source, the file compiled from it, and any uv.lock."""
+        files = {PYPROJECT_TOML: source, _COMPILED_FILE: compiled_text}
+        if uv_lock is not None:
+            files[_UV_LOCK] = uv_lock
+        self.files_after_update(files, uv_lock, discovered=[PYPROJECT_TOML, _COMPILED_FILE])
+
+    @kills.replace(
+        _RequirementsTxtFiles.updates_the_pin,
+        "declaration.location.path in self.pyproject_tomls_without_a_manager",
+        "declaration.location.path in self.compiler_of()",
+        "both updaters check an exact pin in a source of a file Update-time does not recompile",
+    )
+    def test_an_exact_pin_in_a_source_of_a_file_update_time_does_not_recompile_is_neither_checked_nor_logged(self):
+        """Test that the updater leaves an exact pin in a source unchecked, and logs nothing about the compiled file."""
+        compiled_text = _COMPILED_FROM_PYPROJECT.replace("-o requirements.txt", "-o other.txt")
+        self.update_a_source(pyproject("package==1.0", marker="ignore[yanked]"), compiled_text)
+        self.assert_recognised_marker_logged("package", Location(PYPROJECT_TOML, 2), parse_directives("ignore[yanked]"))
+        self.mock_get.assert_not_called()
+        self.assert_none_logged(Logger.compiled_file_left_as_it_is, "compiled file left as it is")
+
+    @kills.replace(
+        _RequirementsTxtFiles.source_policy,
+        "None if self.updates_the_pin(declaration) else policy.hold_back_redundancy(declaration)",
+        "policy.hold_back_redundancy(declaration)",
+        "an ignore[update] on an exact pin in a source is not logged as holding back the update it holds back",
+    )
+    def test_an_ignore_update_on_an_exact_pin_in_a_source_is_logged_as_holding_the_update_back(self):
+        """Test that an `ignore[update]` on an exact pin the requirements updater updates holds the update back."""
+        self.update_a_source(pyproject("package==1.0", marker="ignore[update]"))
+        self.assert_ignored_logged("package", Location(PYPROJECT_TOML, 2), among_others=True)
+        self.assert_no_redundant_directive_logged()
+
+    @kills.delete(
+        _RequirementsTxtFiles.source_policy,
+        "versions_checked_elsewhere=self._checks_the_versions_of,",
+        "a yank directive in a source is reported as lacking a version, while the compiled file pins one",
+    )
+    @kills.delete(
+        _redundant_warning_directives,
+        " and not versions_checked_elsewhere",
+        "Update-time reports a yank directive as lacking a version where another file pins that version",
+    )
+    def test_a_yank_directive_on_a_requirement_without_an_exact_pin_in_a_source_is_not_judged_here(self):
+        """Test that the pyproject.toml updater leaves a yank directive in a source to the requirements updater."""
+        self.update_a_source(pyproject("package>=1", marker="ignore[yanked]"))
+        self.assert_recognised_marker_logged("package", Location(PYPROJECT_TOML, 2), parse_directives("ignore[yanked]"))
+        self.assert_no_redundant_directive_logged()
+
+    @kills.replace(
+        _RequirementsTxtFiles._checks_the_versions_of,
+        "return declaration.location.path in sources and",
+        "return declaration.location.path in self.declaring_files and",
+        "a yank directive in a source goes unjudged where another source of its compiled file is missing",
+    )
+    def test_a_yank_directive_in_a_source_of_a_file_missing_another_source_lacks_a_version(self):
+        """Test that a yank directive is reported as lacking a version where the compiled file is not checked."""
+        compiled_text = f"{_COMPILED_FROM_PYPROJECT}humanize==4.15.0\n    # via -r extra.in\n"
+        self.update_a_source(pyproject("package>=1", marker="ignore[yanked]"), compiled_text)
+        self.assert_redundant_directive_logged(
+            Cause.NO_VERSION_TO_CHECK_FOR_A_YANK, "package", Location(PYPROJECT_TOML, 2), "ignore[yanked]"
+        )
+
+    @kills.replace(
+        RequirementsCompiler.steering_policy,
+        "cooldown_cause = None if self.package_cooldown_option else Cause.COOLDOWN_PER_RUN",
+        "cooldown_cause = Cause.COOLDOWN_PER_RUN",
+        "a cooldown in a source uv recompiles from is reported as applied per run, while uv applies it per package",
+    )
+    def test_a_cooldown_in_a_source_uv_manages_is_not_redundant_where_uv_recompiles_the_file(self):
+        """Test that a `set[cooldown=…]` on a requirement without an exact pin steers uv's recompile of the source."""
+        self.update_a_source(pyproject("package>=1", marker="set[cooldown=30]"), uv_lock=_uv_lock("1.0"))
+        marker = parse_directives("set[cooldown=30]")
+        self.assert_recognised_marker_logged("package", Location(PYPROJECT_TOML, 2), marker)
+        self.assert_no_redundant_directive_logged()
+
+    @kills.replace(
+        requirements_txt_files,
+        "for compiled in compiled_files if compiled.recompile_command)",
+        "for compiled in compiled_files)",
+        "a directive in the source of a file Update-time cannot recompile is judged as steering a recompile",
+        case="a header without a command",
+    )
+    @kills.replace(
+        RequirementsCompiler.steering_policy,
+        "if reference.current_version else cooldown_cause",
+        "if reference.current_version else None",
+        "a cooldown in the source of a file pip-compile recompiles is judged as steering the recompile",
+        case="a cooldown where pip-compile recompiles",
+    )
+    @kills.force_none(
+        RequirementsCompiler.steering_policy,
+        "policy.hold_back_redundancy(reference) if reference.current_version else None",
+        "Update-time judges an ignore[update] on a build requirement as holding the update back, though it keeps it",
+        case="an exact pin in [build-system] requires",
+    )
+    def test_a_directive_is_redundant_in_a_source_where_it_does_not_steer_the_recompile(self):
+        """Test that a directive in a pyproject.toml uv does not manage is redundant where the recompile ignores it."""
+        pip_compiled = requirements_compiled_by_pip_compile("pyproject.toml", output=None)
+        command_line = "#    uv pip compile pyproject.toml -o requirements.txt\n"
+        build_requirement = (
+            '[project]\ndependencies = []\n[build-system]\nrequires = ["package==1.0"]  # update-time: ignore[update]\n'
+        )
+        cases = {
+            "a header without a command": (
+                _COMPILED_FROM_PYPROJECT.replace(command_line, ""),
+                pyproject("package>=1", marker="ignore[update]"),
+                2,
+                "ignore[update]",
+                Cause.UNMANAGED_FILE,
+            ),
+            "a cooldown where pip-compile recompiles": (
+                pip_compiled.replace("flask==1.0", "package==1.0"),
+                pyproject("package>=1", marker="set[cooldown=30]"),
+                2,
+                "set[cooldown=30]",
+                Cause.COOLDOWN_PER_RUN,
+            ),
+            "an exact pin in [build-system] requires": (
+                _COMPILED_FROM_PYPROJECT,
+                build_requirement,
+                4,
+                "ignore[update]",
+                Cause.BUILD_REQUIREMENT_KEPT,
+            ),
+        }
+        for case, (compiled_text, source, line, directive, reason) in cases.items():
+            with self.subTest(case):
+                self.update_a_source(source, compiled_text)
+                self.assert_redundant_directive_logged(reason, "package", Location(PYPROJECT_TOML, line), directive)
 
     @kills.replace(
         policy_for_a_project_left_as_it_is,
@@ -1506,8 +1672,8 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
 
     @kills.replace(
         warn_about_pins,
-        "declarations = declarations_of(file)",
-        "declarations = file.declarations()",
+        "declarations_of(file)",
+        "file.declarations()",
         "the run checks a member's dependency against PyPI where the workspace root sources it",
     )
     def test_a_scope_on_a_dependency_the_workspace_root_sources_is_reported(self):
@@ -1551,44 +1717,16 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         kept_lock_policy,
         " or not is_narrowable(declaration)",
         "an `ignore[update]` reads as keeping a version that uv does not lock by a specifier",
-        case="direct URL",
     )
-    @kills.force_false(
-        _hold_back_redundancy,
-        "declaration.build_requirement",
-        "an `ignore[update]` on a pinned build requirement goes unreported, though Update-time leaves that pin",
-        case="pinned build requirement",
-    )
-    def test_an_ignore_update_that_uv_does_not_lock_by_keeps_nothing(self):
-        """Test that an `ignore[update]` on a direct URL or a build requirement is reported, and holds nothing back."""
-        pinned_build_requirement = (
-            '[project]\ndependencies = ["package>=0.9"]\n'
-            '[build-system]\nrequires = ["package==0.9"]  # update-time: ignore[update]\n'
+    def test_an_ignore_update_on_a_direct_url_keeps_nothing(self):
+        """Test that an `ignore[update]` on a direct URL is reported, and holds nothing back."""
+        contents = pyproject_per_line("other @ https://example.com/other-1.0.tar.gz", marker="ignore[update]")
+        lock_text = _uv_lock("1.0", "other")
+        self.files_after_update({PYPROJECT_TOML: contents, _UV_LOCK: lock_text}, lock_text)
+        self.assert_redundant_directive_logged(
+            Cause.MANAGER_RESOLVES_THE_VERSION, "other", Location(PYPROJECT_TOML, 3), "ignore[update]"
         )
-        url = "other @ https://example.com/other-1.0.tar.gz"
-        cases = {
-            "pinned build requirement": (
-                pinned_build_requirement,
-                _uv_lock("1.0"),
-                "package",
-                4,
-                Cause.BUILD_REQUIREMENT_KEPT,
-            ),
-            "direct URL": (
-                pyproject_per_line(url, marker="ignore[update]"),
-                _uv_lock("1.0", "other"),
-                "other",
-                3,
-                Cause.MANAGER_RESOLVES_THE_VERSION,
-            ),
-        }
-        for case, (contents, lock_text, dependency, line, reason) in cases.items():
-            with self.subTest(case):
-                self.files_after_update({PYPROJECT_TOML: contents, _UV_LOCK: lock_text}, lock_text)
-                self.assert_redundant_directive_logged(
-                    reason, dependency, Location(PYPROJECT_TOML, line), "ignore[update]"
-                )
-                self.assert_no_ignored_logged()
+        self.assert_no_ignored_logged()
 
     @kills.delete(
         _hold_back_redundancy,
@@ -1714,4 +1852,6 @@ class CheckedPinsTest(_PyprojectTomlLockTestCase):
         with files.patched():
             self.update()
         self.mock_get.assert_not_called()
-        warn.assert_called_once_with([PyprojectToml(path) for path in self.mock_glob.return_value], ANY, ANY)
+        warn.assert_called_once_with(
+            [PyprojectToml(path) for path in self.mock_glob.return_value], ANY, ANY, left_out=ANY
+        )

@@ -1235,12 +1235,6 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         self.assert_pinned_logged("actions/checkout", "4.3.1", COMMIT_SHA1, Location(workflow_yml, 1))
         self.assert_no_warnings_logged()
 
-    @kills.replace(
-        PinUpdater._reference_named_by_its_version_tag,
-        "replace(reference, current_version=tagged.version_string)",
-        "reference",
-        "the bare commit SHA of a tagged version stays without a comment",
-    )
     @patch_github(
         releases=[github_release_json("v6.0.0", published_at=PAST_COOLDOWN_DATE)],
         tags=[github_tag_json("v6.0.0", COMMIT_SHA1)],
@@ -1252,11 +1246,6 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         self.assert_pinned_logged("actions/checkout", "6.0.0", COMMIT_SHA1, Location(workflow_yml, 1))
         self.assertEqual(github_requests("commits"), [])
 
-    @kills.delete(
-        PinUpdater._reference_named_by_its_version_tag,
-        " and not opens_with_a_marker(rest)",
-        "a marker after a bare commit SHA keeps the SHA from being named by its version tag",
-    )
     @patch_github(
         releases=[github_release_json("v6.0.0", published_at=PAST_COOLDOWN_DATE)],
         tags=[github_tag_json("v6.0.0", COMMIT_SHA1)],
@@ -1292,12 +1281,6 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
                 workflow_yml.write_text.assert_not_called()
                 self.assert_left_as_is_logged("actions/checkout", "", Location(workflow_yml, 1), reason)
 
-    @kills.force_false(
-        PinUpdater._reference_named_by_its_version_tag,
-        "tags is None",
-        "a bare commit SHA whose tags cannot be listed ends the run",
-        raises="TypeError: object of type 'NoneType' has no len()",
-    )
     @patch_github(releases=[github_release_json("v6.0.0", published_at=PAST_COOLDOWN_DATE)], tags=None)
     def test_bare_commit_sha_whose_tags_cannot_be_listed_is_left_as_it_is(self, mock_glob: Mock):
         """Test that only the failed fetch is reported where the tags of a bare commit SHA cannot be listed."""

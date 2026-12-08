@@ -24,7 +24,9 @@ class MarkerPolicy[ReferenceT: Reference]:
     `unchecked_scopes` names the warning scopes that Update-time leaves unchecked for a reference, each with the reason.
     `cooldown_redundancy` gives the reason a marker's cooldown holds nothing back for a reference, or None where it
     holds versions back. `floating_pin_redundancy` gives the reason an `allow[floating-pin]` keeps nothing floating for
-    a reference.
+    a reference. `versions_checked_elsewhere` says whether Update-time checks a reference without an exact pin at the
+    version another file pins for it. Where it does, a yank or vulnerability directive on the reference is not
+    redundant.
     """
 
     hold_back_redundancy: Callable[[ReferenceT], Cause | None]
@@ -34,6 +36,7 @@ class MarkerPolicy[ReferenceT: Reference]:
     floating_pin_redundancy: Callable[[ReferenceT], Cause] = lambda reference: (
         Cause.PIN_NOT_FLOATING if reference.current_version else Cause.RANGE_NEVER_PINNED
     )
+    versions_checked_elsewhere: Callable[[ReferenceT], bool] = lambda _reference: False
 
     @property
     def policy_for_more_than_one_manager(self) -> MarkerPolicy[ReferenceT]:

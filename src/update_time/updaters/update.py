@@ -80,12 +80,13 @@ class _Scripts:
 
 
 # The updater scripts serving each dependency type. package_json rewrites the package.json files that node_engine
-# rewrites too, so package_json may not run beside another script.
+# rewrites too, and requirements_txt recompiles from the pyproject.toml files that pyproject_toml rewrites. So neither
+# may run beside another script.
 _SCRIPTS = _Scripts(
     scripts={
         DEPENDENCY_TYPES.python_dependencies: (
             _Script(name="pyproject_toml"),
-            _Script(name="requirements_txt"),
+            _Script(name="requirements_txt", parallel=False),
             _Script(name="python_inline_script_metadata"),
         ),
         DEPENDENCY_TYPES.npm_dependencies: (_Script(name="package_json", parallel=False),),

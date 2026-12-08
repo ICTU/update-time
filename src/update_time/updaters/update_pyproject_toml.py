@@ -2,14 +2,15 @@
 
 from typing import TYPE_CHECKING, Final
 
-from update_time.domain.file_type import PYPROJECT_TOML
+from update_time.domain.file_type import PYPROJECT_TOML, REQUIREMENTS_TXT
 from update_time.formats.toml import FORMAT, parse
 from update_time.io.file import readable_text
 from update_time.io.filesystem import glob_for
-from update_time.io.log import FileContent, get_logger
+from update_time.io.log import SILENT_LOGGER, FileContent, get_logger
 from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
 from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.package_managers.requirements_txt_files import requirements_txt_files
 from update_time.package_managers.uv.lock import update_workspaces
 from update_time.package_managers.uv.manager_choice import policy_for_a_project_left_as_it_is
 from update_time.package_managers.uv.marker_policy import report_file_markers
@@ -31,6 +32,7 @@ def _update_pyproject_tomls() -> None:
     pyproject_tomls: list[PyprojectToml] = []
     projects_for_uv: list[PyprojectToml] = []
     projects_left_as_they_are: dict[PythonDependencyToml, MarkerPolicy[Declaration]] = {}
+    requirements_txts = requirements_txt_files(glob_for(REQUIREMENTS_TXT), SILENT_LOGGER)
     for path in glob_for(PYPROJECT_TOML):
         _LOG.path(path)
         if (text := readable_text(path, _LOG, FileContent.DEPENDENCIES)) is None:
@@ -46,10 +48,13 @@ def _update_pyproject_tomls() -> None:
                 projects_for_uv.append(pyproject_toml)
             else:
                 projects_left_as_they_are[pyproject_toml] = policy
-                report_file_markers(pyproject_toml, _LOG, policy)
-    policies = update_workspaces(projects_for_uv, _LOG)
-    policies.update(projects_left_as_they_are)
-    warn_about_pins(pyproject_tomls, _LOG, policies)
+    policies = {
+        file: requirements_txts.source_policy(file.path, policy)
+        for file, policy in {**update_workspaces(projects_for_uv, _LOG), **projects_left_as_they_are}.items()
+    }
+    for project in projects_left_as_they_are:
+        report_file_markers(project, _LOG, policies[project])
+    warn_about_pins(pyproject_tomls, _LOG, policies, left_out=requirements_txts.updates_the_pin)
 
 
 if __name__ == "__main__":

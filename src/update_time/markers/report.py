@@ -54,7 +54,12 @@ def warn_about_redundant_directives[ReferenceT: Reference](
     """Warn about each redundant directive of a reference's marker, saying why it is redundant."""
     for reference in declared:
         warn_about_redundant_update_directives(reference, log, policy)
-        warn_about_redundant_warning_directives(reference, log, policy.unchecked_scopes(reference))
+        warn_about_redundant_warning_directives(
+            reference,
+            log,
+            policy.unchecked_scopes(reference),
+            versions_checked_elsewhere=policy.versions_checked_elsewhere(reference),
+        )
 
 
 def warn_about_redundant_update_directives[ReferenceT: Reference](
@@ -111,26 +116,29 @@ def _redundant_opt_ins[ReferenceT: Reference](
 
 
 def warn_about_redundant_warning_directives(
-    reference: Reference, log: Logger, unchecked: Mapping[Scope, Cause]
+    reference: Reference, log: Logger, unchecked: Mapping[Scope, Cause], *, versions_checked_elsewhere: bool = False
 ) -> None:
     """Warn about each warning scope of the reference's marker that holds nothing back, saying why."""
-    for written, reason in _redundant_warning_directives(reference, unchecked):
+    for written, reason in _redundant_warning_directives(
+        reference, unchecked, versions_checked_elsewhere=versions_checked_elsewhere
+    ):
         log.redundant_directive(reference, written, reason)
 
 
 def _redundant_warning_directives(
-    reference: Reference, unchecked: Mapping[Scope, Cause]
+    reference: Reference, unchecked: Mapping[Scope, Cause], *, versions_checked_elsewhere: bool
 ) -> Iterator[tuple[str, Reason]]:
     """Yield each warning scope the reference's marker writes that holds nothing back, with the reason it is redundant.
 
     A scope that Update-time leaves unchecked takes the reason `unchecked` gives for it. A check about the version a
-    reference is left on has none to run on where the reference pins none, so its scope holds nothing back there.
+    reference is left on has none to run on where the reference pins none, so its scope holds nothing back there. The
+    exception is a reference whose version another file pins.
     """
     for directive in WARNING_DIRECTIVES:
         if not (written := reference.marker.directive_for(directive.scope)):
             continue
         reason = unchecked.get(directive.scope)
-        if reason is None and not reference.current_version:
+        if reason is None and not reference.current_version and not versions_checked_elsewhere:
             reason = directive.without_a_version
         if reason is not None:
             yield written, reason

@@ -13,13 +13,14 @@ from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, Write
 from update_time.io.process import result_or_failure
 from update_time.lock_files import compiled_requirements_txt
 from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
+from update_time.manifests.requirements_txt_source import declarations
 from update_time.package_managers import pip_tools
 from update_time.package_managers.moved_versions import log_moved_versions
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
+from update_time.package_managers.requirements_txt_files import _compiler_for
 from update_time.package_managers.uv.requirements_compiler import UvPipCompile
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
-from update_time.updaters.update_requirements_txt import _compiler_for
 
 from tests.environment import patch_environ
 from tests.file_mocks import FULL_DISK, FakeFiles
@@ -34,6 +35,7 @@ from tests.update_time.lock_files.lock_file_contents import (
     requirements_compiled_by_pip_compile,
     requirements_compiled_by_uv,
 )
+from tests.update_time.manifests.manifest_contents import pyproject
 from tests.update_time.sources.pypi_answers import PYPI_OLD_UPLOAD, pypi_release
 
 from .uv_settings import CONFIGURED_EXCLUDE_NEWER, UNREADABLE_SETTINGS, UvSettingsTestCase, unreadable_settings_fields
@@ -319,6 +321,21 @@ class RecompileTest(UvSettingsTestCase):
             setting="pip-compile uploaded-prior-to",
         )
 
+    @kills.delete(
+        CompiledRequirementsTxt._output_name,
+        'source.with_name("requirements.txt") if is_pyproject_toml(source) else ',
+        "a file pip-compile compiled from a pyproject.toml is left as it is, so the source does not get the comment",
+    )
+    def test_pip_compile_gets_the_managed_by_comment_written_at_the_top_of_a_pyproject_toml_source(self):
+        """Test that pip-compile recompiles a file from a pyproject.toml, which then starts with the comment."""
+        pyproject_toml = WORKING_DIRECTORY / "pyproject.toml"
+        compiled = requirements_compiled_by_pip_compile("pyproject.toml", output=None)
+        source = pyproject("flask>=1")
+        files = self.recompile({COMPILED_FILE: compiled, pyproject_toml: source})
+        command = ("pip-compile", "pyproject.toml")
+        self.assert_recompiled("--uploaded-prior-to", "P7D", "--upgrade-package", "flask", command=command)
+        self.assertEqual(files[pyproject_toml], f"{_PIP_MANAGED_BY_COMMENT_LINE}\n{source}")
+
     @patch_environ({COOLDOWN.name: "14"})
     def test_pip_compile_gets_the_cooldown_in_place_of_the_cutoff_in_the_header_where_a_source_carries_the_comment(
         self,
@@ -507,6 +524,19 @@ class RecompileTest(UvSettingsTestCase):
                     {COMPILED_FILE: requirements_compiled_by_uv("base.in") + _TRANSITIVE_PIN, SOURCE_FILE: source}
                 )
                 self.assert_recompiled("--exclude-newer", "7 days", "--upgrade-package", "werkzeug")
+
+    @kills.force_false(
+        declarations,
+        "is_pyproject_toml(source)",
+        "a pyproject.toml source is read as a requirements file, so its markers do not steer the recompile",
+    )
+    def test_a_file_compiled_from_a_pyproject_toml_is_recompiled_with_its_options_steered_by_its_markers(self):
+        """Test that uv recompiles a file compiled from a pyproject.toml with the header's options and its markers."""
+        compiled = requirements_compiled_by_uv("pyproject.toml", options="--extra dev") + _TRANSITIVE_PIN
+        source = pyproject("flask>=1", marker="ignore[update]")
+        self.recompile({COMPILED_FILE: compiled, WORKING_DIRECTORY / "pyproject.toml": source})
+        command = (*_UV_TOOL, "pyproject.toml", "-o", "requirements.txt", "--extra", "dev")
+        self.assert_recompiled("--exclude-newer", "7 days", "--upgrade-package", "werkzeug", command=command)
 
     def test_a_bound_in_the_source_that_decides_nothing_at_the_pinned_version_is_redundant(self):
         """Test that a bound that never has an effect, or blocks every update, at the pinned version is warned about."""

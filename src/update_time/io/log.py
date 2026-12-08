@@ -10,7 +10,7 @@ from functools import wraps
 from logging import DEBUG, ERROR, INFO, WARNING
 from signal import SIGINT, SIGQUIT, Signals
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Concatenate, Final, Protocol, cast
+from typing import TYPE_CHECKING, Concatenate, Final, Protocol, cast, override
 
 from requests.exceptions import Timeout
 from rich.console import Console
@@ -906,12 +906,11 @@ class Logger:
         return {"path": path}
 
     @_debug(
-        "Skipping %(location)s: a compiled or hash-pinned requirements file that does not name a requirements "
-        "file as its source",
+        "Skipping %(location)s: a compiled or hash-pinned requirements file that does not name a source",
         "compiled-file-without-source",
     )
     def compiled_file_without_a_source(self, path: Path) -> _Fields:
-        """Log that a compiled requirements file is skipped, since it does not name a requirements file to update."""
+        """Log that a compiled requirements file is skipped, since it does not name a source to update."""
         return self._file_fields(path)
 
     @_warning(
@@ -938,6 +937,15 @@ class Logger:
     def source_outside_the_scan(self, path: Path, source: Path) -> _Fields:
         """Log that the source of a compiled requirements file lies outside the scan, so neither file is updated."""
         return self._file_fields(path, source=Location(source))
+
+    @_debug(
+        "Leaving %(location)s as it is: the scan leaves out %(root)s, the root of the uv workspace of its source "
+        "%(source)s",
+        "source-workspace-root-outside-scan",
+    )
+    def source_workspace_root_outside_the_scan(self, path: Path, source: Path, root: Path) -> _Fields:
+        """Log that a compiled file is left as it is, since the scan leaves out the workspace root of its source."""
+        return self._file_fields(path, source=Location(source), root=Location(root))
 
     @_warning(
         "Could not find %(source)s, a source %(location)s names; leaving %(location)s as it is", "source-not-found"
@@ -1360,3 +1368,14 @@ def get_logger(name: str) -> Logger:
     if not logging.getLogger().handlers:
         _configure_root_logger()
     return Logger(name)
+
+
+class _SilentLogger(Logger):
+    """A logger that drops each message it is asked to log."""
+
+    @override
+    def _emit(self, message: _LogMessage, fields: _Fields, extra: _Fields) -> None:
+        """Drop the message."""
+
+
+SILENT_LOGGER: Final[Logger] = _SilentLogger("silent")

@@ -1,0 +1,146 @@
+"""The requirements.txt files a run finds, sorted into plain ones, compiled ones, and the sources the run reaches."""
+
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
+
+from update_time.io.file import readable_text
+from update_time.io.filesystem import is_scanned
+from update_time.io.log import FileContent
+from update_time.lock_files.compiled_requirements_txt import CompiledBy, CompiledRequirementsTxt, is_compiled
+from update_time.manifests.requirements_txt_source import is_pyproject_toml
+
+from .pip_tools import PipCompile
+from .uv.manager_choice import names_no_manager, unscanned_uv_workspace_root
+from .uv.requirements_compiler import UvPipCompile
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from pathlib import Path
+
+    from update_time.domain.marker_policy import MarkerPolicy
+    from update_time.domain.reference import Reference
+    from update_time.io.log import Logger
+    from update_time.manifests.python_dependency_toml import Declaration
+
+    from .requirements_compiler import RequirementsCompiler
+
+
+def requirements_txt_files(paths: Iterable[Path], log: Logger) -> _RequirementsTxtFiles:
+    """Return the requirements.txt files at the paths, sorted, logging why a compiled file or a source is left as is.
+
+    A compiled file is recompiled, and its sources checked at the versions it pins, only where the run reaches every
+    source it names.
+    """
+    declaring_files: dict[Path, None] = {}
+    compiled_files: list[CompiledRequirementsTxt] = []
+    pins_from_missing_sources: list[Reference] = []
+    for requirements_txt in set(paths):
+        if (is_compiled_file := _is_compiled(requirements_txt, log)) is None:
+            continue
+        if not is_compiled_file:
+            declaring_files[requirements_txt] = None
+            continue
+        compiled = CompiledRequirementsTxt.read(requirements_txt)
+        sources, missing = _sources(compiled, log)
+        pins_from_missing_sources.extend(compiled.pins_from(missing))
+        if compiled.sources and len(sources) == len(compiled.sources):
+            compiled_files.append(compiled)
+        declaring_files.update(dict.fromkeys(sources))
+    compilers = tuple(_compiler_for(compiled) for compiled in compiled_files if compiled.recompile_command)
+    return _RequirementsTxtFiles(
+        declaring_files=tuple(declaring_files),
+        pyproject_tomls_without_a_manager=tuple(
+            path for path in declaring_files if is_pyproject_toml(path) and names_no_manager(path)
+        ),
+        compiled_files=tuple(compiled_files),
+        compilers=compilers,
+        pins_from_missing_sources=tuple(pins_from_missing_sources),
+    )
+
+
+def _is_compiled(requirements_txt: Path, log: Logger) -> bool | None:
+    """Return whether the requirements.txt file is compiled, or None where it cannot be read, after warning why."""
+    contents = readable_text(requirements_txt, log, FileContent.DEPENDENCIES)
+    return None if contents is None else is_compiled(requirements_txt, contents)
+
+
+def _sources(compiled: CompiledRequirementsTxt, log: Logger) -> tuple[list[Path], list[str]]:
+    """Return the sources of the compiled file the run reaches, and the names of those it misses, which it logs."""
+    if not compiled.sources:
+        log.compiled_file_without_a_source(compiled.path)
+        return [], []
+    sources, missing = [], []
+    for source_name, source in zip(compiled.source_names, compiled.sources, strict=True):
+        if not is_scanned(source):
+            log.source_outside_the_scan(compiled.path, source)
+        elif not source.is_file():
+            log.source_not_found(compiled.path, source)
+            missing.append(source_name)
+        elif is_pyproject_toml(source) and (root := unscanned_uv_workspace_root(source)) is not None:
+            log.source_workspace_root_outside_the_scan(compiled.path, source, root)
+        else:
+            sources.append(source)
+    readable = {
+        source: is_compiled_source
+        for source in sources
+        if (is_compiled_source := _is_compiled(source, log)) is not None
+    }
+    if compiled_source := next((source for source in readable if readable[source]), None):
+        log.compiled_source_unsupported(compiled.path, compiled_source)
+        return [], missing
+    sources = list(readable)
+    if sources and (reason := compiled.unrecompilable) is not None:
+        log.compiled_file_left_as_it_is(compiled.path, sources, reason)
+    return sources, missing
+
+
+def _compiler_for(compiled: CompiledRequirementsTxt) -> RequirementsCompiler:
+    """Return the tool that recompiles the file: the one its header names."""
+    if compiled.compiled_by is CompiledBy.PIP_COMPILE:
+        return PipCompile(compiled)
+    return UvPipCompile(compiled)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _RequirementsTxtFiles:
+    """The requirements.txt files a run finds, sorted by what the run does with each."""
+
+    declaring_files: tuple[Path, ...]  # The run reads the requirements of these files: plain ones, and sources
+    # The pyproject.toml sources that no package manager manages, whose exact pins the requirements updater writes
+    pyproject_tomls_without_a_manager: tuple[Path, ...]
+    compiled_files: tuple[CompiledRequirementsTxt, ...]  # Each compiled file whose sources the run reaches
+    compilers: tuple[RequirementsCompiler, ...]  # One for each of those compiled files that Update-time can recompile
+    pins_from_missing_sources: tuple[Reference, ...]  # The compiled files' pins that a missing source declares
+
+    def source_policy(self, path: Path, policy: MarkerPolicy[Declaration]) -> MarkerPolicy[Declaration]:
+        """Return the policy, with the file's markers judged as the run recompiles, updates, and checks a source."""
+        if (compiler := self.compiler_of().get(path)) is not None:
+            policy = compiler.steering_policy(policy)
+        return replace(
+            policy,
+            hold_back_redundancy=lambda declaration: (
+                None if self.updates_the_pin(declaration) else policy.hold_back_redundancy(declaration)
+            ),
+            versions_checked_elsewhere=self._checks_the_versions_of,
+        )
+
+    def compiler_of(self) -> dict[Path, RequirementsCompiler]:
+        """Return the compiler of each source that a compiler recompiles a file from."""
+        return {source: compiler for compiler in self.compilers for source in compiler.compiled.sources}
+
+    def updates_the_pin(self, declaration: Declaration) -> bool:
+        """Return whether the run updates the declaration's exact pin, in a pyproject.toml source it reaches."""
+        return declaration.location.path in self.pyproject_tomls_without_a_manager and _is_updated_pin(declaration)
+
+    def _checks_the_versions_of(self, declaration: Declaration) -> bool:
+        """Return whether a compiled file the run checks names the file of a declaration without an exact pin."""
+        sources = {source for compiled in self.compiled_files for source in compiled.sources}
+        return declaration.location.path in sources and not declaration.current_version
+
+
+def _is_updated_pin(declaration: Declaration) -> bool:
+    """Return whether Update-time updates the declaration's exact pin, in a pyproject.toml source.
+
+    A build requirement keeps its pin, and so does a declaration that PyPI does not serve.
+    """
+    return declaration.pins_a_version and not declaration.build_requirement and declaration.names_a_release
