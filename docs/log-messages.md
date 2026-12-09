@@ -39,10 +39,10 @@ Update-time runs a command, such as a package manager's update, in the directory
 ### compiled-file-without-source
 
 ```console
-DEBUG Skipping requirements-lock.txt: a compiled or hash-pinned requirements file that does not name a requirements file as its source (compiled-file-without-source)
+DEBUG Skipping requirements-lock.txt: a compiled or hash-pinned requirements file that does not name a source (compiled-file-without-source)
 ```
 
-A compiled or hash-pinned requirements file does not name a requirements file as its source. Update-time does not have a source to update, so it skips the file. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
+A compiled or hash-pinned requirements file does not name a source. Update-time does not have a source to update, so it skips the file. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
 
 ### cooldown-set-by-project
 
@@ -175,6 +175,14 @@ DEBUG Leaving docs/requirements.txt and its source vendor/requirements.in as the
 ```
 
 The scan leaves out a source of a compiled requirements file, so Update-time leaves both the compiled file and its source as they are. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
+
+### source-workspace-root-outside-scan
+
+```console
+DEBUG Leaving requirements.txt as it is: the scan leaves out ../pyproject.toml, the root of the uv workspace of its source pyproject.toml (source-workspace-root-outside-scan)
+```
+
+The source of a compiled requirements file is a `pyproject.toml` that uv manages, and the scan leaves out the root of its uv workspace. uv locks a workspace as a whole, so Update-time leaves the compiled file as it is. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
 
 ### tool-version
 

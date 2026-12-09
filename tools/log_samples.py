@@ -376,6 +376,9 @@ def _debug_left_as_it_is_samples(log: Logger) -> None:
 def _debug_project_samples(log: Logger) -> None:
     """Log a sample of each debug message about a file or a project that Update-time does not run a tool for."""
     log.source_outside_the_scan(Path("docs/requirements.txt"), Path("vendor/requirements.in"))
+    log.source_workspace_root_outside_the_scan(
+        Path("requirements.txt"), Path("pyproject.toml"), Path("../pyproject.toml")
+    )
     log.compiled_file_without_a_source(Path("requirements-lock.txt"))
     log.manager_not_run(Path("pyproject.toml"), "uv", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
     log.manager_not_run(Path("legacy/pyproject.toml"), "uv", NotRunCause.NOT_A_UV_PROJECT, Path("legacy/uv.lock"))

@@ -1,4 +1,4 @@
-"""The contents of inline script metadata, poms, and requirements files, for the tests to read."""
+"""The contents of inline script metadata, pyproject.toml files, poms, and requirements files, for the tests to read."""
 
 from typing import Final
 from unittest.mock import MagicMock, Mock

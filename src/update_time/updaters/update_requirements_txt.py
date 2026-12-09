@@ -10,32 +10,29 @@ from update_time.domain.file_type import REQUIREMENTS_TXT
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.name import normalized_python_name
 from update_time.domain.redundancy import Cause
-from update_time.io.file import readable_text
-from update_time.io.filesystem import glob_for, is_scanned
-from update_time.io.log import FileContent, get_logger
-from update_time.lock_files.compiled_requirements_txt import CompiledBy, CompiledRequirementsTxt, is_compiled
-from update_time.manifests.requirements_txt import (
-    EXACT_PIN_REFERENCE,
-    LOOSE_REQUIREMENT_REFERENCE,
-    declarations,
-    names_an_archive,
-)
+from update_time.io.file import WriteResult, overwrite
+from update_time.io.filesystem import glob_for
+from update_time.io.log import WriteFailureConsequence, get_logger
+from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
+from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.manifests.python_dependency_toml import Declaration
+from update_time.manifests.requirements_txt import EXACT_PIN_REFERENCE, LOOSE_REQUIREMENT_REFERENCE, names_an_archive
+from update_time.manifests.requirements_txt_source import declarations, is_pyproject_toml
 from update_time.markers.report import (
     report_marker,
     warn_about_redundant_update_directives,
     warn_about_redundant_warning_directives,
 )
-from update_time.package_managers.pip_tools import PipCompile
-from update_time.package_managers.uv.requirements_compiler import UvPipCompile
+from update_time.package_managers.requirements_txt_files import requirements_txt_files
 from update_time.references.delegated import warn_about_pinned_versions
 from update_time.references.file import update_file
 from update_time.references.match import matched_references
-from update_time.references.resolve import report_project_checks
-from update_time.references.vulnerability import warn_about_vulnerable_references
+from update_time.references.resolve import latest_version, report_project_checks
+from update_time.references.vulnerability import warn_about_vulnerable_dependencies, warn_about_vulnerable_references
 from update_time.sources.pypi import SOURCE, project
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
     from update_time.domain.name import DependencyName
@@ -57,29 +54,13 @@ _UNCOMPILED_POLICY: Final[MarkerPolicy[Reference]] = MarkerPolicy(
 )
 
 
-def _marker_policy(compiler: RequirementsCompiler | None) -> MarkerPolicy[Reference]:
-    """Return the policy for the markers of a requirement without an exact pin, in a source of the compiler, if any.
-
-    A bound and an `ignore[update]` steer the recompile. So does a cooldown, where the compiler takes the cooldown of a
-    package.
-    """
-    if compiler is None:
-        return _UNCOMPILED_POLICY
-    cooldown_reason = None if compiler.package_cooldown_option else Cause.COOLDOWN_PER_RUN
-    return MarkerPolicy(
-        hold_back_redundancy=lambda _reference: None,
-        bound_redundancy=lambda _reference: None,
-        cooldown_redundancy=lambda _reference: cooldown_reason,
-    )
-
-
 def _check_loose_requirements(lines: list[Line], compiler: RequirementsCompiler | None) -> None:
     """Check each requirement that pins no exact version.
 
     Such a requirement pins no version to resolve an update for, so it takes the project checks instead. The items of
     its marker that steer the update are reported here, whether or not those checks run.
     """
-    policy = _marker_policy(compiler)
+    policy = _UNCOMPILED_POLICY if compiler is None else compiler.steering_policy(_UNCOMPILED_POLICY)
     for reference in matched_references(lines, LOOSE_REQUIREMENT_REFERENCE):
         # No pass before this one reads these lines, so their markers are reported here.
         report_marker(reference, _LOG, steers_the_update=policy.steers_the_update(reference))
@@ -87,38 +68,6 @@ def _check_loose_requirements(lines: list[Line], compiler: RequirementsCompiler 
             continue
         warn_about_redundant_update_directives(reference, _LOG, policy)
         report_project_checks(reference, _LOG, project)
-
-
-def _sources(compiled: CompiledRequirementsTxt) -> tuple[list[Path], list[str]]:
-    """Return the sources of the compiled file the run reaches, and the names of those it misses, which it logs."""
-    if not compiled.sources:
-        _LOG.compiled_file_without_a_source(compiled.path)
-        return [], []
-    sources, missing = [], []
-    for source_name, source in zip(compiled.source_names, compiled.sources, strict=True):
-        if not is_scanned(source):
-            _LOG.source_outside_the_scan(compiled.path, source)
-        elif not source.is_file():
-            _LOG.source_not_found(compiled.path, source)
-            missing.append(source_name)
-        else:
-            sources.append(source)
-    readable = {
-        source: is_compiled_source for source in sources if (is_compiled_source := _is_compiled(source)) is not None
-    }
-    if compiled_source := next((source for source in readable if readable[source]), None):
-        _LOG.compiled_source_unsupported(compiled.path, compiled_source)
-        return [], missing
-    sources = list(readable)
-    if sources and (reason := compiled.unrecompilable) is not None:
-        _LOG.compiled_file_left_as_it_is(compiled.path, sources, reason)
-    return sources, missing
-
-
-def _is_compiled(requirements_txt: Path) -> bool | None:
-    """Return whether the requirements file is compiled, or None where it cannot be read, after warning why."""
-    contents = readable_text(requirements_txt, _LOG, FileContent.DEPENDENCIES)
-    return None if contents is None else is_compiled(requirements_txt, contents)
 
 
 def _update_pins(requirements_txt: Path, compiler: RequirementsCompiler | None) -> None:
@@ -129,60 +78,57 @@ def _update_pins(requirements_txt: Path, compiler: RequirementsCompiler | None) 
     warn_about_vulnerable_references(lines, exact_pin, SOURCE, _LOG)
 
 
-def _compiler_for(compiled: CompiledRequirementsTxt) -> RequirementsCompiler:
-    """Return the tool that recompiles the file: the one its header names."""
-    if compiled.compiled_by is CompiledBy.PIP_COMPILE:
-        return PipCompile(compiled)
-    return UvPipCompile(compiled)
+def _update_pyproject_toml_pins(pyproject_toml: PyprojectToml, updates_the_pin: Callable[[Declaration], bool]) -> None:
+    """Update the exact pins in a pyproject.toml source to the newest releases, and check the versions they land on."""
+    text = pyproject_toml.text()
+    pins = list(filter(updates_the_pin, pyproject_toml.declarations()))
+    versions: dict[Declaration, VersionString] = {}
+    for declaration in pins:
+        if (latest := latest_version(declaration, SOURCE, _LOG)) and latest.version != declaration.current_version:
+            _LOG.new_version(declaration, latest)
+            versions[declaration] = latest.version
+    if (new_text := pyproject_toml.with_pinned_versions(text, versions)) != text:
+        result = overwrite(pyproject_toml.path, text, new_text, _LOG, WriteFailureConsequence.REFERENCES)
+        if result is not WriteResult.WRITTEN:
+            versions = {}  # The pins keep the versions they held
+    landed = [replace(pin, current_version=versions.get(pin, pin.current_version)) for pin in pins]
+    warn_about_vulnerable_dependencies(landed, SOURCE, _LOG)
 
 
 def _update_requirements_txts() -> None:
-    """Find all requirements files, update the pins in them or in their sources, and recompile the compiled ones.
-
-    A compiled file is recompiled, and its sources checked at the versions it pins, only where the run reaches every
-    source it names.
-    """
-    plain_files: dict[Path, None] = {}
-    compiled_files: list[CompiledRequirementsTxt] = []
-    pins_from_missing_sources: list[Reference] = []
-    for requirements_txt in set(glob_for(REQUIREMENTS_TXT)):
-        if (is_compiled_file := _is_compiled(requirements_txt)) is None:
-            continue
-        if not is_compiled_file:
-            plain_files[requirements_txt] = None
-            continue
-        compiled = CompiledRequirementsTxt.read(requirements_txt)
-        sources, missing = _sources(compiled)
-        pins_from_missing_sources.extend(compiled.pins_from(missing))
-        if compiled.sources and len(sources) == len(compiled.sources):
-            compiled_files.append(compiled)
-        plain_files.update(dict.fromkeys(sources))
-    recompilable = [compiled for compiled in compiled_files if compiled.recompile_command]
-    compilers = [_compiler_for(compiled) for compiled in recompilable]
-    compiler_of = {source: compiler for compiler in compilers for source in compiler.compiled.sources}
-    for requirements_txt in plain_files:
-        _update_pins(requirements_txt, compiler_of.get(requirements_txt))
-    for compiler in compilers:
+    """Find all requirements files, update the pins in them or in their sources, and recompile the compiled ones."""
+    files = requirements_txt_files(glob_for(REQUIREMENTS_TXT), _LOG)
+    compiler_of = files.compiler_of()
+    for declaring_file in files.declaring_files:
+        if is_pyproject_toml(declaring_file):
+            _update_pyproject_toml_pins(PyprojectToml(declaring_file), files.updates_the_pin)
+        else:
+            _update_pins(declaring_file, compiler_of.get(declaring_file))
+    # The requirements are read before the recompile, since the recompile can write a line above them
+    declared = {declaring_file: declarations(declaring_file) for declaring_file in files.declaring_files}
+    for compiler in files.compilers:
         compiler.recompile()
-    _check_pinned_versions(plain_files, compiled_files, pins_from_missing_sources)
+    _check_pinned_versions(declared, files.compiled_files, files.pins_from_missing_sources)
 
 
 def _check_pinned_versions(
-    requirements_files: Iterable[Path],
+    declared: Mapping[Path, Sequence[Reference]],
     compiled_files: Iterable[CompiledRequirementsTxt],
-    pins_from_missing_sources: list[Reference],
+    pins_from_missing_sources: Sequence[Reference],
 ) -> None:
     """Check the versions compiled files pin for requirements without an exact pin, and the pins of missing sources."""
     pins_of = _pins_by_source(compiled_files)
     pinned: list[Reference] = []
-    for requirements_file in requirements_files:
-        pins = pins_of.get(requirements_file, {})
-        for declaration in declarations(requirements_file):
+    for declaring_file, declarations_of_file in declared.items():
+        pins = pins_of.get(declaring_file, {})
+        for declaration in declarations_of_file:
             if declaration.current_version or names_an_archive(declaration.dependency):
                 continue
+            if isinstance(declaration, Declaration) and not declaration.names_a_release:
+                continue  # A source of its own serves it, so PyPI and OSV know a different package
             if versions := pins.get(normalized_python_name(declaration.dependency)):
                 pinned.extend(replace(declaration, current_version=version) for version in sorted(versions))
-            else:
+            elif not is_pyproject_toml(declaring_file):  # The command may leave out the extra or group declaring it
                 warn_about_redundant_warning_directives(declaration, _LOG, {})
     for pin in pins_from_missing_sources:
         report_project_checks(pin, _LOG, project)

@@ -32,9 +32,10 @@ if TYPE_CHECKING:
     from update_time.primitives.command import Command
 
 # The scripts that may not run beside another, spelled out so this pins which ones rather than echoing the registry
-# back at itself: package_json rewrites the package.json files that node_engine rewrites too. The parallel ones need
-# no list of their own, since which scripts exist at all is pinned against the files on disk.
-_SEQUENTIAL_SCRIPT_NAMES: Final[tuple[str, ...]] = ("package_json",)
+# back at itself: package_json rewrites the package.json files that node_engine rewrites too, and requirements_txt
+# recompiles from the pyproject.toml files that pyproject_toml rewrites. The parallel ones need no list of their own,
+# since which scripts exist at all is pinned against the files on disk.
+_SEQUENTIAL_SCRIPT_NAMES: Final[tuple[str, ...]] = ("package_json", "requirements_txt")
 
 _PLATFORM: Final[str] = "macOS-26.7.1-arm64-arm-64bit-Mach-O"
 
@@ -110,6 +111,12 @@ class ScriptTest(unittest.TestCase):
 class ScriptsTest(unittest.TestCase):
     """Unit tests for running every updater script."""
 
+    @kills.replace(
+        update,
+        '_Script(name="requirements_txt", parallel=False)',
+        '_Script(name="requirements_txt")',
+        "a compiled file is recompiled while uv rewrites the pyproject.toml it was compiled from",
+    )
     def test_all_scripts_are_run(self, mock_popen: Mock):
         """Test that every updater script is run, and that the sequential ones run after the parallel ones."""
         mock_popen.return_value.wait.return_value = 0

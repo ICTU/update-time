@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- Recompile a requirements file whose source is a `pyproject.toml`, update the exact pins the `pyproject.toml` declares, and check its other requirements at the versions the file pins. Closes [#568](https://github.com/ICTU/update-time/issues/568).
+
 ### Changed
 
 - Name a GitHub Action's or pre-commit hook's full commit SHA without a comment by the version tag that points at its commit, and update it from there, rather than leave it alone. Closes [#595](https://github.com/ICTU/update-time/issues/595).

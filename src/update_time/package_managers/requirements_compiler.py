@@ -7,13 +7,14 @@ from typing import TYPE_CHECKING, ClassVar
 
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.name import normalized_python_name
+from update_time.domain.redundancy import Cause
 from update_time.domain.reference import combined_marker
 from update_time.domain.version import is_valid
 from update_time.io.file import WriteResult, overwrite, read_text
 from update_time.io.log import FileContent, ToolFailure, ToolTask, WriteFailureConsequence, get_logger
 from update_time.io.process import is_installed, run
 from update_time.lock_files import compiled_requirements_txt
-from update_time.manifests.requirements_txt import declarations
+from update_time.manifests.requirements_txt_source import declarations
 from update_time.markers.report import warn_if_the_bound_is_redundant
 from update_time.primitives.command import Command
 from update_time.primitives.text import line_ending
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 
     from update_time.domain.dependency import PinnedDependency
     from update_time.domain.marker import Marker
+    from update_time.domain.marker_policy import MarkerPolicy
     from update_time.domain.name import DependencyName
     from update_time.domain.reference import Reference
     from update_time.io.log import Logger
@@ -170,6 +172,26 @@ class RequirementsCompiler(ABC):
         report = partial(self.log.unreadable_file, content=FileContent.LOCKED_VERSIONS)
         if after := compiled_requirements_txt.CompiledRequirementsTxt.readable(self.compiled.path, report):
             log_moved_versions(self.log, executable, self.compiled.pins, after.pins, declarations)
+
+    def steering_policy[ReferenceT: Reference](self, policy: MarkerPolicy[ReferenceT]) -> MarkerPolicy[ReferenceT]:
+        """Return the policy, with the markers of a requirement without an exact pin judged as steering the recompile.
+
+        A bound and an `ignore[update]` steer the recompile. So does a cooldown, where the tool takes the cooldown of a
+        package.
+        """
+        cooldown_cause = None if self.package_cooldown_option else Cause.COOLDOWN_PER_RUN
+        return replace(
+            policy,
+            hold_back_redundancy=lambda reference: (
+                policy.hold_back_redundancy(reference) if reference.current_version else None
+            ),
+            bound_redundancy=lambda reference: (
+                policy.bound_redundancy(reference) if reference.current_version else None
+            ),
+            cooldown_redundancy=lambda reference: (
+                policy.cooldown_redundancy(reference) if reference.current_version else cooldown_cause
+            ),
+        )
 
 
 def _marker_of(pin: PinnedDependency, declarations: _ByPackage) -> Marker:
