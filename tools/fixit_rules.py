@@ -403,6 +403,10 @@ class KillsReplaceInsteadOfHelper(LintRule):
         Valid('@kills.replace(module, SNIPPET, "x > 1 or y", "y is taken")\ndef test(self): ...\n'),
         Valid('@kills.replace(module, "x > 1", "x > 1", "nothing changes")\ndef test(self): ...\n'),
         Valid('@kills.replace(module, "def f(a", "def f(", "f takes no argument")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "return a", "return b", "b is returned")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "return True", "return False", "nothing is taken")\ndef test(self): ...\n'),
+        # A helper would replace the condition alone, which may not occur once in the code the mutation anchors on.
+        Valid('@kills.replace(module, "if x > 1:", "if True:", "every value is taken")\ndef test(self): ...\n'),
     ]
     INVALID = [
         Invalid('@kills.replace(module, "v?", "", "a prefixed version is left as it is")\ndef test(self): ...\n'),
@@ -415,6 +419,8 @@ class KillsReplaceInsteadOfHelper(LintRule):
         Invalid('@kills.replace(module, "x > 1", "x > 1 or y", "y is taken")\ndef test(self): ...\n'),
         Invalid('@kills.replace(module, "x > 1", "not x > 1", "the check is inverted")\ndef test(self): ...\n'),
         Invalid('@kills.replace(module, "@cache\\ndef f(", "def f(", "f runs again")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "return cache[x]", "return None", "nothing is found")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "return x", "return x or y", "y is taken")\ndef test(self): ...\n'),
     ]
 
     def visit_Call(self, node: libcst.Call) -> None:
@@ -447,10 +453,17 @@ def _kills_helper(old: str, new: str) -> str | None:
         "force_none": "None",
         "delete_statement": "pass",
     }
-    if helper := next((helper for helper, replacement in replacements.items() if replacement == new), None):
+    helper_writing = {replacement: helper for helper, replacement in replacements.items()}
+    if (helper := helper_writing.get(new)) is not None:
         return helper
     if not old or new == old:
         return None
+    # Where the snippet returns a value, the replacement can return the one a helper writes, as `return None`. A value
+    # that is such a literal already, as in `return True`, would leave the helper a bare literal to find.
+    old_value, new_value = old.removeprefix("return "), new.removeprefix("return ")
+    returns_another_value = old_value != old and new_value not in {new, ""} and old_value not in helper_writing
+    if returns_another_value and (helper := helper_writing.get(new_value)) is not None:
+        return helper
     if new.startswith("def ") and old == f"@cache\n{new}":
         return "uncache"
     if new.startswith(old):

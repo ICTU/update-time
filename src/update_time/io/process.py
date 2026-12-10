@@ -49,10 +49,7 @@ def run(command: Command, cwd: Path | None = None, environment: Mapping[str, str
     Log a failure, and the command and its tool's version at debug level.
     """
     variables = environment or {}
-    if _LOG.logs_debug():
-        directory = Path.cwd() if cwd is None else cwd
-        _log_version(command.executable, directory)
-        _LOG.command_run(command, directory, variables)
+    _log_command(command, cwd, variables)
     outcome = _run_unlogged(command, cwd, variables)
     if isinstance(outcome, OSError):
         _report_unrunnable(command, outcome)
@@ -60,6 +57,14 @@ def run(command: Command, cwd: Path | None = None, environment: Mapping[str, str
     if not outcome.ok and outcome.stderr:
         _LOG.command_stderr(command, outcome.stderr)
     return outcome
+
+
+def _log_command(command: Command, cwd: Path | None, variables: Mapping[str, str]) -> None:
+    """Log the command, the directory it runs in, and its tool's version, at debug level."""
+    if _LOG.logs_debug():
+        directory = Path.cwd() if cwd is None else cwd
+        _log_version(command.executable, directory)
+        _LOG.command_run(command, directory, variables)
 
 
 @cache
@@ -124,12 +129,13 @@ def run_reporting_on_stdout(command: Command, cwd: Path, environment: Mapping[st
 
 
 def result_or_failure(command: Command, cwd: Path) -> Result | str:
-    """Run the command without logging it, and return its result where it succeeds, or else why it failed."""
+    """Run the command, logging it at debug level, and return its result where it succeeds, or else why it failed."""
+    _log_command(command, cwd, {})
     outcome = _run_unlogged(command, cwd)
     if isinstance(outcome, OSError):
         return str(outcome)
     if not outcome.succeeded:
-        return outcome.stderr.strip() or f"{command.executable} failed without saying why"
+        return outcome.error or f"{command.executable} failed without saying why"
     return outcome
 
 

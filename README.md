@@ -644,7 +644,7 @@ FROM python:3.12.1-bookworm-slim
 
 The levels are positional, not semantic: they refer to the component's position in the version, not to the project's compatibility promises. So “stay on Python 3.12” is `ignore[minor-update]`, although Python 3.13 shipped breaking changes.
 
-A level bound does not affect a version embedded in a suffix, such as the `3.23` in `alpine3.23`. A component the current version doesn't have counts as zero, so `ignore[minor-update]` on `node:22` blocks `22.1`. Where the file has a lock, a `pyproject.toml` or inline script metadata dependency without an exact pin anchors at the version uv locks for the file as written (see [Python dependencies](#markers)).
+A level bound does not affect a version embedded in a suffix, such as the `3.23` in `alpine3.23`. A component the current version doesn't have counts as zero, so `ignore[minor-update]` on `node:22` blocks `22.1`. A level bound treats a newer build, such as `26.0.2_10-jre` after `26.0.2_9-jre`, as a patch update. Where the file has a lock, a `pyproject.toml` or inline script metadata dependency without an exact pin anchors at the version uv locks for the file as written (see [Python dependencies](#markers)).
 
 ### Writing a marker
 
@@ -850,7 +850,7 @@ WARNING Invalid 'stlae' in the update-time marker for python in Dockerfile:2 (in
 
 Update-time drops an item it cannot read, rather than guess what the item means. So a reference marked `ignore[stlae]` updates and is checked as usual. An item meant to hold the update back lets the update through when Update-time cannot read it, as an unclosed `ignore[update<4` and a malformed `allow[update<<3.13]` do. So review the diff and the log before you merge (see [Workflow](#workflow)).
 
-Every item beside an unreadable one applies as written. So `ignore[yanked, stlae]` still silences the yank warning, and `ignore[update, stlae]` still holds the update back.
+Every item beside an unreadable one applies as written. So `ignore[yanked, stlae]` still silences the yank warning, and `ignore[update, stlae]` still holds the update back. Each unreadable item gets a warning of its own, so `ignore[stlae, yankd]` gets two.
 
 A `set` item names a key Update-time knows and a value for it. So Update-time reports `set[stale=90]` as invalid, since `stale` is a scope rather than an option. It reports `set[cooldown]` as invalid too, since that item does not set a value.
 
@@ -880,7 +880,7 @@ Update-time updates a compiled or hash-pinned requirements file, such as a `requ
 
 Update-time updates the sources of a compiled file, such as its `requirements.in`. Update-time updates the exact pins in a source as it updates those in a `requirements.txt`. A source can also be a `pyproject.toml`, which the header's command or an annotation such as `# via demo (pyproject.toml)` names. Update-time updates the exact pins of a `pyproject.toml` source as well, except where the lock files or the tables of its project name pdm, Poetry, or more than one package manager.
 
-Once Update-time has updated the sources, it has uv or pip-compile, whichever compiled the file, recompile it with the options the file's header records. The recompile updates the transitive dependencies as well.
+Once Update-time has updated the sources, it has uv or pip-compile, whichever compiled the file, recompile it with the options the file's header records. The recompile updates the transitive dependencies as well. Where the recompile fails, or the tool is not on the path, the sources keep their new pins and the compiled file keeps its old ones. Recompile the file yourself once the tool runs.
 
 Update-time recompiles a file only where it reads every source the file names, and the header records a command that writes this file or prints it. Recompile any other compiled file yourself to bring its pins in line with its sources. Update-time skips a compiled file whose source is itself compiled.
 
@@ -1042,6 +1042,8 @@ For pnpm, Update-time passes the cooldown via pnpm's `minimumReleaseAge` setting
 For bun, Update-time passes the cooldown via bun's `--minimum-release-age` option, measured in seconds. If the `bunfig.toml` of the workspace root, or your global `.bunfig.toml`, sets `minimumReleaseAge` under `[install]`, Update-time leaves that in place instead of overriding it. bun reads the global one in `$XDG_CONFIG_HOME` where that holds an absolute path, and in your home directory otherwise.
 
 For yarn, Update-time passes the cooldown via yarn's `npmMinimalAgeGate` setting, in the `YARN_NPM_MINIMAL_AGE_GATE` environment variable, measured in minutes. If a `.yarnrc.yml` of the project or of your home directory sets `npmMinimalAgeGate`, or the environment does, Update-time leaves that in place instead of overriding it.
+
+Where npm, pnpm, or yarn cannot report its settings, Update-time warns and applies the cooldown.
 
 Where the lock file holds a version younger than the cooldown, npm, yarn, and bun move that version back. npm and bun rewrite the range in the `package.json` to it, as they rewrite it for an update. Update-time reports the version moved back (see [Cooldown](#-cooldown)). bun leaves the version as it is where the declared range does not admit an older version. pnpm refuses to update instead, and names each version it rejects.
 

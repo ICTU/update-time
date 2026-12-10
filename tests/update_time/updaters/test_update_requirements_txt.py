@@ -1515,10 +1515,9 @@ class UpdateRequirementsTxtTest(ScanTestCase, LoggingTestCase):
                 self.assert_no_info_logged()
                 self.assert_no_warnings_logged()
 
-    @kills.replace(
+    @kills.force_none(
         unscanned_uv_workspace_root,
-        "return root if _manager_names(root, root_config).name_uv_alone and not is_scanned(root) else None",
-        "return None",
+        "root if _manager_names(root, root_config).name_uv_alone and not is_scanned(root) else None",
         "a file compiled from a member is recompiled, while the scan leaves out the root that uv locks it with",
     )
     def test_a_file_compiled_from_a_member_whose_workspace_root_lies_outside_the_scan_is_left_as_it_is(self):

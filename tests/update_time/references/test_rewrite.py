@@ -388,7 +388,7 @@ class UpdateReferencesTest(MockLoggerTestCase):
         """Assert that the bracket item is warned about, and that the reference on the line updates as usual."""
         new_lines = self.rewrite(lines, IMAGE_REGEXP, mock_new_version_getter(DependencyVersion(version="3.12.9")))
         self.assertEqual(new_lines, [each.replace("python:3.12", "python:3.12.9") for each in lines])
-        reference = self.reference(version="3.12", line=line, marker=Marker(invalid_item=bracket_item))
+        reference = self.reference(version="3.12", line=line, marker=Marker(invalid_items=(bracket_item,)))
         self.logger.invalid_bracket_item.assert_called_once_with(reference, bracket_item)
         self.logger.ignored.assert_not_called()
 
@@ -397,7 +397,7 @@ class UpdateReferencesTest(MockLoggerTestCase):
         self.rewrite(
             ["image: python:3.12  # update-time: ignore[yanked, stlae]"], IMAGE_REGEXP, new_version_getter("3.12")
         )
-        marker = Marker(ignored_scopes=Scope.YANKED, invalid_item="stlae")
+        marker = Marker(ignored_scopes=Scope.YANKED, invalid_items=("stlae",))
         self.logger.recognised_marker.assert_called_once_with(self.reference(version="3.12", marker=marker))
         self.assertEqual(str(self.logger.recognised_marker.call_args.args[0].marker), "ignore[yanked, stlae]")
 
@@ -405,7 +405,7 @@ class UpdateReferencesTest(MockLoggerTestCase):
         """Test that an `ignore[update]` sharing a bracket with an unreadable item holds the update back as written."""
         lines = ["image: python:3.12  # update-time: ignore[update, stlae]"]
         self.assertEqual(self.rewrite(lines, IMAGE_REGEXP, new_version_getter("3.12.9")), lines)
-        marker = Marker(ignored_scopes=Scope.UPDATE, invalid_item="stlae")
+        marker = Marker(ignored_scopes=Scope.UPDATE, invalid_items=("stlae",))
         self.logger.invalid_bracket_item.assert_called_once_with(self.reference(version="3.12", marker=marker), "stlae")
         self.logger.ignored.assert_called_once_with(self.reference(version="3.12", marker=marker))
 

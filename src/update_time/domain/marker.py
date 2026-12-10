@@ -82,7 +82,7 @@ class Marker:
     `version_bound` is the bound an `allow` or `ignore` directive sets (see `VersionBound`).
     `stale`, `cooldown`, and `vulnerable` are what `set` items set, such as `set[stale-after=90]` (see `Threshold`).
 
-    `invalid_item` is the text of a bracket item that does not parse, such as an invalid version specifier.
+    `invalid_items` are the texts of the bracket items that do not parse, such as an invalid version specifier.
     `default_directives` are the directives asking for what Update-time does by default, such as `ignore[hash-drift]`.
     Comparisons leave them out.
     `raw` is the marker's directive text as the file writes it.
@@ -97,7 +97,7 @@ class Marker:
     stale: Threshold[int] = Threshold()
     cooldown: Threshold[int] = Threshold()
     vulnerable: Threshold[str] = Threshold()
-    invalid_item: str | None = None
+    invalid_items: tuple[str, ...] = ()
     default_directives: tuple[str, ...] = field(compare=False, default=())
     raw: str = field(compare=False, default="")
     spelling: str = field(compare=False, default="")
@@ -237,7 +237,7 @@ class Marker:
             stale=self.stale.merge(other.stale),
             cooldown=self.cooldown.merge(other.cooldown),
             vulnerable=self.vulnerable.merge(other.vulnerable),
-            invalid_item=other.invalid_item if self.invalid_item is None else self.invalid_item,
+            invalid_items=self.invalid_items + other.invalid_items,
             default_directives=self.default_directives + other.default_directives,
             raw=" ".join(part for part in (self.raw, other.raw) if part),
         )

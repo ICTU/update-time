@@ -84,6 +84,15 @@ class VersionBoundTest(unittest.TestCase):
             with self.subTest(case):
                 self.assertEqual(VersionBound(verb, SpecifierSet(specifier)).redundancy(current), expected)
 
+    @kills.delete_statement(
+        VersionBound._probe_versions,
+        'probes.add(Version(f"{current.public}+{_SENTINEL_VERSION}"))',
+        "an inclusive ceiling at a tag with a build is said to block every update, while a newer build passes it",
+    )
+    def test_an_inclusive_ceiling_at_a_version_with_a_build_is_live(self):
+        """Test that `allow[update<=26.0.2]` on `26.0.2_9-jre` is live, since it keeps a newer build of 26.0.2."""
+        self.assertIsNone(VersionBound(Verb.ALLOW, SpecifierSet("<=26.0.2")).redundancy("26.0.2_9-jre"))
+
     def test_redundancy_of_image_tag_with_suffix(self):
         """Test that a bound on an image tag with a variant suffix is classified against the tag's main version."""
         version_bound = VersionBound(Verb.ALLOW, SpecifierSet("<3.13"))
@@ -128,6 +137,18 @@ class LevelBoundTest(unittest.TestCase):
                 self.assertTrue(version_bound.keeps(Version(kept), current_version))
                 self.assertFalse(version_bound.keeps(Version(dropped), current_version))
 
+    @kills.replace(
+        VersionBound.anchored,
+        'f"+{current.local}"',
+        '""',
+        "`ignore[patch-update]` lets a newer build of the version through",
+    )
+    def test_ignore_patch_update_drops_a_newer_build(self):
+        """Test that `ignore[patch-update]` on a tag with a build number keeps that build and drops a newer one."""
+        version_bound = VersionBound(Verb.IGNORE, level=UpdateLevel.PATCH)
+        self.assertTrue(version_bound.keeps(Version("26.0.2+9"), "26.0.2_9-jre"))
+        self.assertFalse(version_bound.keeps(Version("26.0.2+10"), "26.0.2_9-jre"))
+
     def test_allow_minor_is_the_complement_of_ignore_major(self):
         """Test that `allow[minor-update]` keeps exactly what `ignore[major-update]` keeps."""
         allow_minor = VersionBound(Verb.ALLOW, level=UpdateLevel.MINOR)
@@ -155,18 +176,14 @@ class LevelBoundTest(unittest.TestCase):
         self.assertFalse(version_bound.keeps(Version("3.15.0"), "3.14.6-alpine3.23"))
         self.assertTrue(version_bound.keeps(Version("3.12.9"), "python3.12-slim"))
         self.assertFalse(version_bound.keeps(Version("3.13.0"), "python3.12-slim"))
+        self.assertTrue(version_bound.keeps(Version("21.0.9"), "21.0.4_7-jdk"))
+        self.assertFalse(version_bound.keeps(Version("21.1.0"), "21.0.4_7-jdk"))
 
     def test_anchors_to_the_first_numbers_a_version_holds(self):
-        """Test that a version PEP 440 cannot read anchors at the first numbers it holds."""
-        cases = {
-            "a Maven version with a qualifier": ("4.1.100.Final", "4.1.999", "4.2.0"),
-            "a version with a build number after an underscore": ("21.0.4_7-jdk", "21.0.9", "21.1.0"),
-        }
-        for case, (current_version, kept, dropped) in cases.items():
-            with self.subTest(case=case):
-                version_bound = VersionBound(Verb.IGNORE, level=UpdateLevel.MINOR)
-                self.assertTrue(version_bound.keeps(Version(kept), current_version))
-                self.assertFalse(version_bound.keeps(Version(dropped), current_version))
+        """Test that a version PEP 440 cannot read, nor as an image tag, anchors at the first numbers it holds."""
+        version_bound = VersionBound(Verb.IGNORE, level=UpdateLevel.MINOR)
+        self.assertTrue(version_bound.keeps(Version("4.1.999"), "4.1.100.Final"))
+        self.assertFalse(version_bound.keeps(Version("4.2.0"), "4.1.100.Final"))
 
     def test_epoch_is_kept_in_the_anchor(self):
         """Test that a current version with an epoch anchors the bound within that epoch."""

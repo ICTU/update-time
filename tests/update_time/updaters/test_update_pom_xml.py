@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Final, override
 from unittest.mock import Mock, call, patch
 
 from mutation_time.mutation import kills
-from update_time.domain.bound import BoundRedundancy, Verb
+from update_time.domain.bound import BoundRedundancy, Verb, VersionBound
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.marker import Marker, Scope, Threshold
@@ -1406,6 +1406,17 @@ class UpdatePomXmlTest(ScanTestCase, ExecutablesOnPathTestCase):
             with self.subTest(case=case):
                 self.updated_pom(pom)
                 self.assertEqual(self.rule_sets, rule_sets_written)
+
+    @kills.replace(
+        VersionBound.anchored,
+        'f"+{current.local}"',
+        '""',
+        "`ignore[patch-update]` on a version with a build after an underscore lets Maven move to a newer build",
+    )
+    def test_a_patch_level_on_a_version_with_a_build_holds_back_every_version(self):
+        """Test that `ignore[patch-update]` on a version such as `5.3.27_1` holds back every version."""
+        self.updated_pom(pom_declaring(marked_at_its_version(guava_element("5.3.27_1"), "ignore[patch-update]")))
+        self.assertEqual(self.rule_sets, [_GUAVA_HELD_BACK])
 
     def test_the_range_a_bound_holds_back_is_reported(self):
         """Test that the range of versions a bound holds back is reported at its declaration, naming the bound."""

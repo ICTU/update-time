@@ -12,9 +12,16 @@ from typing import Final, override
 from unittest.mock import Mock, call, patch
 
 from mutation_time.mutation import kills
-from update_time.io import process
 from update_time.io.log import Logger
-from update_time.io.process import Processes, _report_unrunnable, _tool_version, run, tool_version
+from update_time.io.process import (
+    Processes,
+    _log_command,
+    _report_unrunnable,
+    _tool_version,
+    result_or_failure,
+    run,
+    tool_version,
+)
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 
@@ -118,6 +125,23 @@ class RunTests(LoggingTestCase):
 
 
 @patch("subprocess.run")
+class ResultOrFailureTests(unittest.TestCase):
+    """Unit tests for running a command and returning its result or why it failed."""
+
+    @kills.replace(
+        result_or_failure,
+        "outcome.error",
+        "outcome.stderr.strip()",
+        "the reason of a failure holds every line the tool printed, such as npm's path to its log",
+    )
+    def test_a_failure_gives_the_first_line_the_command_printed_as_its_reason(self, mock_run: Mock):
+        """Test that the reason of a failure that printed several lines is the first of them."""
+        stderr = "npm error code EACCES\nnpm error A complete log of this run can be found in: /log\n"
+        mock_run.side_effect = subprocess.CalledProcessError(returncode=1, cmd="", output="", stderr=stderr)
+        self.assertEqual(result_or_failure(Command("npm", "config", "get"), _PROJECT), "npm error code EACCES")
+
+
+@patch("subprocess.run")
 class DebugLogTests(LoggingTestCase):
     """Unit tests for what running a command logs at debug level: the command, and the version of the tool."""
 
@@ -130,7 +154,7 @@ class DebugLogTests(LoggingTestCase):
         root.setLevel(DEBUG)
 
     @kills.delete(
-        process.run,
+        _log_command,
         "_LOG.command_run(command, directory, variables)",
         "the debug log leaves out the commands Update-time runs, so it does not show the options they ran with",
     )
@@ -149,6 +173,22 @@ class DebugLogTests(LoggingTestCase):
             Logger.command_run,
             command=f"YARN_NPM_MINIMAL_AGE_GATE=10080 {command}",
             directory=Location(_PROJECT),
+        )
+
+    @kills.delete_statement(
+        result_or_failure,
+        "_log_command(command, cwd, {})",
+        "the debug log leaves out the commands that read a tool's settings",
+    )
+    def test_a_command_run_for_its_result_or_failure_is_logged_with_the_version_of_its_tool(self, mock_run: Mock):
+        """Test that a command run for its result or failure is logged, with its tool's version, as a run is."""
+        mock_run.return_value = Mock(stdout="11.20.0\n", stderr="")
+        result_or_failure(Command("npm", "config", "get", "before"), _PROJECT)
+        self.assert_logged_among_others(
+            Logger.command_run, command="npm config get before", directory=Location(_PROJECT)
+        )
+        self.assert_logged_among_others(
+            Logger.tool_version, executable="npm", directory=Location(_PROJECT), version="11.20.0"
         )
 
     def test_version_is_logged_with_the_directory_the_command_runs_in(self, mock_run: Mock):
@@ -269,7 +309,7 @@ class ProcessesTest(unittest.TestCase):
     """Unit tests for the processes a run started."""
 
     @kills.replace(
-        process.Processes._start,
+        Processes._start,
         "if self.stop_signal is not None:\n            return None",
         "if False:\n            return None",
         "a process starts after the run stopped, and outlives the run",

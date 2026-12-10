@@ -25,19 +25,18 @@ def log_moved_versions(
     after: Iterable[PinnedDependency],
     declarations: Iterable[Reference],
 ) -> None:
-    """Log each version that moved, up or back, at each declaration of its package that does not pin an exact version.
-
-    A package without a version before is reported as new.
-    """
+    """Log each moved version, up or back, at each declaration of its package that does not pin an exact version."""
     versions_before = {normalized_python_name(pin.name): pin.version for pin in before}
+    pins_after = {normalized_python_name(pin.name): pin for pin in after}
+    versions_after = {name: pin.version for name, pin in pins_after.items()}
     unpinned = by_package(declaration for declaration in declarations if not declaration.current_version)
     locations = {name: [declaration.location for declaration in group] for name, group in unpinned.items()}
-    for pin in after:
-        name = normalized_python_name(pin.name)
-        if name not in locations or (old := versions_before.get(name, "")) == pin.version:
+    for name, new_version in moved_versions(versions_before, versions_after).items():
+        if name not in locations:
             continue
-        references = [Reference(pin.name, old, location) for location in locations[name]]
-        log_moved_version(log, manager, references, pin.version, scheme=PEP_440, source=SOURCE)
+        spelling = pins_after[name].name
+        references = [Reference(spelling, versions_before[name], location) for location in locations[name]]
+        log_moved_version(log, manager, references, new_version, scheme=PEP_440, source=SOURCE)
 
 
 def by_package[ReferenceT: Reference](declarations: Iterable[ReferenceT]) -> dict[DependencyName, list[ReferenceT]]:
@@ -50,6 +49,16 @@ def by_package[ReferenceT: Reference](declarations: Iterable[ReferenceT]) -> dic
     for declaration in declarations:
         grouped.setdefault(normalized_python_name(declaration.dependency), []).append(declaration)
     return grouped
+
+
+def moved_versions[KeyT](
+    before: dict[KeyT, VersionString], after: dict[KeyT, VersionString]
+) -> dict[KeyT, VersionString]:
+    """Return each version after that differs from the one before.
+
+    A package without a version before did not move.
+    """
+    return {package: version for package, version in after.items() if before.get(package, version) != version}
 
 
 def log_moved_version(  # noqa: PLR0913 — the version order and the source are the ecosystem's

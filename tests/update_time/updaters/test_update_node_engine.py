@@ -198,8 +198,8 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
 
     @kills.replace(
         _marker,
-        "name)), spelling=_field_spelling(contents))",
-        "name)))",
+        "name)),), spelling=_field_spelling(contents))",
+        "name)),))",
         "no Recognised line names a field of the wrong shape",
         case="a section that is not an object",
     )

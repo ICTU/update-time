@@ -97,7 +97,7 @@ def _report_undeclared_references(files: list[PackageJson]) -> None:
         for reference in file.undeclared_references():
             marker = reference.marker
             report_marker(reference, _LOG, steers_the_update=False)
-            if marker.invalid_item is None and marker.raw:
+            if not marker.invalid_items and marker.raw:
                 _LOG.redundant_directive(reference, marker.raw, Cause.UNDECLARED_DEPENDENCY)
 
 

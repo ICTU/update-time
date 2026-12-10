@@ -18,6 +18,7 @@ from .package_manager import (
     ManagerCooldown,
     ManagerLock,
     PackageManager,
+    UnreadableSettings,
     catalogs_of,
     package_json_workspace_root,
 )
@@ -100,13 +101,12 @@ def _every_locked_package(locked: LockedVersions) -> tuple[DependencyName, ...] 
     return tuple(sorted({package for versions in locked.values() for package in versions})) or None
 
 
-def _yarn_cooldown_setting(directory: Path) -> str | None:
-    """Return the setting that holds yarn's cooldown where a file or the environment sets it, warning where unknown."""
+def _yarn_cooldown_setting(directory: Path) -> str | UnreadableSettings | None:
+    """Return the setting that holds yarn's cooldown where a file or the environment sets it, or why yarn cannot say."""
     try:
         sources = _setting_sources(run(_YARN_CONFIG, directory, _NO_COLOR))
     except ValueError as error:
-        _LOG.settings_unreadable(directory / "package.json", "yarn", _YARN_COOLDOWN, str(error))
-        return None
+        return UnreadableSettings(_YARN_COOLDOWN, str(error))
     return None if sources.get(_YARN_COOLDOWN, _UNSET) == _UNSET else _YARN_COOLDOWN
 
 
