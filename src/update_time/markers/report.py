@@ -27,8 +27,8 @@ def report_marker(reference: Reference, log: Logger, *, steers_the_update: bool)
     marker = reference.marker
     for directive in marker.default_directives:
         log.redundant_directive(reference, directive, Cause.ASKS_FOR_THE_DEFAULT)
-    if marker.invalid_item is not None:
-        log.invalid_bracket_item(reference, marker.invalid_item)
+    for item in marker.invalid_items:
+        log.invalid_bracket_item(reference, item)
     if str(marker):
         log.recognised_marker(reference)
     if steers_the_update and marker.ignores(Scope.UPDATE):

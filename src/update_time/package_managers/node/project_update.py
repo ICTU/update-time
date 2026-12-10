@@ -8,7 +8,7 @@ from update_time.domain.reference import Reference
 from update_time.domain.version import SEMVER
 from update_time.io.log import FileContent, get_logger
 from update_time.manifests.package_json import PackageJson
-from update_time.package_managers.moved_versions import log_moved_version
+from update_time.package_managers.moved_versions import log_moved_version, moved_versions
 from update_time.primitives.location import Location
 from update_time.sources.npmjs import SOURCE
 
@@ -50,7 +50,7 @@ class ProjectUpdate:
         A project that was unreadable before the update, and whose versions did not move, is not read again.
         """
         locked_after = listed_after.get(before.listed, {})
-        if before.package_json is None and not _moved_versions(before.locked, locked_after):
+        if before.package_json is None and not moved_versions(before.locked, locked_after):
             return cls(before, None, locked_after)
         return cls(
             before,
@@ -65,17 +65,12 @@ class ProjectUpdate:
         take their version from is logged once.
         """
         declarations = {} if self.after is None else self.after.dependency_references(catalogs)
-        for package, new_version in self.moved_versions.items():
+        for package, new_version in moved_versions(self.before.locked, self.locked_after).items():
             current = self.before.locked[package]
             declared = declarations.get(package, [Reference(package, "", Location(self.before.path))])
             moved = [replace(each, current_version=current) for each in declared if each.location not in reported]
             reported.update(each.location for each in moved)
             log_moved_version(_LOG, manager, moved, new_version, scheme=SEMVER, source=SOURCE)
-
-    @property
-    def moved_versions(self) -> dict[DependencyName, VersionString]:
-        """Return each version that differs from the locked one."""
-        return _moved_versions(self.before.locked, self.locked_after)
 
     def log_range_rewrites(self, manager: str) -> None:
         """Log each rewrite of a range in the package.json, for a dependency with an unmoved locked version."""
@@ -87,16 +82,6 @@ class ProjectUpdate:
         versions_after = _versions_of(dependencies, self.locked_after)
         ranges_before = self.before.package_json.declared_ranges()
         _log_range_rewrites(manager, ranges_before, ranges_after, versions_before, versions_after)
-
-
-def _moved_versions[KeyT](
-    locked: dict[KeyT, VersionString], versions: dict[KeyT, VersionString]
-) -> dict[KeyT, VersionString]:
-    """Return each version that differs from the locked one.
-
-    A package that the lock file did not record before the update counts as unmoved.
-    """
-    return {package: version for package, version in versions.items() if locked.get(package, version) != version}
 
 
 def _versions_of[KeyT](
@@ -114,12 +99,12 @@ def _log_range_rewrites[KeyT](
     versions_after: dict[KeyT, VersionString],
 ) -> None:
     """Log each rewritten range of a dependency that the lock records at an unmoved version."""
-    moved_versions = _moved_versions(versions_before, versions_after)
+    moved = moved_versions(versions_before, versions_after)
     for key, range_after in ranges_after.items():
         range_before = ranges_before.get(key)
         if range_before is None or range_before.current_version == range_after.current_version:
             continue
-        if key not in versions_after or key in moved_versions:
+        if key not in versions_after or key in moved:
             continue
         reference = Reference(range_after.dependency, range_before.current_version, range_after.location)
         _LOG.range_rewrite(manager, reference, range_after.current_version, versions_before.get(key, ""))

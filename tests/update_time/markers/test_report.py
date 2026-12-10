@@ -32,7 +32,11 @@ _CASES: Final[MappingProxyType[str, tuple[str, bool, tuple[tuple[str, ...] | tup
                 True,
                 (("redundant_directive", "ignore[hash-drift]", Cause.ASKS_FOR_THE_DEFAULT), ("recognised_marker",)),
             ),
-            "invalid item": ("ignore[stlae]", True, (("invalid_bracket_item", "stlae"), ("recognised_marker",))),
+            "invalid items": (
+                "ignore[stlae, yankd]",
+                True,
+                (("invalid_bracket_item", "stlae"), ("invalid_bracket_item", "yankd"), ("recognised_marker",)),
+            ),
             "held back where the marker steers the update": (
                 "ignore[update]",
                 True,
@@ -62,11 +66,18 @@ class ReportMarkerTest(unittest.TestCase):
         "a marker is never logged as recognised",
         case="asks for the default",
     )
-    @kills.force_false(
+    @kills.delete_statement(
         report_marker,
-        "marker.invalid_item is not None",
+        "log.invalid_bracket_item(reference, item)",
         "an unreadable item is never warned about",
-        case="invalid item",
+        case="invalid items",
+    )
+    @kills.replace(
+        report_marker,
+        "in marker.invalid_items:",
+        "in marker.invalid_items[:1]:",
+        "of several unreadable items, the first alone is warned about",
+        case="invalid items",
     )
     @kills.delete_statement(
         report_marker,

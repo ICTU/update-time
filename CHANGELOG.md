@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Fixed
+
+- Warn where npm or pnpm cannot report whether its settings hold a cooldown, as Update-time does for uv, pip, and yarn, rather than applying the cooldown without a word. See [#546](https://github.com/ICTU/update-time/issues/546).
+- Give the first line a tool printed as the reason its settings cannot be read, rather than everything it printed, and log the commands that read a tool's settings at `DEBUG`, as other commands are. See [#546](https://github.com/ICTU/update-time/issues/546).
+- Warn about every item of a marker that Update-time cannot read, rather than about the first alone. See [#546](https://github.com/ICTU/update-time/issues/546).
+- Hold back a newer build of an image tag, such as `26.0.2_10-jre` after `26.0.2_9-jre`, with `ignore[patch-update]`, and stop reporting a version bound that lets a newer build through as blocking every update. See [#546](https://github.com/ICTU/update-time/issues/546).
+- Leave a Python package that the lock or the compiled file did not record before the run unreported, as for npm, pnpm, yarn, and bun, rather than reporting it as a new version. See [#546](https://github.com/ICTU/update-time/issues/546).
 
 ## 0.0.66 - 2026-12-10
 

@@ -12,7 +12,7 @@ from packaging.version import InvalidVersion, Version
 
 from .dependency import DependencyVersion, PinnedDependency
 from .image_tag import DASHED_SNAPSHOT, ImageTag
-from .version import MAIN_VERSION, VERSION_NUMBERS, parsed_version
+from .version import VERSION_NUMBERS, parsed_version
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -27,25 +27,20 @@ type NewVersionGetter = Callable[[PinnedDependency, VersionBound, int], Dependen
 # A version higher than any real one, used to probe whether a bound caps anything above the current version.
 _SENTINEL_VERSION: Final[Version] = Version("9" * 18)
 
-_MAIN_VERSION_COMPONENT: Final[re.Pattern[str]] = re.compile(MAIN_VERSION)
-
-# A version's first numbers end at a qualifier PEP 440 cannot read, such as the `.Final` of `4.1.100.Final` or the
-# `_7` of `21.0.4_7-jdk`.
+# A version's first numbers end at a qualifier PEP 440 cannot read, such as the `.Final` of `4.1.100.Final`.
 _NUMBERS: Final[re.Pattern[str]] = re.compile(VERSION_NUMBERS)
 
 
 def _parse_version(version: VersionString) -> Version | None:
-    """Parse the version, its main version component (e.g. for an image tag), or the first numbers it holds, if any.
+    """Parse the version, the version of the image tag it spells, or the first numbers it holds, if any.
 
-    An image tag naming a date with dashes reads as the date without them, as its candidates read.
+    An image tag reads as its candidates read, so a date with dashes reads without them, and a build number reads as a
+    local version.
     """
-    if DASHED_SNAPSHOT.match(version) is not None:
-        return ImageTag(name=version).version
-    if (parsed := parsed_version(version)) is not None:
+    if DASHED_SNAPSHOT.match(version) is None and (parsed := parsed_version(version)) is not None:
         return parsed
-    component = _MAIN_VERSION_COMPONENT.search(version)
-    if component is not None and (parsed := parsed_version(component.group())) is not None:
-        return parsed
+    if (tagged := ImageTag(name=version).version) is not None:
+        return tagged
     numbers = _NUMBERS.search(version)
     return None if numbers is None else Version(numbers.group())
 
@@ -117,8 +112,9 @@ class VersionBound:
         A level-based bound may not change the components before the named level, and for `ignore` the level's own
         component too. Those are pinned with a `==<prefix>.*` specifier, so `ignore[minor-update]` on `3.12.1`
         resolves to `==3.12.*`, and on `3.13.0` to `==3.13.*`. A missing component counts as zero, so `22` resolves
-        to `==22.0.*`. A bound that fixes nothing resolves to `NO_BOUND`. A level-based bound resolves to None where
-        the current version will not parse.
+        to `==22.0.*`. A bound that fixes every component pins the build too, so `ignore[patch-update]` on
+        `26.0.2_9-jre` resolves to `==26.0.2+9` and drops a newer build. A bound that fixes nothing resolves to
+        `NO_BOUND`. A level-based bound resolves to None where the current version will not parse.
         """
         if (level := self.level) is None:
             return self
@@ -128,12 +124,12 @@ class VersionBound:
         if (current := _parse_version(current_version)) is None:
             return None
         release = current.release + (0,) * (fixed - len(current.release))
-        if fixed == len(UpdateLevel):  # Every component is fixed: pin the current release exactly.
-            pinned, wildcard = release, ""
+        if fixed == len(UpdateLevel):  # Every component is fixed: pin the current release, and its build, exactly.
+            pinned, tail = release, "" if current.local is None else f"+{current.local}"
         else:
-            pinned, wildcard = release[:fixed], ".*"
+            pinned, tail = release[:fixed], ".*"
         epoch = f"{current.epoch}!" if current.epoch else ""
-        specifier = f"=={epoch}{'.'.join(str(component) for component in pinned)}{wildcard}"
+        specifier = f"=={epoch}{'.'.join(str(component) for component in pinned)}{tail}"
         return VersionBound(Verb.ALLOW, SpecifierSet(specifier))
 
     def redundancy(self, current_version: VersionString) -> BoundRedundancy | None:
@@ -176,7 +172,9 @@ class VersionBound:
         `keeps` only changes value at the boundary versions of the specifier and of each alternative's specifier, so
         each boundary is a probe. A region opened by a `>` bound or a `.*`/`~=` interval needs two more, taken from
         the boundary's base release because appending to a pre/post/dev segment (`4.15.0.post1`) would not parse.
-        The cost is that sub-release regions are sampled at release granularity.
+        The cost is that sub-release regions are sampled at release granularity. A current version with a build, such
+        as `26.0.2+9`, gets a later build of the same version as a probe, since a specifier keeps it unless the
+        specifier names a build.
         """
         boundaries = {current, _SENTINEL_VERSION}
         alternatives = (alternative.specifier or () for alternative in self.alternatives)
@@ -189,6 +187,8 @@ class VersionBound:
         for boundary in boundaries:
             base = f"{boundary.epoch}!{'.'.join(str(part) for part in boundary.release)}"
             probes.update((Version(base), Version(f"{base}.0.0.0.1")))
+        if current.local is not None:
+            probes.add(Version(f"{current.public}+{_SENTINEL_VERSION}"))
         return {version for version in probes if version > current}
 
     def candidates(self, versions: Iterable[Version], current_version: VersionString) -> list[Version]:

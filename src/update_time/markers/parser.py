@@ -123,22 +123,22 @@ def _parse_directive(directive_match: re.Match[str]) -> Marker:
     was never closed. A bare `ignore` is reported as an invalid item too.
     """
     if (unterminated := directive_match.group("unterminated")) is not None:
-        return Marker(invalid_item=f"[{unterminated}")
+        return Marker(invalid_items=(f"[{unterminated}",))
     if (bracket := directive_match.group("bracket")) is None:
-        return Marker(invalid_item=directive_match.group("verb"))
+        return Marker(invalid_items=(directive_match.group("verb"),))
     return _parse_bracket(Verb(directive_match.group("verb")), bracket)
 
 
 def _parse_bracket(verb: Verb, bracket: str) -> Marker:
     """Return the marker for a directive's bracket: its comma-separated items parsed for the verb and merged.
 
-    An unrecognised item becomes an `invalid_item`, so a mistyped scope or bound (`ignore[updaet]`,
+    An unrecognised item becomes one of the `invalid_items`, so a mistyped scope or bound (`ignore[updaet]`,
     `allow[patch-updates]`) can be warned about.
     """
     marker = Marker()
     for item in _bracket_items(bracket):
         item_marker = _parse_setting_item(item) if verb is Verb.SET else _parse_bracket_item(verb, item)
-        marker = marker.merge(item_marker if item_marker is not None else Marker(invalid_item=item))
+        marker = marker.merge(item_marker if item_marker is not None else Marker(invalid_items=(item,)))
     return marker
 
 
@@ -179,7 +179,7 @@ def _parse_bracket_item(verb: Verb, item: str) -> Marker | None:
         version_bound = _parse_bound(verb, item)
     except InvalidSpecifier:
         # A bound's `update` names the item rather than the version it bounds, so the item reports its specifier.
-        return Marker(invalid_item=item.removeprefix(str(Scope.UPDATE)))
+        return Marker(invalid_items=(item.removeprefix(str(Scope.UPDATE)),))
     return Marker(version_bound=version_bound) if version_bound is not None else None
 
 

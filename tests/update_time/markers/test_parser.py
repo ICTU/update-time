@@ -64,7 +64,7 @@ class ParseMarkerScopeTest(unittest.TestCase):
             for scope in (Scope.STALE, Scope.VULNERABLE, Scope.COOLDOWN):
                 with self.subTest(directive=f"{verb}[{scope}]"):
                     marker = parse_marker(_line(f"humanize==4.15.0  # update-time: {verb}[{scope}]"))
-                    self.assertEqual(marker, Marker(invalid_item=str(scope)))
+                    self.assertEqual(marker, Marker(invalid_items=(str(scope),)))
 
     def test_a_comparison_setting_a_value_is_reported_as_invalid(self):
         """Test that a comparison item, whichever verb and operator it takes, is reported as an invalid item."""
@@ -74,20 +74,24 @@ class ParseMarkerScopeTest(unittest.TestCase):
                     item = f"{keyword}{operator}{value}"
                     with self.subTest(verb=verb, item=item):
                         marker = parse_marker(_line(f"humanize==4.15.0  # update-time: {verb}[{item}]"))
-                        self.assertEqual(marker, Marker(invalid_item=item))
+                        self.assertEqual(marker, Marker(invalid_items=(item,)))
 
     def test_an_unreadable_item_is_reported_as_invalid(self):
         """Test that an item the language cannot read is reported as an invalid item, and the items beside it apply."""
         cases = {
-            "a scope typo": ("ignore[updaet]", Marker(invalid_item="updaet")),
-            "a level-name typo": ("ignore[mega-update]", Marker(invalid_item="mega-update")),
-            "a plural typo of `patch-update`": ("allow[patch-updates]", Marker(invalid_item="patch-updates")),
-            "a bracket with nothing in it": ("ignore[]", Marker(invalid_item="")),
-            "a bracket left unclosed, keeping its `[`": ("ignore[update<4", Marker(invalid_item="[update<4")),
-            "a bound, without its `update` prefix": ("allow[update<<3.13]", Marker(invalid_item="<<3.13")),
+            "a scope typo": ("ignore[updaet]", Marker(invalid_items=("updaet",))),
+            "a level-name typo": ("ignore[mega-update]", Marker(invalid_items=("mega-update",))),
+            "a plural typo of `patch-update`": ("allow[patch-updates]", Marker(invalid_items=("patch-updates",))),
+            "a bracket with nothing in it": ("ignore[]", Marker(invalid_items=("",))),
+            "a bracket left unclosed, keeping its `[`": ("ignore[update<4", Marker(invalid_items=("[update<4",))),
+            "a bound, without its `update` prefix": ("allow[update<<3.13]", Marker(invalid_items=("<<3.13",))),
             "an item in a comma list": (
                 "allow[drift, update<3.13]",
-                Marker(version_bound=bound(Verb.ALLOW, "update<3.13"), invalid_item="drift"),
+                Marker(version_bound=bound(Verb.ALLOW, "update<3.13"), invalid_items=("drift",)),
+            ),
+            "several items, in a bracket and across brackets": (
+                "ignore[stlae, yankd] set[cooldown=1.5]",
+                Marker(invalid_items=("stlae", "yankd", "cooldown=1.5")),
             ),
         }
         for case, (directive, expected) in cases.items():
@@ -116,17 +120,17 @@ class ParseMarkerAdvisoryTest(unittest.TestCase):
     def test_a_list_of_identifiers_in_one_item_is_rejected(self):
         """Test that a second identifier behind a comma is reported as an invalid item, naming no advisory."""
         marker = parse_marker(_line(f"django==3.2.0  # update-time: ignore[vulnerable={_GHSA},{_CVE}]"))
-        self.assertEqual(marker, Marker(ignored_advisories=frozenset({_GHSA}), invalid_item=_CVE))
+        self.assertEqual(marker, Marker(ignored_advisories=frozenset({_GHSA}), invalid_items=(_CVE,)))
 
     def test_an_item_with_nothing_behind_the_equals_sign_is_rejected(self):
         """Test that `ignore[vulnerable=]` names no advisory and is reported as an invalid item."""
         marker = parse_marker(_line("django==3.2.0  # update-time: ignore[vulnerable=]"))
-        self.assertEqual(marker, Marker(invalid_item="vulnerable="))
+        self.assertEqual(marker, Marker(invalid_items=("vulnerable=",)))
 
     def test_allow_names_no_advisory(self):
         """Test that `allow[vulnerable=GHSA-…]` is reported as an invalid item."""
         marker = parse_marker(_line(f"django==3.2.0  # update-time: allow[vulnerable={_GHSA}]"))
-        self.assertEqual(marker, Marker(invalid_item=f"vulnerable={_GHSA}"))
+        self.assertEqual(marker, Marker(invalid_items=(f"vulnerable={_GHSA}",)))
 
 
 class ParseMarkerSetTest(unittest.TestCase):
@@ -196,7 +200,7 @@ class ParseMarkerSetTest(unittest.TestCase):
         for case, item in cases.items():
             with self.subTest(case=case):
                 marker = parse_marker(_line(f"humanize==4.15.0  # update-time: set[{item}]"))
-                self.assertEqual(marker, Marker(invalid_item=item))
+                self.assertEqual(marker, Marker(invalid_items=(item,)))
 
 
 class ParseMarkerPrecedenceTest(unittest.TestCase):
@@ -212,7 +216,6 @@ class ParseMarkerPrecedenceTest(unittest.TestCase):
             "set[vulnerability-level=critical]",
             Marker(vulnerable=Threshold(value="high")),
         ),
-        ("ignore[stlae]", "ignore[updaet]", Marker(invalid_item="stlae")),
     )
 
     def test_an_inline_directive_beats_one_on_the_line_above(self):
@@ -243,7 +246,8 @@ def _fields_that_cannot_combine() -> set[str]:
 
 def _cannot_combine(value: ast.expr) -> bool:
     """Return whether the expression takes its field from one marker rather than combining both markers' values."""
-    if isinstance(value, ast.IfExp):
+    # ruff rewrites `x if x else y` as `x or y`, so a field taken from one marker can take either form.
+    if isinstance(value, ast.IfExp) or (isinstance(value, ast.BoolOp) and isinstance(value.op, ast.Or)):
         return True
     return isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == "merge"
 
@@ -293,13 +297,17 @@ class ParseDirectivesTest(unittest.TestCase):
 
     # Each case: the directive list, the marker it expresses, and the verbatim text the marker keeps.
     CASES = (
-        ("ignore", Marker(invalid_item="ignore"), "ignore"),
+        ("ignore", Marker(invalid_items=("ignore",)), "ignore"),
         ("allow", Marker(), ""),
         ("set", Marker(), ""),
         ("ignore[yanked] allow it for now", Marker(ignored_scopes=Scope.YANKED), "ignore[yanked]"),
         ("ignore[yanked] set by the security team", Marker(ignored_scopes=Scope.YANKED), "ignore[yanked]"),
-        ("ignore ignore[yanked]", Marker(ignored_scopes=Scope.YANKED, invalid_item="ignore"), "ignore ignore[yanked]"),
-        ("ignore (pinned on purpose)", Marker(invalid_item="ignore"), "ignore"),
+        (
+            "ignore ignore[yanked]",
+            Marker(ignored_scopes=Scope.YANKED, invalid_items=("ignore",)),
+            "ignore ignore[yanked]",
+        ),
+        ("ignore (pinned on purpose)", Marker(invalid_items=("ignore",)), "ignore"),
         ("set[stale-after=0]", Marker(stale=Threshold(value=0)), "set[stale-after=0]"),
         (
             "set[stale-after=0] allow[update<23]",
@@ -327,7 +335,7 @@ class ParseDirectivesTest(unittest.TestCase):
             "ignore[update>=3.13,<3.15, archived]",
         ),
         ("set[stale-after=0] alloww[hash-drift]", Marker(stale=Threshold(value=0)), "set[stale-after=0]"),
-        ("ignore[updaet]", Marker(invalid_item="updaet"), "ignore[updaet]"),
+        ("ignore[updaet]", Marker(invalid_items=("updaet",)), "ignore[updaet]"),
         ("set[stale-after=0] (until the migration)", Marker(stale=Threshold(value=0)), "set[stale-after=0]"),
         ("", Marker(), ""),
     )

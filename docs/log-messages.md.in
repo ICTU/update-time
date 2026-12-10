@@ -338,7 +338,7 @@ The dependency's newest release is older than the staleness threshold, which may
 
 @@tool-settings-unreadable@@
 
-pip, uv, or yarn did not report its settings, so Update-time cannot tell whether they set a cooldown, and applies its own. The line gives the reason: the error the tool printed, or, for uv, that it lists its settings in a form Update-time does not read. The latter means the uv on the path and Update-time do not fit together. See [Python dependencies › Cooldown](../README.md#cooldown).
+npm, pip, pnpm, uv, or yarn did not report its settings, so Update-time cannot tell whether they set a cooldown, and applies its own. The line gives the reason: the error the tool printed, or, for uv, that it lists its settings in a form Update-time does not read. The latter means the uv on the path and Update-time do not fit together. See [Python dependencies › Cooldown](../README.md#cooldown) and [npm, pnpm, yarn, and bun dependencies › Cooldown](../README.md#cooldown-1).
 
 @@tool-version-unknown@@
 

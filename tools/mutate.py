@@ -109,8 +109,17 @@ def main() -> int:
         )
     finally:
         path.write_text(original)
+    # The verdict comes first, so the start of the report tells it, however long the run's output is. It is flushed,
+    # since stdout is buffered where it goes to a file and stderr, which `just test` reports on, is not.
+    status = _verdict(result, command)
+    sys.stdout.flush()
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)
+    return status
+
+
+def _verdict(result: subprocess.CompletedProcess[str], command: list[str]) -> int:
+    """Report whether the run killed the mutation and which tests did, and return the probe's exit code."""
     killed = result.returncode != 0
     spelled = " ".join(command)
     output = result.stdout + result.stderr

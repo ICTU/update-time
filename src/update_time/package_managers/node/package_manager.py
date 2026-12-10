@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.filesystem import is_scanned
 from update_time.io.log import FileContent, NotRunCause, ToolFailure, ToolTask, get_logger
-from update_time.io.process import is_installed, run
+from update_time.io.process import is_installed, result_or_failure, run
 from update_time.lock_files.locked_versions import ROOT_PROJECT, WorkspaceLinks
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.npm_declaration import Catalogs
@@ -45,24 +45,35 @@ class ConfiguredCooldown:
     keys: tuple[str, ...]
     unset: str  # What the command reports for a key that is not set
 
-    def setting(self, directory: Path) -> str | None:
-        """Return the first of the keys that the config in the directory sets, if any.
+    def setting(self, directory: Path) -> str | UnreadableSettings | None:
+        """Return the first of the keys that the config in the directory sets, if any, or why the manager cannot say.
 
         `<manager> config get` reports the effective value from the whole config cascade, so a key that the project or
-        the user sets counts. When the manager fails to report a key, the key counts as unset.
+        the user sets counts.
         """
         for key in self.keys:
-            result = run(Command(*self.config_get, key), cwd=directory)
-            if result.succeeded and result.stdout.strip() != self.unset:
+            result = result_or_failure(Command(*self.config_get, key), directory)
+            if isinstance(result, str):
+                return UnreadableSettings(key, result)
+            if result.stdout.strip() != self.unset:
                 return key
         return None
+
+
+@dataclass(frozen=True, slots=True)
+class UnreadableSettings:
+    """A manager's settings that do not say whether they hold a cooldown, and why."""
+
+    setting: str  # The setting that would hold the cooldown
+    reason: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ManagerCooldown:
     """How a manager takes Update-time's cooldown, and where a project sets a cooldown of its own."""
 
-    setting: Callable[[Path], str | None]  # The setting that holds the project's own cooldown, if one does
+    # The setting that holds the project's own cooldown, None where none does, or why the settings cannot say
+    setting: Callable[[Path], str | UnreadableSettings | None]
     arguments: Callable[[int], CooldownArguments]
 
 
@@ -126,11 +137,17 @@ class PackageManager:
         return _Workspace(manager=self, root=self.find_workspace_root(directory))
 
     def cooldown_for(self, path: Path) -> CooldownArguments:
-        """Return the arguments that apply Update-time's cooldown, or log the project's own and return none."""
-        if (setting := self.cooldown.setting(path.parent)) is None:
-            return self.cooldown.arguments(COOLDOWN.get())
-        _LOG.project_cooldown(path, f"{self.name} {setting}")
-        return CooldownArguments()
+        """Return the arguments that apply Update-time's cooldown, or log the project's own and return none.
+
+        Where the settings cannot say whether they hold a cooldown, Update-time warns and applies its own.
+        """
+        match self.cooldown.setting(path.parent):
+            case str() as setting:
+                _LOG.project_cooldown(path, f"{self.name} {setting}")
+                return CooldownArguments()
+            case UnreadableSettings(setting, reason):
+                _LOG.settings_unreadable(path, self.name, setting, reason)
+        return self.cooldown.arguments(COOLDOWN.get())
 
     def update_package_json(self, package_json: PackageJson) -> CheckedFile | None:
         """Update the package.json and its lockfile using this package manager, and log what it moved and rewrote.

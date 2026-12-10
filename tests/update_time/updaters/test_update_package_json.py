@@ -708,13 +708,25 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()
 
-    def test_cooldown_applied_when_npm_config_get_fails(self):
-        """Test that the cooldown option is added when `npm config get` fails, as it does inside a workspace member."""
+    @kills.force_none(
+        ConfiguredCooldown.setting,
+        "UnreadableSettings(key, result)",
+        "Update-time applies its cooldown over npm's settings without saying it could not read them",
+    )
+    def test_unreadable_settings_are_warned_about_and_the_cooldown_applied(self):
+        """Test that settings `npm config get` does not report are warned about, and that the cooldown is applied."""
         self.create_package_json()
-        failed = subprocess.CalledProcessError(cmd="", returncode=1, output="", stderr="npm error code ENOWORKSPACES")
-        self.mock_run.side_effect = [failed, failed, *_listed_update(Mock(stdout="{}"))]
+        failed = subprocess.CalledProcessError(cmd="", returncode=1, output="", stderr="npm error code EACCES\n")
+        self.mock_run.side_effect = [failed, *_listed_update(Mock(stdout="{}"))]
         _update_package_jsons()
         self.assert_npm_called()
+        self.assert_logged(
+            Logger.settings_unreadable,
+            location=Location(PACKAGE_JSON),
+            tool="npm",
+            setting="min-release-age",
+            reason="npm error code EACCES",
+        )
 
     @patch_get(_registry_publishing_version_1_1())
     @patch("pathlib.Path.resolve", autospec=True, side_effect=lambda path: Path(str(path).replace("/link", "/real")))
@@ -1593,9 +1605,9 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
         (update,) = [each for each in self.mock_run.call_args_list if each.args[0][:2] == ("yarn", "up")]
         return update.kwargs["env"]
 
-    @kills.delete(
+    @kills.force_none(
         yarn._yarn_cooldown_setting,
-        '_LOG.settings_unreadable(directory / "package.json", "yarn", _YARN_COOLDOWN, str(error))',
+        "UnreadableSettings(_YARN_COOLDOWN, str(error))",
         "Update-time applies its cooldown over yarn's settings without saying it could not read them",
         case="yarn reports an error",
     )
@@ -2974,7 +2986,7 @@ class MarkerTest(NoUpdateTestCase):
 
     @kills.delete(
         _report_undeclared_references,
-        "marker.invalid_item is None and ",
+        "not marker.invalid_items and ",
         "an unreadable item on an undeclared dependency is reported as redundant as well as invalid",
         case="an unreadable item",
     )

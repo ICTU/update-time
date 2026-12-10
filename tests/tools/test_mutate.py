@@ -7,7 +7,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from typing import Final
 from unittest.mock import Mock, call, patch
 
-from tools.mutate import _ENVIRONMENT, _NOT_RUN, _SEPARATOR, _snippets, main
+from tools.mutate import _ENVIRONMENT, _NOT_RUN, _SEPARATOR, _snippets, _verdict, main
 
 from mutation_time.mutation import CHECKS_OFF, kills
 
@@ -144,7 +144,7 @@ class MainTest(unittest.TestCase):
         self.assertNotIn("errors", self.reported.getvalue())
 
     @kills.force_false(
-        main,
+        _verdict,
         "result.returncode != _TESTS_FAILED",
         "the probe reports a gate failure as a kill, crediting a guard that never fired",
     )
@@ -160,10 +160,37 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.probe(mock_path(_ORIGINAL), outputs=outputs), 0)
         self.assertIn("The mutation was killed", self.reported.getvalue())
 
-    def test_the_commands_output_is_written_through(self):
-        """Test that what the command wrote reaches the reader, which capturing it would otherwise swallow."""
-        self.probe(mock_path(_ORIGINAL), outputs=("Ran 928 tests\n",))
-        self.assertIn("Ran 928 tests", self.reported.getvalue())
+    @kills.replace(
+        main,
+        "status = _verdict(result, command)\n    sys.stdout.flush()\n    sys.stdout.write(result.stdout)",
+        "sys.stdout.write(result.stdout)\n    status = _verdict(result, command)\n    sys.stdout.flush()",
+        "the report opens with the run's output, so its verdict sits at the end of a long report",
+    )
+    def test_the_commands_output_is_written_through_after_the_verdict(self):
+        """Test that what the command wrote reaches the reader, after the verdict, so the report opens with it."""
+        self.probe(mock_path(_ORIGINAL), outputs=("Ran 928 tests\nFAIL: test_one (tests.test_a.ATest.test_one)\n",))
+        reported = self.reported.getvalue()
+        self.assertLess(reported.index("killed by test_one"), reported.index("Ran 928 tests"))
+
+    @kills.delete_statement(
+        main, "sys.stdout.flush()", "a report written to a file opens with the run's errors, and ends with the verdict"
+    )
+    def test_the_verdict_is_flushed_before_the_commands_errors_are_written(self):
+        """Test that the verdict reaches a file before the run's stderr, which unlike stdout is not buffered."""
+        streams = Mock()
+        run = Mock(return_value=Mock(returncode=1, stdout="", stderr="test-coverage FAIL\n"))
+        with (
+            patch.object(sys, "argv", ["mutate.py", "file.py"]),
+            patch("sys.stdin", io.StringIO(_INPUT)),
+            patch("tools.mutate.Path", Mock(return_value=mock_path(_ORIGINAL))),
+            patch("tools.mutate.subprocess.run", run),
+            patch("sys.stdout", streams.stdout),
+            patch("sys.stderr", streams.stderr),
+        ):
+            main()
+        calls = streams.mock_calls
+        self.assertIn(call.stdout.flush(), calls)
+        self.assertLess(calls.index(call.stdout.flush()), calls.index(call.stderr.write("test-coverage FAIL\n")))
 
     def test_a_passing_command_means_the_mutation_survived(self):
         """Test that a command that passes means nothing guards the mutated code."""

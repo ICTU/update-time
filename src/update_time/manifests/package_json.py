@@ -255,7 +255,7 @@ def _marker(contents: JSONObject, section: _KeyPath, name: DependencyName) -> Ma
     references = _section_markers(contents, section)
     directives = references.get(name, "") if references is not None else None
     if not isinstance(directives, str):
-        return Marker(invalid_item=".".join((_MARKER_FIELD, *section, name)), spelling=_field_spelling(contents))
+        return Marker(invalid_items=(".".join((_MARKER_FIELD, *section, name)),), spelling=_field_spelling(contents))
     marker = parse_directives(directives)
     return replace(marker, spelling=_field_spelling(contents)) if marker.raw else marker
 

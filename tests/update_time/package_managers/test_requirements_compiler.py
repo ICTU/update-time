@@ -15,7 +15,7 @@ from update_time.lock_files import compiled_requirements_txt
 from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 from update_time.manifests.requirements_txt_source import declarations
 from update_time.package_managers import pip_tools
-from update_time.package_managers.moved_versions import log_moved_versions
+from update_time.package_managers.moved_versions import log_moved_versions, moved_versions
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
 from update_time.package_managers.requirements_txt_files import _compiler_for
 from update_time.package_managers.uv.requirements_compiler import UvPipCompile
@@ -745,8 +745,8 @@ class RecompileTest(UvSettingsTestCase):
     )
     @kills.replace(
         log_moved_versions,
-        "Reference(pin.name, old, location)",
-        "Reference(pin.name, old, locations[name][0])",
+        "versions_before[name], location)",
+        "versions_before[name], locations[name][0])",
         "a version moved back is reported at the first line declaring it alone",
         case="declared on two lines",
     )
@@ -773,31 +773,31 @@ class RecompileTest(UvSettingsTestCase):
         "old is not None and ",
         "the recompile compares a new version with a pin that is not PEP 440, so the run ends with a traceback",
         raises="TypeError: '<' not supported between instances of 'Version' and 'NoneType'",
-        case="from a version that is not PEP 440",
-    )
-    @kills.append(
-        log_moved_versions,
-        'versions_before.get(name, "',
-        "9",
-        "the recompile compares a package it pins for the first time with a version the file never pinned",
-        case="from no version",
     )
     @patch_get(Mock(return_value=pypi_release(PYPI_OLD_UPLOAD)))
-    def test_a_version_the_recompile_pins_is_reported_as_new_where_it_does_not_compare_with_the_pin_before(self):
-        """Test that a pin is reported as new where the file did not pin it, or pinned it to a non-PEP 440 version."""
-        source = f"{_UV_MANAGED_BY_COMMENT_LINE}\nflask>=1\n"
-        cases = {
-            "from a version that is not PEP 440": ("flask==2004d", "1.0"),
-            "from no version": ("werkzeug==3.0", "1.0"),
-        }
-        for case, (pin_before, new) in cases.items():
-            with self.subTest(case):
-                self.have_uv_compile(requirements_compiled_by_uv("base.in").replace("flask==1.0", f"flask=={new}"))
-                compiled = requirements_compiled_by_uv("base.in").replace("flask==1.0", pin_before)
-                self.recompile({COMPILED_FILE: compiled, SOURCE_FILE: source})
-                self.assert_new_versions_logged(
-                    published_version(new, PYPI_OLD_UPLOAD), Location(SOURCE_FILE, 2), "flask"
-                )
+    def test_a_version_the_recompile_pins_over_a_version_that_is_not_pep_440_is_reported_as_new(self):
+        """Test that a pin is reported as new where the file pinned it to a non-PEP 440 version."""
+        self.have_uv_compile(requirements_compiled_by_uv("base.in"))
+        compiled = requirements_compiled_by_uv("base.in").replace("flask==1.0", "flask==2004d")
+        self.recompile({COMPILED_FILE: compiled, SOURCE_FILE: f"{_UV_MANAGED_BY_COMMENT_LINE}\nflask>=1\n"})
+        self.assert_new_versions_logged(published_version("1.0", PYPI_OLD_UPLOAD), Location(SOURCE_FILE, 2), "flask")
+
+    @kills.replace(
+        moved_versions,
+        "get(package, version)",
+        'get(package, "")',
+        "a package that the recompile pins for the first time counts as moved, so the run ends with a traceback",
+        raises="KeyError: 'flask'",
+    )
+    @patch_get(return_value=pypi_release(PYPI_OLD_UPLOAD))
+    def test_a_package_the_recompile_pins_for_the_first_time_is_not_reported(self, get: Mock):
+        """Test that a package the compiled file did not pin before the recompile is not reported as a new version."""
+        self.have_uv_compile(requirements_compiled_by_uv("base.in"))
+        compiled = requirements_compiled_by_uv("base.in").replace("flask==1.0", "werkzeug==3.0")
+        files = self.recompile({COMPILED_FILE: compiled, SOURCE_FILE: f"{_UV_MANAGED_BY_COMMENT_LINE}\nflask>=1\n"})
+        self.assertIn("flask==1.0", files[COMPILED_FILE])
+        self.assert_no_new_version_logged()
+        get.assert_not_called()
 
     @patch_get(Mock(side_effect=[pypi_release(PYPI_OLD_UPLOAD)]))
     def test_a_version_an_exact_pin_in_the_source_moves_is_not_reported_again(self):
