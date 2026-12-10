@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.66 - 2026-12-10
+
 ### Added
 
 - Recompile a requirements file whose source is a `pyproject.toml`, update the exact pins the `pyproject.toml` declares, and check its other requirements at the versions the file pins. Closes [#568](https://github.com/ICTU/update-time/issues/568).
