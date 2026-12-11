@@ -1,6 +1,5 @@
 """A version's changes on GitHub, read from its release notes or from a changelog file in the repository."""
 
-from functools import cache
 from http import HTTPStatus
 from typing import Final, NotRequired, TypedDict, cast
 from urllib.parse import urlparse
@@ -127,14 +126,8 @@ def _is_changelog_file(name: str) -> bool:
 
 def _changes_from_changelog_url(url: str, version: str) -> str:
     """Return the version's changes from the changelog file the URL serves, or nothing when there are none."""
-    return get_version_changes_from_changelog(_changelog_file(url), version)
-
-
-@cache
-def _changelog_file(url: str) -> str:
-    """Fetch the changelog file the URL serves once per run, or an empty string when it can't be fetched."""
     response = fetch(url, _LOG)
-    return response.text if response is not None else ""
+    return get_version_changes_from_changelog(response.text if response is not None else "", version)
 
 
 def _list_contents(repository: GitHubRepository, directory: str = "") -> tuple[_ContentJSON, ...] | None:

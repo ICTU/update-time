@@ -199,9 +199,13 @@ class GetLatestVersionTest(LoggingTestCase):
                 self.assert_version(latest, "8.3.0", "", COMMIT_SHA)
                 self.assertEqual(latest.publication.value, PAST_COOLDOWN_DATE)
 
+    @kills.uncache(
+        versions.get_latest_version, "a tag whose commit cannot be dated is reported again for every reference to it"
+    )
     @patch_github(releases=[], tags=[github_tag_json("v1.1")])
     def test_skip_tag_whose_commit_cannot_be_fetched(self):
-        """Test that a tag is skipped, and the skip logged with the reason, when its commit can't be fetched."""
+        """Test that a tag whose commit can't be fetched is skipped, its skip logged once, however often asked."""
+        get_latest_version("owner/no date", "1.0")
         self.assert_tag_skipped("owner/no date", "HTTP 404")
 
     def assert_tag_skipped(self, dependency: str, reason: str) -> None:

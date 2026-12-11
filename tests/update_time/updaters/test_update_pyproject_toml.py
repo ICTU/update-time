@@ -73,7 +73,7 @@ lazy from update_time.primitives.command import Command
 lazy from update_time.sources.pypi import _ReleaseMetadata  # simplint: ignore[private-import-path] # annotates with it
 
 from tests.file_mocks import FakeFiles, mock_path
-from tests.http_mocks import mock_response
+from tests.http_mocks import mock_response, respond_per_url
 from tests.update_time.fixtures import CHANGELOG, SCAN_ROOT
 from tests.update_time.io.log_fields import not_run, published_version
 from tests.update_time.lock_files.lock_file_contents import (
@@ -86,6 +86,7 @@ from tests.update_time.sources.osv_answers import no_vulnerabilities
 from tests.update_time.sources.pypi_answers import (
     UPLOAD_TIME_WITH_CHANGELOG,
     UPLOAD_TIME_WITHOUT_CHANGELOG,
+    dated_pypi_index,
     pypi_answer,
 )
 lazy from tests.process_mocks import RunStub
@@ -899,10 +900,16 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
 
     def test_update_with_changelog(self):
         """Test updating a pyproject.toml with changelog."""
-        self.mock_get.side_effect = [
-            mock_response(self.pypi_metadata()),
-            Mock(headers={"Content-Type": "text"}, text=CHANGELOG),
-        ]
+        respond_per_url(
+            self.mock_get,
+            {
+                "https://pypi.org/simple/package-with-changelog/": dated_pypi_index(
+                    "1.1", upload_time=UPLOAD_TIME_WITH_CHANGELOG
+                ),
+                "https://pypi.org/pypi/package_with_changelog/1.1/json": mock_response(self.pypi_metadata()),
+                "https://changelog": Mock(headers={"Content-Type": "text"}, text=CHANGELOG),
+            },
+        )
         left = self.updated_pin(package="package_with_changelog")
         self.assertEqual(left[PYPROJECT_TOML], pyproject("package_with_changelog==1.1"))
         self.assert_path_logged(_UV_LOCK)
@@ -917,10 +924,7 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
     @staticmethod
     def pypi_metadata() -> _ReleaseMetadata:
         """Create PyPI release metadata fixture."""
-        return {
-            "info": {"description": "Package description", "project_urls": {"Changelog": "https://changelog"}},
-            "urls": [{"upload_time_iso_8601": UPLOAD_TIME_WITH_CHANGELOG}],
-        }
+        return {"info": {"description": "Package description", "project_urls": {"Changelog": "https://changelog"}}}
 
     @kills.replace(
         _LockUpdate._moved_pins,

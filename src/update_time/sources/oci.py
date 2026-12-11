@@ -48,6 +48,9 @@ _DOCKER_HUB_OCI_HOST: Final[str] = "registry-1.docker.io"
 # sizes the pages, it does not cap how many tags are considered.
 _TAGS_PAGE_SIZE: Final[int] = 1000
 
+# Why a page of the tag listing cannot be read: its next link points back at a page the listing read before.
+_LINK_TO_A_PAGE_READ: Final[str] = "the response links to a page already read"
+
 # What a registry's challenge says when it refuses the token rather than the repository the token is for.
 _AUTHORIZATION_REFUSED: Final[str] = 'error="invalid_token"'
 
@@ -282,7 +285,9 @@ def _tag_names(image: Image) -> LookedUp[list[str]]:
     headers = _auth_headers(image)
     url: str | None = _registry_url(image, f"tags/list?n={_TAGS_PAGE_SIZE}")
     names: list[str] = []
+    visited: set[str] = set()
     while url:
+        visited.add(url)
         response = fetch(url, _LOG, headers=headers, require_ok=False)
         if response is None:
             break
@@ -294,7 +299,9 @@ def _tag_names(image: Image) -> LookedUp[list[str]]:
         if (page := json_body(LookedUp(response), _LOG, body=_TagListJSON).value) is None:
             break
         names.extend(page.get("tags") or [])
-        url = next_page_url(response)
+        if (url := next_page_url(response)) in visited:
+            _LOG.invalid_response(response.url, _LINK_TO_A_PAGE_READ)
+            break
     return LookedUp(names)
 
 
@@ -312,7 +319,6 @@ def _refuses_the_repository(response: Response) -> bool:
     return response.status_code == HTTPStatus.UNAUTHORIZED and _AUTHORIZATION_REFUSED not in challenge
 
 
-@cache
 def _get_tag(image: Image, name: str) -> ImageTag | None:
     """Return the tag with the digest its OCI manifest holds, or None when the registry does not serve one.
 
@@ -325,10 +331,9 @@ def _get_tag(image: Image, name: str) -> ImageTag | None:
         return None
     if not image.on_docker_hub:
         return ImageTag(name=name, digest=digest)
-    return ImageTag(name=name, digest=digest, pushed=DeferredLookup(partial(last_pushed, image.repository, name)))
+    return ImageTag(name=name, digest=digest, pushed=DeferredLookup(last_pushed, image.repository, name))
 
 
-@cache
 def _manifest_digest(image: Image, tag: str) -> str:
     """Return the digest to pin for an image tag, read from its OCI manifest, or empty string if unavailable.
 
@@ -354,10 +359,6 @@ def _auth_headers(image: Image) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
-_REGISTRY_TOKEN_PATTERN: Final[re.Pattern[str]] = re.compile(r'\b(\w++)="([^"]*)"')
-
-
-@cache
 def _registry_token(host: str, repository: str, credentials: tuple[str, str] | None = None) -> str | None:
     """Return a pull token for the repository, from the token endpoint the registry's challenge names.
 
@@ -365,16 +366,9 @@ def _registry_token(host: str, repository: str, credentials: tuple[str, str] | N
     authenticate the token request. A 403, as ghcr.io answers for a repository it does not serve, is not logged,
     since the registry refuses the tag names next. Any other failure is logged.
     """
-    probe = fetch(f"https://{host}/v2/", _LOG, require_ok=False)
-    if probe is None:
-        return None
-    challenge = probe.headers.get("WWW-Authenticate", "")
-    if probe.status_code != HTTPStatus.UNAUTHORIZED or not challenge.lower().startswith("bearer "):
+    if (challenge := _registry_challenge(host)) is None:
         return None  # Anonymous registry (or an unexpected response): proceed without a token.
-    # Pull out each `key="value"` pair. The word boundary keeps the scan linear. It rejects a start position inside
-    # a run of word characters at once. No match can start there anyway: a match starting at the run's first
-    # character spans the same run. The `++` and the `[^"]*` match each pair without giving characters back.
-    params = dict(_REGISTRY_TOKEN_PATTERN.findall(challenge))
+    params = dict(challenge)
     realm = params.pop("realm", "")
     params["scope"] = f"repository:{repository}:pull"
     found = fetch_json(
@@ -383,6 +377,23 @@ def _registry_token(host: str, repository: str, credentials: tuple[str, str] | N
     if (token := found.value) is None:
         return None
     return token.get("token") or token.get("access_token")
+
+
+_CHALLENGE_PARAMETER_PATTERN: Final[re.Pattern[str]] = re.compile(r'\b(\w++)="([^"]*)"')
+
+
+def _registry_challenge(host: str) -> frozendict[str, str] | None:
+    """Return the parameters of the bearer challenge the registry answers its probe with, or None if it sends none."""
+    probe = fetch(f"https://{host}/v2/", _LOG, require_ok=False)
+    if probe is None:
+        return None
+    challenge = probe.headers.get("WWW-Authenticate", "")
+    if probe.status_code != HTTPStatus.UNAUTHORIZED or not challenge.lower().startswith("bearer "):
+        return None
+    # Pull out each `key="value"` pair. The word boundary keeps the scan linear. It rejects a start position inside
+    # a run of word characters at once. No match can start there anyway: a match starting at the run's first
+    # character spans the same run. The `++` and the `[^"]*` match each pair without giving characters back.
+    return frozendict(_CHALLENGE_PARAMETER_PATTERN.findall(challenge))
 
 
 class _TokenJSON(TypedDict):

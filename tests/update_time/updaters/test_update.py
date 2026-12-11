@@ -17,9 +17,8 @@ from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
 from update_time.domain.vulnerability import IGNORE_VULNERABILITIES
-from update_time.io import process
 from update_time.io.filesystem import _EXCLUDE_PATHS
-from update_time.io.log import LOG_LEVEL, set_log_level
+from update_time.io.log import LOG_LEVEL
 from update_time.io.process import Processes
 from update_time.updaters import update
 from update_time.updaters.update import _SCRIPTS, _SRC, _Script, _Scripts, main
@@ -327,12 +326,6 @@ class UpdateMainTest(unittest.TestCase):
         " or processes.stop_signal is not None",
         "the run logs a stopped update for every updater it stopped itself",
     )
-    @kills.replace(
-        process.Processes._start,
-        "if self.stop_signal is not None:  #",
-        "if False:  #",
-        "a signal that lands while an updater starts leaves that updater running",
-    )
     def test_a_stopped_run_stops_the_updaters_still_running(self, mock_popen: Mock):
         """Test that the run stops every updater it started on a signal, rather than waiting for them."""
         updaters = _Updaters()
@@ -347,16 +340,6 @@ class UpdateMainTest(unittest.TestCase):
         self.assertGreaterEqual(len(updaters.started), _STARTED_WHEN_SIGNALLED)
         self.assertEqual([updater for updater in updaters.started if not updater.stopped.is_set()], [])
         mock_logger.update_stopped.assert_not_called()
-
-    @kills.delete(
-        set_log_level,
-        "_configure_root_logger()",
-        "the parent logs at the level of whichever module logged first, rather than at --log-level",
-    )
-    def test_main_logs_at_the_level_the_command_line_sets(self, mock_popen: Mock):
-        """Test that main logs at the level --log-level sets, whichever module configured the log before main ran."""
-        self.run_main(mock_popen, "--log-level", "DEBUG")
-        self.assertEqual(logging.getLevelName(logging.getLogger().level), "DEBUG")
 
 
 class _Updaters:

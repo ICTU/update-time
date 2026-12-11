@@ -3,7 +3,7 @@
 import unittest
 from http import HTTPStatus
 from typing import Final
-from unittest.mock import Mock
+from unittest.mock import Mock, PropertyMock
 lazy from datetime import datetime
 
 import requests
@@ -23,9 +23,7 @@ from update_time.io.log import _UNDATED_TAG
 from update_time.sources.docker_hub import _MAX_TAG_LISTING_PAGES, _TAG_LISTING_PAGE_SIZE
 from update_time.sources.oci import (
     _MAX_FLOATING_TAG_PROBES,
-    _get_tag,
     _latest_tag,
-    _manifest_digest,
     _project,
     _refuses_the_repository,
     _registry_token,
@@ -38,7 +36,7 @@ from update_time.sources.oci import (
 lazy from update_time.formats.json import JSON
 
 from tests.environment import patch_environ
-from tests.http_mocks import RequestStub, patch_get, patch_post, requested_urls, unparsable_response
+from tests.http_mocks import RequestStub, mock_response, patch_get, patch_post, requested_urls, unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, days_ago
 from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2, DIGEST3, FRESH_DATE, PAST_COOLDOWN_DATE, STALE_DATE
@@ -128,6 +126,23 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertEqual(latest.version, "3.14.6")
         self.assertIsNone(latest.unserved)
         self.assert_invalid_json_logged(_PYTHON_TAG_NAMES_URL)
+
+    @kills.replace(
+        _tag_names,
+        "in visited:",
+        "in ():",
+        "a registry linking back to a page already read keeps the listing going, answered from the cache forever",
+    )
+    def test_tag_names_linking_to_a_page_already_read_end_the_listing_and_are_warned_about(self):
+        """Test that a page linking to a page the listing already read ends the listing, keeping the names read."""
+        page = mock_response({"tags": ["3.14.6"]}, ok=True, url=_PYTHON_TAG_NAMES_URL)
+        next_link = {"next": {"url": _PYTHON_TAG_NAMES_URL}}
+        endless = AssertionError("the listing kept following a link to a page it already read")
+        type(page).links = PropertyMock(side_effect=[next_link] * 3 + [endless])
+        self.requests.side_effect = _registry_answering_tag_names_with(page)
+        self.assertEqual(_latest("python", "3.14.6").version, "3.14.6")
+        reason = "the response links to a page already read"
+        self.assert_invalid_response_logged(_PYTHON_TAG_NAMES_URL, reason, among_others=True)
 
     def test_tag_of_a_repository_the_registry_does_not_serve_costs_no_request_to_date_it(self):
         """Test that a version tag of a repository the registry does not serve is left undated, without asking."""
@@ -291,16 +306,6 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         latest = _latest("debian", "bookworm-20240110")
         self.assertEqual(latest.version, "bookworm-20250101")
         self.assertEqual(latest.sha, DIGEST2)
-
-    def test_listing_read_once_for_two_references(self):
-        """Test that a second reference to one image is dated by the listing the first one already read."""
-        pushed = days_ago(10)
-        self.requests.side_effect = mock_docker_registry(
-            docker_tag("3.14.7", DIGEST1, tag_last_pushed=pushed), docker_tag("3.13.5", DIGEST2, tag_last_pushed=pushed)
-        )
-        for _reference in range(2):
-            _newest_release("python")
-        self.assertEqual(len([call for call in self.requests.call_args_list if "/tags?" in call.args[0]]), 1)
 
     def test_newest_release_names_the_most_precise_tag(self):
         """Test that the release is named by the most precise of the tags pushed at that moment.
@@ -512,15 +517,6 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
             len([call for call in self.requests.call_args_list if "/tags?" in call.args[0]]), 2
         )  # The aliases sit on the first page, and the second holds none of them.
 
-    @kills.uncache(_get_tag, "a tag named more than once in a scan is resolved once per reference")
-    def test_repeating_a_reference_costs_no_request(self):
-        """Test that a tag resolved a second time asks the registry for nothing, everything it reads being cached."""
-        self.requests.side_effect = registry_serving_one_digest("12.14", "12.15")
-        _latest("debian", "12.14")
-        self.requests.reset_mock()
-        _latest("debian", "12.14")
-        self.requests.assert_not_called()
-
     def test_an_up_to_date_tag_costs_no_push_date_request(self):
         """Test that a tag with no newer one is resolved without asking Docker Hub when it was pushed."""
         self.requests.side_effect = mock_docker_registry(docker_tag("12.15", DIGEST))
@@ -598,15 +594,6 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
                 self.requests.side_effect = registry_serving_one_digest(*aliases)
                 self.assertEqual(_latest(image, "latest").version, expected)
 
-    def test_listing_read_once_for_two_floating_tags(self):
-        """Test that a second floating tag of one repository reads the listing the first one already read."""
-        listed = (docker_tag("latest", DIGEST1), docker_tag("3.14.7", DIGEST1))
-        listed += (docker_tag("slim", DIGEST2), docker_tag("3.14.7-slim", DIGEST2))
-        self.requests.side_effect = mock_docker_registry(*listed)
-        self.assertEqual(_latest("python", "latest").version, "3.14.7")
-        self.assertEqual(_latest("python", "slim").version, "3.14.7-slim")
-        self.assertEqual(len([call for call in self.requests.call_args_list if "/tags?" in call.args[0]]), 1)
-
     def test_tag_not_listed(self):
         """Test that a floating tag the registry does not list is left as it is, and dated by no release."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.14.7", DIGEST, tag_last_pushed=STALE_DATE))
@@ -659,18 +646,6 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         manifests = [call for call in self.requests.call_args_list if "/manifests/" in call.args[0]]
         # The walk asked the floating tag for its digest, then spent its budget on the newest version tags:
         self.assertEqual(len(manifests), _MAX_FLOATING_TAG_PROBES + 1)
-
-    @kills.uncache(
-        _manifest_digest, "a walked candidate has its manifest read once per reference naming the floating tag"
-    )
-    def test_the_digest_of_a_walked_candidate_is_read_once(self):
-        """Test that a second reference to one floating tag off Docker Hub re-reads none of the walk's manifests."""
-        self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
-        for _ in range(2):
-            _latest("ghcr.io/owner/python", "latest")
-        self.assertEqual(
-            len([call for call in self.requests.call_args_list if "/manifests/" in call.args[0]]), 2
-        )  # `latest` and the candidate serving its digest, once each.
 
     def test_floating_tag_on_another_registry_the_walk_finds_no_match_for(self):
         """Test that a floating tag no version tag of the registry serves is left as it is."""

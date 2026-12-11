@@ -517,7 +517,7 @@ Update-time cannot read an item of a reference's marker, such as a mistyped scop
 WARNING Could not read https://pypi.org/pypi/humanize/json: the response is not valid JSON (invalid-response)
 ```
 
-A source answered a request with a body that Update-time cannot read, so Update-time goes on without the answer. The line names the reason: the body is not valid JSON, lacks a value, or holds a value of the wrong type. Where Maven Central served a pom that is not valid XML, Update-time cannot read from it the GitHub repository of the dependency, and does not check the dependency for archival. See [Maven dependencies › Archived dependencies](../README.md#archived-dependencies-2).
+A source answered a request with a body that Update-time cannot read, so Update-time goes on without the answer. The line names the reason: the body is not valid JSON, lacks a value, or holds a value of the wrong type. Where a container registry's tag listing links back to a page it already served, Update-time stops reading the listing, and goes on with the tags it read. Where Maven Central served a pom that is not valid XML, Update-time cannot read from it the GitHub repository of the dependency, and does not check the dependency for archival. See [Maven dependencies › Archived dependencies](../README.md#archived-dependencies-2).
 
 ### manager-cannot-run
 
@@ -819,11 +819,10 @@ A signal stopped the updater of one dependency type before it finished, so that 
 ### version-date-unknown
 
 ```console
-ERROR Could not fetch from PyPI the metadata of humanize 4.16.0 (HTTP 503), so its yank state and publication date are unknown; humanize stays on 4.15.0 rather than trying the versions in between (version-date-unknown)
+ERROR Could not determine from GitHub when actions/checkout v4.4.0 was committed (HTTP 403, API rate limit exceeded), so the cooldown can't be verified; actions/checkout stays on 4.3.0 rather than trying the versions in between (version-date-unknown)
 ```
 
 A source did not answer for a newer version, so Update-time cannot check it, and the reference stays on its version rather than moving to a version in between. The line names the source and what it did not answer:
 
 - Docker Hub did not say when a newer image tag was pushed, so Update-time cannot check the cooldown. See [Docker images › Cooldown](../README.md#cooldown-5).
 - GitHub did not say when the commit of a newer version was made, so Update-time cannot check the cooldown. See [GitHub Actions and pre-commit hooks › Cooldown](../README.md#cooldown-3).
-- PyPI did not serve the metadata of a newer release, so Update-time cannot tell whether it was yanked, or when it was published. See [Updating](../README.md#-updating).

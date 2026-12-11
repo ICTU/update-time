@@ -49,7 +49,7 @@ def version_getter(filename: str) -> NewVersionGetter:
         """
         if not is_valid(pinned.version):
             return DependencyVersion(version=pinned.version, unserved=Unserved.VERSION)
-        candidates = _candidate_versions(pinned, version_bound)
+        candidates = version_bound.candidates(_listed_versions(pinned.name), pinned.version)
         latest = first_eligible(
             candidates,
             lambda version, walk: _eligible_version(pinned, version, filename, walk),
@@ -62,13 +62,12 @@ def version_getter(filename: str) -> NewVersionGetter:
     return get_latest_version
 
 
-def _candidate_versions(pinned: PinnedDependency, version_bound: VersionBound) -> list[Version]:
-    """Return the stable versions newer than the pinned one that the bound admits (`first_eligible` orders them)."""
-    url = f"{_JSDELIVR_PACKAGE_API}/{pinned.name}"
+def _listed_versions(dependency: DependencyName) -> tuple[Version, ...]:
+    """Return the versions jsDelivr lists for the package, or none if the listing can't be read."""
+    url = f"{_JSDELIVR_PACKAGE_API}/{dependency}"
     if (listing := fetch_json(url, _LOG, body=_PackageListingJSON, headers=_HEADERS).value) is None:
-        return []
-    versions = [version for entry in listing.get("versions", []) if (version := parsed_version(entry["version"]))]
-    return version_bound.candidates(versions, pinned.version)
+        return ()
+    return tuple(version for entry in listing.get("versions", []) if (version := parsed_version(entry["version"])))
 
 
 class _PackageListingJSON(TypedDict):
@@ -105,11 +104,16 @@ def integrity_hash(dependency: DependencyName, version: VersionString, filename:
     The hash must match the file referenced in the URL, not the package's default entry point (which jsDelivr does
     not always list as a hashable file).
     """
+    hashes = _file_hashes(dependency, version)
+    return f"sha256-{hashes[filename]}" if filename in hashes else ""
+
+
+def _file_hashes(dependency: DependencyName, version: VersionString) -> frozendict[str, str]:
+    """Return the hash of each file jsDelivr lists for the version, or none if the listing can't be read."""
     url = f"{_JSDELIVR_PACKAGE_API}/{dependency}@{version}?structure=flat"
     if (listing := fetch_json(url, _LOG, body=_FileListingJSON, headers=_HEADERS).value) is None:
-        return ""
-    hashes = {entry["name"]: entry["hash"] for entry in listing["files"]}
-    return f"sha256-{hashes[filename]}" if filename in hashes else ""
+        return frozendict()
+    return frozendict({entry["name"]: entry["hash"] for entry in listing["files"]})
 
 
 class _FileListingJSON(TypedDict):

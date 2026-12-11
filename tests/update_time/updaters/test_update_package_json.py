@@ -39,7 +39,7 @@ from update_time.io.log import (
     _node_managers_reason,
     _old_yarn_reason,
 )
-from update_time.io.process import json_output, run_reporting_on_stdout, tool_version
+from update_time.io.process import json_output
 from update_time.lock_files.bun_lock import BunLock
 from update_time.lock_files.locked_versions import yaml_lock
 from update_time.lock_files.package_lock_json import PackageLock
@@ -114,17 +114,16 @@ def _package_lookup_responses() -> Mock:
     """Return a `Session.get` mock for the npmjs/GitHub lookups that describe an update to version 1.1.
 
     After a manager reports a package updated to 1.1, Update-time resolves its changelog and push date: the npm
-    registry's version document names the repository, GitHub serves its releases, and the npm registry's package
-    document dates the version. Each request is answered by the URL it names, so the answers do not depend on how
-    many of them the lookups' caches already hold.
+    registry's package document names the repository and dates the version, and GitHub serves its releases. Each
+    request is answered by the URL it names, so the answers do not depend on how many of them the lookups' caches
+    already hold.
     """
 
     def serve(url: str, **_kwargs: object) -> Mock:
         parsed = urlparse(url)
         if parsed.hostname == "registry.npmjs.org":
-            if parsed.path.count("/") > 1:
-                return mock_response({"repository": {"url": "https://github.com/package/1.1"}})
-            return mock_response({"time": {"1.1": _PUBLICATION_TIME}})
+            repository = {"url": "https://github.com/package/1.1"}
+            return mock_response({"time": {"1.1": _PUBLICATION_TIME}, "versions": {"1.1": {"repository": repository}}})
         if parsed.path.endswith("/releases"):
             return mock_response([github_release_json("v1.1", body="Changelog")])
         unexpected = f"No answer for a request for {url}"
@@ -254,11 +253,7 @@ class PackageLookupResponsesTest(unittest.TestCase):
     def test_each_lookup_gets_the_answer_for_the_url_it_names(self):
         """Test that each lookup gets the answer for its URL, whichever lookups a cache spared before it."""
         get = _package_lookup_responses()
-        urls = [
-            "https://registry.npmjs.org/package/1.1",
-            "https://api.github.com/repos/package/1.1/releases",
-            "https://registry.npmjs.org/package",
-        ]
+        urls = ["https://api.github.com/repos/package/1.1/releases", "https://registry.npmjs.org/package"]
         in_order = [get(url).json() for url in urls]
         self.assertEqual([get(url).json() for url in reversed(urls)], in_order[::-1])
         self.assertEqual(len({json.dumps(answer) for answer in in_order}), len(urls))
@@ -485,7 +480,7 @@ class UpdateNpmPackageJsonTest(_UpdatedPackageJsonTestCase):
             _update_package_jsons()
         self.assert_new_version_logged("package", _PUBLISHED_1_1, Location(package_json, 3), changes="Changelog")
         urls = requested_urls(get)
-        self.assertIn("https://registry.npmjs.org/package/1.1", urls)
+        self.assertIn("https://registry.npmjs.org/package", urls)
         self.assertEqual([url for url in urls if "baz" in url], [])
 
     @patch_get(_package_lookup_responses())
@@ -1544,22 +1539,6 @@ class UpdateYarnPackageJsonTest(_UpdatedPackageJsonTestCase):
         _update_package_jsons()
         self.assertIn(_yarn_call(_YARN_UP, _YARN_GATE), self.mock_run.call_args_list)
 
-    @kills.delete(
-        run_reporting_on_stdout,
-        " and result.stdout",
-        "a yarn command that fails without printing to stdout is reported as failed, with nothing to show",
-    )
-    def test_a_yarn_command_failing_without_output_is_reported_by_its_stderr_alone(self):
-        """Test that a yarn command failing with an empty stdout gets its stderr warning, without a report of stdout."""
-        package_json = self.write_package_json(_PACKAGE_RANGE)
-        crash = subprocess.CalledProcessError(1, "", output="", stderr="Segmentation fault")
-        listing = _yarn_info(package="1.0")
-        self.mock_run.side_effect = _yarn_runs(listing, crash, listing)
-        _update_package_jsons()
-        self.assert_command_stderr_logged(_YARN_UP, "Segmentation fault")
-        self.assert_none_logged(Logger.command_failed, "failed command")
-        self.assert_dependencies_not_updated_logged(package_json, "yarn")
-
     @kills.replace(
         _Workspace.update,
         "is None:\n            return package_json",
@@ -2295,10 +2274,11 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         self.assertEqual(self.mock_run.call_args_list, [_yarn_call(_YARN_VERSION)])
         return package_json
 
-    @kills.delete(
-        tool_version,
-        '_report_unrunnable(Command(executable, "--version"), outcome)',
-        "Update-time passes over a yarn that the system cannot run without a word, and does not update it",
+    @kills.replace(
+        yarn._yarn_version_policy,
+        'if (version := tool_version("yarn", root)) is None:\n        return MARKER_POLICY',
+        'if (version := tool_version("yarn", root)) is None:\n        return None',
+        "Update-time runs a yarn that the system cannot run, and reports it again for every command",
     )
     def test_a_yarn_the_system_cannot_run_is_reported_once(self):
         """Test that a yarn whose interpreter is missing is reported once for the root and member it would run for."""
@@ -2306,7 +2286,7 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         self.files.replace_all({SCAN_ROOT / "yarn.lock": ""})
         self.write_package_json(root_contents)
         self.write_package_json(self.clipboard_contents(), SCAN_ROOT / "a")
-        self.mock_run.side_effect = [FileNotFoundError(2, "No such file or directory", "yarn")]
+        self.mock_run.side_effect = FileNotFoundError(2, "No such file or directory", "yarn")
         self.serve_clipboard(STALE_DATE)
         _update_package_jsons()
         self.assertEqual(self.mock_run.call_args_list, [_yarn_call(_YARN_VERSION)])

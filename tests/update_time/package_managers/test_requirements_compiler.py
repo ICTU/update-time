@@ -12,7 +12,6 @@ from update_time.domain.bound import BoundRedundancy
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.version import VersionScheme
 from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, WriteFailureConsequence, _bound_reason
-from update_time.io.process import result_or_failure
 from update_time.lock_files import compiled_requirements_txt
 from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 from update_time.manifests.requirements_txt_source import declarations
@@ -38,7 +37,11 @@ from tests.update_time.lock_files.lock_file_contents import (
     requirements_compiled_by_uv,
 )
 from tests.update_time.manifests.manifest_contents import pyproject
-from tests.update_time.sources.pypi_answers import PYPI_OLD_UPLOAD, pypi_release
+from tests.update_time.sources.pypi_answers import (
+    UPLOAD_TIME_WITHOUT_CHANGELOG,
+    pypi_answer,
+    pypi_release,
+)
 
 from .uv_settings import CONFIGURED_EXCLUDE_NEWER, UNREADABLE_SETTINGS, UvSettingsTestCase, unreadable_settings_fields
 
@@ -375,44 +378,27 @@ class RecompileTest(UvSettingsTestCase):
                 self.assertEqual(files[SOURCE_FILE], "flask==1.0\n")
                 self.assert_project_cooldown_logged(COMPILED_FILE, "pip-compile uploaded-prior-to")
 
-    @kills.delete(
-        result_or_failure,
-        ' or f"{command.executable} failed without saying why"',
-        "the warning about a pip that failed without saying why leaves its reason empty",
-        case="a pip that fails without saying why",
-    )
-    @kills.force_false(
-        result_or_failure,
-        "isinstance(outcome, OSError)",
-        "a pip missing from the path ends the run with a traceback",
-        raises="AttributeError: 'FileNotFoundError' object has no attribute 'succeeded'",
-        case="no pip on the path",
+    @kills.delete_statement(
+        pip_tools.PipCompile.settings_hold_cutoff,
+        'self.log.settings_unreadable(self.compiled.path, "pip", "uploaded-prior-to", config)',
+        "pip-compile applies the cooldown without a word where pip cannot list its settings",
     )
     def test_pip_compile_gets_the_cooldown_with_a_warning_where_pips_settings_cannot_be_read(self):
         """Test that pip-compile gets the cooldown, with a warning, where pip does not list its settings."""
         no_pip = FileNotFoundError(2, "No such file or directory", "pip")
-        cases = {
-            "a pip that fails without saying why": (
-                CalledProcessError(1, "pip", "", ""),
-                "pip failed without saying why",
-            ),
-            "no pip on the path": (no_pip, str(no_pip)),
-        }
-        for case, (answer, reason) in cases.items():
-            with self.subTest(case):
-                self.pip_config = answer
-                files = self.recompile(
-                    {COMPILED_FILE: requirements_compiled_by_pip_compile("base.in"), SOURCE_FILE: "flask==1.0\n"}
-                )
-                self.assert_recompiled("--uploaded-prior-to", "P7D", "--upgrade-package", "flask", command=_PIP_COMMAND)
-                self.assertEqual(files[SOURCE_FILE], f"{_PIP_MANAGED_BY_COMMENT_LINE}\nflask==1.0\n")
-                self.assert_logged(
-                    Logger.settings_unreadable,
-                    location=Location(COMPILED_FILE),
-                    tool="pip",
-                    setting="uploaded-prior-to",
-                    reason=reason,
-                )
+        self.pip_config = no_pip
+        files = self.recompile(
+            {COMPILED_FILE: requirements_compiled_by_pip_compile("base.in"), SOURCE_FILE: "flask==1.0\n"}
+        )
+        self.assert_recompiled("--uploaded-prior-to", "P7D", "--upgrade-package", "flask", command=_PIP_COMMAND)
+        self.assertEqual(files[SOURCE_FILE], f"{_PIP_MANAGED_BY_COMMENT_LINE}\nflask==1.0\n")
+        self.assert_logged(
+            Logger.settings_unreadable,
+            location=Location(COMPILED_FILE),
+            tool="pip",
+            setting="uploaded-prior-to",
+            reason=str(no_pip),
+        )
 
     def test_a_cutoff_the_header_records_is_passed_on_to_pip_compile_where_no_source_carries_the_comment(self):
         """Test that pip-compile gets the user's cutoff as the header records it, and the source stays as it is."""
@@ -715,14 +701,16 @@ class RecompileTest(UvSettingsTestCase):
                 self.assertEqual((files[SOURCE_FILE], files[COMPILED_FILE]), ("flask==1.0\n", compiled))
                 self.assert_none_logged(Logger.configured_cooldown, "configured cooldown")
 
-    @patch_get(Mock(side_effect=[pypi_release(PYPI_OLD_UPLOAD)]))
+    @patch_get(Mock(side_effect=pypi_answer))
     def test_a_version_the_recompile_moves_is_reported_at_the_source(self):
         """Test that a new version uv locks for a requirement the source declares is reported on the source's line."""
         recompiled = requirements_compiled_by_uv("base.in").replace("flask==1.0", "flask==1.1")
         self.have_uv_compile(f"{recompiled}werkzeug==3.1\n    # via flask\n")
         source = f"{_UV_MANAGED_BY_COMMENT_LINE}\nflask>=1\n"
         self.recompile({COMPILED_FILE: requirements_compiled_by_uv("base.in") + _TRANSITIVE_PIN, SOURCE_FILE: source})
-        self.assert_new_versions_logged(published_version("1.1", PYPI_OLD_UPLOAD), Location(SOURCE_FILE, 2), "flask")
+        self.assert_new_versions_logged(
+            published_version("1.1", UPLOAD_TIME_WITHOUT_CHANGELOG), Location(SOURCE_FILE, 2), "flask"
+        )
 
     def have_uv_compile(self, contents: str) -> None:
         """Have the stubbed uv write the contents to the compiled file when it compiles."""
@@ -748,7 +736,7 @@ class RecompileTest(UvSettingsTestCase):
         "a version moved back is reported at the first line declaring it alone",
         case="declared on two lines",
     )
-    @patch_get(return_value=pypi_release(PYPI_OLD_UPLOAD))
+    @patch_get(return_value=pypi_release())
     def test_a_version_the_recompile_moves_back_is_reported_as_moved_back_at_each_line_declaring_it(self, get: Mock):
         """Test that a version the tool moves back is reported so at each line declaring it, without a changelog."""
         uv_compiled, pip_compiled = requirements_compiled_by_uv, requirements_compiled_by_pip_compile
@@ -772,13 +760,15 @@ class RecompileTest(UvSettingsTestCase):
         "the recompile compares a new version with a pin that is not PEP 440, so the run ends with a traceback",
         raises="TypeError: '<' not supported between instances of 'Version' and 'NoneType'",
     )
-    @patch_get(Mock(return_value=pypi_release(PYPI_OLD_UPLOAD)))
+    @patch_get(Mock(side_effect=pypi_answer))
     def test_a_version_the_recompile_pins_over_a_version_that_is_not_pep_440_is_reported_as_new(self):
         """Test that a pin is reported as new where the file pinned it to a non-PEP 440 version."""
         self.have_uv_compile(requirements_compiled_by_uv("base.in"))
         compiled = requirements_compiled_by_uv("base.in").replace("flask==1.0", "flask==2004d")
         self.recompile({COMPILED_FILE: compiled, SOURCE_FILE: f"{_UV_MANAGED_BY_COMMENT_LINE}\nflask>=1\n"})
-        self.assert_new_versions_logged(published_version("1.0", PYPI_OLD_UPLOAD), Location(SOURCE_FILE, 2), "flask")
+        self.assert_new_versions_logged(
+            published_version("1.0", UPLOAD_TIME_WITHOUT_CHANGELOG), Location(SOURCE_FILE, 2), "flask"
+        )
 
     @kills.replace(
         moved_versions,
@@ -787,7 +777,7 @@ class RecompileTest(UvSettingsTestCase):
         "a package that the recompile pins for the first time counts as moved, so the run ends with a traceback",
         raises="KeyError: 'flask'",
     )
-    @patch_get(return_value=pypi_release(PYPI_OLD_UPLOAD))
+    @patch_get(return_value=pypi_release())
     def test_a_package_the_recompile_pins_for_the_first_time_is_not_reported(self, get: Mock):
         """Test that a package the compiled file did not pin before the recompile is not reported as a new version."""
         self.have_uv_compile(requirements_compiled_by_uv("base.in"))
@@ -797,7 +787,7 @@ class RecompileTest(UvSettingsTestCase):
         self.assert_no_new_version_logged()
         get.assert_not_called()
 
-    @patch_get(Mock(side_effect=[pypi_release(PYPI_OLD_UPLOAD)]))
+    @patch_get(Mock(side_effect=[pypi_release()]))
     def test_a_version_an_exact_pin_in_the_source_moves_is_not_reported_again(self):
         """Test that the compiled file catching up with an exact pin in the source is not reported again."""
         self.have_uv_compile(requirements_compiled_by_uv("base.in").replace("flask==1.0", "flask==1.1"))

@@ -13,9 +13,12 @@ from update_time.sources.npmjs import (
     _get_changes,
     _newest_release,
     _package_metadata,
+    _RepositoryJSON,
+    _VersionJSON,
     deprecation,
     get_publication_datetime,
 )
+lazy from update_time.formats.json import JSON
 
 from tests.http_mocks import (
     mock_response,
@@ -39,11 +42,6 @@ from .github_answers import (
 
 # The repository the packages in these tests name, as owner and repository.
 _REPOSITORY: Final[str] = "org/package"
-
-
-def _version_url(package: str, version: str = "1.0") -> str:
-    """Return the URL the npm registry serves the package version's document at."""
-    return f"https://registry.npmjs.org/{package}/{version}"
 
 
 def _package_url(package: str) -> str:
@@ -131,10 +129,28 @@ class NpmjsDeprecationTest(LoggingTestCase):
         """Test that a deprecated version's flag and message are returned."""
         self.assertEqual(deprecation("package", "1.0"), Yank(yanked=True, reason="use 2.0 instead"))
 
-    @patch_get_response({"versions": {"1.0": {}}})
-    def test_undeprecated_version(self):
+    @kills.replace(
+        deprecation,
+        'listed.get("deprecated")',
+        'listed["deprecated"]',
+        "a version without a deprecation ends the run with a traceback",
+        raises="KeyError: 'deprecated'",
+        case="no deprecation",
+    )
+    @kills.replace(
+        _VersionJSON,
+        "NotRequired[str | bool]",
+        "NotRequired[str]",
+        "a package document that spells a deprecation as false is thrown away whole",
+        case="a deprecation of false",
+    )
+    @patch_get()
+    def test_undeprecated_version(self, mock_get: Mock):
         """Test that a version without a deprecation message is not flagged."""
-        self.assertEqual(deprecation("package", "1.0"), Yank())
+        for case, metadata in {"no deprecation": {}, "a deprecation of false": {"deprecated": False}}.items():
+            with self.subTest(case=case):
+                mock_get.return_value = mock_response({"versions": {"1.0": metadata}})
+                self.assertEqual(deprecation("package", "1.0"), Yank())
 
     @patch_get_response({"versions": {}})
     def test_unlisted_version(self):
@@ -162,36 +178,36 @@ class GetChangesRepositoryTest(LoggingTestCase):
         """Test that an unreachable registry yields no changelog instead of crashing."""
         self.assertEqual(_get_changes("package", "1.0"), "")
 
-    @patch_get(Mock(return_value=unparsable_response(ok=True, url=_version_url("package"))))
-    def test_get_changes_when_the_version_document_is_not_json(self):
-        """Test that a version document that is not JSON is warned about, and the version gets an empty changelog."""
+    @patch_get(Mock(return_value=unparsable_response(ok=True, url=_package_url("package"))))
+    def test_get_changes_when_the_package_document_is_not_json(self):
+        """Test that a package document that is not JSON is warned about, and the version gets an empty changelog."""
         self.assertEqual(_get_changes("package", "1.0"), "")
-        self.assert_invalid_json_logged(_version_url("package"))
+        self.assert_invalid_json_logged(_package_url("package"))
 
     def test_unreadable_repository(self):
         """Test that metadata naming no GitHub URL yields no changelog, without raising and without asking GitHub."""
         for package, metadata in (
-            ("no_repo", {"name": "package"}),  # no `repository` field
+            ("no_repo", {"deprecated": "use 2.0 instead"}),  # no `repository` field
             ("no_url", {"repository": {"type": "git"}}),
         ):
-            with self.subTest(metadata=metadata), patch_get_response(metadata) as mock_get:
+            with self.subTest(metadata=metadata), patch_get_response({"versions": {"1.0": metadata}}) as mock_get:
                 self.assertEqual(_get_changes(package, "1.0"), "")
-                self.assertEqual(requested_urls(mock_get), [_version_url(package)])
+                self.assertEqual(requested_urls(mock_get), [_package_url(package)])
                 self.assert_no_warnings_logged()
 
     @kills.replace(
-        _get_changes,
-        "body=_VersionJSON",
-        "body=dict",
-        "a version document whose repository URL is a number ends the run with a traceback",
+        _RepositoryJSON,
+        "url: NotRequired[str]",
+        "url: NotRequired[str | int]",
+        "a package document whose repository URL is a number ends the run with a traceback",
         raises="TypeError: expected string or bytes-like object, got 'int'",
     )
-    @patch_get_response({"repository": {"url": 42}}, url=_version_url("package"))
+    @patch_get_response({"versions": {"1.0": {"repository": {"url": 42}}}}, url=_package_url("package"))
     def test_a_repository_url_that_is_not_a_string_is_warned_about(self):
         """Test that metadata whose repository URL is a number is warned about, and gives an empty changelog."""
         self.assertEqual(_get_changes("package", "1.0"), "")
-        reason = 'the response holds a value of the wrong type at ["repository"]["url"]'
-        self.assert_invalid_response_logged(_version_url("package"), reason)
+        reason = 'the response holds a value of the wrong type at ["versions"]["1.0"]["repository"]["url"]'
+        self.assert_invalid_response_logged(_package_url("package"), reason)
 
     @patch_get()
     def test_repository_naming_a_github_repository(self, mock_get: Mock):
@@ -207,12 +223,17 @@ class GetChangesRepositoryTest(LoggingTestCase):
                 respond_per_url(
                     mock_get,
                     {
-                        _version_url(package): mock_response({"repository": repository}),
+                        _package_url(package): _package_document(repository),
                         releases_url(_REPOSITORY): mock_response([release]),
                     },
                 )
                 self.assertEqual(_get_changes(package, "1.0"), "Changelog")
-                self.assertEqual(requested_urls(mock_get), [_version_url(package), releases_url(_REPOSITORY)])
+                self.assertEqual(requested_urls(mock_get), [_package_url(package), releases_url(_REPOSITORY)])
+
+
+def _package_document(repository: JSON) -> Mock:
+    """Return the npm registry's package document, listing version 1.0 with the repository it names."""
+    return mock_response({"versions": {"1.0": {"repository": repository}}})
 
 
 class GetChangesFallbackTest(LoggingTestCase):
@@ -239,7 +260,7 @@ class GetChangesFallbackTest(LoggingTestCase):
         respond_per_url(
             mock_get,
             {
-                _version_url("package"): mock_response({"repository": repository or name}),
+                _package_url("package"): _package_document(repository or name),
                 releases_url(name): mock_response(releases),
                 **{
                     contents_url(name, directory): mock_response(contents_json(file))

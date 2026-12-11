@@ -6,7 +6,6 @@ from functools import cache
 from typing import Final, NotRequired, TypedDict
 lazy from datetime import datetime
 
-from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.github_repository import GITHUB, GitHubRepository
 from update_time.domain.project import Project, ProjectGetter
 from update_time.domain.release import Release
@@ -16,13 +15,11 @@ from update_time.domain.yank import Yank
 from update_time.io.fetch import fetch_json
 from update_time.io.log import Logger, get_logger
 from update_time.primitives.timestamp import parse_timestamp
+lazy from update_time.domain.changelog import Changes
 
 from .github.changelog import changes_from_changelog_file, changes_from_release
 
 _LOG: Final[Logger] = get_logger("npmjs")
-
-# The npm registry API's base URL.
-_REGISTRY: Final[str] = "https://registry.npmjs.org"
 
 # The npm registry's `time` map carries two bookkeeping entries alongside the per-version publish times.
 _TIME_BOOKKEEPING_KEYS: Final[frozenset[str]] = frozenset({"created", "modified"})
@@ -36,18 +33,18 @@ _BARE_SHORTHAND_RE: Final[re.Pattern[str]] = re.compile(r"^[\w.-]+/[\w.-]+$")
 
 
 class _RepositoryJSON(TypedDict):
-    """The repository object an npm version document names."""
+    """The repository object a version names in the npm registry's package document."""
 
     url: NotRequired[str]
     directory: NotRequired[str]  # The directory a monorepo builds the package from
 
 
 class _VersionJSON(TypedDict):
-    """The npm registry's document for one version of a package."""
+    """One version of a package, as the npm registry's package document lists it."""
 
     repository: NotRequired[_RepositoryJSON | str]
-    # The message the maintainer withdrew the version with, npm's counterpart to a yank
-    deprecated: NotRequired[str]
+    # The message the maintainer withdrew the version with, npm's counterpart to a yank. Some versions say false.
+    deprecated: NotRequired[str | bool]
 
 
 class _PackageJSON(TypedDict):
@@ -59,7 +56,7 @@ class _PackageJSON(TypedDict):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _PackageRepository:
-    """Where an npm version document says the package's code lives: a GitHub repository, and a directory in it."""
+    """Where the npm registry says a version's code lives: a GitHub repository, and a directory in it."""
 
     repository: GitHubRepository | None = None
     directory: str = ""
@@ -80,18 +77,16 @@ class _PackageRepository:
 @cache
 def _get_changes(package: str, version: str) -> Changes:
     """Return the changelog for the package and version, or empty string if it can't be fetched or found."""
-    if (metadata := fetch_json(f"{_REGISTRY}/{package}/{version}", _LOG, body=_VersionJSON).value) is None:
-        return NO_CHANGES
+    metadata = (_package_metadata(package) or {}).get("versions", {}).get(version, {})
     package_repository = _PackageRepository.from_metadata(metadata)
     return changes_from_release(package_repository.repository, package, version) or changes_from_changelog_file(
         package_repository.repository, version, package_repository.directory
     )
 
 
-@cache
 def _package_metadata(package: str) -> _PackageJSON | None:
     """Get the npm registry's package document, or None if it can't be read."""
-    return fetch_json(f"{_REGISTRY}/{package}", _LOG, body=_PackageJSON).value
+    return fetch_json(f"https://registry.npmjs.org/{package}", _LOG, body=_PackageJSON).value
 
 
 def get_publication_datetime(package: str, version: str) -> datetime | None:
@@ -114,7 +109,7 @@ def deprecation(package: str, version: str) -> Yank | None:
     if (listed := metadata.get("versions", {}).get(version)) is None:
         return None
     deprecated = listed.get("deprecated")
-    return Yank(yanked=bool(deprecated), reason=deprecated or "")
+    return Yank(yanked=bool(deprecated), reason=deprecated if isinstance(deprecated, str) else "")
 
 
 @ProjectGetter

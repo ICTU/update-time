@@ -10,7 +10,7 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
 from update_time.domain.yank import Yank
 from update_time.io.log import Logger
-from update_time.sources.jsdelivr import integrity_hash, version_getter
+from update_time.sources.jsdelivr import _file_hashes, version_getter
 
 from tests.http_mocks import mock_response, patch_get, unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
@@ -128,7 +128,7 @@ class GetLatestVersionTest(LoggingTestCase):
         self.assert_invalid_json_logged(url)
 
     @kills.replace(
-        integrity_hash,
+        _file_hashes,
         "body=_FileListingJSON",
         "body=dict",
         "a file listing jsDelivr answers without its files ends the run with a traceback",

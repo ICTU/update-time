@@ -1,9 +1,11 @@
 """Unit tests for the outcome of a lookup."""
 
 import unittest
+from unittest.mock import Mock
 
 from mutation_time.mutation import kills
-from update_time.primitives.lookup import LookedUp
+from update_time.primitives import lookup as lookup_module
+from update_time.primitives.lookup import DeferredLookup, LookedUp
 
 
 class LookedUpTest(unittest.TestCase):
@@ -31,3 +33,40 @@ class LookedUpTest(unittest.TestCase):
             with self.subTest(case=case):
                 failure: LookedUp[int] = found.failure()
                 self.assertEqual(failure, found)
+
+
+class DeferredLookupTest(unittest.TestCase):
+    """Unit tests for a lookup made the first time its outcome is read."""
+
+    @kills.replace(
+        lookup_module,
+        "@dataclass(frozen=True, init=False)",
+        "@dataclass(frozen=True, init=False, eq=False)",
+        "two lookups of one tag compare unequal, so a changelog shown for it is shown again",
+        case="the same function and arguments",
+    )
+    @kills.delete(
+        DeferredLookup,
+        "    _arguments: tuple[*Arguments]\n",
+        "lookups of two tags compare equal, so the changelog of one is suppressed for the other",
+        case="another argument",
+    )
+    @kills.delete(
+        DeferredLookup,
+        "    _look_up: Callable[[*Arguments], LookedUp[T]]\n",
+        "lookups of two functions with the same arguments compare equal",
+        case="another function",
+    )
+    def test_lookups_of_one_function_and_its_arguments_compare_equal(self):
+        """Test that lookups calling the same function with the same arguments are equal, also in a set."""
+        look_up = Mock()
+        lookup = DeferredLookup(look_up, "repository", "tag")
+        cases = {
+            "the same function and arguments": (DeferredLookup(look_up, "repository", "tag"), True),
+            "another argument": (DeferredLookup(look_up, "repository", "other tag"), False),
+            "another function": (DeferredLookup(Mock(), "repository", "tag"), False),
+        }
+        for case, (other, equal) in cases.items():
+            with self.subTest(case=case):
+                self.assertEqual(lookup == other, equal)
+                self.assertEqual(len({lookup, other}), 1 if equal else 2)

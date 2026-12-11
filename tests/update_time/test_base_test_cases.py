@@ -10,7 +10,7 @@ from mutation_time.mutation import kills
 from update_time.domain.reference import Reference
 from update_time.io.log import Logger
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
-from update_time.sources import pypi
+from update_time.sources import osv, pypi
 
 from .base_test_cases import CacheClearingTestCase, LoggingTestCase, all_loggers
 from .fixtures import VULNERABILITY_LEVEL_NONE
@@ -46,7 +46,7 @@ class CacheClearingTest(unittest.TestCase):
     def test_a_cached_function_a_patch_replaced_with_a_plain_one_is_passed_over(self):
         """Test that a new run starts when a patch replaced a cached function found earlier with a plain function."""
         CacheClearingTestCase().setUp()
-        with patch.object(pypi, "_release_metadata", lambda _package, _version: None):
+        with patch.object(osv, "_advisory_records", lambda _query: None):
             CacheClearingTestCase().setUp()
 
 

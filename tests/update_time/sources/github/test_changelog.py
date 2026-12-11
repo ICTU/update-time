@@ -11,7 +11,6 @@ import requests
 from mutation_time.mutation import kills
 from update_time.domain.github_repository import GitHubRepository
 from update_time.sources.github.changelog import (
-    _changelog_file,
     _changes_from_files,
     _ContentJSON,
     _get_release,
@@ -337,15 +336,6 @@ class ChangesFromChangelogFileTest(LoggingTestCase):
                 self.assertEqual(changes, self.CHANGES)
                 self.assertEqual(changes.markdown, markdown)
                 self.assertEqual(changes.url, page_url(name))
-
-    @kills.uncache(_changelog_file, "a changelog file is downloaded again for every package that falls back to it")
-    @patch_get()
-    def test_changelog_file_is_fetched_once(self, mock_get: Mock):
-        """Test that two packages falling back to one changelog file cost a single fetch of it between them."""
-        self.create_responses(mock_get, {"packages/one": (), "packages/two": (), "": ("CHANGELOG.md",)})
-        self.assertEqual(changes_from_changelog_file(self.MONOREPO, "1.1", "packages/one"), self.CHANGES)
-        self.assertEqual(changes_from_changelog_file(self.MONOREPO, "1.0", "packages/two"), "")
-        self.assertEqual(requested_urls(mock_get).count(file_url("CHANGELOG.md")), 1)
 
     @kills.delete(
         _list_contents,

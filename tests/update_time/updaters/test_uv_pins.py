@@ -28,7 +28,6 @@ from tests.update_time.manifests.manifest_contents import pyproject, pyproject_p
 from tests.update_time.run_settings import staleness_disabled
 from tests.update_time.sources.osv_answers import no_vulnerabilities, osv, osv_queries
 from tests.update_time.sources.pypi_answers import (
-    PYPI_OLD_UPLOAD,
     dated_pypi_index,
     pypi_index,
     pypi_release,
@@ -152,15 +151,10 @@ class YankedPinTest(PythonDependencyTomlTestCase):
 
     def test_yanked_pin_warned_although_a_newer_release_exists(self, get: Mock):
         """Test that a pin left on a yanked release is warned about although PyPI has a newer release to move to."""
-        get.side_effect = [self.yanked_simple_api("1.0", "2.0"), pypi_release(PYPI_OLD_UPLOAD)]
+        get.side_effect = [self.yanked_simple_api("1.0", "2.0"), pypi_release()]
         file = self.dependency_toml_file("package==1.0")
         warn_about_pins([file], _LOG, {})
         self.assert_yanked_dependency_logged("package", "1.0", Location(file.path, 2))
-
-    def test_makes_no_pypi_request_of_its_own(self, get: Mock):
-        """Test that the yank check reads the index the staleness check fetched, so a pin costs one request."""
-        self.assert_yanked_dependency_logged("package", "1.0", Location(self.check_a_yanked_pin(get).path, 2))
-        self.assertEqual(get.call_count, 1)
 
     def test_unparsable_version_leaves_the_other_pins_checked(self, get: Mock):
         """Test that a declaration whose version does not parse leaves the pins after it in the file checked.
@@ -293,14 +287,6 @@ class ArchivedDependencyTest(PythonDependencyTomlTestCase):
         file = self.dependency_toml_file("package==1.0")
         warn_about_pins([file], _LOG, {})
         self.assert_archived_dependency_logged("package", Location(file.path, 2))
-
-    def test_archived_pin_warned_at_the_cost_of_one_request(self, get: Mock):
-        """Test that a pin on an archived project is warned about, reading the index the staleness check fetched."""
-        get.return_value = dated_pypi_index("1.0", upload_time=PYPI_RECENT_UPLOAD, archived=True)
-        file = self.dependency_toml_file("package==1.0")
-        warn_about_pins([file], _LOG, {})
-        self.assert_archived_dependency_logged("package", Location(file.path, 2))
-        self.assertEqual(get.call_count, 1)
 
     def test_archived_project_the_index_lists_no_release_for_warned(self, get: Mock):
         """Test that an archived project is warned about although the index lists no release for it."""

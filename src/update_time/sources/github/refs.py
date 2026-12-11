@@ -128,7 +128,7 @@ def is_tag(dependency: DependencyName, ref: GitRef) -> bool | None:
 
 
 def _looked_up_tag(repository: GitHubRepository, ref: GitRef) -> bool | None:
-    """Return whether GitHub finds a tag of the ref's name once per run, or None when it refuses to say."""
+    """Return whether GitHub finds a tag of the ref's name once per process, or None when it refuses to say."""
     found = look_up_github(f"{GITHUB_API}/{repository}/git/ref/tags/{ref}", (HTTPStatus.NOT_FOUND,))
     if found.absent:
         return False

@@ -47,7 +47,7 @@ from update_time.sources.github import refs
 from update_time.sources.github.api import PER_PAGE, github_json
 from update_time.sources.github.commits import get_commit
 from update_time.sources.github.refs import _looked_up_tag, _newest_on_the_line, is_tag, newest_commit_past_cooldown
-from update_time.sources.github.tags import highest_version_at
+from update_time.sources.github.tags import TaggedVersion, highest_version_at
 from update_time.sources.github.versions import version_at_tag
 from update_time.updaters import update_github_action
 from update_time.updaters.update_github_action import _update_github_actions
@@ -62,10 +62,10 @@ from tests.update_time.fixtures import (
     COMMIT_SHA2,
     COMMIT_SHA3,
     FRESH_DATE,
-    KILLS_GITHUB_UNCACHED,
     PAST_COOLDOWN_DATE,
     STALE_DATE,
 )
+from tests.update_time.io.log_fields import published_version
 from tests.update_time.io.log_messages import message_of
 from tests.update_time.run_settings import staleness_disabled
 from tests.update_time.sources.github_answers import (
@@ -408,17 +408,27 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         workflow_yml = _scanned_workflow(mock_glob, "uses: actions/checkout@main  # update-time: set[stale-after=90]\n")
         self.assert_stale_dependency_logged("actions/checkout", "1.0", Location(workflow_yml, 1))
 
-    @KILLS_GITHUB_UNCACHED
-    @_patch_github_with_release("v1.0", STALE_DATE)
-    def test_two_references_to_one_branch_ask_for_its_releases_and_commit_once(self, mock_glob: Mock):
-        """Test that two references to one branch ask for its repository's releases and its commit once each."""
-        workflow_ymls = [mock_path("uses: actions/checkout@main\n"), mock_path("uses: actions/checkout@main\n")]
+    @patch_github(
+        releases=[],
+        tags=[github_tag_json("v1.1", COMMIT_SHA2), github_tag_json("v1.0", COMMIT_SHA1)],
+        commit=github_commits_json(COMMIT_SHA2, date=PAST_COOLDOWN_DATE),
+    )
+    @kills.replace(
+        TaggedVersion.publication,
+        "DeferredLookup(commit_date, self.repository, self._commit_ref)",
+        "DeferredLookup(lambda: commit_date(self.repository, self._commit_ref))",
+        "a reference moving to a version another reference moved to shows its changelog again",
+    )
+    def test_a_version_dated_by_its_commit_shows_its_changelog_once(self, mock_glob: Mock):
+        """Test that references at two versions, moving to one version dated by its commit, show its changelog once."""
+        workflow_ymls = [mock_path("uses: actions/checkout@v1.0\n"), mock_path("uses: actions/checkout@v0.9\n")]
         mock_glob.side_effect = [workflow_ymls, []]
         _update_github_actions()
-        self.assertEqual(len(github_requests("releases")), 1)
-        self.assertEqual(len(github_requests("commits")), 1)
-        self.assert_stale_dependency_logged(
-            "actions/checkout", "1.0", Location(workflow_ymls[0], 1), Location(workflow_ymls[1], 1)
+        self.assert_last_new_version_logged(
+            "actions/checkout",
+            published_version("1.1", PAST_COOLDOWN_DATE),
+            Location(workflow_ymls[1], 1),
+            Logger._SUPPRESSING_CHANGELOG,
         )
 
     @patch_github_untagged(github_commits_json(COMMIT_SHA2))

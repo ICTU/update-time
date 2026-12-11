@@ -1,4 +1,4 @@
-"""The GitHub API: authenticated, cached requests, the rate limit they spend, and the listings they fetch."""
+"""The GitHub API: authenticated requests, the rate limit they spend, and the listings they fetch."""
 
 import os
 from datetime import UTC, datetime
@@ -31,12 +31,11 @@ def listing[Item](
     return tuple(items)
 
 
-@cache
 def look_up_github(url: str, statuses_meaning_absent: tuple[int, ...] = ()) -> LookedUp[Response]:
-    """Look up a GitHub API URL once per run, authenticated where a token is set.
+    """Look up a GitHub API URL, authenticated where a token is set.
 
-    Omitting the authorization header or the cache spends rate limit rather than failing, which nothing but an
-    exhausted run catches, so every API request goes through here.
+    Omitting the authorization header spends rate limit rather than failing, which nothing but an exhausted run
+    catches, so every API request goes through here.
     """
     headers = {"Authorization": f"Bearer {github_token}"} if (github_token := os.environ.get(TOKEN_VARIABLE)) else {}
     on_response = partial(_report_used_up_rate_limit, authenticated="Authorization" in headers)
@@ -66,6 +65,6 @@ def _log_used_up_rate_limit(limit: int, reset: datetime, *, authenticated: bool)
 def github_json[Body](found: LookedUp[Response], *, body: type[Body]) -> LookedUp[Body]:
     """Return the JSON body of the response a GitHub lookup found, read once per lookup, so a bad body is logged once.
 
-    `look_up_github` caches each lookup, so the callers of one URL pass the same lookup.
+    `look_up` caches each lookup, so the callers of one URL pass the same lookup.
     """
     return json_body(found, _LOG, body=body)

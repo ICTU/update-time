@@ -53,12 +53,14 @@ from update_time.io.log import (
     _risk_level_reason,
     _unsupported_manager_reason,
     get_logger,
+    set_log_level,
 )
 from update_time.markers.parser import parse_directives
 from update_time.primitives.location import Location
 from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import utc_date_and_time
 
+from tests.environment import patch_environ
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, reference, resolved_reference, vulnerability
 from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, DIGEST, DIGEST1, DIGEST2, STALE_AFTER_90
@@ -68,7 +70,7 @@ from .log_messages import adopted_drift_report, logged_extra, message_of
 
 
 class GetLoggerTests(TestCase):
-    """Unit tests for how get_logger configures the root logger."""
+    """Unit tests for how get_logger and set_log_level configure the root logger."""
 
     def test_diagnostics_are_sent_to_stderr(self):
         """Test that the root logger sends all diagnostics to stderr, keeping stdout clean for --version/--help."""
@@ -76,6 +78,18 @@ class GetLoggerTests(TestCase):
         rich_handlers = [handler for handler in logging.getLogger().handlers if isinstance(handler, RichHandler)]
         self.assertTrue(rich_handlers)
         self.assertTrue(all(handler.console.stderr for handler in rich_handlers))
+
+    @kills.delete_statement(
+        set_log_level,
+        "_configure_root_logger()",
+        "the process logs at the level of whichever module logged first, rather than at --log-level",
+    )
+    @patch_environ()
+    @patch("update_time.io.log.configure_logging")
+    def test_setting_the_log_level_configures_the_root_logger_at_it(self, mock_configure_logging: Mock):
+        """Test that setting the log level configures the root logger at that level at once."""
+        set_log_level("DEBUG")
+        mock_configure_logging.assert_called_once_with(ANY, "DEBUG")
 
 
 _TEST_EVERY_MESSAGE_NAMES_ITS_HOLES_PATTERN: Final[re.Pattern[str]] = re.compile(r"%(?!\()")
@@ -241,6 +255,52 @@ class LoggerTests(LoggingTestCase):
         """Assert the log method emitted its message once, at the level, reading as the given text."""
         self.mock_log.assert_called_once()
         self.assert_last_message(log_method, level, rendered)
+
+    @kills.delete(
+        Logger.option_overridden_by_the_pom,
+        'f", set on line {line} of {pom}," if pom else ',
+        "a setting the effective pom locates is reported without the pom and the line that set it",
+        case="located",
+    )
+    @kills.delete(
+        Logger.option_overridden_by_the_pom,
+        ' if pom else ""',
+        "a setting Maven does not locate is reported as set on line 0",
+        case="not located",
+    )
+    def test_a_setting_of_the_versions_plugin_names_where_the_pom_sets_it(self):
+        """Test that a versions plugin setting that wins names the pom and line setting it, where Maven locates it."""
+        pom = Path.cwd() / "pom.xml"
+        for case, (set_in, line, set_at) in {
+            "located": ("parent/pom.xml", 12, ", set on line 12 of parent/pom.xml,"),
+            "not located": ("", 0, ""),
+        }.items():
+            with self.subTest(case=case):
+                _new_logger().option_overridden_by_the_pom(
+                    pom, "ignoredVersions", "the marker holds nothing back", set_in, line
+                )
+                self.assert_message(
+                    Logger.option_overridden_by_the_pom,
+                    logging.DEBUG,
+                    f"The versions plugin's ignoredVersions{set_at} wins over Update-time for {at('pom.xml')}, "
+                    "so the marker holds nothing back",
+                )
+
+    @kills.replace(
+        Logger.pom_unreadable_after_update,
+        "error=str(error)",
+        'error="it is not valid XML"',
+        "a pom that cannot be read after the run is reported as not valid XML",
+    )
+    def test_a_pom_unreadable_after_the_update_is_reported_with_the_error(self):
+        """Test that a pom that cannot be read after Maven rewrote it is reported with the error that kept it unread."""
+        error = PermissionError(13, "Permission denied")
+        _new_logger().pom_unreadable_after_update(Path.cwd() / "pom.xml", error)
+        self.assert_message(
+            Logger.pom_unreadable_after_update,
+            logging.ERROR,
+            f"Could not read {at('pom.xml')} after updating it: {error}",
+        )
 
     def test_pinned(self):
         """Test that pinning a previously unpinned reference to a digest is logged."""
@@ -676,7 +736,7 @@ class LoggerTests(LoggingTestCase):
 
     def test_undated_candidate(self):
         """Test that a candidate the source does not date names the source, and the version the reference stays on."""
-        python, checkout, humanize = dependency("python"), dependency("actions/checkout"), dependency("humanize")
+        python, checkout = dependency("python"), dependency("actions/checkout")
         cases = {
             "image tag": (
                 lambda log: log.undated_push("python", "3.15.0", "3.14.6", "HTTP 429"),
@@ -690,14 +750,6 @@ class LoggerTests(LoggingTestCase):
                 (
                     f"Could not determine from GitHub when {checkout} v4.4.0 was committed (HTTP 403), so the cooldown "
                     f"can't be verified; {checkout} stays on 4.3.0 rather than trying the versions in between"
-                ),
-            ),
-            "release metadata": (
-                lambda log: log.no_release_metadata("humanize", "4.16.0", "4.15.0", "HTTP 503"),
-                (
-                    f"Could not fetch from PyPI the metadata of {humanize} 4.16.0 (HTTP 503), so its yank state and "
-                    f"publication date are unknown; {humanize} stays on 4.15.0 rather than trying the versions in "
-                    "between"
                 ),
             ),
         }

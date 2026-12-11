@@ -261,35 +261,14 @@ class ProjectTest(LoggingTestCase):
         "_LOG.invalid_response(url, parse_failure(FORMAT))",
         "an artefact pom whose XML does not parse goes unreported",
     )
+    @kills.uncache(_pom, "a pom that does not parse is warned about again by every check reading it")
     def test_a_pom_whose_xml_does_not_parse(self):
-        """Test that an artefact whose pom does not parse is warned about, and leaves GitHub unasked."""
+        """Test that an artefact whose pom does not parse is warned about once, and leaves GitHub unasked."""
         with patch_maven_central(_DATED_LISTING, "<project><scm>", archived=True) as mock_get:
             archival = project(GUAVA).archival
+            self.assertEqual(project(GUAVA).archival, archival)
         self.assert_github_unasked(mock_get, archival, _GUAVA_LISTING, _GUAVA_POM)
         self.assert_invalid_response_logged(_GUAVA_POM, "the response is not valid XML")
-
-    @kills.uncache(_pom, "every pom declaring an artefact costs a pom request of its own")
-    def test_an_artefact_is_asked_for_its_pom_once_per_run(self):
-        """Test that two poms declaring the same artefact cost one pom request between them."""
-        with patch_maven_central(_DATED_LISTING, maven_central_pom(GUAVA_SCM), archived=True) as mock_get:
-            first = project(GUAVA).archival
-            second = project(GUAVA).archival
-        # Asserting what each answered, so the one request says the pom was shared rather than never read.
-        self.assert_archived(mock_get, first, _GUAVA_REPOSITORY)
-        self.assertEqual(second, first)
-
-    @kills.prepend(
-        _parent_pom,
-        "(parent_pom.name",
-        ".__wrapped__",
-        "every artefact sharing a parent costs a request for the parent's pom of its own",
-    )
-    def test_artefacts_sharing_a_parent_are_asked_for_its_pom_once_per_run(self):
-        """Test that two artefacts whose poms name the same parent cost one request for the parent's pom."""
-        with patch_maven_central(_DATED_LISTING, maven_central_pom(parent=_GUAVA_PARENT)) as mock_get:
-            project(GUAVA)
-            project("com.google.guava:guava-testlib")
-        self.assertEqual(requested_urls(mock_get).count(_GUAVA_PARENT_POM), 1)
 
 
 def _serve_guava_with_parent(mock_get: Mock, parent_pom: str, responses: dict[str, Mock] | None = None) -> None:
@@ -595,13 +574,15 @@ class VersionsHeldBackTest(LoggingTestCase):
         "_LOG.unserved_listing(url, found.reason)",
         "an artefact Maven Central does not serve is passed over without a word at debug",
     )
+    @kills.uncache(_listing, "an unserved listing is reported again by every check reading it")
     def test_an_unserved_listing_holds_no_version_back(self):
-        """Test that an unserved listing is reported at debug, and that the run holds nothing back."""
+        """Test that an unserved listing is reported at debug once, and that the run holds nothing back."""
         # The repository serves this error page beside the status. A run that read it as a listing would find nothing.
         error_page = "<html><head><title>404 Not Found</title></head><body>404 Not Found</body></html>"
         mock_get = Mock(return_value=error_response(404, url=_GUAVA_LISTING, text=error_page))
         with patch_get(mock_get):
             self.assertEqual(versions_held_back(GUAVA, COOLDOWN.default), ())
+            self.assertIsNone(_newest_release(GUAVA))
         # Asserting the request was made, so holding nothing back says something about the answer rather than
         # about a request that was never sent.
         self.assertEqual(requested_urls(mock_get), [_GUAVA_LISTING])
@@ -664,19 +645,6 @@ class VersionsHeldBackTest(LoggingTestCase):
         with patch_get_response(text=listing):
             held_back = versions_held_back(GUAVA, COOLDOWN.default)
         self.assertEqual(held_back, ("33.7.1-jre",))
-
-    @kills.uncache(_listing, "every pom declaring an artefact costs a request of its own")
-    def test_an_artefact_is_asked_about_once_per_run(self):
-        """Test that asking about an artefact twice costs one request."""
-        mock_get = Mock(
-            return_value=mock_response(text=maven_central_listing(maven_central_version_row("33.7.1-jre", days_ago(1))))
-        )
-        with patch_get(mock_get):
-            first = versions_held_back(GUAVA, COOLDOWN.default)
-            second = versions_held_back(GUAVA, COOLDOWN.default)
-        self.assertEqual(requested_urls(mock_get), [_GUAVA_LISTING])
-        self.assertEqual(first, ("33.7.1-jre",))
-        self.assertEqual(second, ("33.7.1-jre",))
 
 
 class ServesTest(LoggingTestCase):

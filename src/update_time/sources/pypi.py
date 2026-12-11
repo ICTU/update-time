@@ -2,7 +2,7 @@
 
 import re
 import string
-from functools import cache, partial
+from functools import partial
 from typing import Final, NotRequired, TypedDict
 lazy from datetime import datetime
 
@@ -21,7 +21,7 @@ from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.domain.release import Release
 from update_time.domain.source import Source, every_dependency
-from update_time.domain.version import VersionString, is_valid, parsed_version
+from update_time.domain.version import is_valid, parsed_version
 from update_time.domain.vulnerability import Ecosystem
 from update_time.domain.yank import Yank
 from update_time.formats.markdown import is_content_type, is_file
@@ -79,13 +79,6 @@ def _repository_rank(label: str) -> int:
     return len(_REPOSITORY_URL_LABELS_BY_RANK)
 
 
-class _Distribution(TypedDict):
-    """A distribution file uploaded for a PyPI release."""
-
-    upload_time_iso_8601: str
-    yanked: NotRequired[bool]
-
-
 class _Info(TypedDict):
     """PyPI release info."""
 
@@ -94,41 +87,25 @@ class _Info(TypedDict):
     description_content_type: NotRequired[str | None]
     # PyPI answers null for a package that declares no project URLs.
     project_urls: NotRequired[dict[str, str] | None]
-    yanked: NotRequired[bool]
 
 
 class _ReleaseMetadata(TypedDict):
     """PyPI release metadata."""
 
     info: _Info
-    urls: list[_Distribution]
-
-
-@cache
-def _release_metadata(package: str, version: str) -> LookedUp[_ReleaseMetadata]:
-    """Get the release metadata from PyPI, or why it can't be fetched."""
-    return fetch_json(f"{_PYPI}/pypi/{package}/{version}/json", _LOG, body=_ReleaseMetadata)
 
 
 def _project_metadata(package: str) -> _ProjectIndexJSON | None:
     """Get the package's metadata from PyPI's Index API, or None if it can't be read.
 
     The name is normalized first, so every spelling of one package shares a single request; the index redirects
-    the other spellings to that one anyway.
+    the other spellings to that one anyway. Uses the Index (Simple) API rather than the project JSON API's
+    `releases` key, which is deprecated. See https://docs.pypi.org/api/json/ and https://docs.pypi.org/api/index-api/.
+    The response carries both the available `versions` (PEP 700) and each distribution file's `upload-time` (PEP 700).
     """
-    return _index_metadata(normalized_python_name(package))
-
-
-@cache
-def _index_metadata(package: str) -> _ProjectIndexJSON | None:
-    """Fetch the Index API response for the normalized package name, or None if it can't be read.
-
-    Uses the Index (Simple) API rather than the project JSON API's `releases` key, which is deprecated. See
-    https://docs.pypi.org/api/json/ and https://docs.pypi.org/api/index-api/. The response carries both the
-    available `versions` (PEP 700) and each distribution file's `upload-time` (PEP 700).
-    """
+    url = f"{_PYPI}/simple/{normalized_python_name(package)}/"
     headers = {"Accept": "application/vnd.pypi.simple.v1+json"}
-    return fetch_json(f"{_PYPI}/simple/{package}/", _LOG, body=_ProjectIndexJSON, headers=headers).value
+    return fetch_json(url, _LOG, body=_ProjectIndexJSON, headers=headers).value
 
 
 # A distribution file as PyPI's Index API lists it. Its yank state is false, true, or the reason the file was yanked.
@@ -199,11 +176,6 @@ def _archival(package: DependencyName) -> Archival | None:
     return Archival(archived=archived, reason=project_status.get("reason") or "")
 
 
-def _release_datetime(urls: list[_Distribution]) -> datetime | None:
-    """Return the latest upload datetime of a release's distribution files, or None if there are none."""
-    return newest_timestamp(url["upload_time_iso_8601"] for url in urls)
-
-
 def _get_latest_version(pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int) -> DependencyVersion:
     """Return the latest stable release of the package that is available outside the cooldown.
 
@@ -214,7 +186,7 @@ def _get_latest_version(pinned: PinnedDependency, version_bound: VersionBound, c
         return DependencyVersion(version=current_version)
     latest = first_eligible(
         version_bound.candidates(_versions(package), current_version),
-        lambda version, walk: _eligible_release(package, version, current_version, walk),
+        lambda version, walk: _eligible_release(package, version, walk),
         lambda _: False,
         current_version,
         cooldown_days,
@@ -229,14 +201,20 @@ def _yank_state(package: str, version: str) -> Yank | None:
     yanked when one of its files is. Files whose name doesn't parse to a version are skipped. So the Index API lists
     only versions that parse.
     """
-    if (pinned := parsed_version(version)) is None or (metadata := _project_metadata(package)) is None:
+    if (pinned := parsed_version(version)) is None or _project_metadata(package) is None:
         return None
     if pinned not in _versions(package):
         return None
-    for file in metadata.get("files", []):
-        if (yanked := file.get("yanked")) and _distribution_version(file.get("filename", "")) == pinned:
+    for file in _release_files(package, pinned):
+        if yanked := file.get("yanked"):
             return Yank(yanked=True, reason=yanked if isinstance(yanked, str) else "")
     return Yank()
+
+
+def _release_files(package: str, version: Version) -> list[_IndexFileJSON]:
+    """Return the distribution files the Index API lists for the version, or none if the index can't be read."""
+    files = (_project_metadata(package) or {}).get("files", [])
+    return [file for file in files if _distribution_version(file.get("filename", "")) == version]
 
 
 def _distribution_version(filename: str) -> Version | None:
@@ -248,26 +226,18 @@ def _distribution_version(filename: str) -> Version | None:
         return None
 
 
-def _eligible_release(
-    package: str, version: Version, current_version: VersionString, walk: CooldownWalk
-) -> DependencyVersion | None:
-    """Return the release as a DependencyVersion when it's eligible, or None when it's held back.
+def _eligible_release(package: str, version: Version, walk: CooldownWalk) -> DependencyVersion | None:
+    """Return the release as a DependencyVersion when it's eligible, or None when it's yanked or held back.
 
-    A release whose metadata can't be fetched can't be checked for a yank, so it stops the walk. A release without
-    distribution files can't be installed, so it is skipped.
+    The walk skips a release whose distribution files the Index API does not list, since pip cannot install it.
     """
-    found = _release_metadata(package, str(version))
-    if (metadata := found.value) is None:
-        walk.stop()
-        _LOG.no_release_metadata(package, str(version), current_version, found.reason)
-        return None
-    publication = LookedUp(_release_datetime(metadata["urls"]))
-    if metadata["info"].get("yanked"):
-        return None
-    if publication.value is None or walk.holds_back(str(version), publication.value):
-        return None
     latest = str(version)
-    return DependencyVersion(latest, changes=_get_changes(package, latest), publication=publication)
+    if (yank := _yank_state(package, latest)) is not None and yank.yanked:
+        return None
+    published = _upload_time(package, version)
+    if published is None or walk.holds_back(latest, published):
+        return None
+    return DependencyVersion(latest, changes=_get_changes(package, latest), publication=LookedUp(published))
 
 
 def _get_changes(package: str, version: str) -> Changes:
@@ -275,8 +245,8 @@ def _get_changes(package: str, version: str) -> Changes:
 
     Since there's no standardized way that PyPI packages refer to a changelog, apply several heuristics to find it.
     """
-    metadata = _release_metadata(package, version).value
-    if metadata is None:
+    url = f"{_PYPI}/pypi/{package}/{version}/json"
+    if (metadata := fetch_json(url, _LOG, body=_ReleaseMetadata).value) is None:
         return NO_CHANGES
     info = metadata["info"]
     urls = info.get("project_urls") or {}
@@ -296,9 +266,13 @@ def _get_changes(package: str, version: str) -> Changes:
 
 
 def _get_publication_datetime(package: str, version: str) -> datetime | None:
-    """Return the datetime the version was published, or None if it can't be fetched or has no distribution files."""
-    metadata = _release_metadata(package, version).value
-    return _release_datetime(metadata["urls"]) if metadata is not None else None
+    """Return the datetime the version was published, or None if it can't be read or has no distribution files."""
+    return None if (parsed := parsed_version(version)) is None else _upload_time(package, parsed)
+
+
+def _upload_time(package: str, version: Version) -> datetime | None:
+    """Return when the newest of the version's distribution files was uploaded, or None if the index lists none."""
+    return newest_timestamp(file.get("upload-time") for file in _release_files(package, version))
 
 
 def _changelog_from_url(url: str, version: str) -> Changes:

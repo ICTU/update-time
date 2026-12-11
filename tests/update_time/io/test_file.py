@@ -2,10 +2,12 @@
 
 import errno
 from pathlib import Path
-from typing import Final
+from typing import Final, Self, override
+from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 from update_time.io.file import (
+    File,
     WriteResult,
     _holds,
     _write_back,
@@ -21,6 +23,66 @@ from tests.update_time.base_test_cases import LoggingTestCase
 
 _LOG: Final[Logger] = get_logger("file")
 _DOCKERFILE: Final[Path] = Path("Dockerfile")
+
+
+class ReadableFileTest(LoggingTestCase):
+    """Unit tests for reading a file whole, or passing over it where the read fails."""
+
+    @kills.replace(
+        File.readable,
+        "except (OSError, ValueError) as error:",
+        "except ValueError as error:",
+        "a file without read permission stops the updater that reads it",
+        raises="PermissionError: [Errno 13] Permission denied: 'pom.xml'",
+        case="a read error",
+    )
+    @kills.replace(
+        File.readable,
+        "except (OSError, ValueError) as error:",
+        "except OSError as error:",
+        "a file that does not parse stops the updater that reads it",
+        raises="ValueError: not valid XML",
+        case="a parse error",
+    )
+    @kills.delete_statement(
+        File.readable,
+        "report(path, error)",
+        "a file that cannot be read is passed over without the report its reader asked for",
+        case="a read error",
+    )
+    @kills.force_true(
+        File.readable,
+        "report is not None",
+        "the run ends at a file it cannot read, where the reader does not ask for a report",
+        raises="TypeError: 'NoneType' object is not callable",
+        case="no report asked for",
+    )
+    def test_a_file_that_cannot_be_read_is_passed_over_after_the_report_asked_for(self):
+        """Test that a file whose read fails is None, reported with the error where its reader asks for a report."""
+        path = Path("pom.xml")
+        denied = PermissionError(13, "Permission denied", "pom.xml")
+        for case, (error, report) in {
+            "a read error": (denied, Mock()),
+            "a parse error": (ValueError("not valid XML"), Mock()),
+            "no report asked for": (denied, None),
+        }.items():
+            with self.subTest(case=case):
+                _UnreadableFile.error = error
+                self.assertIsNone(_UnreadableFile.readable(path, report))
+                if report is not None:
+                    report.assert_called_once_with(path, error)
+
+
+class _UnreadableFile(File):
+    """A file whose read raises the error the test sets."""
+
+    error: Exception = OSError()
+
+    @override
+    @classmethod
+    def read(cls, path: Path) -> Self:
+        """Raise the error the test sets."""
+        raise cls.error
 
 
 class RewriteFileTest(LoggingTestCase):

@@ -361,13 +361,12 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
     """Unit tests for getting the vulnerabilities of the version a GitHub Action is pinned to."""
 
     def test_references_to_one_action_share_the_request_for_its_advisories(self, mock_post: Mock):
-        """Test that OSV is asked about an action without a version, once in full for references at two versions."""
+        """Test that OSV is asked about an action without a version once, for references at two versions."""
         mock_post.side_effect = osv_api(_action_advisory(_GHSA, {"introduced": "0"}, {"fixed": "46.0.1"}))
         self.assertEqual(_action_vulnerabilities("v45.0.0"), [_ACTION_VULNERABILITIES])
         self.assertEqual(_action_vulnerabilities("v46.0.1"), [[]])
         query = {"package": _ACTION_PACKAGE}
-        batch = {"queries": [query]}
-        self.assertEqual([call.kwargs["json"] for call in mock_post.call_args_list], [batch, query, batch])
+        self.assertEqual([call.kwargs["json"] for call in mock_post.call_args_list], [{"queries": [query]}, query])
 
     def test_a_version_is_reported_from_the_introduction_up_to_the_fix(self, mock_post: Mock):
         """Test that an action version is reported from the range's introduction on, and no longer at its fix."""

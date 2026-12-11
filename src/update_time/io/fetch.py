@@ -1,10 +1,12 @@
 """Shared HTTP helpers: the one place the tool reaches the network, as the architecture tests require."""
 
 import threading
+from collections.abc import Callable, Collection, Hashable, Mapping
 from contextlib import suppress
+from dataclasses import dataclass, field
+from functools import cache
 from typing import Final, TypedDict, Unpack, cast
 from urllib.parse import urljoin
-lazy from collections.abc import Callable, Collection, Mapping
 
 import requests
 
@@ -39,65 +41,45 @@ def fetch_json[Body](
     statuses_meaning_absent: Collection[int] = (),
     **request: Unpack[_Request],
 ) -> LookedUp[Body]:
-    """Return the JSON body of the URL's response as the body type, or why the request failed, logged unless absent."""
-    found = look_up(url, logger, method=method, statuses_meaning_absent=statuses_meaning_absent, **request)
-    return json_body(found, logger, body=body)
+    """Return the JSON body of the URL's response as the body type, or why the request failed, logged unless absent.
+
+    The body is fetched, read, and logged once per process for each request.
+    """
+    absent = tuple(statuses_meaning_absent)
+    sent = _SentRequest(url=url, method=method, statuses_meaning_absent=absent, logger=logger, request=request)
+    return _fetched_json(sent, body=cast("type", body))
 
 
-def look_up(
-    url: str,
-    logger: Logger,
-    *,
-    method: str = "get",
-    statuses_meaning_absent: Collection[int] = (),
-    on_response: Callable[[Response], None] | None = None,
-    **request: Unpack[_Request],
-) -> LookedUp[Response]:
-    """Return the URL's OK response, or why the request failed, logged unless its status means absent."""
-    if (response := fetch(url, logger, method=method, require_ok=False, on_response=on_response, **request)) is None:
-        return LookedUp(None, _failure_reason(None))
-    if response.status_code in statuses_meaning_absent:
-        return LookedUp(None, _failure_reason(response), absent=True)
-    if not response.ok:
-        logger.request_failed(response.url, response)
-        return LookedUp(None, _failure_reason(response))
-    return LookedUp(response)
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _SentRequest:
+    """A request as the caches tell it apart: its URL, method, statuses meaning absent, and what it sends."""
+
+    url: str
+    method: str
+    statuses_meaning_absent: tuple[int, ...] = ()
+    sends: Hashable = field(init=False)
+    logger: Logger = field(compare=False)
+    request: _Request = field(compare=False)
+    on_response: Callable[[Response], None] | None = field(default=None, compare=False)
+
+    def __post_init__(self) -> None:
+        """Freeze what the request sends, so two requests sending equal values compare equal."""
+        object.__setattr__(self, "sends", _frozen(self.request))
 
 
-def fetch(
-    url: str,
-    logger: Logger,
-    *,
-    method: str = "get",
-    require_ok: bool = True,
-    on_response: Callable[[Response], None] | None = None,
-    **request: Unpack[_Request],
-) -> _Fetched:
-    """Make an HTTP request and return the response, or None (logged) on a network error or non-OK status."""
-    if not hasattr(_SESSIONS, "session"):
-        _SESSIONS.session = requests.Session()
-    try:
-        response = getattr(_SESSIONS.session, method)(url, timeout=10, **request)
-    except requests.exceptions.RequestException as error:
-        logger.request_failed(url, error)
-        return None
-    if on_response is not None:
-        on_response(response)
-    if require_ok and not response.ok:
-        logger.request_failed(response.url, response)
-        return None
-    return response
+def _frozen(value: object) -> Hashable:  # simplint: ignore[imprecise-annotation] # a request sends any JSON value
+    """Return the value with each mapping and sequence in it made hashable, so equal values freeze alike."""
+    if isinstance(value, Mapping):
+        return frozenset((key, _frozen(item)) for key, item in value.items())
+    if isinstance(value, list | tuple):
+        return tuple(_frozen(item) for item in value)
+    return cast("Hashable", value)
 
 
-def _failure_reason(response: _Fetched) -> str:
-    """Return why a request failed: at the transport level, or with the status code and message of its response."""
-    if response is None:
-        return "the request failed"
-    body = None
-    with suppress(ValueError):  # A body that isn't JSON has no message to include
-        body = response.json()
-    message = body.get("message", "") if isinstance(body, dict) else ""
-    return f"HTTP {response.status_code}{f', {message}' if message else ''}"
+@cache
+def _fetched_json[Body](sent: _SentRequest, *, body: type[Body]) -> LookedUp[Body]:
+    """Return the JSON body of the sent request's response as the body type, or why the request failed."""
+    return json_body(_looked_up(sent), sent.logger, body=body)
 
 
 def json_body[Body](found: LookedUp[Response], logger: Logger, *, body: type[Body]) -> LookedUp[Body]:
@@ -130,6 +112,88 @@ def parse_failure(response_format: str) -> str:
 def _reason(problem: str) -> str:
     """Return the problem of a response's body as the reason the response cannot be read."""
     return f"the response {problem}"
+
+
+@cache
+def _looked_up(sent: _SentRequest) -> LookedUp[Response]:
+    """Return the sent request's OK response, or why the request failed, logged unless its status means absent."""
+    response = fetch(
+        sent.url, sent.logger, method=sent.method, require_ok=False, on_response=sent.on_response, **sent.request
+    )
+    if response is None:
+        return LookedUp(None, _failure_reason(None))
+    if response.status_code in sent.statuses_meaning_absent:
+        return LookedUp(None, _failure_reason(response), absent=True)
+    if not response.ok:
+        sent.logger.request_failed(response.url, response)
+        return LookedUp(None, _failure_reason(response))
+    return LookedUp(response)
+
+
+def fetch(
+    url: str,
+    logger: Logger,
+    *,
+    method: str = "get",
+    require_ok: bool = True,
+    on_response: Callable[[Response], None] | None = None,
+    **request: Unpack[_Request],
+) -> _Fetched:
+    """Make an HTTP request and return the response, or None (logged) on a network error or non-OK status.
+
+    The request is made and logged once per process.
+    """
+    sent = _SentRequest(url=url, method=method, logger=logger, request=request, on_response=on_response)
+    return _fetched(sent, require_ok=require_ok)
+
+
+@cache
+def _fetched(sent: _SentRequest, *, require_ok: bool) -> _Fetched:
+    """Make the sent request and return the response, or None (logged) on a network error or non-OK status."""
+    if not hasattr(_SESSIONS, "session"):
+        _SESSIONS.session = requests.Session()
+    try:
+        response = getattr(_SESSIONS.session, sent.method)(sent.url, timeout=10, **sent.request)
+    except requests.exceptions.RequestException as error:
+        sent.logger.request_failed(sent.url, error)
+        return None
+    if sent.on_response is not None:
+        sent.on_response(response)
+    if require_ok and not response.ok:
+        sent.logger.request_failed(response.url, response)
+        return None
+    return response
+
+
+def _failure_reason(response: _Fetched) -> str:
+    """Return why a request failed: at the transport level, or with the status code and message of its response."""
+    if response is None:
+        return "the request failed"
+    body = None
+    with suppress(ValueError):  # A body that isn't JSON has no message to include
+        body = response.json()
+    message = body.get("message", "") if isinstance(body, dict) else ""
+    return f"HTTP {response.status_code}{f', {message}' if message else ''}"
+
+
+def look_up(
+    url: str,
+    logger: Logger,
+    *,
+    method: str = "get",
+    statuses_meaning_absent: Collection[int] = (),
+    on_response: Callable[[Response], None] | None = None,
+    **request: Unpack[_Request],
+) -> LookedUp[Response]:
+    """Return the URL's OK response, or why the request failed, logged unless its status means absent.
+
+    The response is looked up and logged once per process for each request.
+    """
+    absent = tuple(statuses_meaning_absent)
+    sent = _SentRequest(
+        url=url, method=method, statuses_meaning_absent=absent, logger=logger, request=request, on_response=on_response
+    )
+    return _looked_up(sent)
 
 
 def readable_part[Part](value: JSON, url: str, logger: Logger, *, shape: type[Part], path: JSONPath) -> Part | None:

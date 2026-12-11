@@ -15,7 +15,7 @@ from update_time.domain.dependency import DependencyVersion, PinnedDependency
 from update_time.domain.release import Release
 from update_time.domain.yank import Yank
 from update_time.formats.markdown import is_file as is_markdown_file
-from update_time.io.log import _UNFETCHED_METADATA, Logger
+from update_time.io.log import Logger
 from update_time.sources.github import changelog as changelog_module
 from update_time.sources.github.changelog import (
     _changes_from_files,
@@ -49,10 +49,8 @@ from tests.http_mocks import (
     respond_per_url,
     unparsable_response,
 )
-from tests.update_time.base_test_cases import CacheClearingTestCase, LoggingTestCase
+from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, days_ago
-from tests.update_time.fixtures import KILLS_GITHUB_UNCACHED
-from tests.update_time.io.log_messages import unknown_version_date
 from tests.update_time.updaters.fixtures import PYPI_RECENT_UPLOAD
 
 from .github_answers import (
@@ -65,7 +63,14 @@ from .github_answers import (
     releases_url,
     tree_url,
 )
-from .pypi_answers import PYPI_OLD_UPLOAD, pypi_index, pypi_release, release_metadata, yanked_file
+from .pypi_answers import (
+    PYPI_OLD_UPLOAD,
+    dated_pypi_index,
+    pypi_index,
+    pypi_release,
+    release_metadata,
+    yanked_file,
+)
 
 # What a name in a repository's root listing maps to: a file's text, a directory with no tree to list, or a
 # directory's recursive tree listing as an entry per path below it. A path maps to its text, or to None for a
@@ -680,20 +685,6 @@ class GetChangesTest(LoggingTestCase):
         self.assert_root_listed(mock_get, "pypa/packaging")
         self.assert_could_not_fetch_logged(root_url)
 
-    @KILLS_GITHUB_UNCACHED
-    def test_root_listing_is_fetched_once_per_repository(self, mock_get: Mock):
-        """Test that two packages sharing a repository cost one root listing between them."""
-        self.create_discovery_responses(
-            mock_get,
-            "google-cloud-storage",
-            "google-cloud-bigquery",
-            files={"CHANGES.rst": "1.1\n===\n\n- Fixed foo\n"},
-            repository="googleapis/google-cloud-python",
-        )
-        changes = [_get_changes(package, "1.1") for package in ("google-cloud-storage", "google-cloud-bigquery")]
-        self.assertEqual(changes, ["1.1\n===\n\n- Fixed foo"] * 2)
-        self.assert_root_listed(mock_get, "googleapis/google-cloud-python")
-
     @kills.append(
         _changes_from_files,
         "(changes := _changes_from_changelog_url(url, version))",
@@ -753,22 +744,25 @@ def _metadata(project_urls: dict[str, str]) -> dict[str, JSON]:
     return release_metadata({"description": "Package-foo description", "project_urls": project_urls})
 
 
-class GetPublicationDateTimeTest(CacheClearingTestCase):
+class GetPublicationDateTimeTest(LoggingTestCase):
     """Unit tests for getting the publication date time of releases."""
 
-    @patch_get_response(
-        release_metadata(
-            {"description": ""},
-            [
-                {"upload_time_iso_8601": "2026-05-30T12:00:03.678901Z"},
-                {"upload_time_iso_8601": "2026-05-30T12:00:03.543210Z"},
-            ],
-        )
-    )
-    def test_max_publication_datetime(self):
+    @patch_get()
+    def test_max_publication_datetime(self, mock_get: Mock):
         """Test that the latest publication datetime is returned if there are multiple distributions."""
+        files = [
+            {"filename": "package-1.0.tar.gz", "upload-time": "2026-05-30T12:00:03.678901Z"},
+            {"filename": "package-1.0-py3-none-any.whl", "upload-time": "2026-05-30T12:00:03.543210Z"},
+        ]
+        mock_get.return_value = pypi_index("1.0", files=files)
         published = datetime(2026, 5, 30, 12, 0, 3, 678901, tzinfo=UTC)
         self.assertEqual(published, _get_publication_datetime("package", "1.0"))
+
+    @patch_get_response(ok=False)
+    def test_no_publication_datetime_when_the_index_cannot_be_fetched(self):
+        """Test that a release whose Index API listing PyPI does not serve has no publication datetime."""
+        self.assertIsNone(_get_publication_datetime("package", "1.0"))
+        self.assert_could_not_fetch_logged()
 
 
 class NewestReleaseTest(LoggingTestCase):
@@ -882,53 +876,46 @@ class GetLatestVersionTest(LoggingTestCase):
     def test_which_listings_leave_the_pin_where_it_is(self, mock_get: Mock):
         """Test which listings leave the pin on the version it already names.
 
-        Each case names a package of its own, since the Index API response is cached per package. A case
-        supplying one response rejects its candidate on the listing alone, since a metadata fetch would run
-        past the end of the list.
+        Each case names a package of its own, since the Index API response is cached per package. Each case
+        supplies the listing alone, so a case that asked for a release's metadata would run past the end of it.
         """
         cases = {
             "no newer version": ("no_newer", [pypi_index("1.0")]),
             "a prerelease": ("prerelease", [pypi_index("1.0", "2.0b1")]),
             "an unparsable version": ("invalid_release", [pypi_index("1.0", "not-a-version")]),
-            "a yanked release": ("yanked", [pypi_index("1.0", "1.1"), pypi_release(yanked=True)]),
-            "a release without files": ("no_files", [pypi_index("1.0", "1.1"), pypi_release(upload_time="")]),
+            "a release without files": ("no_files", [pypi_index("1.0", "1.1")]),
+            "a release inside the cooldown": (
+                "fresh",
+                [dated_pypi_index("1.0", "1.1", upload_time=PYPI_RECENT_UPLOAD)],
+            ),
         }
         for case, (package, responses) in cases.items():
             with self.subTest(case=case):
                 mock_get.side_effect = responses
                 self.assertEqual(get_latest_version(package, "1.0").version, "1.0")
 
-    @kills.delete(
-        _eligible_release, "walk.stop()", "unreachable release metadata lets the walk try the releases in between"
-    )
-    def test_release_whose_metadata_cannot_be_fetched_holds_back_the_releases_in_between_without_a_cooldown(
-        self, mock_get: Mock
-    ):
-        """Test that a release whose metadata can't be fetched holds back the releases in between, its reason logged."""
-        unavailable = error_response(503, {})
-        mock_get.side_effect = [pypi_index("1.0", "1.1", "1.2"), unavailable, unavailable]
-        self.assertEqual(get_latest_version("unreachable", "1.0", cooldown_days=0).version, "1.0")
-        self.assertEqual(mock_get.call_count, 2)  # The index and the newest release's metadata
-        log_method, fields = unknown_version_date(
-            _UNFETCHED_METADATA, dependency="unreachable", candidate="1.2", current="1.0", reason="HTTP 503"
-        )
-        self.assert_error_logged(log_method, **fields)
+    @kills.force_false(_eligible_release, "yank.yanked", "the update adopts a release the index marks yanked")
+    def test_a_release_the_index_marks_yanked_is_skipped(self, mock_get: Mock):
+        """Test that a release the Index API marks yanked is skipped."""
+        yanked = {**yanked_file("package-1.1.tar.gz"), "upload-time": PYPI_OLD_UPLOAD}
+        mock_get.side_effect = [pypi_index("1.0", "1.1", files=[yanked]), pypi_release()]
+        self.assertEqual(get_latest_version("yanked", "1.0").version, "1.0")
 
     def test_new_version(self, mock_get: Mock):
         """Test that the latest version is returned, with its publication date."""
-        mock_get.side_effect = [pypi_index("1.0", "1.1"), pypi_release()]
+        mock_get.side_effect = [dated_pypi_index("1.0", "1.1"), pypi_release()]
         latest = get_latest_version("new_version", "1.0")
         self.assertEqual(latest.version, "1.1")
         self.assertEqual(datetime(2020, 1, 1, tzinfo=UTC), latest.publication.value)
 
     def test_new_version_of_a_release_without_project_urls(self, mock_get: Mock):
         """Test that a release whose metadata reports the project URLs as null is adopted like any other."""
-        mock_get.side_effect = [pypi_index("1.0", "1.1"), pypi_release(project_urls=None)]
+        mock_get.side_effect = [dated_pypi_index("1.0", "1.1"), pypi_release(project_urls=None)]
         self.assertEqual(get_latest_version("null_urls", "1.0").version, "1.1")
 
     def test_highest_version(self, mock_get: Mock):
         """Test that the highest of multiple newer versions is returned."""
-        mock_get.side_effect = [pypi_index("1.0", "1.2", "1.1"), pypi_release()]
+        mock_get.side_effect = [dated_pypi_index("1.0", "1.2", "1.1"), pypi_release()]
         self.assertEqual(get_latest_version("highest", "1.0").version, "1.2")
 
     def test_newest_release_attached(self, mock_get: Mock):
@@ -939,13 +926,16 @@ class GetLatestVersionTest(LoggingTestCase):
         fresh = PYPI_RECENT_UPLOAD
         files = [{"filename": "package-1.0.tar.gz", "upload-time": PYPI_OLD_UPLOAD}]
         files += [{"filename": "package-2.0.tar.gz", "upload-time": fresh}]
-        mock_get.side_effect = [pypi_index("1.0", "2.0", files=files), pypi_release(fresh)]
+        mock_get.side_effect = [pypi_index("1.0", "2.0", files=files), pypi_release()]
         self.assertEqual(get_latest_version("stale", "1.0").version, "1.0")
         self.assertEqual(Release("2.0", datetime.fromisoformat(fresh)), project("stale").newest)
 
     def test_bound_narrows_candidates(self, mock_get: Mock):
         """Test that a version bound drops out-of-bound candidates so a bounded version wins over a higher one."""
-        mock_get.side_effect = [pypi_index("1.0", "1.9", "2.0"), pypi_release()]
+        files = [
+            {"filename": f"package-{version}.tar.gz", "upload-time": PYPI_OLD_UPLOAD} for version in ("1.9", "2.0")
+        ]
+        mock_get.side_effect = [pypi_index("1.0", "1.9", "2.0", files=files), pypi_release()]
         self.assertEqual(get_latest_version("bounded", "1.0", bound(Verb.ALLOW, "update<2")).version, "1.9")
 
     def test_yanked_current_version_attached(self, mock_get: Mock):
@@ -964,7 +954,10 @@ class GetLatestVersionTest(LoggingTestCase):
 
     def test_no_yank_when_the_update_moves_away(self, mock_get: Mock):
         """Test that a run updating away from a yanked pin reports no yank, since the pin no longer sits on one."""
-        files = [yanked_file("moved-1.0.tar.gz", reason="broke Python 3.10")]
+        files: list[dict[str, str | bool]] = [
+            yanked_file("moved-1.0.tar.gz", reason="broke Python 3.10"),
+            {"upload-time": PYPI_OLD_UPLOAD},
+        ]
         mock_get.side_effect = [pypi_index("1.0", "1.1", files=files), pypi_release()]
         latest = get_latest_version("moved", "1.0")
         self.assertEqual(latest.version, "1.1")
@@ -1003,7 +996,7 @@ class GetLatestVersionTest(LoggingTestCase):
         published = days_ago(10).isoformat()
         for cooldown_days, expected in ((30, "1.0"), (5, "1.1")):
             with self.subTest(cooldown_days=cooldown_days):
-                mock_get.side_effect = [pypi_index("1.0", "1.1"), pypi_release(published)]
+                mock_get.side_effect = [dated_pypi_index("1.0", "1.1", upload_time=published), pypi_release()]
                 package = f"cooldown_argument_{cooldown_days}"  # A fresh name per case, as the fetches are cached.
                 self.assertEqual(get_latest_version(package, "1.0", cooldown_days=cooldown_days).version, expected)
 

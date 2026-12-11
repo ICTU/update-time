@@ -90,8 +90,8 @@ class ParseMarkerScopeTest(unittest.TestCase):
                 Marker(version_bound=bound(Verb.ALLOW, "update<3.13"), invalid_items=("drift",)),
             ),
             "several items, in a bracket and across brackets": (
-                "ignore[stlae, yankd] set[cooldown=1.5]",
-                Marker(invalid_items=("stlae", "yankd", "cooldown=1.5")),
+                "ignore[stlae, yankd] allow[drfit]",
+                Marker(invalid_items=("stlae", "yankd", "drfit")),
             ),
         }
         for case, (directive, expected) in cases.items():

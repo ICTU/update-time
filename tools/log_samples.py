@@ -549,9 +549,9 @@ def _error_maven_samples(log: Logger) -> None:
 
 def _error_source_samples(log: Logger) -> None:
     """Log a sample of each error about a source that did not answer what an update needs."""
-    rate_limited = "HTTP 403, API rate limit exceeded"
     log.github_rate_limit_used_up(60, datetime(2026, 10, 17, 15, 42, tzinfo=UTC), authenticated=False)
-    log.no_release_metadata("humanize", "4.16.0", "4.15.0", "HTTP 503")
+    rate_limited = "HTTP 403, API rate limit exceeded"
+    log.undated_commit("actions/checkout", "v4.4.0", "4.3.0", rate_limited)
     url = "https://github.com/actions/checkout/releases/tag/v4.3.0"
     log.no_commit_sha("actions/checkout", "v4.3.0", rate_limited, url)
     branch = reference("actions/checkout", _WORKFLOW, "main")
