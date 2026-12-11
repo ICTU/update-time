@@ -49,8 +49,7 @@ class CooldownWalk:
     """The cooldown applied while walking candidate versions, newest first.
 
     The walk remembers the newest candidate the cooldown holds back. It stops at a candidate the source fails to date
-    while a cooldown applies, and at one the source fails to serve what checking it takes, such as the metadata of a
-    PyPI release. The failure, such as a rate limit, would hold for every candidate after it too.
+    while a cooldown applies. The failure, such as a rate limit, would hold for every candidate after it too.
     """
 
     days: int
@@ -70,7 +69,7 @@ class CooldownWalk:
 
         def stop_undated(reason: str) -> None:
             """Stop the walk at the candidate the source failed to date, and report why."""
-            self.stop()
+            self.stopped = True
             report_undated(reason)
 
         if past_cooldown(self.days, publication, stop_undated):
@@ -78,10 +77,6 @@ class CooldownWalk:
         if publication.value is not None:
             self._remember(version, publication.value)
         return False
-
-    def stop(self) -> None:
-        """Stop the walk, so it passes over every candidate after this one but the current one."""
-        self.stopped = True
 
     def _remember(self, version: VersionString, published: datetime) -> None:
         """Remember the candidate as the newest one inside the cooldown, unless the walk passed a newer one."""

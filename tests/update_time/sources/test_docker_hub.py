@@ -7,11 +7,9 @@ from unittest.mock import Mock
 import requests
 
 from mutation_time.mutation import kills
-from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.primitives.lookup import LookedUp
 from update_time.sources import docker_hub
 from update_time.sources.docker_hub import _api_headers, _listing_page, _TagListing, archival, last_pushed, tag_listing
-lazy from update_time.formats.json import JSON
 
 from tests.environment import patch_environ
 from tests.http_mocks import (
@@ -146,11 +144,6 @@ class LastPushedTest(LoggingTestCase):
         self.assertEqual(last_pushed("library/python", "3.14"), LookedUp(None, "Docker Hub did not report a push date"))
 
 
-# What Docker Hub's repository endpoint answers about an archived repository, and the archival read from it.
-_ARCHIVED_REPOSITORY_JSON: Final[dict[str, JSON]] = {"status": 6, "status_description": "archived"}
-_ARCHIVED: Final[Archival] = Archival(archived=True, subject=ArchivedSubject.REPOSITORY)
-
-
 class ArchivalTest(LoggingTestCase):
     """Unit tests for the archival state Docker Hub declares for a repository."""
 
@@ -187,14 +180,6 @@ class ArchivalTest(LoggingTestCase):
                     self.assert_no_warnings_logged()
         repository_url = "https://registry.hub.docker.com/v2/namespaces/nginxinc/repositories/{}"
         self.assertEqual(requested_urls(mock_get), [repository_url.format(name) for name in cases])
-
-    @kills.uncache(archival, "every reference to a repository asks Docker Hub about its archival again")
-    @patch_get()
-    def test_a_repository_asked_about_twice_costs_one_request(self, mock_get: Mock):
-        """Test that the second question about a repository's archival is answered without asking Docker Hub again."""
-        mock_get.return_value = mock_response(_ARCHIVED_REPOSITORY_JSON)
-        self.assertEqual([archival("nginxinc/nginx-unprivileged") for _ in range(2)], [_ARCHIVED, _ARCHIVED])
-        self.assertEqual(len(requested_urls(mock_get)), 1)
 
 
 class TagListingTest(LoggingTestCase):

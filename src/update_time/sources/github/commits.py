@@ -8,7 +8,7 @@ from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import parse_timestamp
 lazy from update_time.domain.github_repository import GitHubRepository
 
-from .api import GITHUB_API, github_json, look_up_github
+from .api import GITHUB_API, github_json
 
 # The GitHub commits endpoint fetches a commit by a tag, a branch, or a commit SHA, which this type names.
 type GitRef = str
@@ -45,8 +45,7 @@ def commit_date(repository: GitHubRepository, ref: GitRef) -> LookedUp[datetime]
 
 def get_commit(repository: GitHubRepository, ref: GitRef) -> LookedUp[CommitJSON]:
     """Fetch the commit a tag, branch, or commit SHA names."""
-    found = look_up_github(f"{GITHUB_API}/{repository}/commits/{ref}", (_NO_COMMIT_BY_THAT_NAME,))
-    return github_json(found, body=CommitJSON)
+    return github_json(f"{GITHUB_API}/{repository}/commits/{ref}", (_NO_COMMIT_BY_THAT_NAME,), body=CommitJSON)
 
 
 class CommitJSON(TypedDict):

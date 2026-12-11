@@ -80,7 +80,7 @@ from .fixtures import (
 )
 from .scanning import ScanTestCase, scanned_files
 
-_PUBLISHED: Final[str] = published_version("1.1", PYPI_OLD_UPLOAD)
+_PUBLISHED: Final[str] = published_version("1.1", PYPI_PAST_COOLDOWN_UPLOAD)
 # A pyproject.toml in the working directory, and a requirements file that uv compiled from it, pinning `flask==1.0`.
 _PYPROJECT_TOML: Final[Path] = WORKING_DIRECTORY / "pyproject.toml"
 _COMPILED_FROM_PYPROJECT: Final[str] = requirements_compiled_by_uv("pyproject.toml")
@@ -116,18 +116,19 @@ class UpdateRequirementsTxtTest(ScanTestCase, LoggingTestCase):
         self.mock_glob.return_value = [requirements_txt]
         return requirements_txt
 
-    def pypi(self, *versions: str, bump: bool = False, upload_time: str = PYPI_OLD_UPLOAD) -> list:
-        """Return mock PyPI responses: the Index API versions, plus per-version metadata when a bump is expected."""
-        responses = [pypi_index(*versions)]
-        if bump:
-            responses.append(pypi_release(upload_time))
-        return responses
+    def pypi(
+        self, *versions: str, bump: bool = False, upload_time: str = PYPI_PAST_COOLDOWN_UPLOAD, archived: str = ""
+    ) -> list:
+        """Return mock PyPI responses: the Index API versions, plus the newest's date and metadata for a bump."""
+        if not bump:
+            return [pypi_index(*versions, archived=archived)]
+        return [dated_pypi_index(*versions, upload_time=upload_time, archived=archived), pypi_release()]
 
     def test_a_pin_whose_metadata_reports_no_project_urls(self):
         """Test that a pin whose metadata reports the project URLs as null is updated, and so is the pin beside it."""
         requirements_txt = self.discovered_requirements_txt("flask==1.0\nhumanize==4.14.0\n")
         self.mock_get.side_effect = [
-            pypi_index("1.0", "1.1"),
+            dated_pypi_index("1.0", "1.1", upload_time=PYPI_PAST_COOLDOWN_UPLOAD),
             pypi_release(project_urls=None),
             *self.pypi("4.14.0", "4.15.0", bump=True),
         ]
@@ -191,7 +192,7 @@ class UpdateRequirementsTxtTest(ScanTestCase, LoggingTestCase):
         """Test that a requirement combining `==` with another specifier past a space is checked, never rewritten."""
         requirements_txt = self.updated(
             "humanize==4.15.0 ,!=4.15.1\n",
-            [*self.stale_pypi("4.15.0", "4.16.0"), pypi_release(PYPI_OLD_UPLOAD)],
+            [*self.stale_pypi("4.15.0", "4.16.0"), pypi_release()],
         )
         requirements_txt.write_text.assert_not_called()
         self.assert_stale_dependency_logged("humanize", "4.16.0", Location(requirements_txt, 1))
@@ -499,7 +500,8 @@ class UpdateRequirementsTxtTest(ScanTestCase, LoggingTestCase):
         """Test that an `ignore[yanked]` on a pin the run moves off its yanked release is reported as redundant."""
         requirements_txt = self.discovered_requirements_txt("humanize==4.15.0  # update-time: ignore[yanked]\n")
         yanked = [yanked_file("humanize-4.15.0.tar.gz", reason="broke Python 3.10")]
-        self.mock_get.side_effect = [pypi_index("4.15.0", "4.16.0", files=yanked), pypi_release()]
+        released = {"filename": "humanize-4.16.0.tar.gz", "upload-time": PYPI_PAST_COOLDOWN_UPLOAD}
+        self.mock_get.side_effect = [pypi_index("4.15.0", "4.16.0", files=[*yanked, released]), pypi_release()]
         _update_requirements_txts()
         requirements_txt.write_text.assert_called_once_with("humanize==4.16.0  # update-time: ignore[yanked]\n")
         reason = _finding(Scope.YANKED, "4.16.0")
@@ -518,7 +520,7 @@ class UpdateRequirementsTxtTest(ScanTestCase, LoggingTestCase):
         """Test that a pin on a project PyPI declares archived is warned about, and updated all the same."""
         requirements_txt = self.updated(
             "humanize==4.14.0\n",
-            [pypi_index("4.14.0", "4.15.0", archived="superseded by humanize2"), pypi_release()],
+            self.pypi("4.14.0", "4.15.0", bump=True, archived="superseded by humanize2"),
         )
         requirements_txt.write_text.assert_called_once_with("humanize==4.15.0\n")
         reason = ' ("superseded by humanize2")'
@@ -630,7 +632,7 @@ class UpdateRequirementsTxtTest(ScanTestCase, LoggingTestCase):
         """Test that a `set[vulnerability-level=none]` marker silences the vulnerability warning and nothing else."""
         contents = "django==3.2.0  # update-time: set[stale-after=0] set[vulnerability-level=none]\n"
         requirements_txt = self.discovered_requirements_txt(contents)
-        self.mock_get.side_effect = self.pypi("3.2.0", "3.3.0", bump=True)
+        self.mock_get.side_effect = self.pypi("3.2.0", "3.3.0", bump=True, upload_time=PYPI_OLD_UPLOAD)
         with osv(DJANGO_ADVISORY) as mock_post:
             _update_requirements_txts()
         requirements_txt.write_text.assert_called_once_with(
@@ -842,7 +844,7 @@ class UpdateRequirementsTxtTest(ScanTestCase, LoggingTestCase):
         requirements_txt.write_text.assert_called_once_with("certifi == 2020.4.5.2          # used by requests\n")
         self.assert_path_logged(requirements_txt)
         self.assert_new_version_logged(
-            "certifi", published_version("2020.4.5.2", PYPI_OLD_UPLOAD), Location(requirements_txt, 1)
+            "certifi", published_version("2020.4.5.2", PYPI_PAST_COOLDOWN_UPLOAD), Location(requirements_txt, 1)
         )
         self.assert_no_warnings_logged()
 
@@ -879,14 +881,15 @@ class UpdateRequirementsTxtTest(ScanTestCase, LoggingTestCase):
 
     def test_held_back_by_cooldown(self):
         """Test that the newest version published within the cooldown is logged as held back, past a yanked one."""
-        fresh_and_yanked = pypi_release(PYPI_RECENT_UPLOAD, yanked=True)
+        fresh = {"filename": "flask-1.1.tar.gz", "upload-time": PYPI_RECENT_UPLOAD}
+        fresh_and_yanked = {"filename": "flask-1.2.tar.gz", "upload-time": PYPI_RECENT_UPLOAD, "yanked": True}
         cases = {
-            "a release": [pypi_index("1.0", "1.1")],
-            "a release below a yanked one": [pypi_index("1.0", "1.1", "1.2"), fresh_and_yanked],
+            "a release": pypi_index("1.0", "1.1", files=[fresh]),
+            "a release below a yanked one": pypi_index("1.0", "1.1", "1.2", files=[fresh, fresh_and_yanked]),
         }
-        for case, responses in cases.items():
+        for case, index in cases.items():
             with self.subTest(case):
-                requirements_txt = self.updated("flask==1.0\n", [*responses, pypi_release(PYPI_RECENT_UPLOAD)])
+                requirements_txt = self.updated("flask==1.0\n", [index])
                 requirements_txt.write_text.assert_not_called()
                 self.assert_held_back_by_cooldown_logged("flask", "1.1", Location(requirements_txt, 1))
                 self.assert_no_new_version_logged()

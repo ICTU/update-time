@@ -70,8 +70,8 @@ class VersionAnchorTest(unittest.TestCase):
     )
     @kills.replace(
         restructured_text,
-        "_ADORNMENT_CHARACTERS: Final[frozenset[str]] = frozenset(string.punctuation)",
-        '_ADORNMENT_CHARACTERS: Final[frozenset[str]] = frozenset("=-~")',
+        "string.punctuation",
+        '"=-~"',
         "a changelog underlining its headings with a character reStructuredText allows but does not recommend "
         "reports the changes from where a newer entry's prose names the version",
         case="!",
@@ -345,8 +345,8 @@ class SectionEndTest(unittest.TestCase):
 
     @kills.replace(
         heading_underline,
-        "underline = line.rstrip()",
-        "underline = line.strip()",
+        "rstrip",
+        "strip",
         "a run of punctuation indented inside a literal block cuts the entry short above it",
     )
     def test_indented_punctuation_run_does_not_end_the_section(self):

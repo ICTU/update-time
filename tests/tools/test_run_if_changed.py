@@ -235,8 +235,8 @@ class MainTest(unittest.TestCase):
 
     @kills.replace(
         _source,
-        "except FileNotFoundError:",
-        "except ValueError:",
+        "FileNotFoundError",
+        "ValueError",
         "a file removed but not yet committed ends the run with a traceback, which reads as unchanged code",
         raises="FileNotFoundError: [Errno 2] No such file or directory: 'src/other.py'",
     )
@@ -252,8 +252,8 @@ class MainTest(unittest.TestCase):
 
     @kills.replace(
         _fingerprints,
-        "except SyntaxError as error:",
-        "except ValueError as error:",
+        "SyntaxError",
+        "ValueError",
         "a file that does not parse ends the run with a traceback rather than running the tests",
         raises="SyntaxError: invalid syntax",
     )
@@ -267,8 +267,8 @@ class MainTest(unittest.TestCase):
 
     @kills.replace(
         _recorded,
-        "except json.JSONDecodeError as error:",
-        "except KeyError as error:",
+        "json.JSONDecodeError",
+        "KeyError",
         "a fingerprint left half written ends every run with a traceback until someone removes it",
         raises="json.decoder.JSONDecodeError: "
         "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
@@ -288,8 +288,8 @@ class MainTest(unittest.TestCase):
     )
     @kills.replace(
         _paths,
-        "except OSError as error:",
-        "except ValueError as error:",
+        "OSError",
+        "ValueError",
         "a missing git ends the run with a traceback rather than running the tests",
         raises="FileNotFoundError: [Errno 2] No such file or directory: 'git'",
         case="git is not installed",

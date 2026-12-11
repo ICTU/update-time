@@ -142,12 +142,6 @@ class GetVulnerabilitiesTest(LoggingTestCase):
             mock_post, osv_advisory(_ADVISORY, _SUMMARY) | {"database_specific": database_specific}, "high"
         )
 
-    @kills.replace(
-        _advisory_records,
-        'readable_part(record, url, _LOG, shape=_Record, path=("vulns", index))',
-        "record",
-        "an advisory of another shape than a record is read as one",
-    )
     def test_an_advisory_of_another_shape_is_warned_about_and_the_others_are_reported(self, mock_post: Mock):
         """Test that one advisory of another shape than a record is passed over, leaving the others reported."""
         unreadable = osv_advisory(_GHSA, _SUMMARY) | {"summary": 5}
@@ -361,13 +355,12 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
     """Unit tests for getting the vulnerabilities of the version a GitHub Action is pinned to."""
 
     def test_references_to_one_action_share_the_request_for_its_advisories(self, mock_post: Mock):
-        """Test that OSV is asked about an action without a version, once in full for references at two versions."""
+        """Test that OSV is asked about an action without a version once, for references at two versions."""
         mock_post.side_effect = osv_api(_action_advisory(_GHSA, {"introduced": "0"}, {"fixed": "46.0.1"}))
         self.assertEqual(_action_vulnerabilities("v45.0.0"), [_ACTION_VULNERABILITIES])
         self.assertEqual(_action_vulnerabilities("v46.0.1"), [[]])
         query = {"package": _ACTION_PACKAGE}
-        batch = {"queries": [query]}
-        self.assertEqual([call.kwargs["json"] for call in mock_post.call_args_list], [batch, query, batch])
+        self.assertEqual([call.kwargs["json"] for call in mock_post.call_args_list], [{"queries": [query]}, query])
 
     def test_a_version_is_reported_from_the_introduction_up_to_the_fix(self, mock_post: Mock):
         """Test that an action version is reported from the range's introduction on, and no longer at its fix."""
@@ -467,6 +460,17 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
                 for version in ("v1", "v2"):
                     _action_vulnerabilities(version)
                 self.assert_logged(Logger.unreadable_affected_versions, advisory=_GHSA, error=ANY)
+
+    @kills.uncache(
+        _advisory_records, "an advisory of another shape is warned about again for every reference to its package"
+    )
+    def test_an_advisory_of_another_shape_is_warned_about_once_however_many_references_meet_it(self, mock_post: Mock):
+        """Test that two references to one action, whose advisory is of another shape than a record, warn once."""
+        mock_post.side_effect = osv_api(_action_advisory(_GHSA, {"introduced": "0"}) | {"summary": 5})
+        for version in ("v1", "v2"):
+            _action_vulnerabilities(version)
+        reason = 'the response holds a value of the wrong type at ["vulns"][0]["summary"]'
+        self.assert_invalid_response_logged("https://api.osv.dev/v1/query", reason)
 
     def test_a_closed_range_leaves_an_unreadable_last_known_affected_version_range_unread(self, mock_post: Mock):
         """Test that a closed range warns about nothing beside a last known affected version range it cannot read."""

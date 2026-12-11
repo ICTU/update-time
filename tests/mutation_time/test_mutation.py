@@ -1759,6 +1759,13 @@ class KillsTest(unittest.TestCase):
         case="force_none",
     )
     @kills.replace(
+        _Kills.force_empty_string,
+        """'""', regression""",
+        '"False", regression',
+        'forcing an expression to "" on kills forces it false, so the mutation stands for another regression',
+        case="force_empty_string",
+    )
+    @kills.replace(
         _Kills.delete_statement,
         '"pass", regression',
         '"", regression',
@@ -1835,6 +1842,7 @@ class KillsTest(unittest.TestCase):
                 "pass",
             ),
             "force_none": (kills.force_none(is_even, _EVEN, _REGRESSION, **kill), is_even, _EVEN, "None"),
+            "force_empty_string": (kills.force_empty_string(is_even, _EVEN, _REGRESSION, **kill), is_even, _EVEN, '""'),
         }
         for case, (decorator, anchor, old, new) in cases.items():
             with self.subTest(case):

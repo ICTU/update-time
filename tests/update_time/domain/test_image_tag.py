@@ -41,17 +41,15 @@ class ImageTagTest(unittest.TestCase):
             with self.subTest(f"{lower} below {higher}"):
                 self.assertLess(ImageTag(name=lower), ImageTag(name=higher))
 
-    @kills.replace(
+    @kills.force_empty_string(
         ImageTag.suffix_label,
         "self._suffix_tag.suffix",
-        '""',
         "a suffix's remainder is dropped from its label, so a slim reference drifts onto the fat image",
         case="a suffix that drops the remainder",
     )
-    @kills.replace(
+    @kills.force_empty_string(
         ImageTag._date_spelling,
         '_DATE_SPELLING_PATTERN.sub("0", cast("re.Match[str]", self._match).group("version"))',
-        '""',
         "every snapshot spells its date the same way, so a reference on a date moves onto a timestamp",
         case="a dashed date for an undashed one",
     )
@@ -76,18 +74,16 @@ class ImageTagTest(unittest.TestCase):
         "a prerelease label after an underscore is read as a build number, so a reference moves onto a prerelease",
         case="a prerelease after an underscore",
     )
-    @kills.replace(
+    @kills.force_false(
         ImageTag.is_candidate_for,
-        "if self.version is None:\n            return False",
-        "if False:\n            return False",
+        "self.version is None",
         "a listed tag without a version ends the run with a traceback",
         raises="AttributeError: 'NoneType' object has no attribute 'is_prerelease'",
         case="an unparsable version",
     )
-    @kills.replace(
+    @kills.force_empty_string(
         ImageTag.suffix_label,
-        "return (self._suffix_tag.prefix, self._suffix_tag.suffix)",
-        'return ("", self._suffix_tag.suffix)',
+        "self._suffix_tag.prefix",
         "a suffix's label is dropped from it, so an alpine reference moves onto a debian image",
         case="another suffix label",
     )

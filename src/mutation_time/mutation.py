@@ -960,6 +960,12 @@ class _Kills:
         """Return a decorator registering the mutation that replaces the expression with `None`."""
         return _registration(Mutation(anchor=anchor, old=expression, new="None", regression=regression, **kill))
 
+    def force_empty_string(
+        self, anchor: _Anchor, expression: str, regression: str, **kill: Unpack[_Kill]
+    ) -> _Registration:
+        """Return a decorator registering the mutation that replaces the expression with `""`."""
+        return _registration(Mutation(anchor=anchor, old=expression, new='""', regression=regression, **kill))
+
     def delete_statement(
         self, anchor: _Anchor, statement: str, regression: str, **kill: Unpack[_Kill]
     ) -> _Registration:

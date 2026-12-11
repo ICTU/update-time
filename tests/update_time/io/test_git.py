@@ -31,10 +31,10 @@ class RemoteRepositoriesTest(CacheClearingTestCase):
         "line.split()[0]",
         "the remote's name is read as its URL, so the repository its URL names is not found",
     )
-    @kills.replace(
+    @kills.append(
         remote_repositories,
-        "for line in lines)",
-        "for line in lines[:1])",
+        "for line in lines",
+        "[:1]",
         "the first remote alone names the scanned repository, so a fork's upstream is pinned",
     )
     @kills.replace(

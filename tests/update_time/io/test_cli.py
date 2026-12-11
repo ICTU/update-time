@@ -50,8 +50,8 @@ class CommandLineInterfaceTest(unittest.TestCase):
 
     @kills.replace(
         _scanned_file_types,
-        "file_type.name for dependency_type in DEPENDENCY_TYPES for file_type in dependency_type.file_types",
-        "file_type.name for dependency_type in list(DEPENDENCY_TYPES)[:-1] for file_type in dependency_type.file_types",
+        "DEPENDENCY_TYPES",
+        "list(DEPENDENCY_TYPES)[:-1]",
         "a file type the dependency types declare goes unnamed in the help",
     )
     def test_help_names_the_file_types_of_every_dependency_type(self):

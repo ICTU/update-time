@@ -10,7 +10,7 @@ from update_time.domain.release import Release
 from update_time.domain.version import parsed_version
 lazy from update_time.domain.name import DependencyName
 
-from .api import GITHUB_API, github_json, look_up_github
+from .api import GITHUB_API, github_json
 from .tags import TaggedVersion, list_releases, list_tags
 
 
@@ -63,8 +63,7 @@ def _newest_tag_beyond_releases(repository: GitHubRepository) -> TaggedVersion |
 
 def archival(repository: GitHubRepository) -> Archival | None:
     """Return what GitHub declares about the repository: whether it is archived, or None where it can't be read."""
-    found = look_up_github(f"{GITHUB_API}/{repository}")
-    if (metadata := github_json(found, body=_GitHubRepositoryJSON).value) is None:
+    if (metadata := github_json(f"{GITHUB_API}/{repository}", body=_GitHubRepositoryJSON).value) is None:
         return None
     return Archival(archived=metadata["archived"], subject=ArchivedSubject.REPOSITORY)
 

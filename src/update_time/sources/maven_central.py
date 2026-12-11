@@ -20,7 +20,7 @@ from update_time.domain.release import Release
 from update_time.domain.source import Source
 from update_time.domain.vulnerability import Ecosystem
 from update_time.formats.xml import FORMAT, XmlElement, parse
-from update_time.io.fetch import fetch, look_up, parse_failure
+from update_time.io.fetch import look_up, parse_failure
 from update_time.io.log import Logger, get_logger
 from update_time.manifests import pom_xml
 from update_time.manifests.pom_xml import coordinates, is_resolved, parent, scm_urls, source_urls
@@ -163,7 +163,7 @@ def _pom(artefact: DependencyName, version: VersionString) -> XmlElement | None:
     """Return the pom served beside the artefact's version, or None where it is unserved or unparsable."""
     _group_id, artifact_id = pom_xml.coordinates(artefact)
     url = f"{_artefact_url(artefact)}/{version}/{artifact_id}-{version}.pom"
-    response = fetch(url, _LOG)
+    response = look_up(url, _LOG).value
     if response is None:
         return None
     pom = parse(response.content)

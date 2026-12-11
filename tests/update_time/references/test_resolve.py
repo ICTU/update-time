@@ -204,10 +204,9 @@ class LatestVersionTest(MockLoggerTestCase):
         """Return the reference the decision is run for, steered by the marker, as the logger is handed it."""
         return Reference(dependency, "3.14", self.path, marker=marker)
 
-    @kills.replace(
+    @kills.force_empty_string(
         resolve.latest_version,
-        "DependencyVersion(version=reference.current_version)",
-        'DependencyVersion(version="")',
+        "reference.current_version",
         "a source without a getter drops the version the reference names",
     )
     def test_a_source_without_a_getter_offers_no_update(self):

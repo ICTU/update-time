@@ -96,8 +96,8 @@ class StaleMentionsTest(unittest.TestCase):
 
     @kills.replace(
         _prose,
-        "except FileNotFoundError:",
-        "except ValueError:",
+        "FileNotFoundError",
+        "ValueError",
         "a file removed but not yet committed ends a rename that landed with a traceback",
         raises="FileNotFoundError: [Errno 2] No such file or directory: 'gone.py'",
     )

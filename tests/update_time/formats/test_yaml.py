@@ -58,10 +58,9 @@ class ParseTest(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertEqual(yaml.parse(contents), yaml.Document(expected))
 
-    @kills.replace(
+    @kills.force_empty_string(
         yaml,
-        '_Loader.add_multi_constructor("!", _value_under_unknown_tag)\n',
-        '_Loader.add_multi_constructor("", _value_under_unknown_tag)\n',
+        '"!"',
         "every tag reaches the constructor, so a tag naming a Python object is applied rather than refused",
     )
     def test_python_object_tag(self):

@@ -137,10 +137,9 @@ class LevelBoundTest(unittest.TestCase):
                 self.assertTrue(version_bound.keeps(Version(kept), current_version))
                 self.assertFalse(version_bound.keeps(Version(dropped), current_version))
 
-    @kills.replace(
+    @kills.delete(
         VersionBound.anchored,
-        'f"+{current.local}"',
-        '""',
+        "+{current.local}",
         "`ignore[patch-update]` lets a newer build of the version through",
     )
     def test_ignore_patch_update_drops_a_newer_build(self):

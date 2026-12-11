@@ -15,11 +15,11 @@ from mutation_time.mutation import kills
 from update_time.io.log import Logger
 from update_time.io.process import (
     Processes,
-    _log_command,
     _report_unrunnable,
     _tool_version,
     result_or_failure,
     run,
+    run_reporting_on_stdout,
     tool_version,
 )
 from update_time.primitives.command import Command
@@ -125,6 +125,53 @@ class RunTests(LoggingTestCase):
 
 
 @patch("subprocess.run")
+class RunReportingOnStdoutTests(LoggingTestCase):
+    """Unit tests for running a command whose tool reports its errors on stdout."""
+
+    @kills.delete_statement(
+        run_reporting_on_stdout,
+        "_LOG.command_failed(command, result.stdout)",
+        "a tool that reports its error on stdout fails without a word",
+        case="something on stdout",
+    )
+    @kills.delete(
+        run_reporting_on_stdout,
+        " and result.stdout",
+        "a tool that fails without printing to stdout is reported as failed, with nothing to show",
+        case="nothing on stdout",
+    )
+    def test_a_failure_is_reported_by_its_stdout_where_it_printed_one(self, mock_run: Mock):
+        """Test that a failing command is reported with what it printed on stdout, and not where it printed nothing."""
+        command = Command("mvn", "versions:use-latest-releases")
+        for case, stdout in {"something on stdout": "BUILD FAILURE", "nothing on stdout": ""}.items():
+            with self.subTest(case=case):
+                mock_run.side_effect = subprocess.CalledProcessError(returncode=1, cmd="", output=stdout, stderr="")
+                run_reporting_on_stdout(command, _PROJECT)
+                if stdout:
+                    self.assert_error_logged(Logger.command_failed, command=command, output=stdout)
+                else:
+                    self.assert_errors_logged()
+
+
+@patch("subprocess.run")
+class ToolVersionTests(LoggingTestCase):
+    """Unit tests for asking a tool for its version."""
+
+    @kills.delete(
+        tool_version,
+        '_report_unrunnable(Command(executable, "--version"), outcome)\n        ',
+        "Update-time passes over a tool the system cannot run without a word",
+    )
+    def test_a_tool_the_system_cannot_run_is_reported(self, mock_run: Mock):
+        """Test that a tool the system cannot run has no version, and is reported with its version query."""
+        mock_run.side_effect = FileNotFoundError(2, "No such file or directory", "yarn")
+        self.assertIsNone(tool_version("yarn", _PROJECT))
+        self.assert_error_logged(
+            Logger.command_not_run, command=Command("yarn", "--version"), reason="is yarn installed?"
+        )
+
+
+@patch("subprocess.run")
 class ResultOrFailureTests(unittest.TestCase):
     """Unit tests for running a command and returning its result or why it failed."""
 
@@ -133,12 +180,39 @@ class ResultOrFailureTests(unittest.TestCase):
         "outcome.error",
         "outcome.stderr.strip()",
         "the reason of a failure holds every line the tool printed, such as npm's path to its log",
+        case="several lines printed",
     )
-    def test_a_failure_gives_the_first_line_the_command_printed_as_its_reason(self, mock_run: Mock):
-        """Test that the reason of a failure that printed several lines is the first of them."""
+    @kills.delete(
+        result_or_failure,
+        ' or f"{command.executable} failed without saying why"',
+        "the reason of a failure that printed nothing is empty",
+        case="nothing printed",
+    )
+    @kills.force_false(
+        result_or_failure,
+        "isinstance(outcome, OSError)",
+        "an executable missing from the path ends the run with a traceback",
+        raises="AttributeError: 'FileNotFoundError' object has no attribute 'succeeded'",
+        case="a missing executable",
+    )
+    def test_a_failure_gives_why_it_failed(self, mock_run: Mock):
+        """Test that a failure gives the first line it printed, or else that it said nothing, or the system's error."""
+        missing = FileNotFoundError(2, "No such file or directory", "npm")
         stderr = "npm error code EACCES\nnpm error A complete log of this run can be found in: /log\n"
-        mock_run.side_effect = subprocess.CalledProcessError(returncode=1, cmd="", output="", stderr=stderr)
-        self.assertEqual(result_or_failure(Command("npm", "config", "get"), _PROJECT), "npm error code EACCES")
+        for case, (outcome, reason) in {
+            "several lines printed": (
+                subprocess.CalledProcessError(returncode=1, cmd="", output="", stderr=stderr),
+                "npm error code EACCES",
+            ),
+            "nothing printed": (
+                subprocess.CalledProcessError(returncode=1, cmd="", output="", stderr=""),
+                "npm failed without saying why",
+            ),
+            "a missing executable": (missing, str(missing)),
+        }.items():
+            with self.subTest(case=case):
+                mock_run.side_effect = outcome
+                self.assertEqual(result_or_failure(Command("npm", "config", "get"), _PROJECT), reason)
 
 
 @patch("subprocess.run")
@@ -153,11 +227,6 @@ class DebugLogTests(LoggingTestCase):
         self.addCleanup(root.setLevel, root.level)
         root.setLevel(DEBUG)
 
-    @kills.delete(
-        _log_command,
-        "_LOG.command_run(command, directory, variables)",
-        "the debug log leaves out the commands Update-time runs, so it does not show the options they ran with",
-    )
     @kills.replace(
         Logger.command_run,
         '" ".join((*variables, *command))',
@@ -321,6 +390,26 @@ class ProcessesTest(unittest.TestCase):
         processes.stop(signal.SIGINT)
         self.assertEqual(processes.run(Command("tool")), [-signal.SIGTERM])
         mock_popen.assert_not_called()
+
+    @kills.replace(
+        Processes._start,
+        "if self.stop_signal is not None:  #",
+        "if False:  #",
+        "a signal that lands while a process starts leaves that process running",
+    )
+    @patch("os.killpg")
+    def test_a_signal_landing_while_a_process_starts_stops_it(self, mock_killpg: Mock, mock_popen: Mock):
+        """Test that a signal landing while a process starts, before the run tracks it, stops that process too."""
+        processes = Processes()
+        started = Mock(pid=7)
+
+        def start(*_args: object, **_kwargs: object) -> Mock:
+            processes.stop(signal.SIGINT)
+            return started
+
+        mock_popen.side_effect = start
+        processes.run(Command("tool"))
+        mock_killpg.assert_called_once_with(started.pid, signal.SIGTERM)
 
     @patch("os.killpg")
     def test_a_process_runs_and_stops_as_a_process_group_of_its_own(self, mock_killpg: Mock, mock_popen: Mock):

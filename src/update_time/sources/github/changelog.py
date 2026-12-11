@@ -1,6 +1,5 @@
 """A version's changes on GitHub, read from its release notes or from a changelog file in the repository."""
 
-from functools import cache
 from http import HTTPStatus
 from typing import Final, NotRequired, TypedDict, cast
 from urllib.parse import urlparse
@@ -10,10 +9,10 @@ from update_time.domain.github_repository import GITHUB, GitHubRepository
 from update_time.formats.markdown import EXTENSION as MARKDOWN_EXTENSION
 from update_time.formats.markdown import is_file
 from update_time.formats.restructured_text import EXTENSION as RST_EXTENSION
-from update_time.io.fetch import fetch
+from update_time.io.fetch import look_up
 from update_time.io.log import Logger, get_logger
 
-from .api import GITHUB_API, github_json, look_up_github
+from .api import GITHUB_API, github_json
 from .tags import (
     TaggedVersion,
     list_releases,
@@ -127,14 +126,8 @@ def _is_changelog_file(name: str) -> bool:
 
 def _changes_from_changelog_url(url: str, version: str) -> str:
     """Return the version's changes from the changelog file the URL serves, or nothing when there are none."""
-    return get_version_changes_from_changelog(_changelog_file(url), version)
-
-
-@cache
-def _changelog_file(url: str) -> str:
-    """Fetch the changelog file the URL serves once per run, or an empty string when it can't be fetched."""
-    response = fetch(url, _LOG)
-    return response.text if response is not None else ""
+    response = look_up(url, _LOG).value
+    return get_version_changes_from_changelog(response.text if response is not None else "", version)
 
 
 def _list_contents(repository: GitHubRepository, directory: str = "") -> tuple[_ContentJSON, ...] | None:
@@ -143,11 +136,10 @@ def _list_contents(repository: GitHubRepository, directory: str = "") -> tuple[_
     GitHub answers 404 for a directory the repository does not serve. That is unremarkable, so it goes unreported.
     GitHub answers a path naming a file with that file's entry, which lists nothing.
     """
-    found = look_up_github(
-        f"{GITHUB_API}/{repository}/contents/{directory}", (HTTPStatus.NOT_FOUND,) if directory else ()
-    )
+    url = f"{GITHUB_API}/{repository}/contents/{directory}"
+    absent = (HTTPStatus.NOT_FOUND,) if directory else ()
     # A type checker does not take a union as a body type, so the cast hides the entry from it.
-    if (entries := github_json(found, body=cast("type[list[_ContentJSON]]", _ContentsJSON)).value) is None:
+    if (entries := github_json(url, absent, body=cast("type[list[_ContentJSON]]", _ContentsJSON)).value) is None:
         return None
     return tuple(entries) if isinstance(entries, list) else ()
 
@@ -175,10 +167,7 @@ def _changes_from_tree(repository: GitHubRepository, directory: _ContentJSON, ve
 
 def _list_tree(git_url: str | None) -> tuple[str, ...]:
     """Fetch the paths of the files below the tree the URL names, or an empty tuple without a URL or a listing."""
-    if (
-        git_url is None
-        or (listing := github_json(look_up_github(f"{git_url}?recursive=1"), body=_TreeJSON).value) is None
-    ):
+    if git_url is None or (listing := github_json(f"{git_url}?recursive=1", body=_TreeJSON).value) is None:
         return ()
     tree = listing.get("tree", [])
     return tuple(entry["path"] for entry in tree if entry["type"] == "blob")

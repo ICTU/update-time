@@ -176,18 +176,16 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         self.update_file("3.10\n", latest=("3.11.9", "3.15.1")).write_text.assert_called_once_with("3.15.1\n")
         self.assert_logged(Logger.invalid_requires_python, location=Location(PYPROJECT_TOML, 2))
 
-    @kills.replace(
+    @kills.delete(
         _requires_python,
-        "except (OSError, UnicodeDecodeError) as error:",
-        "except UnicodeDecodeError as error:",
+        "OSError, ",
         "a `pyproject.toml` that cannot be read stops the run for every `.python-version` file",
         raises="PermissionError: [Errno 13] Permission denied: '/pyproject.toml'",
         case="a file it may not read",
     )
-    @kills.replace(
+    @kills.delete(
         _requires_python,
-        "except (OSError, UnicodeDecodeError) as error:",
-        "except OSError as error:",
+        "UnicodeDecodeError",
         "a `pyproject.toml` that is not UTF-8 stops the run for every `.python-version` file",
         raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
         case="a file that is not UTF-8",

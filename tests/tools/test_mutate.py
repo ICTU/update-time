@@ -198,8 +198,8 @@ class MainTest(unittest.TestCase):
 
     @kills.replace(
         main,
-        "except (OSError, StaleError) as reason:",
-        "except StaleError as reason:",
+        "OSError",
+        "ValueError",
         "the run ends with a traceback where the probe cannot read the file, which its scale reads as survival",
         raises="FileNotFoundError: [Errno 2] No such file or directory",
     )
