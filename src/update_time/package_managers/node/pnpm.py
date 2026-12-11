@@ -3,17 +3,19 @@
 import os
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
-from update_time.formats.json import is_array, is_object
+from update_time.formats.json import JSON, is_array, is_object
 from update_time.io.filesystem import nearest_path
 from update_time.io.process import json_output
-from update_time.lock_files.locked_versions import ROOT_PROJECT
+from update_time.lock_files.locked_versions import ROOT_PROJECT, LockedVersions
 from update_time.lock_files.pnpm_lock_yaml import PNPM_LOCK, PnpmLock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.package_json import DEPENDENCY_SECTIONS
 from update_time.primitives.command import Command
 from update_time.primitives.timestamp import MINUTES_PER_DAY
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
 
 from .list_output import listed_dependencies, listed_versions
 from .package_manager import (
@@ -24,13 +26,6 @@ from .package_manager import (
     PackageManager,
     catalogs_of,
 )
-
-if TYPE_CHECKING:
-    from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
-    from update_time.formats.json import JSON
-    from update_time.lock_files.locked_versions import LockedVersions
-
 
 _PNPM_LIST: Final[Command] = Command("pnpm", "list", "--json", "--depth=0", "--lockfile-only")
 

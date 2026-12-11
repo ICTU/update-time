@@ -10,18 +10,14 @@ import os
 from dataclasses import dataclass
 from functools import cache
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
+from typing import Final, NotRequired, TypedDict
+lazy from datetime import datetime
 
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.io.fetch import fetch_json
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import parse_timestamp
-
-if TYPE_CHECKING:
-    from datetime import datetime
-
-    from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("docker hub")
 

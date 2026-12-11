@@ -1,16 +1,14 @@
 """Parse the `# update-time:` marker language."""
 
 import re
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from update_time.domain.bound import UpdateLevel, Verb, VersionBound
 from update_time.domain.marker import Marker, Scope, Threshold, directive
 from update_time.domain.vulnerability import NO_RISK_LEVEL, RISK_LEVELS
-
-if TYPE_CHECKING:
-    from update_time.primitives.line import Line
+lazy from update_time.primitives.line import Line
 
 # An `ignore` directive can hold each of these scopes back outright, with an item of its own.
 _IGNORABLE_SCOPES: Final[Scope] = Scope.UPDATE | Scope.YANKED | Scope.ARCHIVED
@@ -26,7 +24,7 @@ _VULNERABILITY_LEVEL: Final[str] = "vulnerability-level"
 
 # The keyword bracket items each verb recognises, and the marker each expresses. Each ignorable scope takes one item
 # that holds it back, so the scopes decide what is recognised.
-_KEYWORD_ITEMS: Final[dict[tuple[Verb, str], Marker]] = (
+_KEYWORD_ITEMS: Final[frozendict[tuple[Verb, str], Marker]] = frozendict(
     {(Verb.IGNORE, str(scope)): Marker(ignored_scopes=scope) for scope in _IGNORABLE_SCOPES}
     | {(Verb.ALLOW, str(scope)): Marker(allowed_scopes=scope) for scope in _OPTIONAL_SCOPES}
     | {

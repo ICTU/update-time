@@ -2,13 +2,15 @@
 
 import io
 import logging
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest import TestCase
 from unittest.mock import patch
+lazy from collections.abc import Callable
 
 from rich.console import Console
 from rich.logging import RichHandler
 from rich.text import Text
+lazy from rich.style import Style
 
 from mutation_time.mutation import kills
 from update_time.domain.changelog import NO_CHANGES, Changes
@@ -24,12 +26,6 @@ from tests.update_time.fixtures import DIGEST, DIGEST2
 
 from .log_fields import at, create_location, dependency
 from .log_messages import message_of
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from rich.style import Style
-
 
 # The corners and sides Rich draws a rounded box with.
 _BOX_TOP_LEFT: Final[str] = "╭"

@@ -1,12 +1,13 @@
 """Unit tests for the inline-script-metadata updater (discovery and orchestration of the uv package manager)."""
 
-from typing import TYPE_CHECKING, Final, override
+from typing import Final, override
 from unittest.mock import Mock, patch
+lazy from pathlib import Path
 
 from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.marker import Marker, Scope
-from update_time.domain.redundancy import Cause, bound_decides_nothing
+from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
 from update_time.io.log import FileContent, Logger
 from update_time.package_managers.uv.lock import _LockUpdate, _Member, _with_cutoff
 from update_time.package_managers.uv.marker_policy import _bound_redundancy, _unkept_lock_bound_redundancy
@@ -26,11 +27,6 @@ from tests.update_time.sources.pypi_answers import UPLOAD_TIME_WITHOUT_CHANGELOG
 
 from .scanning import PYPROJECT_TOML
 from .uv_lock import LOCK_FAILS, NO_SOLUTION, UvLockTestCase, locked_package, uv_locks
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from update_time.domain.redundancy import Reason
 
 # The script at the root of the scan, and the lock uv writes beside it.
 _SCRIPT: Final[Path] = SCAN_ROOT / "tool.py"

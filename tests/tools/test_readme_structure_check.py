@@ -334,7 +334,7 @@ class MainTest(unittest.TestCase):
 
     @kills.delete_statement(
         main,
-        'reports += [(path, _link_text_problems(path.read_text(encoding="utf-8"), readme_text)) for path in documents]',
+        "reports += [(path, _link_text_problems(path.read_text(), readme_text)) for path in documents]",
         "the links of the log-message index go unchecked",
     )
     def test_links_of_a_later_document_are_checked_against_the_first(self):

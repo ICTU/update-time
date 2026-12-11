@@ -1,18 +1,14 @@
 """The lock pnpm writes for a project or a workspace, and the dependencies it links to the workspace's members."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Self, override
+from typing import Final, Self, override
+lazy from pathlib import Path
 
 from update_time.io.file import File
-from update_time.manifests.package_json import DEPENDENCY_SECTIONS
+from update_time.manifests.package_json import DEPENDENCY_SECTIONS, PackageJson
+lazy from update_time.formats.yaml import Document
 
 from .locked_versions import WorkspaceLinks, project_folder, yaml_lock
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from update_time.formats.yaml import Document
-    from update_time.manifests.package_json import PackageJson
 
 # The lock pnpm writes for a project or a workspace.
 PNPM_LOCK: Final[str] = "pnpm-lock.yaml"

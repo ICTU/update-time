@@ -1,13 +1,10 @@
 """A version's withdrawal state, and a source's lookup of it."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from .name import DependencyName
-    from .version import VersionString
+lazy from .name import DependencyName
+lazy from .version import VersionString
 
 # What a source answers the yank checks about a version: whether the source withdrew it, or None where it is unknown.
 type YankGetter = Callable[[DependencyName, VersionString], Yank | None]

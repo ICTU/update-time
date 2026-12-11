@@ -1,18 +1,15 @@
 """Bump exact-pinned dependencies in the PEP 723 inline script metadata of standalone .py files, using uv."""
 
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.domain.file_type import INLINE_SCRIPT_METADATA
 from update_time.formats.inline_script_metadata import has_block
 from update_time.io.file import readable_text
 from update_time.io.filesystem import glob_for
-from update_time.io.log import FileContent, get_logger
+from update_time.io.log import FileContent, Logger, get_logger
 from update_time.manifests.inline_script import InlineScript
 from update_time.package_managers.uv.lock import update_scripts
 from update_time.updaters.uv_pins import warn_about_pins
-
-if TYPE_CHECKING:
-    from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("python inline script metadata")
 

@@ -1,8 +1,9 @@
 """Unit tests for the file type each updater script scans."""
 
 import unittest
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest.mock import patch
+lazy from types import ModuleType
 
 from mutation_time.mutation import kills
 from update_time.domain.file_type import (
@@ -22,6 +23,7 @@ from update_time.domain.file_type import (
     PYTHON_VERSION_FILE,
     REQUIREMENTS_TXT,
     SPHINX_CONFIG,
+    FileType,
 )
 from update_time.updaters import (
     update_dockerfile_base_image,
@@ -37,11 +39,6 @@ from update_time.updaters import (
 )
 from update_time.updaters.update_container_images import _update_container_images
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
-
-if TYPE_CHECKING:
-    from types import ModuleType
-
-    from update_time.domain.file_type import FileType
 
 # The file type each updater scans, and the function that scans it. `update_container_images` is left out: it scans
 # five file types, so a test of its own pins them. So is `update_pyproject_toml`, which scans two. So is

@@ -1,7 +1,6 @@
 """Unit tests for reporting a reference's marker, and for the warnings about its directives that decide nothing."""
 
 import unittest
-from types import MappingProxyType
 from typing import Final
 from unittest.mock import Mock, call
 
@@ -23,28 +22,26 @@ from update_time.markers.report import (
 from tests.update_time.domain_objects import bound
 
 # The marker of each case, whether its manager steers the update, and the reports besides the reference they name.
-_CASES: Final[MappingProxyType[str, tuple[str, bool, tuple[tuple[str, ...] | tuple[str, str, Cause], ...]]]] = (
-    MappingProxyType(
-        {
-            "no marker": ("", True, ()),
-            "asks for the default": (
-                "ignore[hash-drift]",
-                True,
-                (("redundant_directive", "ignore[hash-drift]", Cause.ASKS_FOR_THE_DEFAULT), ("recognised_marker",)),
-            ),
-            "invalid items": (
-                "ignore[stlae, yankd]",
-                True,
-                (("invalid_bracket_item", "stlae"), ("invalid_bracket_item", "yankd"), ("recognised_marker",)),
-            ),
-            "held back where the marker steers the update": (
-                "ignore[update]",
-                True,
-                (("recognised_marker",), ("ignored",)),
-            ),
-            "held back where the marker steers nothing": ("ignore[update]", False, (("recognised_marker",),)),
-        }
-    )
+_CASES: Final[frozendict[str, tuple[str, bool, tuple[tuple[str, ...] | tuple[str, str, Cause], ...]]]] = frozendict(
+    {
+        "no marker": ("", True, ()),
+        "asks for the default": (
+            "ignore[hash-drift]",
+            True,
+            (("redundant_directive", "ignore[hash-drift]", Cause.ASKS_FOR_THE_DEFAULT), ("recognised_marker",)),
+        ),
+        "invalid items": (
+            "ignore[stlae, yankd]",
+            True,
+            (("invalid_bracket_item", "stlae"), ("invalid_bracket_item", "yankd"), ("recognised_marker",)),
+        ),
+        "held back where the marker steers the update": (
+            "ignore[update]",
+            True,
+            (("recognised_marker",), ("ignored",)),
+        ),
+        "held back where the marker steers nothing": ("ignore[update]", False, (("recognised_marker",),)),
+    }
 )
 
 

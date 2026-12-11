@@ -12,15 +12,13 @@ import textwrap
 import tokenize
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Callable, Iterable, Iterator
 
 import nltk
 from nltk.tokenize.punkt import PunktSentenceTokenizer, load_punkt_params
 
 from tools.markdown import lines_without_code_blocks
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
 
 _INLINE_CODE: Final[re.Pattern[str]] = re.compile(r"`[^`]*`")
 

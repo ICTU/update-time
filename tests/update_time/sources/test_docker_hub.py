@@ -1,7 +1,7 @@
 """Unit tests for the Docker Hub specifics."""
 
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest.mock import Mock
 
 import requests
@@ -11,6 +11,7 @@ from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.primitives.lookup import LookedUp
 from update_time.sources import docker_hub
 from update_time.sources.docker_hub import _api_headers, _listing_page, _TagListing, archival, last_pushed, tag_listing
+lazy from update_time.formats.json import JSON
 
 from tests.environment import patch_environ
 from tests.http_mocks import (
@@ -25,10 +26,9 @@ from tests.http_mocks import (
 )
 from tests.update_time.base_test_cases import LoggingTestCase
 
-if TYPE_CHECKING:
-    from update_time.formats.json import JSON
-
-_CREDENTIALS: Final[dict[str, str]] = {"DOCKER_HUB_USERNAME": "joe_doe", "DOCKER_HUB_TOKEN": "pat123"}  # nosec
+_CREDENTIALS: Final[frozendict[str, str]] = frozendict(
+    {"DOCKER_HUB_USERNAME": "joe_doe", "DOCKER_HUB_TOKEN": "pat123"}  # nosec
+)
 # The endpoint Docker Hub exchanges the credentials for a token at.
 _AUTH_URL: Final[str] = "https://hub.docker.com/v2/auth/token"
 

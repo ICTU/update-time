@@ -3,7 +3,8 @@
 import re
 from dataclasses import dataclass
 from functools import cache
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
+from typing import Final, NotRequired, TypedDict
+lazy from datetime import datetime
 
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.github_repository import GITHUB, GitHubRepository
@@ -13,15 +14,10 @@ from update_time.domain.source import Source, every_dependency
 from update_time.domain.vulnerability import Ecosystem
 from update_time.domain.yank import Yank
 from update_time.io.fetch import fetch_json
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.primitives.timestamp import parse_timestamp
 
 from .github.changelog import changes_from_changelog_file, changes_from_release
-
-if TYPE_CHECKING:
-    from datetime import datetime
-
-    from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("npmjs")
 

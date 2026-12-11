@@ -2,22 +2,17 @@
 
 import re
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Final, NamedTuple, TypeGuard
+from typing import Final, NamedTuple, TypeGuard
 
-from nodesemver import make_range
+from nodesemver import Comparator, make_range
 from packaging.specifiers import SpecifierSet
 
 from update_time.domain.bound import Verb, VersionBound, alternative_bound
 from update_time.domain.reference import Reference
-
-if TYPE_CHECKING:
-    from nodesemver import Comparator
-
-    from update_time.domain.marker import Marker
-    from update_time.domain.name import DependencyName
-    from update_time.formats.json import JSON
-    from update_time.primitives.location import Location
-
+lazy from update_time.domain.marker import Marker
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.formats.json import JSON
+lazy from update_time.primitives.location import Location
 
 # A spec that pins a dependency to one version, such as 1.3.0, =v1.3.0, or 1.3.0+build. npm ignores the build.
 _EXACT_VERSION: Final[re.Pattern[str]] = re.compile(

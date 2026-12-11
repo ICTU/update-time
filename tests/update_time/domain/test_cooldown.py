@@ -2,7 +2,7 @@
 
 import unittest
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
 
 from mutation_time.mutation import kills
 from update_time.domain import cooldown
@@ -11,9 +11,6 @@ from update_time.domain.dependency import DependencyVersion
 from update_time.domain.release import Release
 
 from tests.update_time.domain_objects import days_ago
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 class WithinCooldownTest(unittest.TestCase):

@@ -1,8 +1,9 @@
 """npmjs unit tests."""
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest.mock import Mock
+lazy from collections.abc import Mapping
 
 from mutation_time.mutation import kills
 from update_time.domain.release import Release
@@ -35,9 +36,6 @@ from .github_answers import (
     markdown_changes,
     releases_url,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
 
 # The repository the packages in these tests name, as owner and repository.
 _REPOSITORY: Final[str] = "org/package"

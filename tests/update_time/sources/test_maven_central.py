@@ -2,8 +2,7 @@
 
 import unittest
 from datetime import UTC, datetime
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest.mock import Mock
 
 import requests
@@ -35,6 +34,7 @@ from update_time.sources.maven_central import (
     serves,
     versions_held_back,
 )
+lazy from update_time.formats.json import JSON
 
 from tests.environment import time_zone
 from tests.http_mocks import (
@@ -72,9 +72,6 @@ from .maven_central_answers import (
     patch_maven_central,
 )
 
-if TYPE_CHECKING:
-    from update_time.formats.json import JSON
-
 
 def _guava_pom_url(artifact: str) -> str:
     """Return the URL of the pom Maven Central serves for the artifact in guava's group, at guava's version."""
@@ -93,7 +90,7 @@ _GUAVA_PARENT_POM: Final[str] = _guava_pom_url("guava-parent")
 
 # The metadata files a listing closes with, each with the bytes the repository sizes it at: the metadata itself,
 # and the checksums over it, whose lengths are those of an MD5 and a SHA-1 written out in hexadecimal.
-_METADATA_FILES: Final[MappingProxyType[str, str]] = MappingProxyType(
+_METADATA_FILES: Final[frozendict[str, str]] = frozendict(
     {"maven-metadata.xml": "5927", "maven-metadata.xml.md5": "32", "maven-metadata.xml.sha1": "40"}
 )
 
@@ -630,10 +627,9 @@ class VersionsHeldBackTest(LoggingTestCase):
         "one row the repository dated outside the calendar ends the run over every pom",
         raises="ValueError: time data '2026-13-45 99:99' does not match format '%Y-%m-%d %H:%M'",
     )
-    @kills.replace(
+    @kills.force_false(
         _held_back,
-        "return True",
-        "return False",
+        "True",
         "the versions plugin adopts a version dated outside the calendar, with the cooldown unchecked",
     )
     @kills.delete(

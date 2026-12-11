@@ -3,12 +3,10 @@
 import re
 import unicodedata
 from collections import Counter
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Iterator
 
 from update_time.formats.markdown import heading, is_fence
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
 
 
 def anchors(markdown: str) -> set[str]:

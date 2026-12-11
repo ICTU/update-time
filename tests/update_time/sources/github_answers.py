@@ -4,9 +4,12 @@ It also holds what the GitHub source makes of those answers for an updater: the 
 """
 
 import unittest
-from typing import TYPE_CHECKING, Final, cast
+from typing import Final, cast
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+lazy from collections.abc import Mapping, Sequence
+lazy from contextlib import _GeneratorContextManager  # simplint: ignore[private-import-path] # no public type for it
+lazy from datetime import datetime
 
 import requests
 
@@ -14,18 +17,11 @@ from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.dependency import DependencyVersion
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.sources.github.api import GITHUB_API, PER_PAGE
+lazy from update_time.domain.github_repository import GitHubRepository
+lazy from update_time.formats.json import JSON
 
 from tests.http_mocks import error_response, json_response, mock_response, patching_get, requested_urls
 from tests.update_time.fixtures import COMMIT_SHA, COMMIT_SHA2, FRESH_DATE, STALE_DATE
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-    from contextlib import _GeneratorContextManager  # simplint: ignore[private-import-path] # no public type for it
-    from datetime import datetime
-
-    from update_time.domain.github_repository import GitHubRepository
-    from update_time.formats.json import JSON
-
 
 # The host these tests serve a repository's files at, one URL per file name.
 _RAW: Final[str] = "https://raw"
@@ -238,7 +234,7 @@ def full_commit_sha(short_sha: str) -> str:
 
 def github_refs_whose_commits_were_listed() -> list[str]:
     """Return the refs whose commits were listed."""
-    return [ref for query in github_commit_listing_queries() for ref in query["sha"]]
+    return [*query["sha"] for query in github_commit_listing_queries()]
 
 
 def github_commit_listing_queries() -> list[dict[str, list[str]]]:

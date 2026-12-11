@@ -2,20 +2,15 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Self, override
+from typing import Final, Self, override
 
 from update_time.formats.yaml import Document, parse
 from update_time.io.file import File, read_text
-from update_time.manifests.package_json import DEPENDENCY_SECTIONS
+from update_time.manifests.package_json import DEPENDENCY_SECTIONS, PackageJson
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
 
-from .locked_versions import WorkspaceLinks, project_folder
-
-if TYPE_CHECKING:
-    from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
-    from update_time.manifests.package_json import PackageJson
-
-    from .locked_versions import LockedVersions
+from .locked_versions import LockedVersions, WorkspaceLinks, project_folder
 
 # The lock bun writes as text, which Update-time reads.
 BUN_LOCK: Final[str] = "bun.lock"
@@ -59,7 +54,7 @@ class BunLock(File):
         # belongs to a package of the same name that the root depends on.
         workspace = self.workspaces[path]
         member = workspace["name"].string() if path else None
-        declared = [dependency for section in DEPENDENCY_SECTIONS for dependency in workspace[section]]
+        declared = [*workspace[section] for section in DEPENDENCY_SECTIONS]
         return {dependency: _entry(self.packages, member, dependency) for dependency in declared}
 
     def links(self, package_json: PackageJson) -> WorkspaceLinks:

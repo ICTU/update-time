@@ -1,17 +1,12 @@
 """The Maven version ranges that hand a version bound to the versions plugin."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 from packaging.version import InvalidVersion, Version
+lazy from packaging.specifiers import Specifier
 
-from update_time.domain.bound import Verb
-
-if TYPE_CHECKING:
-    from packaging.specifiers import Specifier
-
-    from update_time.domain.bound import VersionBound
-    from update_time.domain.version import VersionString
+from update_time.domain.bound import Verb, VersionBound
+lazy from update_time.domain.version import VersionString
 
 
 def maven_range(bound: VersionBound, current_version: VersionString) -> str | None:

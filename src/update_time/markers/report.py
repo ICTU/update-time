@@ -1,17 +1,12 @@
 """Report a reference's marker: what it says, what it gets wrong, and the directives that decide nothing."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Iterator, Mapping
 
 from update_time.domain.marker import Scope
-from update_time.domain.redundancy import WARNING_DIRECTIVES, Cause, hash_drift_redundancy, opt_in_redundancy
+from update_time.domain.redundancy import WARNING_DIRECTIVES, Cause, Reason, hash_drift_redundancy, opt_in_redundancy
 from update_time.domain.reference import Reference
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
-
-    from update_time.domain.marker_policy import MarkerPolicy
-    from update_time.domain.redundancy import Reason
-    from update_time.io.log import Logger
+lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.io.log import Logger
 
 
 def report_markers[ReferenceT: Reference](

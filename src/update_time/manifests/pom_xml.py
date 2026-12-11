@@ -4,23 +4,18 @@ import os
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Self, cast, override
+from typing import Final, Self, cast, override
+lazy from collections.abc import Mapping
 
 from update_time.domain.dependency import PinnedDependency
 from update_time.domain.reference import Reference
-from update_time.formats.xml import FORMAT, parse_document
+from update_time.formats.xml import FORMAT, XmlDocument, XmlElement, parse_document
 from update_time.io.file import File, read_bytes
 from update_time.markers.parser import parse_marker
 from update_time.primitives.line import Line
 from update_time.primitives.location import Location
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from update_time.domain.marker import Marker
-    from update_time.domain.name import DependencyName
-    from update_time.formats.xml import XmlDocument, XmlElement
+lazy from update_time.domain.marker import Marker
+lazy from update_time.domain.name import DependencyName
 
 # An element naming one of the pom's properties rather than holding its own value, such as `${spring.version}`.
 _PROPERTY_REFERENCE: Final[re.Pattern[str]] = re.compile(r"\$\{(?P<name>[^}]+)\}")
@@ -30,9 +25,7 @@ _INPUT_LOCATION: Final[re.Pattern[str]] = re.compile(r"(?P<pom>\S+), line (?P<li
 
 # The elements that declare an artefact, keyed by tag. Each maps to the group Maven gives it where it names none.
 # A dependency names its own group.
-_ARTEFACT_ELEMENTS: Final[MappingProxyType[str, str]] = MappingProxyType(
-    {"dependency": "", "plugin": "org.apache.maven.plugins"}
-)
+_ARTEFACT_ELEMENTS: Final[frozendict[str, str]] = frozendict({"dependency": "", "plugin": "org.apache.maven.plugins"})
 
 # Maven's own prefix on an `<scm>` value: `scm:<provider>:` in front of the URL that provider reads.
 _SCM_PREFIX: Final[re.Pattern[str]] = re.compile(r"^scm:[^:]+:")

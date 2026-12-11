@@ -1,15 +1,12 @@
 """Read the sources a tool compiles a requirements file from."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Sequence
+lazy from pathlib import Path
+
+lazy from update_time.domain.reference import Reference
 
 from . import requirements_txt
 from .pyproject_toml import PyprojectToml
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from pathlib import Path
-
-    from update_time.domain.reference import Reference
 
 
 def declarations(source: Path) -> Sequence[Reference]:

@@ -4,12 +4,10 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Collection, Mapping
 
 from update_time.io.log import Logger
-
-if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
 
 _ROOT: Final[Path] = Path(__file__).parents[1]
 LOG_INDEX: Final[Path] = _ROOT / "docs" / "log-messages.md"

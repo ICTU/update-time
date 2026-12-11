@@ -1,6 +1,6 @@
 """Unit tests for the module reporting the project behind a GitHub repository."""
 
-from typing import TYPE_CHECKING
+lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 from update_time.domain.archival import Archival, ArchivedSubject
@@ -20,9 +20,6 @@ from tests.update_time.sources.github_answers import (
     releases_url,
     repository_url,
 )
-
-if TYPE_CHECKING:
-    from unittest.mock import Mock
 
 
 class NewestReleaseTest(LoggingTestCase):

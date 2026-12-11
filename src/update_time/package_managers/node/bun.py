@@ -3,15 +3,16 @@
 import os
 from functools import cache, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.formats.toml import load
 from update_time.io.file import read_text
-from update_time.io.log import FileContent, get_logger
+from update_time.io.log import FileContent, Logger, get_logger
 from update_time.lock_files.bun_lock import BUN_LOCK, BunLock
 from update_time.manifests.package_json import PackageJson
 from update_time.primitives.command import Command
 from update_time.primitives.timestamp import SECONDS_PER_DAY
+lazy from update_time.lock_files.locked_versions import LockedVersions
 
 from .package_manager import (
     CooldownArguments,
@@ -21,11 +22,6 @@ from .package_manager import (
     catalogs_of,
     package_json_workspace_root,
 )
-
-if TYPE_CHECKING:
-    from update_time.io.log import Logger
-    from update_time.lock_files.locked_versions import LockedVersions
-
 
 _LOG: Final[Logger] = get_logger("package.json")
 _BUN_BINARY_LOCK: Final[str] = (

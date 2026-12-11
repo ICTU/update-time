@@ -182,9 +182,8 @@ def _files_problems(markdown: str) -> list[str]:
 def _table_problems(markdown: str) -> list[str]:
     """Return a message for each way a dependency type table differs from the declared dependency types."""
     return [
-        problem
+        *_list_problems(_row_labels(rows), list(_TYPE_NAMES), f"the '{header}' table", "row")
         for header, rows in _tables(markdown).items()
-        for problem in _list_problems(_row_labels(rows), list(_TYPE_NAMES), f"the '{header}' table", "row")
     ]
 
 
@@ -258,9 +257,7 @@ def _problems(markdown: str) -> list[str]:
     `_type_section_problems` reports one type at a time.
     """
     subsection_problems = [
-        problem
-        for title, subsections in _sections(markdown).items()
-        for problem in _subsection_problems(title, subsections)
+        *_subsection_problems(title, subsections) for title, subsections in _sections(markdown).items()
     ]
     return (
         subsection_problems
@@ -279,9 +276,9 @@ def main() -> int:
     Return the exit code.
     """
     readme, *documents = [Path(argument) for argument in sys.argv[1:]]
-    readme_text = readme.read_text(encoding="utf-8")
+    readme_text = readme.read_text()
     reports = [(readme, _problems(readme_text))]
-    reports += [(path, _link_text_problems(path.read_text(encoding="utf-8"), readme_text)) for path in documents]
+    reports += [(path, _link_text_problems(path.read_text(), readme_text)) for path in documents]
     exit_code = 0
     for path, problems in reports:
         for problem in problems:

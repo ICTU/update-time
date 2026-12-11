@@ -2,11 +2,10 @@
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Self
+from typing import Final, Self
 from urllib.parse import urlparse
 
-if TYPE_CHECKING:
-    from .name import DependencyName
+lazy from .name import DependencyName
 
 # The host showing a repository's pages to a person.
 GITHUB: Final[str] = "https://github.com"

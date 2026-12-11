@@ -1,6 +1,8 @@
 """Unit tests for the jsDelivr source."""
 
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Collection, Sequence
+lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 from update_time.domain.bound import NO_BOUND
@@ -16,10 +18,6 @@ from tests.update_time.domain_objects import days_ago
 from tests.update_time.fixtures import FRESH_DATE, HASH, HASH1, HASH2, PAST_COOLDOWN_DATE
 
 from .npm_answers import jsdelivr_versions, npm_registry
-
-if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
-    from unittest.mock import Mock
 
 # The file referenced in the jsDelivr URL, and a flat package listing as returned by the API with ?structure=flat.
 _FILENAME: Final[str] = "/dist/clipboard.min.js"

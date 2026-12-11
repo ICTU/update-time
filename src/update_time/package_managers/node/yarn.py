@@ -3,16 +3,22 @@
 import json
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Mapping, Sequence
 
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.io.process import run, run_reporting_on_stdout, tool_version
 from update_time.lock_files.yarn_lock import YARN_LOCK, read_lock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
-from update_time.primitives.command import Command
+from update_time.primitives.command import Command, Result
 from update_time.primitives.timestamp import MINUTES_PER_DAY
+lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.lock_files.locked_versions import LockedVersions
+lazy from update_time.manifests.npm_declaration import Declaration
+lazy from update_time.manifests.package_json import PackageJson
 
-from .marker_policy import MARKER_POLICY, YARN_WITHOUT_A_COOLDOWN_POLICY
+from .marker_policy import MARKER_POLICY, YARN_WITHOUT_A_COOLDOWN_POLICY, CheckedFile
 from .package_manager import (
     CooldownArguments,
     ManagerCooldown,
@@ -23,27 +29,13 @@ from .package_manager import (
     package_json_workspace_root,
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-
-    from update_time.domain.marker_policy import MarkerPolicy
-    from update_time.domain.name import DependencyName
-    from update_time.io.log import Logger
-    from update_time.lock_files.locked_versions import LockedVersions
-    from update_time.manifests.npm_declaration import Declaration
-    from update_time.manifests.package_json import PackageJson
-    from update_time.primitives.command import Result
-
-    from .marker_policy import CheckedFile
-
-
 _LOG: Final[Logger] = get_logger("package.json")
 _YARN_INFO: Final[Command] = Command("yarn", "info", "--all", "--json")
 _YARNRC: Final[str] = ".yarnrc.yml"  # The file at the workspace root that holds yarn's catalogs
 _YARN_CONFIG: Final[Command] = Command("yarn", "config", "--json")
 _FIRST_YARN_WITH_A_COOLDOWN: Final[tuple[int, ...]] = (4, 10)  # The first version of yarn that knows npmMinimalAgeGate
 # yarn colors its output wherever COLORTERM is set, even where its output goes to a pipe.
-_NO_COLOR: Final[dict[str, str]] = {"NO_COLOR": "1"}
+_NO_COLOR: Final[frozendict[str, str]] = frozendict({"NO_COLOR": "1"})
 _YARN_COOLDOWN: Final[str] = "npmMinimalAgeGate"  # The setting that holds yarn's cooldown
 _UNSET: Final[str] = "<default>"  # Where `yarn config` reports a setting that nothing sets to come from
 _WORKSPACE: Final[str] = (
@@ -98,7 +90,7 @@ def _registry_version(locator: str) -> str | None:
 
 def _every_locked_package(locked: LockedVersions) -> tuple[DependencyName, ...] | None:
     """Return the name of each package the lock records, in any of its projects, or None where it records none."""
-    return tuple(sorted({package for versions in locked.values() for package in versions})) or None
+    return tuple(sorted({*versions for versions in locked.values()})) or None
 
 
 def _yarn_cooldown_setting(directory: Path) -> str | UnreadableSettings | None:

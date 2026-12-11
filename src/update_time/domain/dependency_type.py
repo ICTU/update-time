@@ -1,7 +1,8 @@
 """The kinds of dependency Update-time updates, and the files that declare one."""
 
 from dataclasses import dataclass, fields
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Iterator
 
 from .file_type import (
     CIRCLE_CI_CONFIGS,
@@ -24,9 +25,6 @@ from .file_type import (
     YARNRC_YML,
     FileType,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
 
 
 @dataclass(frozen=True)

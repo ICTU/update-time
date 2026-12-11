@@ -2,7 +2,7 @@
 
 import errno
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from mutation_time.mutation import kills
 from update_time.io.file import (
@@ -14,12 +14,10 @@ from update_time.io.file import (
     rewrite_file,
 )
 from update_time.io.log import FileContent, Logger, WriteFailureConsequence, get_logger
+lazy from update_time.primitives.line import Line
 
 from tests.file_mocks import FULL_DISK, FakeFiles
 from tests.update_time.base_test_cases import LoggingTestCase
-
-if TYPE_CHECKING:
-    from update_time.primitives.line import Line
 
 _LOG: Final[Logger] = get_logger("file")
 _DOCKERFILE: Final[Path] = Path("Dockerfile")

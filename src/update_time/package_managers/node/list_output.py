@@ -1,15 +1,10 @@
 """Read the versions that the list commands of npm and pnpm print."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Mapping
 
-from update_time.formats.json import member_objects
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
-    from update_time.formats.json import JSON, JSONObject
+from update_time.formats.json import JSON, JSONObject, member_objects
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
 
 
 def listed_dependencies(value: JSON) -> dict[DependencyName, JSONObject]:

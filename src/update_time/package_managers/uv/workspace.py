@@ -4,20 +4,14 @@ import os
 from dataclasses import replace
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Collection, Iterable, Mapping
 
-from update_time.domain.name import normalized_python_name
-from update_time.io.log import get_logger
-from update_time.manifests.pyproject_config import read
+from update_time.domain.name import DependencyName, normalized_python_name
+from update_time.io.log import Logger, get_logger
+from update_time.manifests.pyproject_config import UvWorkspace, read
 from update_time.manifests.pyproject_toml import PyprojectToml
-
-if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping
-
-    from update_time.domain.name import DependencyName
-    from update_time.io.log import Logger
-    from update_time.manifests.pyproject_config import UvWorkspace
-    from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
+lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
 
@@ -95,7 +89,7 @@ def _ordered_workspaces(workspaces: Mapping[Path, list[PyprojectToml]]) -> list[
         try:
             order = list(TopologicalSorter(sourced_groups).static_order())
         except CycleError as error:
-            cycle = frozenset(root for group in error.args[1] for root in group)
+            cycle = frozenset(*group for group in error.args[1])
             _LOG.path_source_cycle(root for root in workspaces if root in cycle)
             group_of |= dict.fromkeys(cycle, cycle)
             continue
@@ -107,7 +101,7 @@ def _path_sourced_roots(projects: Iterable[PyprojectToml]) -> set[Path]:
 
     uv passes over a source for a dependency that no project of the workspace declares, and so does the order.
     """
-    pyproject_tomls = {path for project in projects for path in _sourcing_files(project)}
+    pyproject_tomls = {*_sourcing_files(project) for project in projects}
     declared = {
         normalized_python_name(declaration.dependency)
         for pyproject_toml in pyproject_tomls

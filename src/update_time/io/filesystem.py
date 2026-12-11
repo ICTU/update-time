@@ -1,16 +1,13 @@
 """Find the files to scan for references."""
 
 from pathlib import Path, PurePath
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Iterable, Iterator
 
 from update_time.primitives.environment import EnvVar
+lazy from update_time.domain.file_type import FileType
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
-
-    from update_time.domain.file_type import FileType
-
-    from .log import Logger
+lazy from .log import Logger
 
 # Private channel that passes --exclude-path from the CLI to the updater subprocesses. The scan-root-relative
 # directories to skip, validated by the CLI (relative, non-escaping) so they are trusted here.

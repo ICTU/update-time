@@ -2,7 +2,7 @@
 
 from functools import cache
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict, cast
+from typing import Final, NotRequired, TypedDict, cast
 from urllib.parse import urlparse
 
 from update_time.domain.changelog import NO_CHANGES, Changes, get_version_changes_from_changelog
@@ -11,16 +11,13 @@ from update_time.formats.markdown import EXTENSION as MARKDOWN_EXTENSION
 from update_time.formats.markdown import is_file
 from update_time.formats.restructured_text import EXTENSION as RST_EXTENSION
 from update_time.io.fetch import fetch
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 
 from .api import GITHUB_API, github_json, look_up_github
 from .tags import (
     TaggedVersion,
     list_releases,
 )
-
-if TYPE_CHECKING:
-    from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("github")
 

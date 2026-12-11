@@ -199,7 +199,7 @@ def _serve_edges(
     """
     project_graph.return_value.collapse_to_folder_depth.return_value.snapshot.return_value.edges = layers
     project_graph.return_value.snapshot.return_value.edges = modules
-    labels = dict.fromkeys([*(label for edge in modules for label in (edge.source, edge.target)), *files])
+    labels = dict.fromkeys([*(*(edge.source, edge.target) for edge in modules), *files])
     project_graph.return_value.snapshot.return_value.nodes = tuple(
         GraphReportNode(id=f"n{index}", label=label) for index, label in enumerate(labels)
     )

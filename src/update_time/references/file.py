@@ -2,29 +2,22 @@
 
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING
+lazy import re
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
-from update_time.domain.dependency import tag_of
-from update_time.formats.yaml import FORMAT, parse
+from update_time.domain.dependency import PinnedDependency, tag_of
+from update_time.formats.yaml import FORMAT, Document, parse
 from update_time.io.file import readable_text, rewrite_file
 from update_time.io.filesystem import glob_for
-from update_time.io.log import FileContent
+from update_time.io.log import FileContent, Logger
 from update_time.sources.oci import image_source
+lazy from update_time.domain.file_type import FileType
+lazy from update_time.domain.reference import Reference
+lazy from update_time.domain.source import NotLookedUp, Source
+lazy from update_time.primitives.line import Line
 
 from .rewrite import update_references_in_lines
-
-if TYPE_CHECKING:
-    import re
-    from collections.abc import Callable
-    from pathlib import Path
-
-    from update_time.domain.dependency import PinnedDependency
-    from update_time.domain.file_type import FileType
-    from update_time.domain.reference import Reference
-    from update_time.domain.source import NotLookedUp, Source
-    from update_time.formats.yaml import Document
-    from update_time.io.log import Logger
-    from update_time.primitives.line import Line
 
 
 def update_yaml_files(

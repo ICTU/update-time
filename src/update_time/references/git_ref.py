@@ -4,21 +4,22 @@ import re
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from functools import partial
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
+lazy from datetime import datetime
 
 from packaging.version import Version
 
-from update_time.domain.dependency import DependencyVersion, Unserved
+from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
-from update_time.domain.reference import DriftKind, RefKind
-from update_time.domain.source import Source, every_dependency, every_dependency_looked_up
+from update_time.domain.reference import DriftKind, Reference, RefKind
+from update_time.domain.source import NotLookedUp, Source, every_dependency, every_dependency_looked_up
 from update_time.domain.version import is_valid
 from update_time.markers.parser import opens_with_a_marker
 from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 from update_time.primitives.digest import SHORT_COMMIT_SHA
-from update_time.primitives.lookup import DeferredLookup
+from update_time.primitives.lookup import DeferredLookup, LookedUp, Lookup
 from update_time.primitives.text import replace_match
 from update_time.sources.github.commits import commit_date
 from update_time.sources.github.project import project
@@ -31,20 +32,11 @@ from update_time.sources.github.refs import (
 )
 from update_time.sources.github.tags import highest_version_at, list_tags, lists_every_tag
 from update_time.sources.github.versions import get_latest_version, version_at_tag
+lazy from update_time.domain.vulnerability import Ecosystem
+lazy from update_time.io.log import Logger
 
 from .drift import adopts_drift
 from .resolve import latest_version, report_directives_the_source_cannot_apply, report_project_checks
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from datetime import datetime
-
-    from update_time.domain.dependency import PinnedDependency
-    from update_time.domain.reference import Reference
-    from update_time.domain.source import NotLookedUp
-    from update_time.domain.vulnerability import Ecosystem
-    from update_time.io.log import Logger
-    from update_time.primitives.lookup import LookedUp, Lookup
 
 
 @dataclass(frozen=True)

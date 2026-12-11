@@ -9,7 +9,7 @@ import threading
 import unittest
 from importlib.metadata import version
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, cast
+from typing import Final, cast
 from unittest.mock import Mock, call, patch
 
 import update_time
@@ -23,13 +23,11 @@ from update_time.io.log import LOG_LEVEL, set_log_level
 from update_time.io.process import Processes
 from update_time.updaters import update
 from update_time.updaters.update import _SCRIPTS, _SRC, _Script, _Scripts, main
+lazy from update_time.primitives.command import Command
 
 from tests.environment import patch_environ
 from tests.file_mocks import patch_pathlib_path
 from tests.update_time.base_test_cases import setting_names
-
-if TYPE_CHECKING:
-    from update_time.primitives.command import Command
 
 # The scripts that may not run beside another, spelled out so this pins which ones rather than echoing the registry
 # back at itself: package_json rewrites the package.json files that node_engine rewrites too, and requirements_txt

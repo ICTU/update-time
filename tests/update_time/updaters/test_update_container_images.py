@@ -1,8 +1,9 @@
 """Unit tests for updating the images in CI configs, manifests, and devcontainers."""
 
 import unittest
-from typing import TYPE_CHECKING, override
+from typing import override
 from unittest.mock import ANY, Mock, patch
+lazy from pathlib import Path
 
 from mutation_time.mutation import kills
 from update_time.domain.dependency import FloatingPin
@@ -12,6 +13,7 @@ from update_time.domain.file_type import (
     DOCKER_COMPOSE_FILES,
     GITLAB_CI_CONFIG,
     HELM_CHARTS,
+    FileType,
 )
 from update_time.domain.redundancy import CauseAndConsequence, Consequence
 from update_time.domain.source import NotLookedUp
@@ -30,11 +32,6 @@ from tests.update_time import registry
 from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2, STALE_DATE
 from tests.update_time.registry import mock_docker_registry, registry_serving_one_digest
 from tests.update_time.sources.docker_hub_answers import docker_hub_version, docker_tag
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from update_time.domain.file_type import FileType
 
 
 class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):

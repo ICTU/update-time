@@ -1,14 +1,12 @@
 """What a source reports about the project behind a dependency, and how it gets that report."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Callable
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from .archival import Archival
-    from .name import DependencyName
-    from .release import Release
+lazy from .archival import Archival
+lazy from .name import DependencyName
+lazy from .release import Release
 
 
 @dataclass(frozen=True)

@@ -1,17 +1,14 @@
 """A GitHub repository's commits, looked up by the refs that point at them, and their committer dates."""
 
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
+from typing import Final, NotRequired, TypedDict
+lazy from datetime import datetime
 
 from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import parse_timestamp
+lazy from update_time.domain.github_repository import GitHubRepository
 
 from .api import GITHUB_API, github_json, look_up_github
-
-if TYPE_CHECKING:
-    from datetime import datetime
-
-    from update_time.domain.github_repository import GitHubRepository
 
 # The GitHub commits endpoint fetches a commit by a tag, a branch, or a commit SHA, which this type names.
 type GitRef = str

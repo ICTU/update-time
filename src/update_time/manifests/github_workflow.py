@@ -1,14 +1,12 @@
 """Read and spell the GitHub Action references of workflows and composite action definitions."""
 
 import re
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from packaging.version import VERSION_PATTERN
 
 from update_time.primitives.digest import COMMIT_SHA
-
-if TYPE_CHECKING:
-    from update_time.domain.reference import Reference
+lazy from update_time.domain.reference import Reference
 
 # A tag or branch name, and the end of a comment word that stands alone or before another comment.
 _REF_CHARACTER: Final[str] = r"[\w.\-/]"

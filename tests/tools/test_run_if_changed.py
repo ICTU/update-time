@@ -8,18 +8,15 @@ import sys
 import unittest
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest.mock import Mock, patch
+lazy from collections.abc import Callable, Generator
 
 from tools.run_if_changed import _fingerprint, _fingerprints, _paths, _recorded, _source, main
 
 from mutation_time.mutation import kills
 
 from tests.file_mocks import FakeFiles
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
-
 
 # A module with a docstring of its own and one in its function.
 _MODULE: Final[str] = '''"""Answer questions."""

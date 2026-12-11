@@ -1,6 +1,6 @@
 """Unit tests for the checks the updaters that delegate to uv run over the dependencies their files declare."""
 
-from typing import TYPE_CHECKING, ClassVar, Final
+from typing import ClassVar, Final
 from unittest.mock import Mock
 
 from mutation_time.mutation import kills
@@ -17,6 +17,8 @@ from update_time.manifests.inline_script import InlineScript
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.primitives.location import Location
 from update_time.updaters.uv_pins import warn_about_pins
+lazy from update_time.formats.json import JSON
+lazy from update_time.manifests.python_dependency_toml import PythonDependencyToml
 
 from tests.file_mocks import mock_path
 from tests.http_mocks import patch_get, requested_urls
@@ -40,10 +42,6 @@ from .fixtures import (
     PYPI_RECENT_UPLOAD,
     VULNERABILITY,
 )
-
-if TYPE_CHECKING:
-    from update_time.formats.json import JSON
-    from update_time.manifests.python_dependency_toml import PythonDependencyToml
 
 _LOG: Final[Logger] = get_logger("uv pins")
 

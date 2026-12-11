@@ -1,16 +1,11 @@
 """The policies that a file's markers are judged by."""
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Mapping
 
 from .marker import Scope
-from .redundancy import WARNING_DIRECTIVES, Cause, bound_decides_nothing
+from .redundancy import WARNING_DIRECTIVES, Cause, Reason, bound_decides_nothing
 from .reference import Reference
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-
-    from .redundancy import Reason
 
 
 @dataclass(frozen=True)

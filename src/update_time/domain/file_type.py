@@ -59,7 +59,7 @@ _DOCKERFILE_NAMES: Final[tuple[str, ...]] = ("Dockerfile", "Containerfile")
 DOCKERFILES: Final[FileType] = FileType(
     "Dockerfiles",
     (
-        *(pattern for name in _DOCKERFILE_NAMES for pattern in (name, f"*.{name}", f"{name}.*", f".*.{name}")),
+        *(*(name, f"*.{name}", f"{name}.*", f".*.{name}") for name in _DOCKERFILE_NAMES),
         *(f"{folder}/Dockerfile" for folder in _DEVCONTAINER_FOLDERS),
     ),
     case_sensitive=False,

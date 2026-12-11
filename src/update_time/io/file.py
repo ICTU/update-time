@@ -3,19 +3,13 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Self
+from typing import Self
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
-from update_time.primitives.line import located_lines
+from update_time.primitives.line import Line, located_lines
 
-from .log import FileContent, WriteFailureConsequence
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
-
-    from update_time.primitives.line import Line
-
-    from .log import Logger
+from .log import FileContent, Logger, WriteFailureConsequence
 
 
 @dataclass(frozen=True)

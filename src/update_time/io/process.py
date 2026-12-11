@@ -7,19 +7,13 @@ from contextlib import suppress
 from functools import cache
 from pathlib import Path
 from signal import Signals
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Callable, Mapping
 
-from update_time.formats.json import json_value
+from update_time.formats.json import JSON, json_value
 from update_time.primitives.command import Command, Result
 
-from .log import get_logger
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-
-    from update_time.formats.json import JSON
-
-    from .log import Logger
+from .log import Logger, get_logger
 
 _LOG: Final[Logger] = get_logger("process")
 

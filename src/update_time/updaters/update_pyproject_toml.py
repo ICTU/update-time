@@ -1,12 +1,12 @@
 """Find pyproject.toml files, check their dependencies, and update those of the files uv runs for."""
 
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.domain.file_type import PYPROJECT_TOML, REQUIREMENTS_TXT
 from update_time.formats.toml import FORMAT, parse
 from update_time.io.file import readable_text
 from update_time.io.filesystem import glob_for
-from update_time.io.log import SILENT_LOGGER, FileContent, get_logger
+from update_time.io.log import SILENT_LOGGER, FileContent, Logger, get_logger
 from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
 from update_time.manifests.pyproject_toml import PyprojectToml
@@ -15,11 +15,8 @@ from update_time.package_managers.uv.lock import update_workspaces
 from update_time.package_managers.uv.manager_choice import policy_for_a_project_left_as_it_is
 from update_time.package_managers.uv.marker_policy import report_file_markers
 from update_time.updaters.uv_pins import warn_about_pins
-
-if TYPE_CHECKING:
-    from update_time.domain.marker_policy import MarkerPolicy
-    from update_time.io.log import Logger
-    from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
+lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
 

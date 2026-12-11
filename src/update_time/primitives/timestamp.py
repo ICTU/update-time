@@ -1,10 +1,8 @@
 """Reading and comparing timestamps, and the minutes and seconds in a day."""
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
+from typing import Final
+lazy from collections.abc import Iterable
 
 MINUTES_PER_DAY: Final[int] = 24 * 60
 SECONDS_PER_DAY: Final[int] = MINUTES_PER_DAY * 60

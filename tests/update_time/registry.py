@@ -3,10 +3,10 @@
 import unittest
 from enum import Enum, auto
 from http import HTTPStatus
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, cast
+from typing import Final, cast
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
+lazy from datetime import datetime
 
 from mutation_time.mutation import kills
 from update_time.domain import redundancy
@@ -20,22 +20,16 @@ from update_time.references.resolve import _project_is_checked, _warn_about_redu
 from update_time.references.rewrite import _Rewriter
 from update_time.sources import oci
 from update_time.sources.docker_hub import _listing_page
+lazy from update_time.formats.json import JSON
 
 from tests.file_mocks import mock_path
-from tests.http_mocks import error_response, mock_response
+from tests.http_mocks import RequestStub, error_response, mock_response
 
 from .base_test_cases import LoggingTestCase
 from .domain_objects import days_ago
 from .fixtures import DIGEST, DIGEST1, DIGEST2, FRESH_DATE, PAST_COOLDOWN_DATE, STALE_DATE
 from .run_settings import staleness_disabled
 from .sources.docker_hub_answers import docker_hub_version, docker_tag
-
-if TYPE_CHECKING:
-    from datetime import datetime
-
-    from update_time.formats.json import JSON
-
-    from tests.http_mocks import RequestStub
 
 
 class RegistryRequestsMixin(unittest.TestCase):
@@ -53,7 +47,7 @@ class RegistryRequestsMixin(unittest.TestCase):
 
 # An image on each kind of registry, named by a repository its registry does not serve, and whether the registry
 # challenges for a token.
-_UNSERVED_REPOSITORIES: Final[MappingProxyType[str, tuple[str, bool]]] = MappingProxyType(
+_UNSERVED_REPOSITORIES: Final[frozendict[str, tuple[str, bool]]] = frozendict(
     {
         "Docker Hub": ("spark-rm-base", True),
         "another registry": ("ghcr.io/acme/spark-rm-base", True),

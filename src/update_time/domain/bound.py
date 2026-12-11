@@ -4,20 +4,15 @@ import enum
 import itertools
 import re
 from dataclasses import dataclass, field
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Callable, Iterable
 
 from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from .dependency import DependencyVersion, PinnedDependency
 from .image_tag import DASHED_SNAPSHOT, ImageTag
-from .version import VERSION_NUMBERS, parsed_version
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
-
-    from .version import VersionString
+from .version import VERSION_NUMBERS, VersionString, parsed_version
 
 # A getter of the version to update a pinned dependency to. The bound limits the candidates by version, and the
 # cooldown in days limits them by age.
@@ -70,7 +65,7 @@ class UpdateLevel(enum.IntEnum):
 
 # The operator keeping exactly the versions a clause with the other operator drops, so the bound an `ignore` item
 # draws on one side can be written as the specifier of the versions it keeps.
-_COMPLEMENTS: Final[MappingProxyType[str, str]] = MappingProxyType(
+_COMPLEMENTS: Final[frozendict[str, str]] = frozendict(
     {">=": "<", ">": "<=", "<": ">=", "<=": ">", "==": "!=", "!=": "=="}
 )
 

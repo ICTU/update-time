@@ -6,7 +6,9 @@ jsDelivr doesn't expose it.
 """
 
 from functools import partial
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
+from typing import Final, NotRequired, TypedDict
+
+lazy from packaging.version import Version
 
 from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import (
@@ -14,25 +16,19 @@ from update_time.domain.dependency import (
     PinnedDependency,
     Unserved,
 )
-from update_time.domain.version import is_valid, parsed_version
+from update_time.domain.version import VersionString, is_valid, parsed_version
 from update_time.io.fetch import fetch_json
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.primitives.lookup import LookedUp
+lazy from update_time.domain.bound import NewVersionGetter, VersionBound
+lazy from update_time.domain.name import DependencyName
 
 from .npmjs import deprecation, get_publication_datetime
 
-if TYPE_CHECKING:
-    from packaging.version import Version
-
-    from update_time.domain.bound import NewVersionGetter, VersionBound
-    from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
-    from update_time.io.log import Logger
-
 _LOG: Final[Logger] = get_logger("jsdelivr")
-_HEADERS: Final[dict[str, str]] = {
-    "User-Agent": "Update-time dependency update tool (https://github.com/ICTU/update-time)"
-}
+_HEADERS: Final[frozendict[str, str]] = frozendict(
+    {"User-Agent": "Update-time dependency update tool (https://github.com/ICTU/update-time)"}
+)
 _JSDELIVR_PACKAGE_API: Final[str] = "https://data.jsdelivr.com/v1/packages/npm"
 
 

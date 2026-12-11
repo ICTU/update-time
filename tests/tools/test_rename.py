@@ -12,6 +12,7 @@ import libcst
 from tools.rename import (
     _PROSE_ROOTS,
     _AttributeRenamer,
+    _ImportCounter,
     _InPlaceRenameCommand,
     _prose,
     _prose_files,
@@ -22,6 +23,7 @@ from tools.rename import (
     _renamed_sources,
     _stale_mentions,
     _surviving_occurrences,
+    _surviving_references,
     _survivors_message,
     main,
 )
@@ -131,6 +133,8 @@ class RenamedTest(unittest.TestCase):
         for case, (imports, name) in {
             "the module": ("from pkg import m", "m"),
             "an alias": ("import pkg.m as alias", "alias"),
+            "a lazy module": ("lazy from pkg import m", "m"),
+            "a lazy alias": ("lazy import pkg.m as alias", "alias"),
         }.items():
             with self.subTest(case=case):
                 source = f"{imports}\n\n{name}.old()\n"
@@ -298,6 +302,18 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.rename(uses.format("old")), 0)
         self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call(uses.format("new"))])
 
+    @kills.replace(
+        _ImportCounter.key,
+        "return spelling, self._preceding[spelling]",
+        "return spelling, 1",
+        "an eager import of a module turns lazy where a lazy import of the same module follows it",
+    )
+    def test_a_name_imported_lazily_is_renamed_in_place_and_an_eager_import_of_its_module_stays_eager(self):
+        """Test that a lazy import of the name is renamed in place, after an eager import of its module."""
+        uses = "from m import other\nlazy from m import {0}\n\nother({0})\n"
+        self.assertEqual(self.rename(uses.format("old")), 0)
+        self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call(uses.format("new"))])
+
     def test_the_module_the_qualified_name_names(self):
         """Test that the file the old name qualifies is renamed too, since the definition sits in it."""
         # The helper writes the first source to `file0.py`, which is the module the name `file0.old` qualifies.
@@ -314,10 +330,9 @@ class MainTest(unittest.TestCase):
         )
         self.assertEqual(self.paths[module_file].write_text.call_args_list, [call(defines.format("new"))])
 
-    @kills.replace(
+    @kills.force_false(
         _ReferenceFinder._bound_locally,
-        "return True",
-        "return False",
+        "True",
         "a parameter or a local of the renamed name reads as the module-level name left behind",
     )
     @kills.replace(
@@ -354,10 +369,9 @@ class MainTest(unittest.TestCase):
         "a method of the renamed name on a parameter reads as the module-level name left behind",
         case="a parameter",
     )
-    @kills.replace(
+    @kills.force_true(
         _ReferenceFinder._read_through_an_import,
-        "return False",
-        "return True",
+        "False",
         "a method of the renamed name on what a call returns reads as the module-level name left behind",
         case="a call's result",
     )
@@ -373,17 +387,27 @@ class MainTest(unittest.TestCase):
         _ReferenceFinder._read_through_an_import,
         "any(isinstance(assignment, ImportAssignment) for assignment in scope[root.value])",
         "a reference read through an imported module goes unnoticed, so a rename that missed it is written",
+        case="an import",
     )
     @kills.replace(
         _ReferenceFinder._read_through_an_import,
         "root = root.value",
         "break",
         "a reference read through an imported package goes unnoticed, so a rename that missed it is written",
+        case="an import",
+    )
+    @kills.delete(
+        _surviving_references,
+        ".visit(_EagerImports())",
+        "a reference read through a lazily imported package goes unnoticed, so a rename that missed it is written",
+        case="a lazy import",
     )
     def test_a_reference_through_a_package_the_rename_cannot_reach_stops_the_rename(self):
-        """Test that a reference reading the old name through an imported package stops the rename."""
-        self.assertEqual(self.rename(_IMPORTS_AND_CALLS, "import pkg\n\npkg.m.old()\n"), 1)
-        self.assertIn("file1.py:3", self.reported.getvalue())
+        """Test that a reference reading the old name through a package an import binds, lazily or not, stops it."""
+        for case, imports in {"an import": "import pkg", "a lazy import": "lazy import pkg"}.items():
+            with self.subTest(case=case):
+                self.assertEqual(self.rename(_IMPORTS_AND_CALLS, f"{imports}\n\npkg.m.old()\n"), 1)
+                self.assertIn("file1.py:3", self.reported.getvalue())
 
     def test_a_member_rename_renames_the_member_wherever_a_file_names_it(self):
         """Test that a member rename renames the member's definitions and uses, and leaves a function of its name."""
@@ -440,19 +464,29 @@ class MainTest(unittest.TestCase):
                     written, {f"file{i}.py": [call(source.format("new"))] for i, source in enumerate(sources)}
                 )
 
-    @kills.replace(
+    @kills.force_true(
         _AttributeRenamer.visit_ImportFrom,
-        "return False",
-        "return True",
+        "False",
         "an attribute rename renames a module of that name that a `from` import names",
         case="a from import",
     )
-    @kills.replace(
+    @kills.force_true(
         _AttributeRenamer.visit_Import,
-        "return False",
-        "return True",
+        "False",
         "an attribute rename renames a module of that name that an import names",
         case="an import",
+    )
+    @kills.force_true(
+        _AttributeRenamer.visit_LazyImportFrom,
+        "False",
+        "an attribute rename renames a module of that name that a lazy `from` import names",
+        case="a lazy from import",
+    )
+    @kills.force_true(
+        _AttributeRenamer.visit_LazyImport,
+        "False",
+        "an attribute rename renames a module of that name that a lazy import names",
+        case="a lazy import",
     )
     def test_an_attribute_rename_leaves_the_module_an_import_names_alone(self):
         """Test that an attribute rename leaves the module an import names as it is, though a part of it is the name."""
@@ -460,6 +494,8 @@ class MainTest(unittest.TestCase):
         cases = {
             "a from import": "from pkg.old import Shape\n\n\ndef use(point):\n    return point.{}, Shape\n",
             "an import": "import pkg.old\n\n\ndef use(point):\n    return point.{}\n",
+            "a lazy from import": "lazy from pkg.old import Shape\n\n\ndef use(point):\n    return point.{}, Shape\n",
+            "a lazy import": "lazy import pkg.old\n\n\ndef use(point):\n    return point.{}\n",
         }
         for case, uses in cases.items():
             with self.subTest(case=case):

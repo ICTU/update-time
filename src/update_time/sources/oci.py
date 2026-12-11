@@ -10,9 +10,13 @@ rate limit) lives in `docker_hub`.
 import re
 from functools import cache, partial
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict, cast
+from typing import Final, NotRequired, TypedDict, cast
+lazy from collections.abc import Callable
+lazy from datetime import datetime
 
-from update_time.domain.bound import joint_bound
+lazy from packaging.version import Version
+
+from update_time.domain.bound import NewVersionGetter, VersionBound, joint_bound
 from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import (
     UNDATED,
@@ -27,24 +31,13 @@ from update_time.domain.project import Project, ProjectGetter
 from update_time.domain.reference import VARIABLE
 from update_time.domain.release import Release
 from update_time.domain.source import NotLookedUp, Source, every_dependency_looked_up
-from update_time.io.fetch import fetch, fetch_json, json_body, next_page_url
-from update_time.io.log import get_logger
-from update_time.primitives.lookup import DeferredLookup, LookedUp
+from update_time.io.fetch import Response, fetch, fetch_json, json_body, next_page_url
+from update_time.io.log import Logger, get_logger
+from update_time.primitives.lookup import DeferredLookup, LookedUp, Lookup
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
 
 from .docker_hub import archival, credentials, last_pushed, newest_pushes, tag_listing
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from datetime import datetime
-
-    from packaging.version import Version
-
-    from update_time.domain.bound import NewVersionGetter, VersionBound
-    from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
-    from update_time.io.fetch import Response
-    from update_time.io.log import Logger
-    from update_time.primitives.lookup import Lookup
 
 _LOG: Final[Logger] = get_logger("oci")
 

@@ -11,12 +11,10 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from itertools import repeat
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Iterable
 
 from mutation_time.mutation import KillsTestLoader
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
 
 # The file names of the modules that hold tests.
 TEST_MODULES: Final[str] = "test_*.py"
@@ -84,7 +82,7 @@ def _expanded_test_names(names: Iterable[str]) -> list[str]:
     `unittest` loads a package it is handed by name as a module. A package's `__init__.py` does not hold the tests,
     so `unittest` would not run them.
     """
-    return [expanded for name in names for expanded in _expanded(name)]
+    return [*_expanded(name) for name in names]
 
 
 def _expanded(name: str) -> list[str]:

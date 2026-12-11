@@ -3,34 +3,28 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
+lazy from collections.abc import Iterable, Mapping, Sequence
 
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.name import normalized_python_name
+from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.redundancy import Cause
-from update_time.domain.reference import combined_marker
+from update_time.domain.reference import Reference, combined_marker
 from update_time.domain.version import is_valid
 from update_time.io.file import WriteResult, overwrite, read_text
-from update_time.io.log import FileContent, ToolFailure, ToolTask, WriteFailureConsequence, get_logger
+from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, WriteFailureConsequence, get_logger
 from update_time.io.process import is_installed, run
 from update_time.lock_files import compiled_requirements_txt
 from update_time.manifests.requirements_txt_source import declarations
 from update_time.markers.report import warn_if_the_bound_is_redundant
 from update_time.primitives.command import Command
 from update_time.primitives.text import line_ending
+lazy from update_time.domain.dependency import PinnedDependency
+lazy from update_time.domain.marker import Marker
+lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 
 from .moved_versions import by_package, log_moved_versions
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
-
-    from update_time.domain.dependency import PinnedDependency
-    from update_time.domain.marker import Marker
-    from update_time.domain.marker_policy import MarkerPolicy
-    from update_time.domain.name import DependencyName
-    from update_time.domain.reference import Reference
-    from update_time.io.log import Logger
-    from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 
 type _ByPackage = Mapping[DependencyName, Sequence[Reference]]
 
@@ -68,7 +62,7 @@ class RequirementsCompiler(ABC):
         line = self._managed_by_comment_line
         texts = {source: read_text(source) for source in compiled.sources}
         commented = any(line in text.splitlines() for text in texts.values())
-        references = [declaration for source in compiled.sources for declaration in declarations(source)]
+        references = [*declarations(source) for source in compiled.sources]
         steering = by_package(references)
         if option := self.package_cooldown_option:
             command = command.without_option(option)
@@ -121,9 +115,7 @@ class RequirementsCompiler(ABC):
         if not (option := self.package_cooldown_option):
             return []
         cooldowns = ((pin.name, _marker_of(pin, declarations).cooldown.value) for pin in self.compiled.pins)
-        return [
-            word for name, days in cooldowns if days is not None for word in (option, f"{name}={self.duration(days)}")
-        ]
+        return [*(option, f"{name}={self.duration(days)}") for name, days in cooldowns if days is not None]
 
     def _upgrades(self, declarations: _ByPackage) -> list[str]:
         """Return an `--upgrade-package` option for each of the file's pins that its markers do not hold back.

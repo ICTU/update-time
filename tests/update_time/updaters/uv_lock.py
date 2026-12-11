@@ -2,26 +2,21 @@
 
 import subprocess  # nosec
 from itertools import repeat
-from typing import TYPE_CHECKING, ClassVar, Final, NoReturn, override
+from typing import ClassVar, Final, NoReturn, override
 from unittest.mock import DEFAULT, Mock, patch
+lazy from collections.abc import Callable, Mapping, Sequence
+lazy from pathlib import Path
+
+lazy from update_time.primitives.command import Command
 
 from tests.file_mocks import FakeFiles
 from tests.http_mocks import mock_response, patch_get
-from tests.process_mocks import executed_commands
+from tests.process_mocks import RunStub, executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
 from tests.update_time.package_managers.uv_settings import UNSET_EXCLUDE_NEWER, uv_settings_answer
 from tests.update_time.sources.pypi_answers import pypi_metadata_without_changelog
 
 from .scanning import ScanTestCase
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
-    from pathlib import Path
-
-    from update_time.primitives.command import Command
-
-    from tests.process_mocks import RunStub
-
 
 # The lock after that `UvLockTestCase.files_after_update` takes for a uv lock that fails.
 LOCK_FAILS: Final[None] = None

@@ -6,8 +6,8 @@ import unittest
 from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
-from typing import TYPE_CHECKING
 from unittest.mock import Mock, patch
+lazy import argparse
 
 from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
@@ -18,9 +18,6 @@ from update_time.io.log import LOG_LEVEL
 
 from tests.environment import patch_environ
 from tests.file_mocks import patch_pathlib_path
-
-if TYPE_CHECKING:
-    import argparse
 
 
 class CommandLineInterfaceTest(unittest.TestCase):

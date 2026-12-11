@@ -7,14 +7,14 @@ from dataclasses import dataclass
 from enum import StrEnum
 from itertools import starmap
 from pathlib import Path
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Generator
 
 from update_time.domain.bound import NO_BOUND
 from update_time.domain.dependency import DependencyVersion
 from update_time.domain.marker import Scope
 from update_time.domain.reference import Reference
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.manifests.pom_xml import (
     Declaration,
     PluginSetting,
@@ -25,17 +25,12 @@ from update_time.manifests.pom_xml import (
 )
 from update_time.primitives.iterables import unique
 from update_time.sources import maven_central
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
+lazy from update_time.formats.xml import XmlElement
 
 from .plugins import VERSIONS_ARTEFACT, VERSIONS_PLUGIN
 from .version_range import maven_range
-
-if TYPE_CHECKING:
-    from collections.abc import Generator
-
-    from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
-    from update_time.formats.xml import XmlElement
-    from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("pom.xml")
 
@@ -166,7 +161,7 @@ def _other_variants(*versions: VersionString) -> str:
 
     The pattern is empty where any of the versions does not start with a number. Such a version does not name a variant.
     """
-    if not all(re.match(_NUMBER, version) for version in versions):
+    if not all(re.prefixmatch(_NUMBER, version) for version in versions):
         return ""
     same_variants = "|".join(unique(map(_variant_pattern, versions)))
     return f"(?!{_NUMBER}({same_variants})$).*"
@@ -221,7 +216,7 @@ class OverrideConsequence(StrEnum):
 # consequence. A rules URI or a rule set replaces the rule set, ignored versions the pre-release pattern, and included
 # properties the properties the declarations name. Generating backup poms, allowing snapshots, and processing the parent
 # switch on what Update-time keeps off.
-_OVERRIDING_SETTINGS: Final[MappingProxyType[str, OverrideConsequence]] = MappingProxyType(
+_OVERRIDING_SETTINGS: Final[frozendict[str, OverrideConsequence]] = frozendict(
     {
         "rulesUri": OverrideConsequence.RULES,
         "ruleSet": OverrideConsequence.RULES,

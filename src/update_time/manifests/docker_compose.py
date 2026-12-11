@@ -1,9 +1,6 @@
 """Read the images Docker Compose files build."""
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from update_time.formats.yaml import Document
+lazy from update_time.formats.yaml import Document
 
 
 def built_images(document: Document) -> set[str]:

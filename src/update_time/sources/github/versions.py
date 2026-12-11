@@ -1,7 +1,8 @@
 """The version of a GitHub Action or pre-commit hook to update to, and the version tag a pinned commit carries."""
 
 from functools import cache, partial
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Iterable, Mapping
 
 from packaging.version import Version
 
@@ -9,17 +10,12 @@ from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
 from update_time.domain.github_repository import GitHubRepository
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
+lazy from update_time.domain.bound import VersionBound
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
 
 from .tags import TaggedVersion, highest_version_at, repository_versions
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
-
-    from update_time.domain.bound import VersionBound
-    from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
-    from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("github")
 

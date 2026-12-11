@@ -1,8 +1,9 @@
 """Unit tests for reading the git repository the scan root sits in."""
 
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Final
-from unittest.mock import patch
+from typing import Final
+from unittest.mock import Mock, patch
+lazy from collections.abc import Generator
 
 from mutation_time.mutation import kills
 from update_time.domain.github_repository import GitHubRepository
@@ -10,10 +11,6 @@ from update_time.io.git import remote_repositories
 from update_time.primitives.command import Command, Result
 
 from tests.update_time.base_test_cases import CacheClearingTestCase
-
-if TYPE_CHECKING:
-    from collections.abc import Generator
-    from unittest.mock import Mock
 
 
 def _remote(name: str, url: str) -> str:

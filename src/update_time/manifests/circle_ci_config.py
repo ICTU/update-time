@@ -1,9 +1,6 @@
 """Read the machine-executor images of CircleCI configs."""
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from update_time.formats.yaml import Document
+lazy from update_time.formats.yaml import Document
 
 
 def machine_images(document: Document) -> set[str]:

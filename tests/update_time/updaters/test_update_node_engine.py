@@ -1,7 +1,7 @@
 """Unit tests for the Node engine update script."""
 
 import json
-from typing import TYPE_CHECKING, Final, override
+from typing import Final, override
 
 from mutation_time.mutation import kills
 from update_time.domain.redundancy import Cause
@@ -11,16 +11,13 @@ from update_time.markers.report import report_marker
 from update_time.primitives.location import Location
 from update_time.references.rewrite import _reference_match
 from update_time.updaters.update_node_engine import _update_node_engine, _update_node_engines
+lazy from update_time.formats.json import JSON
 
 from tests.file_mocks import mock_path
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.sources.docker_hub_answers import docker_hub_version
 
 from .runtime_version_files import UNPARSABLE_JSON, RuntimeVersionFileTestCase
-
-if TYPE_CHECKING:
-    from update_time.formats.json import JSON
-
 
 # The package.json a test is given unless it needs another: an engine to update, and nothing else.
 _NODE_18_ENGINE: Final[str] = '{"engines": {"node": "18" }}\n'

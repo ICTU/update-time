@@ -2,17 +2,12 @@
 
 from dataclasses import dataclass
 from functools import total_ordering
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable
+lazy from datetime import datetime
 
-from .version import LOWEST_VERSION, parsed_version
+lazy from packaging.version import Version
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-    from datetime import datetime
-
-    from packaging.version import Version
-
-    from .version import VersionString
+from .version import LOWEST_VERSION, VersionString, parsed_version
 
 
 @total_ordering

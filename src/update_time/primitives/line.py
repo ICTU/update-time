@@ -2,12 +2,9 @@
 
 from dataclasses import dataclass
 from itertools import pairwise
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from .location import Location
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def located_lines(path: Path, lines: list[str]) -> list[Line]:

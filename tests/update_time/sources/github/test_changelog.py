@@ -2,7 +2,9 @@
 
 import unittest
 from http import HTTPStatus
-from typing import TYPE_CHECKING, cast
+from typing import cast
+lazy from collections.abc import Mapping
+lazy from unittest.mock import Mock
 
 import requests
 
@@ -43,10 +45,6 @@ from tests.update_time.sources.github_answers import (
     page_url,
     releases_url,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-    from unittest.mock import Mock
 
 
 class GitHubURLtoRawTest(unittest.TestCase):

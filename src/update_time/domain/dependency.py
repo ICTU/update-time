@@ -2,24 +2,18 @@
 
 from dataclasses import dataclass, replace
 from enum import StrEnum, auto
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Callable
+lazy from datetime import datetime
 
-from update_time.primitives.lookup import LookedUp
+from update_time.primitives.lookup import LookedUp, Lookup
 from update_time.primitives.timestamp import utc_date_and_time
 
 from .changelog import NO_CHANGES, Changes
 from .name import DependencyName
 from .version import VersionString
 from .yank import Yank
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from datetime import datetime
-
-    from update_time.primitives.lookup import Lookup
-
-    from .release import Release
-
+lazy from .release import Release
 
 # When a source says it published a version, or None where it does not say.
 type PublicationDateGetter = Callable[[DependencyName, VersionString], datetime | None]

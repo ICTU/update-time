@@ -5,13 +5,14 @@ that has to stay in step with the version.
 """
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy import re
 
 from update_time.domain.file_type import SPHINX_CONFIG
-from update_time.domain.reference import ResolvedReference
+from update_time.domain.reference import Reference, ResolvedReference
 from update_time.io.file import rewrite_file
 from update_time.io.filesystem import glob_for
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.manifests.sphinx_config import ATTRIBUTES, URL_REFERENCE, spell_integrity
 from update_time.primitives.text import rewrite_string
 from update_time.references.resolve import latest_version
@@ -19,13 +20,7 @@ from update_time.references.rewrite import apply_marker
 from update_time.references.vulnerability import warn_about_vulnerable_references
 from update_time.sources.jsdelivr import integrity_hash, version_getter
 from update_time.sources.npmjs import SOURCE
-
-if TYPE_CHECKING:
-    import re
-
-    from update_time.domain.reference import Reference
-    from update_time.io.log import Logger
-    from update_time.primitives.line import Line
+lazy from update_time.primitives.line import Line
 
 _LOG: Final[Logger] = get_logger("jsdelivr")
 

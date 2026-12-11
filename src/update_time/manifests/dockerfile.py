@@ -2,18 +2,15 @@
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, cast
+from typing import Final, cast
+lazy from collections.abc import Callable, Iterator, Sequence
 
 from update_time.domain.source import NotLookedUp
 from update_time.domain.version import VERSION_NUMBERS
 from update_time.primitives.line import Line
+lazy from update_time.domain.dependency import PinnedDependency
 
 from .image_reference import DIGESTLESS_IMAGE_REFERENCE, OPTIONALLY_TAGGED_IMAGE_REFERENCE
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
-
-    from update_time.domain.dependency import PinnedDependency
 
 # The `FROM` instruction up to the image reference, with an optional `--platform=…` flag between the two (common in
 # multi-arch builds). The flag is matched but not captured, so a rewrite of the reference leaves it untouched.
@@ -87,7 +84,7 @@ class Dockerfile:
         """
         lines = self.lines
         first_from = next(
-            (index for index, line in enumerate(lines) if re.match(_FROM_INSTRUCTION, line.text)), len(lines)
+            (index for index, line in enumerate(lines) if re.prefixmatch(_FROM_INSTRUCTION, line.text)), len(lines)
         )
         return {
             declaration.group("name"): ReferencePart(index, line.text, declaration.span("value"))

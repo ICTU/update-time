@@ -493,6 +493,8 @@ class ImportAliasWithoutConflict(LintRule):
         # Attributes and keywords bind no name.
         Invalid("from a import parse as parse_a\n\nobj.parse(x=1)\nf(parse=1)\n"),
         Invalid("import a.b as b\n\nb.c()\n"),  # A bare `import a.b` binds `a`, which nothing else spells.
+        Invalid("lazy from a import parse as parse_a\n\nparse_a()\n"),
+        Invalid("lazy import a.b as b\n\nb.c()\n"),
     ]
 
     def __init__(self) -> None:
@@ -530,7 +532,7 @@ class ImportAliasWithoutConflict(LintRule):
         """Return whether the node is part of an import statement."""
         while not isinstance(node, (libcst.Module, libcst.BaseSmallStatement)):
             node = self.get_metadata(libcst.metadata.ParentNodeProvider, node)
-        return isinstance(node, (libcst.Import, libcst.ImportFrom))
+        return isinstance(node, (libcst.Import, libcst.ImportFrom, libcst.LazyImport, libcst.LazyImportFrom))
 
     def leave_Module(self, original_node: libcst.Module) -> None:
         """Report each alias whose imported name nothing else in the module spells."""

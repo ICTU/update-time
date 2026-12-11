@@ -1,18 +1,13 @@
 """Whether a drifted hash pin is adopted, once its new value is older than the cooldown, or only warned about."""
 
 from functools import partial
-from typing import TYPE_CHECKING
+lazy from datetime import datetime
 
 from update_time.domain.cooldown import past_cooldown
 from update_time.domain.marker import Scope
-from update_time.domain.reference import DriftedPin
-
-if TYPE_CHECKING:
-    from datetime import datetime
-
-    from update_time.domain.reference import DriftKind, Reference
-    from update_time.io.log import Logger
-    from update_time.primitives.lookup import Lookup
+from update_time.domain.reference import DriftedPin, DriftKind, Reference
+lazy from update_time.io.log import Logger
+lazy from update_time.primitives.lookup import Lookup
 
 
 def adopts_drift(

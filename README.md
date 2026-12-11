@@ -121,50 +121,52 @@ options:
   -V, --version         show program's version number and exit
   --cooldown DAYS       number of days to hold back a newly published version,
                         except for references that set a cooldown of their own
-                        with an # update-time: set[cooldown=DAYS] marker
+                        with an `# update-time: set[cooldown=DAYS]` marker
                         (default: 7)
   --stale-after DAYS    warn when a dependency's newest release is older than
-                        this many days; 0 disables the check, except for
-                        references that set a threshold of their own with an #
-                        update-time: set[stale-after=DAYS] marker (default:
-                        365)
+                        this many days; `0` disables the check, except for
+                        references that set a threshold of their own with an
+                        `# update-time: set[stale-after=DAYS]` marker
+                        (default: 365)
   --vulnerability-level {low,moderate,high,critical}
                         warn about a known vulnerability in the version a
                         dependency is pinned to when the advisory's risk level
                         is at least this severe, except for references that
-                        set a level of their own with an # update-time:
-                        set[vulnerability-level=LEVEL] marker. A vulnerability
-                        whose risk level cannot be read is warned about at
-                        every level (default: low)
+                        set a level of their own with an `# update-time:
+                        set[vulnerability-level=LEVEL]` marker. A
+                        vulnerability whose risk level cannot be read is
+                        warned about at every level (default: low)
   --ignore-vulnerability IDS
                         comma-separated list of advisories to never warn
                         about, wherever in the run they turn up, for example
-                        GHSA-2gwj-7jmv-h26r,CVE-2021-31542. An advisory can be
-                        named by any of the identifiers it is known by. To
+                        `GHSA-2gwj-7jmv-h26r,CVE-2021-31542`. An advisory can
+                        be named by any of the identifiers it is known by. To
                         silence one for a single reference instead, mark that
-                        reference with an # update-time: ignore[vulnerable=ID]
-                        marker
+                        reference with an `# update-time:
+                        ignore[vulnerable=ID]` marker
   --exclude-path PATHS  comma-separated list of directories, relative to the
                         scan root, to exclude from the scan, for example
-                        vendor,packages/legacy. Every file under an excluded
+                        `vendor,packages/legacy`. Every file under an excluded
                         directory is skipped, on top of the always-ignored
-                        directories build, target, node_modules, and
-                        __pycache__. Directories are matched by relative path,
-                        not by name: --exclude-path vendor excludes vendor/ at
-                        the root but not sub/vendor/. Absolute paths, or paths
-                        that escape the scan root (../…), are rejected
+                        directories `build`, `target`, `node_modules`, and
+                        `__pycache__`. Directories are matched by relative
+                        path, not by name: `--exclude-path vendor` excludes
+                        `vendor/` at the root but not `sub/vendor/`. Absolute
+                        paths, or paths that escape the scan root (`../…`),
+                        are rejected
   --force               run even when not inside a git repository (changes are
                         made in place and cannot be reverted)
   --log-level {DEBUG,INFO,WARNING,ERROR}
                         the minimum severity of messages to log; available new
-                        versions are logged at INFO (default: INFO)
+                        versions are logged at `INFO` (default: INFO)
 
 Update-time exits with status 0 when it ran successfully, 1 when an error
 prevented it from finishing, and 2 when any command-line argument was invalid,
-including a PATH that is not inside a git repository (unless --force is
+including a PATH that is not inside a git repository (unless `--force` is
 passed). When a signal stops the run, Update-time exits with status 128 plus
 the signal's number, such as 130 for Ctrl-C. Exit status does not indicate
-whether anything was updated. Inspect the diff or the INFO-level log for that.
+whether anything was updated. Inspect the diff or the `INFO`-level log for
+that.
 ```
 
 </details>

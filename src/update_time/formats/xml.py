@@ -6,12 +6,9 @@ are absolute.
 
 import re
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from xml.parsers import expat  # nosec B405: the files parsed here are the user's own
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
+lazy from collections.abc import Iterator
 
 # What this format is called in a message about a file that does not parse.
 FORMAT: Final[str] = "XML"

@@ -1,17 +1,14 @@
 """Node engine updater script updates the Node engine in package.json files to the latest Node release."""
 
 from functools import partial
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.domain.file_type import PACKAGE_JSON
 from update_time.io.filesystem import glob_for
-from update_time.io.log import FileContent, get_logger
+from update_time.io.log import FileContent, Logger, get_logger
 from update_time.manifests.package_json import NODE_ENGINE, NODE_ENGINE_REFERENCE, PackageJson
 from update_time.references.file import update_file
 from update_time.sources.oci import SOURCE
-
-if TYPE_CHECKING:
-    from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("node engine")
 

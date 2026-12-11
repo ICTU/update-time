@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from functools import partial
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from packaging.version import Version
 
@@ -13,18 +13,15 @@ from update_time.domain.vulnerability import Ecosystem
 from update_time.io.file import rewrite_file
 from update_time.io.filesystem import glob_for
 from update_time.io.git import remote_repositories
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.manifests.github_workflow import ACTION_REFERENCE, spell_action
 from update_time.references.git_ref import PinUpdater, names_a_version
 from update_time.references.match import matched_references
 from update_time.references.rewrite import updated_lines
 from update_time.references.vulnerability import warn_about_vulnerable_dependencies
-
-if TYPE_CHECKING:
-    from update_time.domain.dependency import PinnedDependency
-    from update_time.domain.reference import Reference
-    from update_time.io.log import Logger
-    from update_time.primitives.line import Line
+lazy from update_time.domain.dependency import PinnedDependency
+lazy from update_time.domain.reference import Reference
+lazy from update_time.primitives.line import Line
 
 _LOG: Final[Logger] = get_logger("github action")
 

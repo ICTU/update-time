@@ -1,20 +1,19 @@
 """The checks the updaters that delegate to uv run over the dependencies their files declare."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable, Iterable, Mapping
 
-from update_time.manifests.python_dependency_toml import declarations_naming_a_release
+from update_time.manifests.python_dependency_toml import (
+    Declaration,
+    PythonDependencyToml,
+    declarations_naming_a_release,
+)
 from update_time.markers.report import warn_about_redundant_directives
 from update_time.package_managers.uv.marker_policy import MARKER_POLICY
 from update_time.package_managers.uv.workspace import declarations_of
 from update_time.references.delegated import warn_about_delegated_checks
 from update_time.sources.pypi import SOURCE
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
-
-    from update_time.domain.marker_policy import MarkerPolicy
-    from update_time.io.log import Logger
-    from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
+lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.io.log import Logger
 
 
 def warn_about_pins(

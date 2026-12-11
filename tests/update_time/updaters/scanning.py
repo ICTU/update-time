@@ -1,20 +1,15 @@
 """The files the scan of an updater finds."""
 
 import unittest
-from pathlib import PurePath
-from typing import TYPE_CHECKING, ClassVar, Final, override
+from pathlib import Path, PurePath
+from typing import ClassVar, Final, override
 from unittest.mock import MagicMock, Mock, patch
 
 from update_time.io.filesystem import glob_for
+lazy from update_time.domain.file_type import FileType
 
 from tests.file_mocks import mock_path
 from tests.update_time.fixtures import SCAN_ROOT
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from update_time.domain.file_type import FileType
-
 
 # The pyproject.toml at the root of the scan.
 PYPROJECT_TOML: Final[Path] = SCAN_ROOT / "pyproject.toml"

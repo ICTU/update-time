@@ -1,7 +1,7 @@
 """Container image updater script finds the images in CI configs, manifests, and devcontainers and updates them."""
 
 from itertools import chain
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.domain.file_type import (
     CIRCLE_CI_CONFIGS,
@@ -12,16 +12,13 @@ from update_time.domain.file_type import (
 )
 from update_time.domain.source import NotLookedUp
 from update_time.io.filesystem import glob_for
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.manifests.circle_ci_config import machine_images
 from update_time.manifests.devcontainer_json import BASE_IMAGE_REFERENCE, FEATURE_REFERENCE
 from update_time.manifests.docker_compose import built_images
 from update_time.manifests.yaml_image import YAML_IMAGE_REFERENCE
 from update_time.references.file import update_file, update_yaml_files
 from update_time.sources.oci import image_source
-
-if TYPE_CHECKING:
-    from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("container images")
 

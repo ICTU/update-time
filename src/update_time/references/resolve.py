@@ -1,27 +1,22 @@
 """Resolve which version a pinned reference should update to, the decision shared by every reference kind."""
 
-from typing import TYPE_CHECKING
-
 from update_time.domain.dependency import NO_VERSION, DependencyVersion, Unserved
 from update_time.domain.marker import Scope
-from update_time.domain.project import NO_PROJECT, Project
+from update_time.domain.project import NO_PROJECT, Project, ProjectGetter
 from update_time.domain.redundancy import (
     DIRECTIVES,
     Cause,
     CauseAndConsequence,
     Consequence,
+    Reason,
     hash_drift_redundancy,
 )
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.staleness import STALE_AFTER, release_judged_alike, stale_release, staleness_is_checked
 from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
-
-if TYPE_CHECKING:
-    from update_time.domain.name import DependencyName
-    from update_time.domain.project import ProjectGetter
-    from update_time.domain.redundancy import Reason
-    from update_time.domain.source import NotLookedUp, Source
-    from update_time.io.log import Logger
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.source import NotLookedUp, Source
+lazy from update_time.io.log import Logger
 
 
 def latest_version(reference: Reference, source: Source, log: Logger) -> DependencyVersion | None:

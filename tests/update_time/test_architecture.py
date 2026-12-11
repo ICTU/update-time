@@ -6,19 +6,13 @@ import pathlib
 import re
 import unittest
 from functools import cache
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from archunitpython import assert_passes, project_files
-from archunitpython.files.assertion import CustomFileViolation
+from archunitpython.files.assertion import CustomFileCondition, CustomFileViolation, FileInfo
 
 from . import fixtures
 from .source_code import module_level_assignments, project, syntax_nodes, syntax_tree
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from archunitpython.files.assertion import CustomFileCondition, FileInfo
 
 _MANIFEST_PARSERS: Final[tuple[str, ...]] = ("tomllib", "tomlkit", "xml", "yaml")
 # The layer that may read a manifest parser; every other layer reads a file through it.
@@ -40,10 +34,10 @@ _RANKS: Final[tuple[tuple[str, ...], ...]] = (
     ("package_managers", "references"),
     ("updaters",),
 )
-_LAYERS: Final[tuple[str, ...]] = tuple(layer for rank in _RANKS for layer in rank)
+_LAYERS: Final[tuple[str, ...]] = tuple(*rank for rank in _RANKS)
 
 # The modules of a package below a layer, by the package's path, innermost rank first. Each builds on the ranks before.
-_MODULE_RANKS: Final[Mapping[str, tuple[tuple[str, ...], ...]]] = MappingProxyType(
+_MODULE_RANKS: Final[frozendict[str, tuple[tuple[str, ...], ...]]] = frozendict(
     {
         "sources/github": (("api",), ("commits",), ("tags",), ("changelog", "project", "refs", "versions")),
         "package_managers/uv": (
@@ -295,13 +289,12 @@ class LayeringTest(unittest.TestCase):
 def _outer_names(name: str, ranks: tuple[tuple[str, ...], ...]) -> tuple[str, ...]:
     """Return the names the given one may not use: its siblings in the ranks, and everything further out."""
     rank = next(index for index, names in enumerate(ranks) if name in names)
-    siblings = tuple(sibling for sibling in ranks[rank] if sibling != name)
-    return siblings + tuple(outer for names in ranks[rank + 1 :] for outer in names)
+    return tuple(sibling for sibling in ranks[rank] if sibling != name) + tuple(*names for names in ranks[rank + 1 :])
 
 
 def _names(ranks: tuple[tuple[str, ...], ...]) -> tuple[str, ...]:
     """Return the names the ranks hold, innermost first."""
-    return tuple(name for rank in ranks for name in rank)
+    return tuple(*rank for rank in ranks)
 
 
 def _module_pattern(module: str) -> re.Pattern[str]:

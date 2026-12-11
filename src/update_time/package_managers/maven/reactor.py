@@ -5,9 +5,10 @@ import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Generator, Mapping
 
-from update_time.io.log import NotRunCause, ReactorCause, ToolFailure, ToolTask, get_logger
+from update_time.io.log import Logger, NotRunCause, ReactorCause, ToolFailure, ToolTask, get_logger
 from update_time.io.process import is_installed, run_reporting_on_stdout
 from update_time.manifests.pom_xml import (
     PomXml,
@@ -17,17 +18,11 @@ from update_time.manifests.pom_xml import (
     read_xml,
     versioned_declarations,
 )
-from update_time.primitives.command import Command
+from update_time.primitives.command import Command, Result
+lazy from update_time.formats.xml import XmlElement
 
 from .plugins import HELP_PLUGIN
 from .versions_plugin import VERSIONS_GOALS, versions_options
-
-if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
-
-    from update_time.formats.xml import XmlElement
-    from update_time.io.log import Logger
-    from update_time.primitives.command import Result
 
 _LOG: Final[Logger] = get_logger("pom.xml")
 

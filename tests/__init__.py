@@ -11,11 +11,9 @@ assertion about a mocked request would print them.
 """
 
 import os
-from typing import TYPE_CHECKING, NoReturn
+from typing import NoReturn
 from unittest.mock import patch
-
-if TYPE_CHECKING:
-    import socket
+lazy import socket
 
 # Where a test tried to reach the network: a socket address, or the host name a lookup resolves.
 type _Address = str | bytes | tuple[str | int, ...] | None

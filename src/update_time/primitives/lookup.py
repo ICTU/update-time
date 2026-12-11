@@ -2,24 +2,20 @@
 
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import Protocol
+lazy from collections.abc import Callable
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from typing import Protocol
 
-    class Lookup[T](Protocol):
-        """What a lookup found, with the reason it failed when it found nothing."""
+class Lookup[T](Protocol):
+    """What a lookup found, with the reason it failed when it found nothing."""
 
-        @property
-        def value(self) -> T | None:
-            """Return what the lookup found, or None."""
-            ...
+    @property
+    def value(self) -> T | None:
+        """Return what the lookup found, or None."""
 
-        @property
-        def reason(self) -> str:
-            """Return why the lookup found nothing, or nothing when it found something."""
-            ...
+    @property
+    def reason(self) -> str:
+        """Return why the lookup found nothing, or nothing when it found something."""
 
 
 @dataclass(frozen=True)
