@@ -2,19 +2,15 @@
 
 import os
 import re
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from pathlib import Path
 
 from update_time.domain.cooldown import COOLDOWN
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.io.process import is_installed, result_or_failure
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.primitives.command import Command
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from update_time.formats.toml import CommentedValue
-    from update_time.io.log import Logger
+lazy from update_time.formats.toml import CommentedValue
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
 # The uv setting that holds a project's own cooldown, as the log names it.

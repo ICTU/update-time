@@ -1,9 +1,6 @@
 """Filtering the values an iterable yields."""
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from collections.abc import Hashable, Iterable
+lazy from collections.abc import Hashable, Iterable
 
 
 def unique[T: Hashable](items: Iterable[T]) -> list[T]:

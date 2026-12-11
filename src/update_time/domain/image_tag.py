@@ -2,20 +2,17 @@
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from functools import cache, cached_property, total_ordering
-from typing import TYPE_CHECKING, Final, cast
+from typing import Final, cast
+lazy from collections.abc import Iterable
 
 from packaging.version import InvalidVersion, Version
 
+lazy from update_time.primitives.lookup import Lookup
+
 from .dependency import UNDATED
 from .version import LOWEST_VERSION, MAIN_VERSION
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-    from datetime import datetime
-
-    from update_time.primitives.lookup import Lookup
 
 # The tag Docker resolves a reference naming no tag to, which floats like any other channel.
 DEFAULT_TAG: Final[str] = "latest"

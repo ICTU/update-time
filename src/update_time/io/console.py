@@ -4,9 +4,9 @@ import logging
 import re
 from itertools import pairwise
 from logging import WARNING
-from typing import TYPE_CHECKING, Final, cast, override
+from typing import ClassVar, Final, Self, cast, override
 
-from rich.console import Console, Group
+from rich.console import Console, ConsoleOptions, ConsoleRenderable, Group, RenderResult
 from rich.emoji import Emoji
 from rich.highlighter import ReprHighlighter
 from rich.logging import RichHandler
@@ -16,21 +16,13 @@ from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
 from rich.theme import Theme
+lazy from markdown_it.token import Token
 
-from update_time.domain.changelog import NO_CHANGES
+from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.formats.html import text as html_to_text
 from update_time.formats.restructured_text import text as rst_to_text
 from update_time.primitives.digest import SHA256_DIGEST
-
-if TYPE_CHECKING:
-    from typing import ClassVar, Self
-
-    from markdown_it.token import Token
-    from rich.console import ConsoleOptions, ConsoleRenderable, RenderResult
-
-    from update_time.domain.changelog import Changes
-    from update_time.primitives.location import Location
-
+lazy from update_time.primitives.location import Location
 
 # A Private Use Area code point, which never occurs in real content and which Rich does not strip, so it survives
 # message formatting. A dependency name is bracketed in it, because a name has no fixed shape a pattern could
@@ -42,7 +34,7 @@ _DEPENDENCY_DELIMITER: Final[str] = ""
 # digests around it.
 _LOCATION_DELIMITER: Final[str] = ""
 
-_DELIMITERS: Final[dict[int, None]] = dict.fromkeys(
+_DELIMITERS: Final[frozendict[int, None]] = frozendict.fromkeys(
     ord(delimiter) for delimiter in (_DEPENDENCY_DELIMITER, _LOCATION_DELIMITER)
 )
 

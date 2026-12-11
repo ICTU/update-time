@@ -8,8 +8,8 @@ naming the action, and Update-time matches the version itself.
 from dataclasses import dataclass
 from functools import cache, reduce
 from itertools import batched
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, NotRequired, Self, TypedDict
+from typing import Final, NotRequired, Self, TypedDict
+lazy from collections.abc import Callable, Sequence
 
 from cvss import CVSS3, CVSS4
 from cvss.exceptions import CVSSError
@@ -20,13 +20,8 @@ from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.vulnerability import Ecosystem, Vulnerability
 from update_time.formats.json import JSON  # noqa: TC001 # get_type_hints reads it when the check runs
 from update_time.io.fetch import fetch_json, readable_part
-from update_time.io.log import get_logger
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
-
-    from update_time.domain.reference import Reference
-    from update_time.io.log import Logger
+from update_time.io.log import Logger, get_logger
+lazy from update_time.domain.reference import Reference
 
 
 def get_vulnerabilities(references: Sequence[Reference], ecosystem: Ecosystem) -> list[list[Vulnerability] | None]:
@@ -38,7 +33,7 @@ def get_vulnerabilities(references: Sequence[Reference], ecosystem: Ecosystem) -
     """
     queries = [_Query.of(reference, ecosystem) for reference in references]
     batches = batched(queries, _BATCH_SIZE, strict=False)  # The last batch holds what is left
-    answers = [answer for batch in batches for answer in _queries_with_advisories(batch)]
+    answers = [*_queries_with_advisories(batch) for batch in batches]
     return [
         _vulnerabilities(query, reference.current_version, has_advisories=has_advisories)
         for reference, query, has_advisories in zip(references, queries, answers, strict=True)
@@ -369,7 +364,7 @@ class _RecordDatabaseJSON(TypedDict):
 
 
 # The name OSV gives each ecosystem.
-_OSV_ECOSYSTEMS: Final[MappingProxyType[Ecosystem, str]] = MappingProxyType(
+_OSV_ECOSYSTEMS: Final[frozendict[Ecosystem, str]] = frozendict(
     {Ecosystem.PYPI: "PyPI", Ecosystem.NPM: "npm", Ecosystem.MAVEN: "Maven", Ecosystem.GITHUB_ACTIONS: "GitHub Actions"}
 )
 

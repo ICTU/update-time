@@ -2,16 +2,13 @@
 
 from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Callable, Iterable
 
 from archunitpython.graph import project_graph
+lazy from archunitpython.graph.graph_reporter import GraphReportEdge
 
 from tools.generated_files import write_or_check
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
-
-    from archunitpython.graph.graph_reporter import GraphReportEdge
 
 _ROOT: Final[Path] = Path(__file__).parents[1]
 _ARCHITECTURE: Final[Path] = _ROOT / "docs" / "architecture.md"

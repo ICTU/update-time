@@ -1,22 +1,19 @@
 """The log messages a test expects, looked up on the logger's methods, and the extra a log call carries."""
 
 from dataclasses import asdict
-from typing import TYPE_CHECKING, cast
+from typing import cast
+lazy from collections.abc import Mapping
 
 from update_time.io.console import MESSAGE_NAME
 from update_time.io.log import (
     Logger,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
+    _HoldsMessage,  # simplint: ignore[private-import-path] # annotates with it
     _LogMessage,  # simplint: ignore[private-import-path] # annotates with it
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
     _Unanswered,  # simplint: ignore[private-import-path] # annotates with it
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from update_time.domain.reference import DriftedPin
-    from update_time.io.log import _HoldsMessage  # simplint: ignore[private-import-path] # annotates with it
+lazy from update_time.domain.reference import DriftedPin
 
 
 def drift_warning(drifted: DriftedPin) -> tuple[_LogMethod[...], _Fields]:

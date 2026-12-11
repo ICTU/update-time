@@ -1,17 +1,18 @@
 """Update the base images of Dockerfiles, writing a version that a build argument holds onto that argument's line."""
 
 from collections import defaultdict
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.domain.file_type import DOCKERFILES
 from update_time.domain.source import NotLookedUp, Source
 from update_time.io.file import rewrite_file
 from update_time.io.filesystem import glob_for
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.manifests.dockerfile import (
     BASE_IMAGE_REFERENCE,
     DIGESTLESS_BASE_IMAGE_REFERENCE,
     Dockerfile,
+    ReferencePart,
     SubstitutedLine,
     base_image_match,
     pins_a_digest_beside_a_variable,
@@ -20,13 +21,8 @@ from update_time.markers.parser import parse_marker
 from update_time.references.match import matched_reference
 from update_time.references.rewrite import update_references_in_lines
 from update_time.sources.oci import image_source
-
-if TYPE_CHECKING:
-    from update_time.domain.marker import Marker
-    from update_time.io.log import Logger
-    from update_time.manifests.dockerfile import ReferencePart
-    from update_time.primitives.line import Line
-
+lazy from update_time.domain.marker import Marker
+lazy from update_time.primitives.line import Line
 
 _LOG: Final[Logger] = get_logger("dockerfile")
 

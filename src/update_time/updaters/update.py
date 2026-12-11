@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from signal import Signals
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from argparse import Namespace
+lazy from collections.abc import Iterator, Mapping
+lazy from types import FrameType
 
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency_type import DEPENDENCY_TYPES, DependencyType
@@ -16,20 +19,13 @@ from update_time.domain.staleness import STALE_AFTER
 from update_time.domain.vulnerability import IGNORE_VULNERABILITIES, VULNERABILITY_LEVEL
 from update_time.io.cli import VERSION, parse_args
 from update_time.io.filesystem import configure_excluded_paths, inside_git_repository
-from update_time.io.log import get_logger, set_log_level
+from update_time.io.log import Logger, get_logger, set_log_level
 from update_time.io.network import report_network_settings
 from update_time.io.process import Processes
 from update_time.primitives.command import Command
 from update_time.sources.docker_hub import TOKEN_VARIABLE as DOCKER_HUB_TOKEN_VARIABLE
 from update_time.sources.docker_hub import USERNAME_VARIABLE
 from update_time.sources.github.api import TOKEN_VARIABLE as GITHUB_TOKEN_VARIABLE
-
-if TYPE_CHECKING:
-    from argparse import Namespace
-    from collections.abc import Iterator, Mapping
-    from types import FrameType
-
-    from update_time.io.log import Logger
 
 _SRC: Final[Path] = Path(__file__).parent
 
@@ -55,7 +51,7 @@ class _Scripts:
 
     def __iter__(self) -> Iterator[_Script]:
         """Yield every registered updater script."""
-        return (script for scripts in self.scripts.values() for script in scripts)
+        return (*scripts for scripts in self.scripts.values())
 
     def run(self, processes: Processes, logger: Logger) -> int:
         """Run every updater script and return the highest exit code, counting a script a signal stopped as 1.

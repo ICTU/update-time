@@ -2,19 +2,13 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Callable
 
-from .marker import Scope
-from .source import Source
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from .dependency import PinnedDependency
-    from .marker import Marker
-    from .reference import Reference
-    from .source import NotLookedUp
+from .marker import Marker, Scope
+from .source import NotLookedUp, Source
+lazy from .dependency import PinnedDependency
+lazy from .reference import Reference
 
 
 class Cause(StrEnum):
@@ -192,7 +186,7 @@ WARNING_DIRECTIVES: Final[tuple[_Directive, ...]] = tuple(
 )
 
 # A held-back update makes each opt-in redundant, for the reason given beside the scope it opts into.
-_HELD_BACK_OPT_INS: Final[MappingProxyType[Scope, Reason]] = MappingProxyType(
+_HELD_BACK_OPT_INS: Final[frozendict[Scope, Reason]] = frozendict(
     {
         Scope.FLOATING_PIN: CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.NEVER_PINNED),
         Scope.HASH_DRIFT: CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.DRIFT_NEVER_ADOPTED),

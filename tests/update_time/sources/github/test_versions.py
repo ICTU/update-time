@@ -1,17 +1,17 @@
 """Unit tests for the module choosing the version of a GitHub Action or pre-commit hook."""
 
 from logging import WARNING
-from typing import TYPE_CHECKING
 
 import requests
 
 from mutation_time.mutation import kills
-from update_time.domain.bound import NO_BOUND, Verb
+from update_time.domain.bound import NO_BOUND, Verb, VersionBound
 from update_time.domain.cooldown import COOLDOWN, CooldownWalk
-from update_time.domain.dependency import PinnedDependency, Unserved
+from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
 from update_time.io.log import _UNDATED_COMMIT, Logger
 from update_time.sources.github import versions
 from update_time.sources.github.commits import committer_date
+lazy from update_time.domain.version import VersionString
 
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, days_ago
@@ -27,11 +27,6 @@ from tests.update_time.sources.github_answers import (
     patch_github,
     repository_url,
 )
-
-if TYPE_CHECKING:
-    from update_time.domain.bound import VersionBound
-    from update_time.domain.dependency import DependencyVersion
-    from update_time.domain.version import VersionString
 
 
 class GetLatestVersionTest(LoggingTestCase):

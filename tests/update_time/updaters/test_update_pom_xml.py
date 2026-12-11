@@ -5,12 +5,19 @@ import dataclasses
 import re
 from pathlib import Path
 from subprocess import CalledProcessError  # nosec
-from typing import TYPE_CHECKING, Final, override
-from unittest.mock import Mock, call, patch
+from typing import Final, override
+from unittest.mock import (
+    Mock,
+    _Call,  # simplint: ignore[private-import-path] # no public call type
+    _patch,  # simplint: ignore[private-import-path] # no public patcher type
+    call,
+    patch,
+)
+lazy from collections.abc import Generator
 
 from mutation_time.mutation import kills
 from update_time.domain.bound import BoundRedundancy, Verb, VersionBound
-from update_time.domain.changelog import NO_CHANGES, Changes
+from update_time.domain.changelog import NO_CHANGES, Changes, ChangesGetter
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.marker import Marker, Scope, Threshold
 from update_time.domain.project import Project
@@ -62,6 +69,8 @@ from update_time.updaters.update_pom_xml import (
     _update_pom_xmls,
     _warn_about_vulnerabilities,
 )
+lazy from update_time.domain.dependency import PublicationDateGetter
+lazy from update_time.domain.source import Source
 
 from tests.environment import patch_environ
 from tests.file_mocks import mock_path
@@ -109,17 +118,6 @@ from tests.update_time.sources.osv_answers import assert_osv_asked_about, no_vul
 
 from .fixtures import ADVISORY, VULNERABILITY
 from .scanning import ScanTestCase
-
-if TYPE_CHECKING:
-    from collections.abc import Generator
-    from unittest.mock import (
-        _Call,  # simplint: ignore[private-import-path] # no public call type
-        _patch,  # simplint: ignore[private-import-path] # no public patcher type
-    )
-
-    from update_time.domain.changelog import ChangesGetter
-    from update_time.domain.dependency import PublicationDateGetter
-    from update_time.domain.source import Source
 
 
 def _maven_central_source(

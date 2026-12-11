@@ -3,8 +3,9 @@
 import unittest
 from http import HTTPStatus
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest.mock import ANY, Mock
+lazy from collections.abc import Sequence
 
 from mutation_time.mutation import kills
 from update_time.domain.reference import Reference
@@ -24,19 +25,13 @@ from update_time.sources.osv import (
     _vulnerability,
     get_vulnerabilities,
 )
+lazy from update_time.formats.json import JSON
 
-from tests.http_mocks import error_response, mock_response, patch_post, unparsable_response
+from tests.http_mocks import RequestStub, error_response, mock_response, patch_post, unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import vulnerability
 
 from .osv_answers import osv_action_entry, osv_action_package, osv_advisory, osv_api
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from update_time.formats.json import JSON
-
-    from tests.http_mocks import RequestStub
 
 _ADVISORY: Final[str] = "PYSEC-2021-109"
 _SUMMARY: Final[str] = "SQL injection in QuerySet.order_by"

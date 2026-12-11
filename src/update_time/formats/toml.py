@@ -4,7 +4,9 @@ import tomllib
 from dataclasses import dataclass
 from functools import reduce
 from operator import getitem
-from typing import TYPE_CHECKING, Final, TypeIs, cast
+from typing import Final, TypeIs, cast
+lazy from collections.abc import Mapping, Sequence
+lazy from datetime import date, time
 
 import tomlkit
 import tomlkit.container
@@ -12,11 +14,6 @@ import tomlkit.exceptions
 import tomlkit.items
 
 from update_time.primitives.text import line_number
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-    from datetime import date, time
-
 
 # What this format is called in a message about a file that does not parse.
 FORMAT: Final[str] = "TOML"

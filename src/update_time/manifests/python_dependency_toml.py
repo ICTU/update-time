@@ -6,32 +6,25 @@ rewriting the dependencies works alike for both kinds of file. Formatting, comme
 
 import re
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
+lazy from collections.abc import Callable, Iterable, Mapping
+lazy from pathlib import Path
 
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
 
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
-from update_time.domain.version import is_valid
+from update_time.domain.version import VersionString, is_valid
 from update_time.formats.toml import dumps, is_string, nested_array, parse_document, string
 from update_time.io.file import read_text, write_text
 from update_time.markers.parser import parse_marker
 from update_time.primitives.line import Line, located_lines
 from update_time.primitives.location import Location
 from update_time.primitives.text import line_number
+lazy from update_time.domain.marker import Marker
 
-from .pyproject_config import from_table
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
-    from pathlib import Path
-
-    from update_time.domain.marker import Marker
-    from update_time.domain.version import VersionString
-
-    from .pyproject_config import PyprojectConfig
-
+from .pyproject_config import PyprojectConfig, from_table
 
 type _DeclarationPosition = int
 

@@ -2,23 +2,25 @@
 
 import contextlib
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Protocol
-from unittest.mock import DEFAULT, Mock, patch
+from typing import Protocol
+from unittest.mock import (
+    DEFAULT,
+    Mock,
+    _patch,  # simplint: ignore[private-import-path] # no public patcher type
+    patch,
+)
+lazy from collections.abc import Callable, Generator, Mapping
 
 import requests
 
 from .mock_calls import first_arguments
 
-if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
-    from unittest.mock import _patch  # simplint: ignore[private-import-path] # no public patcher type
 
-    class RequestStub(Protocol):
-        """A stand-in for `Session.get`, `head`, or `post`, answering a request as a source does."""
+class RequestStub(Protocol):
+    """A stand-in for `Session.get`, `head`, or `post`, answering a request as a source does."""
 
-        def __call__(self, url: str, **request: object) -> Mock:
-            """Return the response to the request for the URL."""
-            ...
+    def __call__(self, url: str, **request: object) -> Mock:
+        """Return the response to the request for the URL."""
 
 
 def unparsable_response(**kwargs: object) -> Mock:

@@ -4,15 +4,17 @@ A requirements file uv or pip-compile compiled is recompiled once the pins in it
 """
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Callable, Iterable, Mapping, Sequence
+lazy from pathlib import Path
 
 from update_time.domain.file_type import REQUIREMENTS_TXT
 from update_time.domain.marker_policy import MarkerPolicy
-from update_time.domain.name import normalized_python_name
+from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.redundancy import Cause
 from update_time.io.file import WriteResult, overwrite
 from update_time.io.filesystem import glob_for
-from update_time.io.log import WriteFailureConsequence, get_logger
+from update_time.io.log import Logger, WriteFailureConsequence, get_logger
 from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_dependency_toml import Declaration
@@ -30,17 +32,10 @@ from update_time.references.match import matched_references
 from update_time.references.resolve import latest_version, report_project_checks
 from update_time.references.vulnerability import warn_about_vulnerable_dependencies, warn_about_vulnerable_references
 from update_time.sources.pypi import SOURCE, project
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
-    from pathlib import Path
-
-    from update_time.domain.name import DependencyName
-    from update_time.domain.reference import Reference
-    from update_time.domain.version import VersionString
-    from update_time.io.log import Logger
-    from update_time.package_managers.requirements_compiler import RequirementsCompiler
-    from update_time.primitives.line import Line
+lazy from update_time.domain.reference import Reference
+lazy from update_time.domain.version import VersionString
+lazy from update_time.package_managers.requirements_compiler import RequirementsCompiler
+lazy from update_time.primitives.line import Line
 
 _LOG: Final[Logger] = get_logger("requirements.txt")
 

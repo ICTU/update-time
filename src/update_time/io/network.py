@@ -1,12 +1,11 @@
 """The network settings a run inherits from its environment."""
 
 import os
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from urllib.parse import urlsplit
 from urllib.request import getproxies
 
-if TYPE_CHECKING:
-    from .log import Logger
+lazy from .log import Logger
 
 # What a proxy's user and password are logged as, so the log shows that a proxy has them but not what they are.
 _REDACTED: Final[str] = "<redacted>"

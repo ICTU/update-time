@@ -9,7 +9,8 @@ import re
 from datetime import UTC, datetime
 from functools import cache, partial
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Iterator
 
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.cooldown import within_cooldown
@@ -18,13 +19,15 @@ from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.domain.release import Release
 from update_time.domain.source import Source
 from update_time.domain.vulnerability import Ecosystem
-from update_time.formats.xml import FORMAT, parse
+from update_time.formats.xml import FORMAT, XmlElement, parse
 from update_time.io.fetch import fetch, look_up, parse_failure
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.manifests import pom_xml
 from update_time.manifests.pom_xml import coordinates, is_resolved, parent, scm_urls, source_urls
 from update_time.primitives.iterables import unique
 from update_time.primitives.lookup import LookedUp
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
 
 from .github.changelog import (
     changes_from_changelog_file,
@@ -32,14 +35,6 @@ from .github.changelog import (
     release_tags,
 )
 from .github.project import archival
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
-    from update_time.formats.xml import XmlElement
-    from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("maven central")
 
@@ -92,12 +87,11 @@ def _release_tags(artefact: DependencyName, repository: GitHubRepository, versio
     """
     _group_id, artifact_id = pom_xml.coordinates(artefact)
     tags = (
-        tag
-        for spelling in _spellings(version)
-        for tag in [
+        *(
             *release_tags(artifact_id, spelling, repository.name),
             *(f"{prefix}{spelling}" for prefix in _VERSION_PREFIXES),
-        ]
+        )
+        for spelling in _spellings(version)
     )
     return unique(tags)
 

@@ -2,10 +2,9 @@
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
-if TYPE_CHECKING:
-    from update_time.formats.json import JSON
+lazy from update_time.formats.json import JSON
 
 # The run works in this directory. A compiled file sits in it, beside `base.in`, the source the file names.
 WORKING_DIRECTORY: Final[Path] = Path.cwd()

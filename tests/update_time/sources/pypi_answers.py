@@ -1,18 +1,16 @@
 """What PyPI answers: a package's Index API listing and a version's release metadata."""
 
-from typing import TYPE_CHECKING, Final
-from unittest.mock import Mock
+from typing import Final
+lazy from collections.abc import Mapping, Sequence
+lazy from unittest.mock import Mock
 
 from packaging.version import Version
 
+lazy from update_time.formats.json import JSON
+lazy from update_time.sources.pypi import _ReleaseMetadata  # simplint: ignore[private-import-path] # annotates with it
+
 from tests.http_mocks import mock_response
 
-if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-    from unittest.mock import Mock
-
-    from update_time.formats.json import JSON
-    from update_time.sources.pypi import _ReleaseMetadata  # simplint: ignore[private-import-path] # annotates with it
 PYPI_OLD_UPLOAD: Final[str] = "2020-01-01T00:00:00.000000Z"  # A distribution upload time far older than the cooldown.
 
 

@@ -5,13 +5,19 @@ import os
 import posixpath
 import subprocess  # nosec
 import unittest
-from datetime import datetime
 from logging import WARNING
 from pathlib import Path
-from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Final, cast, override
-from unittest.mock import ANY, Mock, call, patch
+from typing import ClassVar, Final, cast, override
+from unittest.mock import (
+    ANY,
+    Mock,
+    _Call,  # simplint: ignore[private-import-path] # no public call type
+    call,
+    patch,
+)
 from urllib.parse import urlparse
+lazy from collections.abc import Mapping
+lazy from datetime import datetime
 
 from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
@@ -26,7 +32,10 @@ from update_time.io.log import (
     ToolFailure,
     ToolTask,
     _binary_lock_reason,
+    _Fields,  # simplint: ignore[private-import-path] # annotates with it
+    _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
     _locked_version,
+    _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
     _node_managers_reason,
     _old_yarn_reason,
 )
@@ -66,11 +75,12 @@ from update_time.updaters.update_package_json import (
     _report_undeclared_references,
     _update_package_jsons,
 )
+lazy from update_time.formats.json import JSON
 
 from tests.environment import patch_environ
 from tests.file_mocks import FakeFiles, mock_path
 from tests.http_mocks import error_response, mock_response, patch_get, requested_urls
-from tests.process_mocks import SUBPROCESS_RUN_OPTIONS, RunAnswer, executed_commands
+from tests.process_mocks import SUBPROCESS_RUN_OPTIONS, RunAnswer, RunStub, executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase, LoggingTestCase
 from tests.update_time.fixtures import FRESH_DATE, SCAN_ROOT, STALE_DATE
 from tests.update_time.io.log_fields import not_run, published_version
@@ -82,20 +92,6 @@ from tests.update_time.sources.osv_answers import assert_osv_asked_about, no_vul
 
 from .fixtures import ADVISORY, VULNERABILITY
 from .scanning import PACKAGE_JSON, ScanTestCase, discovered_file
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-    from datetime import datetime
-    from unittest.mock import _Call  # simplint: ignore[private-import-path] # no public call type
-
-    from update_time.formats.json import JSON
-    from update_time.io.log import (
-        _Fields,  # simplint: ignore[private-import-path] # annotates with it
-        _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
-        _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
-    )
-
-    from tests.process_mocks import RunStub
 
 _NPM_COOLDOWN_OPTION: Final[str] = (
     f"--min-release-age={COOLDOWN.default}"  # the cooldown npm option Update-time adds by default
@@ -138,7 +134,7 @@ def _package_lookup_responses() -> Mock:
 
 
 # Workspace members by case: each package's name and its directory relative to the workspace root.
-_MEMBERS: Final[MappingProxyType[str, tuple[str, ...]]] = MappingProxyType(
+_MEMBERS: Final[frozendict[str, tuple[str, ...]]] = frozendict(
     {"unscoped": ("a", "packages/a"), "scoped": ("@scope/b", "packages/b")}
 )
 
@@ -158,11 +154,11 @@ _YARN_UP: Final[Command] = Command("yarn", "up", "-R", "--mode=update-lockfile",
 _YARN_CONFIG: Final[Command] = Command("yarn", "config", "--json")
 _YARN_VERSION: Final[Command] = Command("yarn", "--version")
 # The variable that sets yarn's cooldown, at the run's default cooldown.
-_YARN_GATE: Final[MappingProxyType[str, str]] = MappingProxyType(
+_YARN_GATE: Final[frozendict[str, str]] = frozendict(
     {"YARN_NPM_MINIMAL_AGE_GATE": str(COOLDOWN.default * MINUTES_PER_DAY)}
 )
 # The variables Update-time adds to the environment of every yarn command.
-_YARN_ENVIRONMENT: Final[MappingProxyType[str, str]] = MappingProxyType({"NO_COLOR": "1"})
+_YARN_ENVIRONMENT: Final[frozendict[str, str]] = frozendict({"NO_COLOR": "1"})
 
 
 # What `yarn --version` prints where modern yarn runs.
@@ -180,9 +176,9 @@ def _registry_publishing_version_1_1() -> Mock:
 
 
 # A package.json section declaring a git dependency: the package manager runs for it, and the checks pass it over.
-_GIT_DEPENDENCY: Final[dict[str, dict[str, str]]] = {
-    "devDependencies": {"bats": "git+https://github.com/calj/bats.git"}
-}
+_GIT_DEPENDENCY: Final[frozendict[str, dict[str, str]]] = frozendict(
+    {"devDependencies": {"bats": "git+https://github.com/calj/bats.git"}}
+)
 
 # A package.json pinning left-pad to version 1.3.0, on line 4.
 _LEFT_PAD_PINNED: Final[str] = '{\n  "name": "app",\n  "dependencies": {\n    "left-pad": "1.3.0"\n  }\n}\n'
@@ -199,12 +195,14 @@ _PACKAGE_RANGE: Final[str] = '{\n  "dependencies": {\n    "package": "^1.0.0"\n 
 _MINIMATCH_RANGE: Final[str] = '{\n  "dependencies": {\n    "minimatch": "^3.1.2"\n  }\n}\n'
 
 # The fields npm's rewrite of minimatch's range to ^3.1.5 is logged with, where the lock file held 3.1.5 already.
-_MINIMATCH_REWRITE: Final[dict[str, str]] = {
-    "dependency": "minimatch",
-    "range": "^3.1.2",
-    "new_range": "^3.1.5",
-    "version": "3.1.5",
-}
+_MINIMATCH_REWRITE: Final[frozendict[str, str]] = frozendict(
+    {
+        "dependency": "minimatch",
+        "range": "^3.1.2",
+        "new_range": "^3.1.5",
+        "version": "3.1.5",
+    }
+)
 
 # What a package.json holds that cannot be read, and the error reading it raises.
 _UNREADABLE: Final[str] = "{"
@@ -875,8 +873,7 @@ def _member_contents(name: str) -> str:
 
 def _npm_workspace_lock(*members: dict) -> Mock:
     """Return what `npm list` prints in a workspace for a lock file holding the members' entries."""
-    entries = {name: entry for member in members for name, entry in member.items()}
-    return Mock(stdout=json.dumps({"name": "root", "dependencies": entries}))
+    return Mock(stdout=json.dumps({"name": "root", "dependencies": {**member for member in members}}))
 
 
 def _npm_member(name: str, directory: str, **versions: str) -> dict:

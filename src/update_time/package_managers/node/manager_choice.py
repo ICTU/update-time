@@ -2,32 +2,27 @@
 
 from dataclasses import dataclass
 from functools import partial
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from pathlib import Path
 
-from update_time.io.log import FileContent, get_logger
+from update_time.io.log import FileContent, Logger, get_logger
 from update_time.manifests.package_json import PackageJson
 
 from .bun import BUN
 from .npm import NPM
 from .pnpm import PNPM
 from .yarn import YARN
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from update_time.io.log import Logger
-
-    from .package_manager import PackageManager
-
+lazy from .package_manager import PackageManager
 
 _LOG: Final[Logger] = get_logger("package.json")
 
 # The managers Update-time can update, keyed by name.
-SUPPORTED_MANAGERS: Final[dict[str, PackageManager]] = {manager.name: manager for manager in (NPM, PNPM, YARN, BUN)}
+SUPPORTED_MANAGERS: Final[frozendict[str, PackageManager]] = frozendict(
+    {manager.name: manager for manager in (NPM, PNPM, YARN, BUN)}
+)
 # The files that name a project's package manager. A corepack `packageManager` field wins over them, and npm is the
 # default.
-_MANAGER_FILES: Final[MappingProxyType[str, str]] = MappingProxyType(
+_MANAGER_FILES: Final[frozendict[str, str]] = frozendict(
     {name: manager.name for manager in SUPPORTED_MANAGERS.values() for name in manager.files()}
 )
 

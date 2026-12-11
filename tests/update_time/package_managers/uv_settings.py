@@ -1,15 +1,13 @@
 """What `uv --show-settings` answers about an `exclude-newer`, and how Update-time marks the one it manages."""
 
 from subprocess import CalledProcessError  # nosec
-from typing import TYPE_CHECKING, Final, override
+from typing import Final, override
 from unittest.mock import Mock, patch
 
+lazy from update_time.primitives.command import Command
+
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
-
-if TYPE_CHECKING:
-    from update_time.primitives.command import Command
-
-    from tests.process_mocks import RunAnswer
+lazy from tests.process_mocks import RunAnswer
 
 # The comment Update-time writes beside the exclude-newer it manages in a pyproject.toml.
 MANAGED_BY_COMMENT: Final[str] = "managed by Update-time — remove this comment to set exclude-newer yourself"
@@ -20,16 +18,18 @@ UNSET_EXCLUDE_NEWER: Final[str] = "None"
 
 # Answers to `uv --show-settings` that do not say whether uv's settings hold an `exclude-newer`, and the reason the
 # warning about them gives.
-UNREADABLE_SETTINGS: Final[dict[str, tuple[RunAnswer, str]]] = {
-    "a format without the exclude-newer": (
-        Mock(stdout="ResolverSettings {}\n", stderr=""),
-        "uv lists its settings in a form Update-time does not read",
-    ),
-    "a uv that fails": (
-        CalledProcessError(2, "uv", "", "error: unexpected argument '--show-settings'\n"),
-        "error: unexpected argument '--show-settings'",
-    ),
-}
+UNREADABLE_SETTINGS: Final[frozendict[str, tuple[RunAnswer, str]]] = frozendict(
+    {
+        "a format without the exclude-newer": (
+            Mock(stdout="ResolverSettings {}\n", stderr=""),
+            "uv lists its settings in a form Update-time does not read",
+        ),
+        "a uv that fails": (
+            CalledProcessError(2, "uv", "", "error: unexpected argument '--show-settings'\n"),
+            "error: unexpected argument '--show-settings'",
+        ),
+    }
+)
 
 
 def unreadable_settings_fields(reason: str) -> dict[str, str]:

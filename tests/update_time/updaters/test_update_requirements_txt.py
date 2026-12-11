@@ -3,8 +3,9 @@
 import contextlib
 import unittest
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, override
+from typing import Final, override
 from unittest.mock import ANY, Mock, patch
+lazy from collections.abc import Iterable, Mapping
 
 from mutation_time.mutation import kills
 from update_time.domain import file_type, redundancy
@@ -78,9 +79,6 @@ from .fixtures import (
     PYPI_RECENT_UPLOAD,
 )
 from .scanning import ScanTestCase, scanned_files
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
 
 _PUBLISHED: Final[str] = published_version("1.1", PYPI_OLD_UPLOAD)
 # A pyproject.toml in the working directory, and a requirements file that uv compiled from it, pinning `flask==1.0`.

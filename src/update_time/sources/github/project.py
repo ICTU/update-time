@@ -1,19 +1,17 @@
 """What GitHub reports about the project behind a repository: its newest release, and whether it is archived."""
 
 from functools import partial
-from typing import TYPE_CHECKING, TypedDict
+from typing import TypedDict
 
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.domain.release import Release
 from update_time.domain.version import parsed_version
+lazy from update_time.domain.name import DependencyName
 
 from .api import GITHUB_API, github_json, look_up_github
 from .tags import TaggedVersion, list_releases, list_tags
-
-if TYPE_CHECKING:
-    from update_time.domain.name import DependencyName
 
 
 @partial(ProjectGetter, declares_archival=every_project)

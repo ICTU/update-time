@@ -1,7 +1,7 @@
 """What GitHub says about a ref: the commit it points at, whether it names a tag, and whether a branch moved on."""
 
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final, TypedDict
+from typing import Final, TypedDict
 from urllib.parse import urlencode
 
 from update_time.domain.cooldown import within_cooldown
@@ -9,13 +9,11 @@ from update_time.domain.dependency import DependencyVersion
 from update_time.domain.github_repository import GitHubRepository
 from update_time.io.fetch import next_page_url
 from update_time.primitives.lookup import LookedUp
+lazy from update_time.domain.name import DependencyName
 
 from .api import GITHUB_API, PER_PAGE, github_json, look_up_github
 from .commits import CommitJSON, GitRef, committer_date, get_commit
 from .tags import highest_version_at, list_tags, lists_every_tag
-
-if TYPE_CHECKING:
-    from update_time.domain.name import DependencyName
 
 # How many pages of a branch's commits are listed at most, and why the branch is left as it is when its newest commit
 # older than the cooldown lies deeper.

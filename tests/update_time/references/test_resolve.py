@@ -2,13 +2,17 @@
 
 import unittest
 from dataclasses import dataclass
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
-from unittest.mock import Mock, call
+from typing import Final
+from unittest.mock import (
+    Mock,
+    _Call,  # simplint: ignore[private-import-path] # no public call type
+    call,
+)
+lazy from collections.abc import Callable
 
 from mutation_time.mutation import kills
 from update_time.domain.archival import Archival, ArchivedSubject
-from update_time.domain.bound import BLOCK_ALL_UPDATES, NO_BOUND, BoundRedundancy, Verb
+from update_time.domain.bound import BLOCK_ALL_UPDATES, NO_BOUND, BoundRedundancy, NewVersionGetter, Verb, VersionBound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
     DependencyVersion,
@@ -52,12 +56,6 @@ from tests.update_time.run_settings import staleness_disabled
 
 from .getters import mock_new_version_getter, mock_project_getter, new_version_getter
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from unittest.mock import _Call  # simplint: ignore[private-import-path] # no public call type
-
-    from update_time.domain.bound import NewVersionGetter, VersionBound
-
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _RedundancyCase:
@@ -98,7 +96,7 @@ def _with_an_ecosystem(get_new_version: NewVersionGetter) -> Source:
 # Each directive a source may be unable to apply, keyed by the text the warning names it with. A marker that sets a
 # value is parsed from that text, so it carries the directive the warning names. A marker that holds a scope back
 # carries no text, because the scope has one spelling, which the warning spells out.
-_REDUNDANT_DIRECTIVES: Final[MappingProxyType[str, _RedundancyCase]] = MappingProxyType(
+_REDUNDANT_DIRECTIVES: Final[frozendict[str, _RedundancyCase]] = frozendict(
     {
         "ignore[yanked]": _RedundancyCase(
             marker=Marker(ignored_scopes=Scope.YANKED), cause=Cause.NO_YANK_CONCEPT, capability=_with_a_yank_getter
@@ -146,7 +144,7 @@ class _CheckCase[StateT]:
         return [getattr(call, self.report)(resolved, *self.arguments)] if self.report else []
 
 
-_YANK_CASES: Final[MappingProxyType[str, _CheckCase[Yank]]] = MappingProxyType(
+_YANK_CASES: Final[frozendict[str, _CheckCase[Yank]]] = frozendict(
     {
         "yank silenced": _CheckCase(
             state=Yank(yanked=True),
@@ -164,7 +162,7 @@ _YANK_CASES: Final[MappingProxyType[str, _CheckCase[Yank]]] = MappingProxyType(
     }
 )
 
-_ARCHIVAL_CASES: Final[MappingProxyType[str, _CheckCase[Archival]]] = MappingProxyType(
+_ARCHIVAL_CASES: Final[frozendict[str, _CheckCase[Archival]]] = frozendict(
     {
         "archival silenced": _CheckCase(
             state=Archival(archived=True),

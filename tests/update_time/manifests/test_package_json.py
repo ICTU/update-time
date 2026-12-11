@@ -2,7 +2,7 @@
 
 import json
 import unittest
-from typing import TYPE_CHECKING
+lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 from update_time.domain.reference import Reference
@@ -11,9 +11,6 @@ from update_time.manifests.package_json import PackageJson
 from update_time.primitives.location import Location
 
 from tests.file_mocks import mock_path
-
-if TYPE_CHECKING:
-    from unittest.mock import Mock
 
 
 class ReadTest(unittest.TestCase):

@@ -7,8 +7,17 @@ import unittest
 from datetime import timedelta
 from functools import cache
 from logging import DEBUG, ERROR, INFO, WARNING
-from typing import TYPE_CHECKING, override
-from unittest.mock import ANY, Mock, call, patch
+from typing import override
+from unittest.mock import (
+    ANY,
+    Mock,
+    _Call,  # simplint: ignore[private-import-path] # no public call type
+    call,
+    patch,
+)
+lazy from collections.abc import Generator, Mapping
+lazy from pathlib import Path
+lazy from types import ModuleType
 
 import update_time
 from update_time.domain.archival import ArchivedSubject
@@ -20,11 +29,12 @@ from update_time.domain.dependency import (
     tag_of,
 )
 from update_time.domain.marker import Marker, Scope
-from update_time.domain.reference import RefKind
+from update_time.domain.reference import DriftedPin, RefKind
 from update_time.domain.vulnerability import VULNERABILITY_LEVEL, Vulnerability
 from update_time.io.console import CHANGES, NOTE
 from update_time.io.log import (
     _WARNINGS,
+    FileContent,
     Logger,
     ToolFailure,
     ToolTask,
@@ -40,24 +50,14 @@ from update_time.io.log import (
 from update_time.primitives.environment import EnvVar
 from update_time.primitives.location import Location
 from update_time.primitives.timestamp import utc_date_and_time
+lazy from update_time.domain.redundancy import Reason
+lazy from update_time.domain.source import NotLookedUp
+lazy from update_time.domain.yank import Yank
+lazy from update_time.primitives.command import Command
 
 from .domain_objects import reference
 from .fixtures import FRESH_DATE
 from .io.log_messages import adopted_drift_report, drift_warning, logged_extra, message_of
-
-if TYPE_CHECKING:
-    import pathlib
-    from collections.abc import Generator, Mapping
-    from pathlib import Path
-    from types import ModuleType
-    from unittest.mock import _Call  # simplint: ignore[private-import-path] # no public call type
-
-    from update_time.domain.redundancy import Reason
-    from update_time.domain.reference import DriftedPin
-    from update_time.domain.source import NotLookedUp
-    from update_time.domain.yank import Yank
-    from update_time.io.log import FileContent
-    from update_time.primitives.command import Command
 
 
 def setting_names(package: ModuleType) -> set[str]:
@@ -117,8 +117,8 @@ def all_loggers(package: ModuleType) -> tuple[Logger, ...]:
 
     A module creates its loggers when it is imported, so the package's modules are scanned for them once.
     """
-    values = [value for module in _package_modules(package) for value in module.__dict__.values()]
-    attributes = [attribute for value in values if isinstance(value, type) for attribute in value.__dict__.values()]
+    values = [*module.__dict__.values() for module in _package_modules(package)]
+    attributes = [*value.__dict__.values() for value in values if isinstance(value, type)]
     return tuple(value for value in values + attributes if isinstance(value, Logger))
 
 
@@ -275,7 +275,7 @@ class LoggingTestCase(CacheClearingTestCase):
         expected = [self._expected_call(log_method, {**fields, "location": location}) for location in locations]
         self.assertEqual(self._records_at_level_of(log_method), expected)
 
-    def assert_project_cooldown_logged(self, path: pathlib.Path, setting: str) -> None:
+    def assert_project_cooldown_logged(self, path: Path, setting: str) -> None:
         """Assert that the setting is logged as holding the cooldown of the file, rather than the run's cooldown."""
         log_method = Logger.project_cooldown
         self.assert_logged_among_others(log_method, location=Location(path), days=COOLDOWN.default, setting=setting)

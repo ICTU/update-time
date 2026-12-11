@@ -1,9 +1,10 @@
 """Unit tests for the reference-rewriting engine."""
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from unittest.mock import Mock
 
-from update_time.domain.bound import NO_BOUND, Verb
+from update_time.domain.bound import NO_BOUND, NewVersionGetter, Verb, VersionBound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, FloatingPin, PinnedDependency
 from update_time.domain.marker import NO_MARKER, Marker, Scope, Threshold
@@ -14,18 +15,13 @@ from update_time.domain.yank import Yank
 from update_time.primitives.line import located_lines
 from update_time.primitives.location import Location
 from update_time.references.rewrite import update_references_in_lines
+lazy from update_time.domain.project import ProjectGetter
 
 from tests.update_time.base_test_cases import MockLoggerTestCase
 from tests.update_time.domain_objects import bound
 from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, DIGEST, DIGEST1, DIGEST2, IMAGE_REGEXP, STALE_PROJECT
 
 from .getters import mock_new_version_getter, mock_project_getter, new_version_getter
-
-if TYPE_CHECKING:
-    from unittest.mock import Mock
-
-    from update_time.domain.bound import NewVersionGetter, VersionBound
-    from update_time.domain.project import ProjectGetter
 
 _SHA_REGEXP: Final[str] = rf"{IMAGE_REGEXP}(?:@(?P<sha>sha256:[a-f0-9]{{64}}))?"
 

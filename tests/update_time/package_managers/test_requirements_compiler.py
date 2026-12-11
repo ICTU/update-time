@@ -2,8 +2,10 @@
 
 import errno
 from subprocess import CalledProcessError  # nosec
-from typing import TYPE_CHECKING, Final, override
+from typing import Final, override
 from unittest.mock import DEFAULT, Mock
+lazy from collections.abc import Mapping, Sequence
+lazy from pathlib import Path
 
 from mutation_time.mutation import kills
 from update_time.domain.bound import BoundRedundancy
@@ -39,10 +41,6 @@ from tests.update_time.manifests.manifest_contents import pyproject
 from tests.update_time.sources.pypi_answers import PYPI_OLD_UPLOAD, pypi_release
 
 from .uv_settings import CONFIGURED_EXCLUDE_NEWER, UNREADABLE_SETTINGS, UvSettingsTestCase, unreadable_settings_fields
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-    from pathlib import Path
 
 # The line Update-time writes into a source to say it manages the `exclude-newer` the compiled file records.
 _UV_MANAGED_BY_COMMENT_LINE: Final[str] = (

@@ -1,10 +1,7 @@
 """Locating and rewriting the text a regular expression matched, and composing text from parts."""
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    import re
-    from collections.abc import Iterable
+lazy import re
+lazy from collections.abc import Iterable
 
 
 def prose_list(items: Iterable[str]) -> str:

@@ -1,10 +1,7 @@
 """Write the files a tool generates, or name the ones whose content on disk is out of date."""
 
 import sys
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from pathlib import Path
+lazy from pathlib import Path
 
 
 def write_or_check(generated: dict[Path, str], root: Path, regenerate_with: str) -> None:

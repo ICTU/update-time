@@ -1,28 +1,22 @@
 """The requirements.txt files a run finds, sorted into plain ones, compiled ones, and the sources the run reaches."""
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable
+lazy from pathlib import Path
 
 from update_time.io.file import readable_text
 from update_time.io.filesystem import is_scanned
-from update_time.io.log import FileContent
+from update_time.io.log import FileContent, Logger
 from update_time.lock_files.compiled_requirements_txt import CompiledBy, CompiledRequirementsTxt, is_compiled
 from update_time.manifests.requirements_txt_source import is_pyproject_toml
+lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.domain.reference import Reference
+lazy from update_time.manifests.python_dependency_toml import Declaration
 
 from .pip_tools import PipCompile
 from .uv.manager_choice import names_no_manager, unscanned_uv_workspace_root
 from .uv.requirements_compiler import UvPipCompile
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-    from pathlib import Path
-
-    from update_time.domain.marker_policy import MarkerPolicy
-    from update_time.domain.reference import Reference
-    from update_time.io.log import Logger
-    from update_time.manifests.python_dependency_toml import Declaration
-
-    from .requirements_compiler import RequirementsCompiler
+lazy from .requirements_compiler import RequirementsCompiler
 
 
 def requirements_txt_files(paths: Iterable[Path], log: Logger) -> _RequirementsTxtFiles:
@@ -134,7 +128,7 @@ class _RequirementsTxtFiles:
 
     def _checks_the_versions_of(self, declaration: Declaration) -> bool:
         """Return whether a compiled file the run checks names the file of a declaration without an exact pin."""
-        sources = {source for compiled in self.compiled_files for source in compiled.sources}
+        sources = {*compiled.sources for compiled in self.compiled_files}
         return declaration.location.path in sources and not declaration.current_version
 
 

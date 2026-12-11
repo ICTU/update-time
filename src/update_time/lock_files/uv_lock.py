@@ -1,20 +1,15 @@
 """The lock uv writes for a workspace or a script, and the versions it records for their dependencies."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Self, TypeIs, override
+from typing import Self, TypeIs, override
+lazy from collections.abc import Iterable
+lazy from pathlib import Path
 
 from update_time.domain.dependency import PinnedDependency
-from update_time.domain.version import PEP_440
-from update_time.formats.toml import is_array, is_table, load
+from update_time.domain.version import PEP_440, VersionString
+from update_time.formats.toml import TOML, TOMLTable, is_array, is_table, load
 from update_time.io.file import File, read_text, write_text
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-    from pathlib import Path
-
-    from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
-    from update_time.formats.toml import TOML, TOMLTable
+lazy from update_time.domain.name import DependencyName
 
 # Each version a lock records for each dependency, in the lock's order.
 type RecordedVersions = dict[DependencyName, list[VersionString]]
@@ -149,7 +144,7 @@ def _dependencies(entry: TOMLTable) -> tuple[_Dependency, ...] | None:
     )
     if (group_tables := _all_read(table if is_table(table) else None for table in tables)) is None:
         return None
-    groups = (group for table in group_tables for group in table.values())
+    groups = (*table.values() for table in group_tables)
     listed = (entry.get("dependencies", []), entry.get("requirements", []), *groups)
     if (arrays := _all_read(array if is_array(array) else None for array in listed)) is None:
         return None

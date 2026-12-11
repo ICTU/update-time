@@ -1,32 +1,25 @@
 """Which Python package manager manages a pyproject.toml, and what happens to a project uv does not run for."""
 
 from dataclasses import dataclass
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from pathlib import Path
 
 from update_time.io.filesystem import is_scanned
-from update_time.io.log import NotRunCause, get_logger
+from update_time.io.log import Logger, NotRunCause, get_logger
 from update_time.lock_files.uv_lock import UvLock
 from update_time.manifests.pyproject_config import PyprojectConfig, read
+lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.manifests.python_dependency_toml import Declaration
 
 from .marker_policy import MARKER_POLICY, UNMANAGED_FILE_POLICY
 from .workspace import workspace_root
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from update_time.domain.marker_policy import MarkerPolicy
-    from update_time.io.log import Logger
-    from update_time.manifests.python_dependency_toml import Declaration
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
 
 # What names the Python package manager of a pyproject.toml: its lock file, by name, and its table under
 # `[tool]`, which carries the manager's name. A build backend reads its settings from the tool's table as well, so the
 # lock file decides before the table, and uv's table before the others.
-_LOCK_FILES: Final[MappingProxyType[str, str]] = MappingProxyType(
-    {"uv.lock": "uv", "poetry.lock": "poetry", "pdm.lock": "pdm"}
-)
+_LOCK_FILES: Final[frozendict[str, str]] = frozendict({"uv.lock": "uv", "poetry.lock": "poetry", "pdm.lock": "pdm"})
 _MANAGERS: Final[tuple[str, ...]] = tuple(_LOCK_FILES.values())
 
 

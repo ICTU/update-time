@@ -3,15 +3,12 @@
 import os
 from datetime import UTC, datetime
 from functools import cache, partial
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.io.fetch import Response, json_body, look_up
-from update_time.io.log import get_logger
-
-if TYPE_CHECKING:
-    from update_time.domain.github_repository import GitHubRepository
-    from update_time.io.log import Logger
-    from update_time.primitives.lookup import LookedUp
+from update_time.io.log import Logger, get_logger
+lazy from update_time.domain.github_repository import GitHubRepository
+lazy from update_time.primitives.lookup import LookedUp
 
 _LOG: Final[Logger] = get_logger("github")
 

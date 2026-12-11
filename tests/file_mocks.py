@@ -2,14 +2,10 @@
 
 import contextlib
 import errno
-from collections.abc import MutableMapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, MutableMapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, TypeVar, cast
+from typing import Final, TypeVar, cast
 from unittest.mock import Mock, patch
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
-
 
 _Decorated = TypeVar("_Decorated", bound="Callable[..., object]")
 

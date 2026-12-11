@@ -1,17 +1,18 @@
 """What OSV is asked about the versions of a run, and the advisories it answers with."""
 
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final, cast
-from unittest.mock import ANY, Mock
+from typing import Final, cast
+from unittest.mock import (
+    ANY,
+    Mock,
+    _patch,  # simplint: ignore[private-import-path] # no public patcher type
+)
+
+lazy from update_time.domain.vulnerability import Vulnerability
+lazy from update_time.formats.json import JSON
 
 from tests.http_mocks import error_response, mock_response, patch_post
 from tests.update_time.domain_objects import vulnerability
-
-if TYPE_CHECKING:
-    from unittest.mock import _patch  # simplint: ignore[private-import-path] # no public patcher type
-
-    from update_time.domain.vulnerability import Vulnerability
-    from update_time.formats.json import JSON
 
 
 def osv_action_entry(action: str, *events: dict[str, str], **fields: JSON) -> dict[str, JSON]:

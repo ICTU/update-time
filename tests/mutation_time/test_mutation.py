@@ -7,8 +7,9 @@ import os
 import sys
 import types
 import unittest
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest.mock import Mock, call, patch
+lazy from collections.abc import Callable
 
 from mutation_time import mutation as mutation_module
 from mutation_time.mutation import (
@@ -39,6 +40,7 @@ from mutation_time.mutation import (
     _occurrences,
     _RecordedRun,
     _register_above,
+    _Registration,  # simplint: ignore[private-import-path] # annotates with it
     _registration,
     _reports_of,
     _sentinels,
@@ -75,11 +77,6 @@ from .mutation_subject import (
 from .mutation_subject_package import step, tally
 from .mutation_subject_package.pace import STEP
 from .mutation_subject_package.stride import STRIDE
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from mutation_time.mutation import Registration
 
 _EVEN: Final[str] = "number % 2 == 0"
 _ODD: Final[str] = "number % 2 != 0"
@@ -159,19 +156,19 @@ _TWO_RAISES: Final[str] = f"(number != 2 or {_ERRORING}) and {_EVEN}"
 _UNPARSABLE: Final[str] = "number %"  # A replacement that leaves the subject unparsable, so it does not import at all.
 _SURVIVING: Final[str] = "number == 2"  # A replacement the test passes against, so nothing it asserts breaks.
 _ODD_REPORTED_AS_EVEN: Final[Mutation] = Mutation(anchor=is_even, old=_EVEN, new=_ODD, regression=_REGRESSION)
-_KILLS_ODD_REPORTED_AS_EVEN: Final[Registration] = kills.replace(
+_KILLS_ODD_REPORTED_AS_EVEN: Final[_Registration] = kills.replace(
     anchor=is_even, old=_EVEN, new=_ODD, regression=_REGRESSION
 )
 _ONLY_THREE_REPORTED_AS_EVEN: Final[Mutation] = Mutation(
     anchor=is_even, old=_EVEN, new=_ONLY_THREE, regression=_ONLY_THREE_REGRESSION
 )
-_KILLS_ONLY_THREE_REPORTED_AS_EVEN: Final[Registration] = kills.replace(
+_KILLS_ONLY_THREE_REPORTED_AS_EVEN: Final[_Registration] = kills.replace(
     is_even, _EVEN, _ONLY_THREE, _ONLY_THREE_REGRESSION
 )
 
 
 # The regressions of the walk over a source's definitions that both an anchor and the anchor check rely on.
-def _kills_classes_skipped(case: str | None = None) -> Registration:
+def _kills_classes_skipped(case: str | None = None) -> _Registration:
     """Return a decorator registering the mutation that makes the walk over the definitions skip classes."""
     return kills.delete_statement(
         _named,
@@ -181,7 +178,7 @@ def _kills_classes_skipped(case: str | None = None) -> Registration:
     )
 
 
-def _kills_span_stopping_before_the_newline(case: str | None = None) -> Registration:
+def _kills_span_stopping_before_the_newline(case: str | None = None) -> _Registration:
     """Return a decorator registering the mutation that ends a definition's span before its last newline."""
     return kills.delete(
         _node_span,
@@ -663,10 +660,9 @@ class CheckTest(unittest.TestCase):
         "a mutated assignment naming a case is judged in place where another case fails, hidden by a derived constant",
         case="a case that passes in place",
     )
-    @kills.replace(
+    @kills.force_true(
         Mutation._failed_in,
-        "return False",
-        "return True",
+        "False",
         "a mutated assignment naming a case the test lacks is judged in place, without running its module afresh",
         case="a case missing from the test",
     )
@@ -2127,9 +2123,9 @@ class KillsTest(unittest.TestCase):
     )
     def test_the_sentinels_survive_a_cleared_environment(self):
         """Test that patching the environment keeps both mutation-check sentinels, whatever else it clears."""
-        for sentinel, value in ((CHECKS_OFF, "1"), (_CHECKED_TEST, _SUBJECT_TEST_NAME)):
-            with self.subTest(sentinel), patch.dict(os.environ, {sentinel: value}, clear=True), patch_environ():
-                self.assertEqual(os.environ.get(sentinel), value)
+        for variable, value in ((CHECKS_OFF, "1"), (_CHECKED_TEST, _SUBJECT_TEST_NAME)):
+            with self.subTest(variable), patch.dict(os.environ, {variable: value}, clear=True), patch_environ():
+                self.assertEqual(os.environ.get(variable), value)
 
     @kills.replace(
         _registration,

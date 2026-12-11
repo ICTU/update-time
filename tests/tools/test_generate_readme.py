@@ -4,7 +4,7 @@ import logging
 import re
 import sys
 import unittest
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest.mock import Mock, patch
 
 from tools.generate_log_svg import _LogOutput
@@ -13,12 +13,12 @@ from tools.log_index import _TEMPLATE as _LOG_INDEX_TEMPLATE
 from tools.log_index import LOG_INDEX
 from tools.log_samples import _LogSamples, sample_log_lines
 
-from update_time.io.log import Logger
+from update_time.io.log import (
+    Logger,
+    _LogMessage,  # simplint: ignore[private-import-path] # annotates with it
+)
 
 from tests.environment import patch_environ
-
-if TYPE_CHECKING:
-    from update_time.io.log import _LogMessage  # simplint: ignore[private-import-path] # annotates with it
 
 _PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"@@\w+@@")
 

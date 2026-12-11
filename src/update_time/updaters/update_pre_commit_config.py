@@ -1,19 +1,16 @@
 """Pin the `rev:` of each GitHub-hosted hook in pre-commit configs to a commit, and bump it to the latest version."""
 
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.domain.file_type import PRE_COMMIT_CONFIG
 from update_time.domain.github_repository import GitHubRepository
 from update_time.io.file import rewrite_file
 from update_time.io.filesystem import glob_for
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.manifests.pre_commit_config import REPOSITORY_KEY, REV_REFERENCE, spell_rev
 from update_time.references.git_ref import PinUpdater
 from update_time.references.rewrite import apply_marker
-
-if TYPE_CHECKING:
-    from update_time.io.log import Logger
-    from update_time.primitives.line import Line
+lazy from update_time.primitives.line import Line
 
 _LOG: Final[Logger] = get_logger("pre-commit config")
 _REV: Final[PinUpdater] = PinUpdater(spell_rev, _LOG)

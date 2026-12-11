@@ -5,7 +5,7 @@ import io
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from tools.generate_log_svg import generate
 from tools.generated_files import write_or_check
@@ -16,9 +16,7 @@ from update_time.domain.dependency_type import DEPENDENCY_TYPES
 from update_time.domain.staleness import STALE_AFTER
 from update_time.io.filesystem import ALWAYS_IGNORED_DIRECTORIES
 from update_time.primitives.text import prose_list
-
-if TYPE_CHECKING:
-    from update_time.domain.file_type import FileType
+lazy from update_time.domain.file_type import FileType
 
 _ROOT: Final[Path] = Path(__file__).parents[1]
 _DOCS: Final[Path] = _ROOT / "docs"

@@ -2,24 +2,21 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import Final, Protocol
 
-from update_time.formats.yaml import parse_last
+from update_time.formats.yaml import Document, parse_last
 from update_time.io.file import read_text
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
+lazy from update_time.manifests.npm_declaration import Declaration
+lazy from update_time.manifests.package_json import PackageJson
 
-if TYPE_CHECKING:
-    from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
-    from update_time.formats.yaml import Document
-    from update_time.manifests.npm_declaration import Declaration
-    from update_time.manifests.package_json import PackageJson
 
-    class LinkingLock(Protocol):
-        """A lock that records which dependencies of each project it links to a member of the workspace."""
+class LinkingLock(Protocol):
+    """A lock that records which dependencies of each project it links to a member of the workspace."""
 
-        def links(self, package_json: PackageJson) -> WorkspaceLinks:
-            """Return the dependencies of the package.json that the lock links."""
-            ...
+    def links(self, package_json: PackageJson) -> WorkspaceLinks:
+        """Return the dependencies of the package.json that the lock links."""
 
 
 # The path of the root project relative to the workspace root. The locked versions of each project are keyed by the

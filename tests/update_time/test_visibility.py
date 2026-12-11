@@ -5,7 +5,7 @@ Also test that no private class takes a public class's name with an underscore a
 
 import pathlib
 import unittest
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
 
 from mutation_time.mutation import kills
 
@@ -18,9 +18,6 @@ from .visibility import (
     privates_imported_elsewhere,
     python_files,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 class VisibilityTest(unittest.TestCase):

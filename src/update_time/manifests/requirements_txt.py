@@ -1,15 +1,13 @@
 """Read requirements.txt files: their pins and other requirements."""
 
 import re
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from pathlib import Path
 
 from update_time.domain.reference import Reference
 from update_time.io.file import read_text
 from update_time.markers.parser import parse_marker
 from update_time.primitives.line import located_lines
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 # Where a requirement line starts: the package name, optionally indented and optionally extra'd, and whatever space
 # follows it. Indentation counts as pip strips a line before parsing it (`req_file.ignore_comments`), so an indented

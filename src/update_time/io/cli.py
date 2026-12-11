@@ -28,9 +28,9 @@ def parse_args() -> argparse.Namespace:
         " too fresh to trust.",
         epilog="Update-time exits with status 0 when it ran successfully, 1 when an error prevented it from finishing, "
         "and 2 when any command-line argument was invalid, including a PATH that is not inside a git repository "
-        "(unless --force is passed). When a signal stops the run, Update-time exits with status 128 plus the signal's "
-        "number, such as 130 for Ctrl-C. Exit status does not indicate whether anything was updated. Inspect the "
-        "diff or the INFO-level log for that.",
+        "(unless `--force` is passed). When a signal stops the run, Update-time exits with status 128 plus the "
+        "signal's number, such as 130 for Ctrl-C. Exit status does not indicate whether anything was updated. Inspect "
+        "the diff or the `INFO`-level log for that.",
     )
     parser.add_argument("-V", "--version", action="version", version=f"v{VERSION}")
     parser.add_argument(
@@ -48,15 +48,15 @@ def parse_args() -> argparse.Namespace:
         default=COOLDOWN.default,
         metavar="DAYS",
         help="number of days to hold back a newly published version, except for references that set a cooldown of "
-        "their own with an # update-time: set[cooldown=DAYS] marker (default: %(default)s)",
+        "their own with an `# update-time: set[cooldown=DAYS]` marker (default: %(default)s)",
     )
     parser.add_argument(
         "--stale-after",
         type=days,
         default=STALE_AFTER.default,
         metavar="DAYS",
-        help="warn when a dependency's newest release is older than this many days; 0 disables the check, except "
-        "for references that set a threshold of their own with an # update-time: set[stale-after=DAYS] marker "
+        help="warn when a dependency's newest release is older than this many days; `0` disables the check, except "
+        "for references that set a threshold of their own with an `# update-time: set[stale-after=DAYS]` marker "
         "(default: %(default)s)",
     )
     parser.add_argument(
@@ -65,8 +65,8 @@ def parse_args() -> argparse.Namespace:
         choices=RISK_LEVELS,
         default=VULNERABILITY_LEVEL.default,
         help="warn about a known vulnerability in the version a dependency is pinned to when the advisory's risk "
-        "level is at least this severe, except for references that set a level of their own with an # update-time: "
-        "set[vulnerability-level=LEVEL] marker. A vulnerability whose risk level cannot be read is warned about at "
+        "level is at least this severe, except for references that set a level of their own with an `# update-time: "
+        "set[vulnerability-level=LEVEL]` marker. A vulnerability whose risk level cannot be read is warned about at "
         "every level (default: %(default)s)",
     )
     parser.add_argument(
@@ -75,9 +75,9 @@ def parse_args() -> argparse.Namespace:
         default=IGNORE_VULNERABILITIES.default,
         metavar="IDS",
         help="comma-separated list of advisories to never warn about, wherever in the run they turn up, for "
-        "example GHSA-2gwj-7jmv-h26r,CVE-2021-31542. An advisory can be named by any of the identifiers it is known "
-        "by. To silence one for a single reference instead, mark that reference with an # update-time: "
-        "ignore[vulnerable=ID] marker",
+        "example `GHSA-2gwj-7jmv-h26r,CVE-2021-31542`. An advisory can be named by any of the identifiers it is known "
+        "by. To silence one for a single reference instead, mark that reference with an `# update-time: "
+        "ignore[vulnerable=ID]` marker",
     )
     parser.add_argument(
         "--exclude-path",
@@ -85,11 +85,11 @@ def parse_args() -> argparse.Namespace:
         default=[],
         metavar="PATHS",
         help="comma-separated list of directories, relative to the scan root, to exclude from the scan, for example "
-        "vendor,packages/legacy. Every file under an excluded directory is skipped, on top of the always-ignored "
-        f"directories {prose_list(ALWAYS_IGNORED_DIRECTORIES)}. "
+        "`vendor,packages/legacy`. Every file under an excluded directory is skipped, on top of the always-ignored "
+        f"directories {prose_list(f'`{directory}`' for directory in ALWAYS_IGNORED_DIRECTORIES)}. "
         "Directories are matched by relative path, not by name: "
-        "--exclude-path vendor excludes vendor/ at the root but not sub/vendor/. "
-        "Absolute paths, or paths that escape the scan root (../…), are rejected",
+        "`--exclude-path vendor` excludes `vendor/` at the root but not `sub/vendor/`. "
+        "Absolute paths, or paths that escape the scan root (`../…`), are rejected",
     )
     parser.add_argument(
         "--force",
@@ -101,7 +101,7 @@ def parse_args() -> argparse.Namespace:
         type=str.upper,
         choices=LOG_LEVELS,
         default=LOG_LEVEL.default,
-        help="the minimum severity of messages to log; available new versions are logged at INFO (default: "
+        help="the minimum severity of messages to log; available new versions are logged at `INFO` (default: "
         "%(default)s)",
     )
     args = parser.parse_args()

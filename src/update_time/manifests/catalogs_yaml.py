@@ -1,25 +1,18 @@
 """Read the YAML files holding a workspace's catalogs: the entries of the catalogs, and the markers beside them."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Self, override
+from typing import Self, override
+lazy from collections.abc import Iterator
+lazy from pathlib import Path
 
 from update_time.domain.reference import Reference
-from update_time.formats.yaml import parse
+from update_time.formats.yaml import Document, KeyedValue, parse
 from update_time.io.file import File, read_text
 from update_time.markers.parser import parse_marker
-from update_time.primitives.line import located_lines
+from update_time.primitives.line import Line, located_lines
 from update_time.primitives.location import Location
 
-from .npm_declaration import CATALOG, NAMED_CATALOGS, CatalogEntry, Catalogs, catalog_name, declaration
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from pathlib import Path
-
-    from update_time.formats.yaml import Document, KeyedValue
-    from update_time.primitives.line import Line
-
-    from .npm_declaration import Declaration
+from .npm_declaration import CATALOG, NAMED_CATALOGS, CatalogEntry, Catalogs, Declaration, catalog_name, declaration
 
 
 @dataclass(frozen=True)

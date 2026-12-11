@@ -16,45 +16,44 @@ import re
 import sys
 import types
 import unittest
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, TypedDict, TypeVar, Unpack, cast, override
 from unittest.mock import patch
 
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
-
+if TYPE_CHECKING:  # simplint: ignore[up-type-checking-lazy-import] # _typeshed exists for the type checker alone
     from _typeshed import OptExcInfo
 
-    class _TestOutcome(Protocol):
-        """What `unittest` records of a running test: whether it has failed so far."""
 
-        success: bool
+class _TestOutcome(Protocol):
+    """What `unittest` records of a running test: whether it has failed so far."""
 
-    class _RunningTestCase(Protocol):
-        """The state `unittest` keeps on a running test case, which its type stubs leave out."""
+    success: bool
 
-        _outcome: _TestOutcome
-        _cleanups: list[
-            tuple[
-                Callable[..., object],  # simplint: ignore[callable-ellipsis] # a cleanup takes any arguments
-                tuple[object, ...],  # simplint: ignore[imprecise-annotation] # a cleanup takes any arguments
-                dict[str, object],  # simplint: ignore[imprecise-annotation] # a cleanup takes any arguments
-            ]
+
+class _RunningTestCase(Protocol):
+    """The state `unittest` keeps on a running test case, which its type stubs leave out."""
+
+    _outcome: _TestOutcome
+    _cleanups: list[
+        tuple[
+            Callable[..., object],  # simplint: ignore[callable-ellipsis] # a cleanup takes any arguments
+            tuple[object, ...],  # simplint: ignore[imprecise-annotation] # a cleanup takes any arguments
+            dict[str, object],  # simplint: ignore[imprecise-annotation] # a cleanup takes any arguments
         ]
+    ]
 
-        def id(self) -> str:
-            """Return the test's name."""
-            ...
+    def id(self) -> str:
+        """Return the test's name."""
 
-    class Registration(Protocol):
-        """A decorator making the test it decorates kill a mutation."""
 
-        def __call__(self, method: _Method, /) -> _Method:
-            """Return the test, registering the mutation on it."""
-            ...
+class _Registration(Protocol):
+    """A decorator making the test it decorates kill a mutation."""
+
+    def __call__(self, method: _Method, /) -> _Method:
+        """Return the test, registering the mutation on it."""
 
 
 # Holds the id of the test being re-run against its own mutation. That test must run its body and stop there:
@@ -320,7 +319,7 @@ class Mutation:
             statements = _statements_overlapping(mutated, start, start + len(self.new))
         except SyntaxError:
             return None
-        swapped = {name for statement in statements for name in _names_bound(statement) or ()}
+        swapped = {*(_names_bound(statement) or ()) for statement in statements}
         end = max((statement.end_lineno or statement.lineno for statement in statements), default=0)
         for later in _parsed(mutated).body:
             if later.lineno > end and swapped & _names_read(later):
@@ -329,7 +328,7 @@ class Mutation:
         names = [_names_bound(statement) for statement in statements]
         if not names or None in names:
             return None
-        bound = [name for assigned in names if assigned for name in assigned]
+        bound = [*assigned for assigned in names if assigned]
         namespace = self.module.__dict__
         originals = {name: namespace[name] for name in bound if name in namespace}
         try:
@@ -874,7 +873,7 @@ def _unnamed_registrations(mutations: tuple[Mutation, ...], results: list[_Mutat
             )
 
 
-def _registration(mutation: Mutation) -> Registration:
+def _registration(mutation: Mutation) -> _Registration:
     """Return a decorator making the decorated test kill the mutation.
 
     The test runs its own body first, so a test already failing for a reason of its own never reports a mutation as
@@ -926,49 +925,51 @@ class _Kill(TypedDict, total=False):
 class _Kills:
     """The decorators making a test kill a mutation: one per change a mutation makes, and `each` to repeat one."""
 
-    def replace(self, anchor: _Anchor, old: str, new: str, regression: str, **kill: Unpack[_Kill]) -> Registration:
+    def replace(self, anchor: _Anchor, old: str, new: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that replaces the snippet with the new code."""
         return _registration(Mutation(anchor=anchor, old=old, new=new, regression=regression, **kill))
 
-    def delete(self, anchor: _Anchor, old: str, regression: str, **kill: Unpack[_Kill]) -> Registration:
+    def delete(self, anchor: _Anchor, old: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that deletes the snippet."""
         return _registration(Mutation(anchor=anchor, old=old, new="", regression=regression, **kill))
 
-    def prepend(self, anchor: _Anchor, old: str, new: str, regression: str, **kill: Unpack[_Kill]) -> Registration:
+    def prepend(self, anchor: _Anchor, old: str, new: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that inserts the new code before the snippet."""
         return _registration(Mutation(anchor=anchor, old=old, new=new + old, regression=regression, **kill))
 
-    def append(self, anchor: _Anchor, old: str, new: str, regression: str, **kill: Unpack[_Kill]) -> Registration:
+    def append(self, anchor: _Anchor, old: str, new: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that inserts the new code after the snippet."""
         return _registration(Mutation(anchor=anchor, old=old, new=old + new, regression=regression, **kill))
 
     def swap(
         self, anchor: _Anchor, first: str, between: str, second: str, regression: str, **kill: Unpack[_Kill]
-    ) -> Registration:
+    ) -> _Registration:
         """Return a decorator registering the mutation that swaps the two parts of the snippet around their middle."""
         old, new = first + between + second, second + between + first
         return _registration(Mutation(anchor=anchor, old=old, new=new, regression=regression, **kill))
 
-    def force_true(self, anchor: _Anchor, condition: str, regression: str, **kill: Unpack[_Kill]) -> Registration:
+    def force_true(self, anchor: _Anchor, condition: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that replaces the condition with `True`."""
         return _registration(Mutation(anchor=anchor, old=condition, new="True", regression=regression, **kill))
 
-    def force_false(self, anchor: _Anchor, condition: str, regression: str, **kill: Unpack[_Kill]) -> Registration:
+    def force_false(self, anchor: _Anchor, condition: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that replaces the condition with `False`."""
         return _registration(Mutation(anchor=anchor, old=condition, new="False", regression=regression, **kill))
 
-    def force_none(self, anchor: _Anchor, expression: str, regression: str, **kill: Unpack[_Kill]) -> Registration:
+    def force_none(self, anchor: _Anchor, expression: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that replaces the expression with `None`."""
         return _registration(Mutation(anchor=anchor, old=expression, new="None", regression=regression, **kill))
 
-    def delete_statement(self, anchor: _Anchor, statement: str, regression: str, **kill: Unpack[_Kill]) -> Registration:
+    def delete_statement(
+        self, anchor: _Anchor, statement: str, regression: str, **kill: Unpack[_Kill]
+    ) -> _Registration:
         """Return a decorator registering the mutation that deletes the statement.
 
         The mutation leaves `pass` where the statement was, so a block that held the statement alone still parses.
         """
         return _registration(Mutation(anchor=anchor, old=statement, new="pass", regression=regression, **kill))
 
-    def uncache(self, function: _Function, regression: str, **kill: Unpack[_Kill]) -> Registration:
+    def uncache(self, function: _Function, regression: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that removes the function's cache decorator.
 
         The mutation is anchored on the function's module, since the decorator lies outside the function's span. Its
@@ -983,7 +984,7 @@ class _Kills:
             Mutation(anchor=module, old=f"@cache\n{definition}", new=definition, regression=regression, **kill)
         )
 
-    def each(self, values: Iterable[_Value], registration: Callable[[_Value], Registration]) -> Registration:
+    def each(self, values: Iterable[_Value], registration: Callable[[_Value], _Registration]) -> _Registration:
         """Return a decorator registering the mutation the registration makes for each of the values, in their order.
 
         A registration applied to a registered test puts its mutation in front, so the values are applied in reverse.
@@ -1009,7 +1010,7 @@ def registered_mutations(test: unittest.TestCase) -> tuple[Mutation, ...]:
 def _sentinels() -> dict[str, str]:  # simplint: ignore[test-only-code] # a test suite's environment patches carry them
     """Return the sentinels the environment sets, with their values."""
     return {
-        sentinel: value for sentinel in (CHECKS_OFF, _CHECKED_TEST) if (value := os.environ.get(sentinel)) is not None
+        variable: value for variable in (CHECKS_OFF, _CHECKED_TEST) if (value := os.environ.get(variable)) is not None
     }
 
 

@@ -3,7 +3,9 @@
 import json
 import re
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Final, Self, override
+from typing import Final, Self, override
+lazy from collections.abc import Iterable, Iterator
+lazy from pathlib import Path
 
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.reference import Reference
@@ -12,24 +14,18 @@ from update_time.io.file import File, read_text
 from update_time.markers.parser import parse_directives
 from update_time.primitives.location import Location
 from update_time.primitives.text import column, line_number
+lazy from update_time.domain.name import DependencyName
 
 from .npm_declaration import (
     CATALOG,
     NAMED_CATALOGS,
     CatalogEntry,
     Catalogs,
+    Declaration,
     catalog_name,
     declaration,
     is_registry_spec,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
-    from pathlib import Path
-
-    from update_time.domain.name import DependencyName
-
-    from .npm_declaration import Declaration
 
 # The dependency sections whose entries Update-time checks.
 DEPENDENCY_SECTIONS: Final[tuple[str, ...]] = ("dependencies", "devDependencies", "optionalDependencies")

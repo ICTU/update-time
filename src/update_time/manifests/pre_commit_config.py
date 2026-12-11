@@ -1,12 +1,10 @@
 """Read and spell the hook repositories and revs of pre-commit configs."""
 
 import re
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.primitives.digest import COMMIT_SHA
-
-if TYPE_CHECKING:
-    from update_time.domain.reference import Reference
+lazy from update_time.domain.reference import Reference
 
 # Match a `repo:` key and capture its value: a repository URL (`https://github.com/owner/repo`), or the `local` /
 # `meta` sentinels that carry no `rev:`. The value sets the repository the following `rev:` lines belong to. It may be

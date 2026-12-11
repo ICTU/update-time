@@ -2,28 +2,23 @@
 
 from dataclasses import replace
 from functools import cache, partial
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from pathlib import Path
 
 from packaging.version import Version
 
-from update_time.domain.bound import NO_BOUND
+from update_time.domain.bound import NO_BOUND, VersionBound
 from update_time.domain.file_type import NVMRC
 from update_time.io.filesystem import glob_for, nearest_path
-from update_time.io.log import FileContent, get_logger
+from update_time.io.log import FileContent, Logger, get_logger
 from update_time.manifests.npm_declaration import range_bound
 from update_time.manifests.nvmrc import NODE, NVMRC_REFERENCE
 from update_time.manifests.package_json import PackageJson
 from update_time.references.file import update_file
 from update_time.references.match import matched_references
 from update_time.sources.oci import SOURCE, bounded_tag_getter
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from update_time.domain.bound import VersionBound
-    from update_time.domain.reference import Reference
-    from update_time.io.log import Logger
-    from update_time.primitives.line import Line
+lazy from update_time.domain.reference import Reference
+lazy from update_time.primitives.line import Line
 
 _LOG: Final[Logger] = get_logger("nvmrc")
 

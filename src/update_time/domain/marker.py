@@ -3,17 +3,13 @@
 from dataclasses import dataclass, field, replace
 from enum import Flag, auto
 from functools import reduce
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Sequence
 
 from packaging.version import Version
 
-from .bound import BLOCK_ALL_UPDATES, NO_BOUND, Verb, keeping_each
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from .bound import BoundRedundancy, VersionBound
-    from .version import VersionString
+from .bound import BLOCK_ALL_UPDATES, NO_BOUND, BoundRedundancy, Verb, VersionBound, keeping_each
+lazy from .version import VersionString
 
 
 class Scope(Flag):

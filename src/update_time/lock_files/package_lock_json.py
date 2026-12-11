@@ -2,17 +2,14 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Self, override
+from typing import Self, override
+lazy from collections.abc import Mapping
 
 from update_time.formats.json import JSONObject, json_object, member_objects
 from update_time.io.file import File, read_text
+lazy from update_time.manifests.package_json import PackageJson
 
 from .locked_versions import WorkspaceLinks, project_folder
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from update_time.manifests.package_json import PackageJson
 
 # The lock npm writes where a project has none, and the lock npm reads instead where a project has one.
 PACKAGE_LOCK, SHRINKWRAP = "package-lock.json", "npm-shrinkwrap.json"

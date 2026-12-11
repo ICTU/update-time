@@ -2,20 +2,16 @@
 
 import threading
 from contextlib import suppress
-from typing import TYPE_CHECKING, Final, TypedDict, Unpack, cast
+from typing import Final, TypedDict, Unpack, cast
 from urllib.parse import urljoin
+lazy from collections.abc import Callable, Collection, Mapping
 
 import requests
 
-from update_time.formats.json import FORMAT, shape_problem
+from update_time.formats.json import FORMAT, JSON, JSONPath, shape_problem
 from update_time.primitives.lookup import LookedUp
 
-if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping
-
-    from update_time.formats.json import JSON, JSONPath
-
-    from .log import Logger
+lazy from .log import Logger
 
 # A session reuses its connections. Each thread gets a session of its own, since requests does not document a session
 # as thread-safe.

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+### Changed
+
+- Require Python 3.15 or later. See [#610](https://github.com/ICTU/update-time/issues/610).
+
 ### Fixed
 
 - Warn where npm or pnpm cannot report whether its settings hold a cooldown, as Update-time does for uv, pip, and yarn, rather than applying the cooldown without a word. See [#546](https://github.com/ICTU/update-time/issues/546).

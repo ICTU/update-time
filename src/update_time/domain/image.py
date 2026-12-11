@@ -1,10 +1,9 @@
 """Images as references name them, and the registries they are on."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Self
+from typing import Self
 
-if TYPE_CHECKING:
-    from .name import DependencyName
+lazy from .name import DependencyName
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

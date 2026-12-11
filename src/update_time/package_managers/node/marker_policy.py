@@ -2,17 +2,15 @@
 
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.lock_files.locked_versions import WorkspaceLinks
-
-if TYPE_CHECKING:
-    from update_time.manifests.catalogs_yaml import CatalogsYaml
-    from update_time.manifests.npm_declaration import Catalogs, Declaration
-    from update_time.manifests.package_json import PackageJson
+lazy from update_time.manifests.catalogs_yaml import CatalogsYaml
+lazy from update_time.manifests.npm_declaration import Catalogs, Declaration
+lazy from update_time.manifests.package_json import PackageJson
 
 
 def _unchecked_scopes(declaration: Declaration) -> dict[Scope, Cause]:

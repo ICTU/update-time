@@ -4,12 +4,13 @@ Check the catalogs of the pnpm-workspace.yaml and .yarnrc.yml files as well.
 """
 
 from functools import partial
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from pathlib import Path
 
 from update_time.domain.file_type import PACKAGE_JSON, PNPM_WORKSPACE_YAML, YARNRC_YML
 from update_time.domain.redundancy import Cause
 from update_time.io.filesystem import glob_for
-from update_time.io.log import FileContent, NotRunCause, get_logger
+from update_time.io.log import FileContent, Logger, NotRunCause, get_logger
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.package_json import PackageJson
 from update_time.markers.report import report_marker, report_markers, warn_about_redundant_directives
@@ -20,14 +21,8 @@ from update_time.package_managers.node.yarn import yarnrc_policy
 from update_time.primitives.text import prose_list
 from update_time.references.delegated import warn_about_delegated_checks
 from update_time.sources.npmjs import SOURCE
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from pathlib import Path
-
-    from update_time.domain.marker_policy import MarkerPolicy
-    from update_time.io.log import Logger
-    from update_time.manifests.npm_declaration import Declaration
+lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.manifests.npm_declaration import Declaration
 
 _LOG: Final[Logger] = get_logger("package.json")
 
@@ -66,7 +61,14 @@ def _update_package_jsons() -> None:
             judged = checked_package_json.judged_by(manager.checked_catalogs(checked_package_json.file))
             supported.append(judged.linked_to(manager.workspace_of(package_json.parent).links(judged)))
     catalog_policies |= {path: yarnrc_policy(path, supported) for path in glob_for(YARNRC_YML)}
-    _warn_about_dependencies([*supported, *_checked_workspace_files(catalog_policies)])
+    checked_files: list[CheckedFile[PackageJson] | CheckedFile[CatalogsYaml]] = [
+        *supported,
+        *_checked_workspace_files(catalog_policies),
+    ]
+    for checked_file in checked_files:
+        report_markers(checked_file.declarations, _LOG, checked_file.policy)
+        warn_about_redundant_directives(checked_file.declarations, _LOG, checked_file.policy)
+    warn_about_delegated_checks([*checked_file.registry_declarations for checked_file in checked_files], _LOG, SOURCE)
     _report_undeclared_references([each.file for each in supported])
 
 
@@ -80,15 +82,6 @@ def _checked_workspace_files(
         if (workspace_file := CatalogsYaml.readable(path, _UNREADABLE_CATALOGS)) is not None:
             files.append(CheckedFile(workspace_file, policy))
     return files
-
-
-def _warn_about_dependencies(files: Sequence[CheckedFile[PackageJson] | CheckedFile[CatalogsYaml]]) -> None:
-    """Report the marker of each dependency, and check the dependencies each file declares, by the file's policy."""
-    for file in files:
-        report_markers(file.declarations, _LOG, file.policy)
-        warn_about_redundant_directives(file.declarations, _LOG, file.policy)
-    registry_declarations = [declaration for file in files for declaration in file.registry_declarations]
-    warn_about_delegated_checks(registry_declarations, _LOG, SOURCE)
 
 
 def _report_undeclared_references(files: list[PackageJson]) -> None:

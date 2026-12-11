@@ -3,15 +3,15 @@
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from http import HTTPStatus
-from typing import TYPE_CHECKING
+lazy from unittest.mock import Mock
 
 import requests
 
 from mutation_time.mutation import kills
 from update_time.domain.archival import Archival
-from update_time.domain.bound import NO_BOUND, Verb
+from update_time.domain.bound import NO_BOUND, Verb, VersionBound
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.dependency import PinnedDependency
+from update_time.domain.dependency import DependencyVersion, PinnedDependency
 from update_time.domain.release import Release
 from update_time.domain.yank import Yank
 from update_time.formats.markdown import is_file as is_markdown_file
@@ -38,6 +38,7 @@ from update_time.sources.pypi import (
     _yank_state,
     project,
 )
+lazy from update_time.formats.json import JSON
 
 from tests.http_mocks import (
     error_response,
@@ -65,13 +66,6 @@ from .github_answers import (
     tree_url,
 )
 from .pypi_answers import PYPI_OLD_UPLOAD, pypi_index, pypi_release, release_metadata, yanked_file
-
-if TYPE_CHECKING:
-    from unittest.mock import Mock
-
-    from update_time.domain.bound import VersionBound
-    from update_time.domain.dependency import DependencyVersion
-    from update_time.formats.json import JSON
 
 # What a name in a repository's root listing maps to: a file's text, a directory with no tree to list, or a
 # directory's recursive tree listing as an entry per path below it. A path maps to its text, or to None for a

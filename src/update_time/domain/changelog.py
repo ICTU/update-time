@@ -1,7 +1,8 @@
 """A version's changes, and how sources find them in a changelog."""
 
 import re
-from typing import TYPE_CHECKING, Final, Self
+from typing import Final, Self
+lazy from collections.abc import Callable
 
 from update_time.formats.html import is_anchor
 from update_time.formats.markdown import heading, is_fence
@@ -9,11 +10,8 @@ from update_time.formats.markdown import without_link_targets as without_markdow
 from update_time.formats.restructured_text import heading_underline, is_label
 from update_time.formats.restructured_text import without_link_targets as without_restructured_text_link_targets
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from .name import DependencyName
-    from .version import VersionString
+lazy from .name import DependencyName
+lazy from .version import VersionString
 
 # What a source's changelog records for a version.
 type ChangesGetter = Callable[[DependencyName, VersionString], Changes]

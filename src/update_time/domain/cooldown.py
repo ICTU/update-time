@@ -3,20 +3,17 @@
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final
+lazy from collections.abc import Callable, Iterable
 
 from update_time.primitives.environment import EnvVar
+lazy from update_time.primitives.lookup import Lookup
 
 from .dependency import DependencyVersion
 from .release import Release
+lazy from .version import VersionString
 
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
-
+if TYPE_CHECKING:  # simplint: ignore[up-type-checking-lazy-import] # _typeshed exists for the type checker alone
     from _typeshed import SupportsRichComparison
-
-    from update_time.primitives.lookup import Lookup
-
-    from .version import VersionString
 
 # Private channel that passes --cooldown from the CLI to the updater subprocesses.
 COOLDOWN: Final[EnvVar[int]] = EnvVar("_UPDATE_TIME_COOLDOWN_DAYS", default=7, parse=int)

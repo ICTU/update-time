@@ -6,13 +6,11 @@ import subprocess  # nosec
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Final, cast
+from typing import IO, Final, cast
 from urllib.parse import unquote, urlparse
+lazy from collections.abc import Iterator
 
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from update_time.formats.json import JSON
+lazy from update_time.formats.json import JSON
 
 # The roots holding this repository's Python, which is where one of its own names is used.
 _ROOTS: Final[tuple[str, ...]] = ("src", "tests", "tools")
@@ -38,7 +36,7 @@ class _Position:
 
 def _python_files() -> list[Path]:
     """Return every Python file the repository holds, so a definition outside the package is found too."""
-    return [path for root in _ROOTS for path in Path(root).rglob("*.py")]
+    return [*Path(root).rglob("*.py") for root in _ROOTS]
 
 
 def _module(path: Path) -> str:

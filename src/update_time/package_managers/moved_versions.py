@@ -1,21 +1,15 @@
 """Log each version of a dependency that a package manager resolves or moves."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Sequence
 
-from update_time.domain.name import normalized_python_name
+from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.reference import Reference
-from update_time.domain.version import PEP_440
+from update_time.domain.version import PEP_440, VersionScheme, VersionString
 from update_time.sources.pypi import SOURCE
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
-
-    from update_time.domain.dependency import PinnedDependency
-    from update_time.domain.name import DependencyName
-    from update_time.domain.source import Source
-    from update_time.domain.version import VersionScheme, VersionString
-    from update_time.io.log import Logger
-    from update_time.primitives.location import Location
+lazy from update_time.domain.dependency import PinnedDependency
+lazy from update_time.domain.source import Source
+lazy from update_time.io.log import Logger
+lazy from update_time.primitives.location import Location
 
 
 def log_moved_versions(

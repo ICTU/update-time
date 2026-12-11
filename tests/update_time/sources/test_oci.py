@@ -2,13 +2,14 @@
 
 import unittest
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest.mock import Mock
+lazy from datetime import datetime
 
 import requests
 
 from mutation_time.mutation import kills
-from update_time.domain.bound import NO_BOUND, Verb
+from update_time.domain.bound import NO_BOUND, Verb, VersionBound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
     DependencyVersion,
@@ -17,7 +18,7 @@ from update_time.domain.dependency import (
     Unserved,
 )
 from update_time.domain.release import Release
-from update_time.domain.source import NotLookedUp
+from update_time.domain.source import NotLookedUp, Source
 from update_time.io.log import _UNDATED_TAG
 from update_time.sources.docker_hub import _MAX_TAG_LISTING_PAGES, _TAG_LISTING_PAGE_SIZE
 from update_time.sources.oci import (
@@ -34,9 +35,10 @@ from update_time.sources.oci import (
     _walked_floating_tag,
     image_source,
 )
+lazy from update_time.formats.json import JSON
 
 from tests.environment import patch_environ
-from tests.http_mocks import patch_get, patch_post, requested_urls, unparsable_response
+from tests.http_mocks import RequestStub, patch_get, patch_post, requested_urls, unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, days_ago
 from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2, DIGEST3, FRESH_DATE, PAST_COOLDOWN_DATE, STALE_DATE
@@ -54,16 +56,6 @@ from tests.update_time.registry import (
 )
 
 from .docker_hub_answers import docker_tag
-
-if TYPE_CHECKING:
-    from datetime import datetime
-
-    from update_time.domain.bound import VersionBound
-    from update_time.domain.source import Source
-    from update_time.formats.json import JSON
-
-    from tests.http_mocks import RequestStub
-
 
 # The first page of the `python` image's tag names, as Docker Hub's registry lists them.
 _PYTHON_TAG_NAMES_URL: Final[str] = "https://registry-1.docker.io/v2/library/python/tags/list?n=1000"

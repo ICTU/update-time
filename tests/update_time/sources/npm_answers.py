@@ -1,11 +1,8 @@
 """What the npm registry and jsDelivr answer about npm packages."""
 
-from typing import TYPE_CHECKING
+lazy from unittest.mock import Mock
 
 from tests.http_mocks import mock_response
-
-if TYPE_CHECKING:
-    from unittest.mock import Mock
 
 
 def jsdelivr_versions(*version_strings: str) -> Mock:

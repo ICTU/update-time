@@ -2,12 +2,10 @@
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Callable, Sequence
 
 from packaging.version import InvalidVersion, Version
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
 
 # A version string is an arbitrary version or tag, as a file spells it, such as `3.14.2` or `v1`.
 type VersionString = str

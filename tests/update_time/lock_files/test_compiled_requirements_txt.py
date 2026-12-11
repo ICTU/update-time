@@ -116,8 +116,8 @@ class SourceNamesTest(unittest.TestCase):
     )
     @kills.replace(
         compiled_requirements_txt.CompiledRequirementsTxt.read,
-        "names = dict.fromkeys(name for annotation",
-        "names = list(name for annotation",
+        "names = dict.fromkeys(*_annotated_sources",
+        "names = list(*_annotated_sources",
         "a source that two pins name is listed twice, so it is updated twice",
         case="a source two pins name",
     )

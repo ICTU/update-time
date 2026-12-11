@@ -1,14 +1,11 @@
 """What Docker Hub answers about a tag, and the version a run renders for it."""
 
-from typing import TYPE_CHECKING
+lazy from datetime import datetime
+
+lazy from update_time.formats.json import JSON
 
 from tests.update_time.fixtures import PAST_COOLDOWN_DATE
 from tests.update_time.io.log_fields import published_version
-
-if TYPE_CHECKING:
-    from datetime import datetime
-
-    from update_time.formats.json import JSON
 
 
 def docker_tag(

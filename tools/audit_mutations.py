@@ -13,8 +13,8 @@ import sys
 import unittest
 from dataclasses import dataclass
 from functools import cache
-from typing import TYPE_CHECKING
 from unittest.mock import patch
+lazy from collections.abc import Callable, Iterable, Iterator, Mapping
 
 from coverage import Coverage
 
@@ -22,9 +22,6 @@ from mutation_time.mutation import CHECKS_OFF, KillsTestLoader, Mutation, Outcom
 from tools.run_tests import TEST_MODULES
 
 from tests.environment import time_zone
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping
 
 # Where the tests sit, and the directory their module names start from.
 _TESTS, _TOP_LEVEL = "tests", "."
@@ -56,7 +53,7 @@ class _SuiteRun:
         A mixin's test runs in the module of each class inheriting it, and its copies count as that test.
         """
         contexts_by_line = self.contexts_of(path)
-        ran = {context for line in lines for context in contexts_by_line.get(line, ())} - {registered, ""}
+        ran = {*contexts_by_line.get(line, ()) for line in lines} - {registered, ""}
         modules = {_module(test) for test in self._ids(registered)}
         return [test for context in sorted(ran) for test in self._ids(context) if _module(test) in modules]
 

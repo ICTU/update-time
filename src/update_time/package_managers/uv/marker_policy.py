@@ -1,22 +1,19 @@
 """uv's policies for the markers of a pyproject.toml and of inline script metadata, and the report of those markers."""
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.name import normalized_python_name
-from update_time.domain.redundancy import Cause, bound_decides_nothing
+from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
 from update_time.markers.report import report_markers
+lazy from update_time.domain.version import VersionString
+lazy from update_time.io.log import Logger
+lazy from update_time.lock_files.uv_lock import RecordedVersions
+lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
 from .workspace import declarations_of
-
-if TYPE_CHECKING:
-    from update_time.domain.redundancy import Reason
-    from update_time.domain.version import VersionString
-    from update_time.io.log import Logger
-    from update_time.lock_files.uv_lock import RecordedVersions
-    from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
 
 def report_file_markers(

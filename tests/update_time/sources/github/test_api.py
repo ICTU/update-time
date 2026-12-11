@@ -2,7 +2,9 @@
 
 from datetime import UTC, datetime
 from logging import ERROR
-from typing import TYPE_CHECKING, TypedDict
+from typing import TypedDict
+lazy from collections.abc import Mapping
+lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 from update_time.domain.github_repository import GitHubRepository
@@ -19,10 +21,6 @@ from update_time.sources.github.api import (
 from tests.environment import patch_environ
 from tests.http_mocks import error_response, mock_response, patch_get, patch_get_response
 from tests.update_time.base_test_cases import CacheClearingTestCase, LoggingTestCase
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-    from unittest.mock import Mock
 
 
 class GitHubHeadersTest(CacheClearingTestCase):

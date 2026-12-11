@@ -2,17 +2,21 @@
 
 import tomllib
 from pathlib import Path
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, override
+from typing import Final, override
 from unittest.mock import ANY, Mock, call, patch
+lazy from collections.abc import Mapping, Sequence
+lazy from contextlib import AbstractContextManager
 
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
-from mutation_time.mutation import kills
+from mutation_time.mutation import (
+    _Registration,  # simplint: ignore[private-import-path] # annotates with it
+    kills,
+)
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.marker import Marker, Scope, Threshold
-from update_time.domain.redundancy import Cause, bound_decides_nothing
+from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
 from update_time.io.log import (
     FileContent,
     Logger,
@@ -65,6 +69,8 @@ from update_time.package_managers.uv.uv import _LOG, settings_hold_exclude_newer
 from update_time.primitives.location import Location
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
 from update_time.updaters.uv_pins import warn_about_pins
+lazy from update_time.primitives.command import Command
+lazy from update_time.sources.pypi import _ReleaseMetadata  # simplint: ignore[private-import-path] # annotates with it
 
 from tests.file_mocks import FakeFiles, mock_path
 from tests.http_mocks import mock_response
@@ -82,21 +88,10 @@ from tests.update_time.sources.pypi_answers import (
     UPLOAD_TIME_WITHOUT_CHANGELOG,
     pypi_answer,
 )
+lazy from tests.process_mocks import RunStub
 
 from .scanning import PYPROJECT_TOML, discovered_file
 from .uv_lock import LOCK_FAILS, NO_SOLUTION, UvLockTestCase, failing_uv_lock, locked_package, uv_locks
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-    from contextlib import AbstractContextManager
-
-    from mutation_time.mutation import Registration
-    from update_time.domain.redundancy import Reason
-    from update_time.primitives.command import Command
-    from update_time.sources.pypi import _ReleaseMetadata  # simplint: ignore[private-import-path] # annotates with it
-
-    from tests.process_mocks import RunStub
-
 
 # What the log renders for version 1.1, whose changelog PyPI does not name in `files_after_update`.
 _NEW_VERSION: Final[str] = published_version("1.1", UPLOAD_TIME_WITHOUT_CHANGELOG)
@@ -106,7 +101,7 @@ _ARRAYS_NOT_IN_A_TABLE: Final[str] = "AttributeError: 'str' object has no attrib
 _KEYS_NOT_IN_A_TABLE: Final[str] = "AttributeError: 'str' object has no attribute 'get'"
 
 
-def _kills_table_check(row: str, table: str, error: str) -> Registration:
+def _kills_table_check(row: str, table: str, error: str) -> _Registration:
     """Return a decorator registering the mutation that deletes the row checking that the table is a table."""
     return kills.delete(
         pyproject_config,
@@ -174,7 +169,7 @@ _LOCK_WITHOUT_THE_PACKAGE: Final[str] = _uv_lock("1.0", "other")
 # Two projects, each the root of a workspace of its own. `app` sources `lib` by path, and both pin `package` exactly.
 _LIB: Final[Path] = SCAN_ROOT / "lib/pyproject.toml"
 _APP: Final[Path] = SCAN_ROOT / "app/pyproject.toml"
-_LIB_AND_APP: Final[MappingProxyType[Path, str]] = MappingProxyType(
+_LIB_AND_APP: Final[frozendict[Path, str]] = frozendict(
     {
         _LIB: pyproject("package==1.0"),
         _LIB.with_name("uv.lock"): _uv_lock("1.0"),

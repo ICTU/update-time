@@ -2,11 +2,12 @@
 
 import unittest
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
-from unittest.mock import Mock, patch
-
-if TYPE_CHECKING:
-    from unittest.mock import _patch  # simplint: ignore[private-import-path] # no public patcher type
+from typing import Final
+from unittest.mock import (
+    Mock,
+    _patch,  # simplint: ignore[private-import-path] # no public patcher type
+    patch,
+)
 
 from mutation_time.mutation import kills
 from update_time.domain.file_type import FileType

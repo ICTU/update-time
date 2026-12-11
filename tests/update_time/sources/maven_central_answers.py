@@ -1,16 +1,14 @@
 """What Maven Central answers: an artefact's directory listing and the poms beside its versions."""
 
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest.mock import Mock
 from urllib.parse import urlparse
+lazy from datetime import datetime
 
 from tests.http_mocks import error_response, json_response, mock_response, patching_get
 from tests.update_time.manifests.manifest_contents import pom_parent
 
 from .github_answers import github_endpoint
-
-if TYPE_CHECKING:
-    from datetime import datetime
 
 
 def maven_central_version_row(version: str, published: datetime) -> str:

@@ -1,18 +1,15 @@
 """The lock yarn writes for a project or a workspace, and the dependencies it links to its members."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Self, override
+from typing import Final, Self, override
+lazy from collections.abc import Callable
+lazy from pathlib import Path
 
 from update_time.formats.yaml import Document
 from update_time.io.file import File, read_text
+lazy from update_time.manifests.package_json import PackageJson
 
 from .locked_versions import WorkspaceLinks, project_folder, yaml_lock
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
-
-    from update_time.manifests.package_json import PackageJson
 
 # The lock yarn writes for a project or a workspace.
 YARN_LOCK: Final[str] = "yarn.lock"

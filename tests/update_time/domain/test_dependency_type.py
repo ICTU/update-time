@@ -32,5 +32,5 @@ class DependencyTypesTest(unittest.TestCase):
         """Test that every file type the scan walks is declared by a dependency type, so the help names it."""
         file_types = module_values(file_type, FileType)
         self.assertNotEqual(file_types, [])  # An empty list would pass the next assertion vacuously
-        declared = {declared for dependency_type in DEPENDENCY_TYPES for declared in dependency_type.file_types}
+        declared = {*dependency_type.file_types for dependency_type in DEPENDENCY_TYPES}
         self.assertEqual([each.name for each in file_types if each not in declared], [])

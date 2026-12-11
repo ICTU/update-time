@@ -1,7 +1,7 @@
 """Unit tests for telling the objects of a JSON document from other values, checking its shape, and finding entries."""
 
 import unittest
-from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from mutation_time.mutation import kills
 from update_time.formats.json import (
@@ -9,14 +9,12 @@ from update_time.formats.json import (
     _is_of,
     _location,
     _object_problem,
+    _Shape,  # simplint: ignore[private-import-path] # annotates with it
     _union_problem,
     entry_offset,
     member_objects,
     shape_problem,
 )
-
-if TYPE_CHECKING:
-    from update_time.formats.json import _Shape  # simplint: ignore[private-import-path] # annotates with it
 
 
 class MemberObjectsTest(unittest.TestCase):

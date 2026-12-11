@@ -5,10 +5,7 @@ The variables are a private `_UPDATE_TIME_*` channel to the updater subprocesses
 
 import os
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
+lazy from collections.abc import Callable
 
 
 @dataclass(frozen=True)

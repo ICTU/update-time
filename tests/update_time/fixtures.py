@@ -2,17 +2,17 @@
 
 import pathlib
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
-from mutation_time.mutation import kills
+from mutation_time.mutation import (
+    _Registration,  # simplint: ignore[private-import-path] # annotates with it
+    kills,
+)
 from update_time.domain.project import Project
 from update_time.domain.release import Release
 from update_time.markers.parser import parse_directives
 from update_time.sources.github.api import look_up_github
-
-if TYPE_CHECKING:
-    from mutation_time.mutation import Registration
-    from update_time.domain.marker import Marker
+lazy from update_time.domain.marker import Marker
 
 # A test needing one value of a kind names the unnumbered constant, and one telling two apart numbers them from 1, so
 # the numbering says how many values the test is about. The unnumbered name and the `1` are the same value, so a test
@@ -59,7 +59,7 @@ IMAGE_REGEXP: Final[str] = r"image: (?P<dependency>[\w\d\./-]+):(?P<version>[\d\
 
 # This mutation drops the cache that keeps each GitHub API lookup to a single request per run. Two test modules
 # count those requests, so they share the mutation rather than each spelling it out.
-KILLS_GITHUB_UNCACHED: Final[Registration] = kills.uncache(
+KILLS_GITHUB_UNCACHED: Final[_Registration] = kills.uncache(
     look_up_github, "a GitHub API URL is fetched again for every caller that asks for it"
 )
 

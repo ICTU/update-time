@@ -2,21 +2,30 @@
 
 from dataclasses import dataclass, replace
 from functools import partial
-from itertools import chain
-from typing import TYPE_CHECKING, Final, Self
+from typing import Final, Self
+lazy from collections.abc import Callable, Iterable, Mapping, Sequence
+lazy from pathlib import Path
 
 from update_time.domain.cooldown import COOLDOWN, cooldown_cutoff
 from update_time.domain.dependency import DependencyVersion, PinnedDependency
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
 from update_time.domain.version import PEP_440
-from update_time.io.log import ToolFailure, ToolTask, WriteFailureConsequence
+from update_time.io.log import Logger, ToolFailure, ToolTask, WriteFailureConsequence
 from update_time.io.process import is_installed, run
 from update_time.lock_files.uv_lock import RecordedVersions, UvLock
-from update_time.manifests.python_dependency_toml import declarations_naming_a_release
+from update_time.manifests.python_dependency_toml import (
+    Declaration,
+    PythonDependencyToml,
+    declarations_naming_a_release,
+)
 from update_time.markers.report import warn_if_the_bound_is_redundant
 from update_time.package_managers.moved_versions import log_moved_versions, log_new_version
 from update_time.primitives.command import Command
+lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.manifests.inline_script import InlineScript
+lazy from update_time.manifests.pyproject_toml import PyprojectToml
+lazy from update_time.primitives.location import Location
 
 from .marker_policy import (
     UNKEPT_LOCK_POLICY,
@@ -32,17 +41,6 @@ from .uv import (
     settings_hold_exclude_newer,
 )
 from .workspace import by_workspace
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
-    from pathlib import Path
-
-    from update_time.domain.marker_policy import MarkerPolicy
-    from update_time.io.log import Logger
-    from update_time.manifests.inline_script import InlineScript
-    from update_time.manifests.pyproject_toml import PyprojectToml
-    from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
-    from update_time.primitives.location import Location
 
 # The command that locks a workspace or a script, without the options that say which.
 _UV_LOCK: Final[Command] = Command("uv", "lock")
@@ -145,11 +143,7 @@ def _update(
     lock_update_groups = [[lock.steered_update() for lock in group if lock is not None] for group in groups]
     for lock_updates in lock_update_groups:
         _update_together(lock_updates)
-    return {
-        file: policy
-        for lock_update in chain.from_iterable(lock_update_groups)
-        for file, policy in lock_update.policies.items()
-    }
+    return {**lock_update.policies for lock_updates in lock_update_groups for lock_update in lock_updates}
 
 
 def _update_together(lock_updates: Sequence[_LockUpdate]) -> None:

@@ -2,14 +2,13 @@
 
 import contextlib
 import time
-from typing import TYPE_CHECKING
-from unittest.mock import patch
+from unittest.mock import (
+    _patch_dict,  # simplint: ignore[private-import-path] # no public patcher type
+    patch,
+)
+lazy from collections.abc import Generator, Mapping
 
 from mutation_time.mutation import _sentinels
-
-if TYPE_CHECKING:
-    from collections.abc import Generator
-    from unittest.mock import _patch_dict  # simplint: ignore[private-import-path] # no public patcher type
 
 
 @contextlib.contextmanager
@@ -23,11 +22,11 @@ def time_zone(name: str) -> Generator[None]:
         time.tzset()
 
 
-def patch_environ(environment_variables: dict[str, str] | None = None, *, clear: bool | None = None) -> _patch_dict:
+def patch_environ(environment_variables: Mapping[str, str] | None = None, *, clear: bool | None = None) -> _patch_dict:
     """Mock os.environ with the given environment variables.
 
     If none are given, clear the environment, unless overridden by an explicit clear=True or clear=False.
     """
     clear = not environment_variables if clear is None else clear
     # Carry the sentinels through a cleared environment, so the registered mutations run as they would outside it.
-    return patch.dict("os.environ", _sentinels() | (environment_variables or {}), clear=clear)
+    return patch.dict("os.environ", {**_sentinels(), **(environment_variables or {})}, clear=clear)

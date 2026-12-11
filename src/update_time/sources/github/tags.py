@@ -3,24 +3,19 @@
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cached_property, partial, total_ordering
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
+from typing import Final, NotRequired, TypedDict
 
 from packaging.version import Version
 
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.github_repository import GITHUB, GitHubRepository
-from update_time.domain.version import is_valid, parsed_version
-from update_time.io.log import get_logger
-from update_time.primitives.lookup import DeferredLookup, LookedUp
+from update_time.domain.version import VersionString, is_valid, parsed_version
+from update_time.io.log import Logger, get_logger
+from update_time.primitives.lookup import DeferredLookup, LookedUp, Lookup
 from update_time.primitives.timestamp import parse_timestamp
 
 from .api import PER_PAGE, listing
 from .commits import GitRef, commit_date, get_commit
-
-if TYPE_CHECKING:
-    from update_time.domain.version import VersionString
-    from update_time.io.log import Logger
-    from update_time.primitives.lookup import Lookup
 
 _LOG: Final[Logger] = get_logger("github")
 

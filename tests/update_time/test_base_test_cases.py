@@ -61,12 +61,14 @@ class AllLoggersTest(unittest.TestCase):
 
 
 # The tables below log these fields. They name a commit SHA that could not be fetched.
-_NO_COMMIT_SHA: Final[dict[str, str]] = {
-    "dependency": "owner/repository",
-    "version": "1.1",
-    "reason": "HTTP 404",
-    "url": "https://github.com/owner/repository/releases/tag/1.1",
-}
+_NO_COMMIT_SHA: Final[frozendict[str, str]] = frozendict(
+    {
+        "dependency": "owner/repository",
+        "version": "1.1",
+        "reason": "HTTP 404",
+        "url": "https://github.com/owner/repository/releases/tag/1.1",
+    }
+)
 
 
 class LoggingTestCaseTest(unittest.TestCase):

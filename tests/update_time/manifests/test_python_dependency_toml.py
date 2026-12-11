@@ -1,7 +1,8 @@
 """Unit tests for reading and rewriting the Python dependencies a file declares in TOML, with file I/O mocked."""
 
 import unittest
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 from update_time.domain.marker import Marker, Scope
@@ -20,9 +21,6 @@ from tests.file_mocks import mock_path
 from tests.update_time.domain_objects import declaration
 
 from .manifest_contents import pyproject, script, uv_path_source
-
-if TYPE_CHECKING:
-    from unittest.mock import Mock
 
 # A file opening a `# /// script` block and never closing it, whose dependency array is therefore not commented out.
 _UNCLOSED_BLOCK: Final[str] = '# /// script\ndependencies = ["pkg=={0}"]\n'

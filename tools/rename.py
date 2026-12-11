@@ -1,13 +1,15 @@
 """Rename a name and every reference to it in the files named, and fail when a file is left holding the old one."""
 
 import ast
+import dataclasses
 import re
 import subprocess  # nosec
 import sys
 from fnmatch import fnmatch
 from functools import partial
 from pathlib import Path, PurePath
-from typing import TYPE_CHECKING, Final, override
+from typing import Final, override
+lazy from collections.abc import Callable, Iterable
 
 import libcst
 from libcst.codemod import CodemodContext
@@ -21,9 +23,6 @@ from libcst.metadata import (
     QualifiedNameProvider,
     ScopeProvider,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
 
 # What the rename exits with when it did not land, so the recipe that runs it stops.
 _FAILED: Final[int] = 1
@@ -112,8 +111,96 @@ class _ReferenceFinder(libcst.CSTVisitor):
 def _surviving_references(name: str, source: str) -> list[int]:
     """Return the lines of the source where the name still refers to what sits at module level."""
     finder = _ReferenceFinder(name)
-    MetadataWrapper(libcst.parse_module(source)).visit(finder)
+    MetadataWrapper(libcst.parse_module(source).visit(_EagerImports())).visit(finder)
     return sorted(finder.lines)
+
+
+# An import as the source spells it, such as `from .m` or `import a.b`, and how many such imports precede it, plus one.
+type _ImportKey = tuple[str, int]
+
+
+class _ImportCounter(libcst.CSTTransformer):
+    """Tell the imports of a module apart by what they import, and by how many imports alike precede each."""
+
+    def __init__(self) -> None:
+        """Start before the module's first import."""
+        super().__init__()
+        self._preceding: dict[str, int] = {}
+
+    def key(self, node: libcst.Import | libcst.ImportFrom | libcst.LazyImport | libcst.LazyImportFrom) -> _ImportKey:
+        """Return the key of the import, the next one in the module."""
+        if isinstance(node, (libcst.Import, libcst.LazyImport)):
+            spelling = f"import {', '.join(get_full_name_for_node(alias.name) or '' for alias in node.names)}"
+        else:
+            module = get_full_name_for_node(node.module) if node.module else ""
+            spelling = f"from {'.' * len(node.relative)}{module}"
+        self._preceding[spelling] = self._preceding.get(spelling, 0) + 1
+        return spelling, self._preceding[spelling]
+
+
+def _as_kind[Kind: libcst.CSTNode](node: libcst.CSTNode, kind: type[Kind]) -> Kind:
+    """Return the import as the other kind, lazy or eager, with what both kinds hold kept as it was."""
+    return kind(
+        **{field.name: getattr(node, field.name) for field in dataclasses.fields(kind) if hasattr(node, field.name)}
+    )
+
+
+class _EagerImports(_ImportCounter):
+    """Make each lazy import eager, since LibCST's scope analysis does not read the names a lazy import binds."""
+
+    def __init__(self) -> None:
+        """Start with no lazy import seen."""
+        super().__init__()
+        self.lazy: set[_ImportKey] = set()
+
+    @override
+    def leave_Import(self, original_node: libcst.Import, updated_node: libcst.Import) -> libcst.Import:
+        """Return the import as it is, counted."""
+        self.key(original_node)
+        return updated_node
+
+    @override
+    def leave_ImportFrom(self, original_node: libcst.ImportFrom, updated_node: libcst.ImportFrom) -> libcst.ImportFrom:
+        """Return the import as it is, counted."""
+        self.key(original_node)
+        return updated_node
+
+    @override
+    def leave_LazyImport(self, original_node: libcst.LazyImport, updated_node: libcst.LazyImport) -> libcst.Import:
+        """Return the import made eager, remembered as lazy."""
+        self.lazy.add(self.key(original_node))
+        return _as_kind(updated_node, libcst.Import)
+
+    @override
+    def leave_LazyImportFrom(
+        self, original_node: libcst.LazyImportFrom, updated_node: libcst.LazyImportFrom
+    ) -> libcst.ImportFrom:
+        """Return the import made eager, remembered as lazy."""
+        self.lazy.add(self.key(original_node))
+        return _as_kind(updated_node, libcst.ImportFrom)
+
+
+class _LazyImports(_ImportCounter):
+    """Make the imports that were lazy lazy again."""
+
+    def __init__(self, lazy: set[_ImportKey]) -> None:
+        """Remember which imports were lazy."""
+        super().__init__()
+        self._lazy = lazy
+
+    @override
+    def leave_Import(
+        self, original_node: libcst.Import, updated_node: libcst.Import
+    ) -> libcst.Import | libcst.LazyImport:
+        """Return the import made lazy where it was lazy, or as it is otherwise."""
+        return _as_kind(updated_node, libcst.LazyImport) if self.key(original_node) in self._lazy else updated_node
+
+    @override
+    def leave_ImportFrom(
+        self, original_node: libcst.ImportFrom, updated_node: libcst.ImportFrom
+    ) -> libcst.ImportFrom | libcst.LazyImportFrom:
+        """Return the import made lazy where it was lazy, or as it is otherwise."""
+        return _as_kind(updated_node, libcst.LazyImportFrom) if self.key(original_node) in self._lazy else updated_node
 
 
 def _stale_mentions(name: str, files: Iterable[Path]) -> list[str]:
@@ -204,10 +291,12 @@ def _renamed(old: str, new: str, source: str, context: CodemodContext | None = N
 
     A source that never uses the old name stays as it is. `RenameCommand` would import the new name into it when the
     source imports the old name's module. A source holding a relative import needs the context naming its package.
+    A lazy import is renamed as an eager one, and stays lazy.
     """
     command = _InPlaceRenameCommand(context or CodemodContext(), old, new)
-    renamed = command.transform_module(libcst.parse_module(source)).code
-    return renamed if _surviving_occurrences(old.rpartition(".")[-1], source) else source
+    eager = _EagerImports()
+    renamed = command.transform_module(libcst.parse_module(source).visit(eager)).visit(_LazyImports(eager.lazy))
+    return renamed.code if _surviving_occurrences(old.rpartition(".")[-1], source) else source
 
 
 class _AttributeRenamer(libcst.CSTTransformer):
@@ -226,6 +315,16 @@ class _AttributeRenamer(libcst.CSTTransformer):
     @override
     def visit_ImportFrom(self, node: libcst.ImportFrom) -> bool:
         """Leave a `from` import as it is, since the dotted name it holds is a module rather than an attribute."""
+        return False
+
+    @override
+    def visit_LazyImport(self, node: libcst.LazyImport) -> bool:
+        """Leave a lazy import as it is, since the dotted names it holds are modules rather than attributes."""
+        return False
+
+    @override
+    def visit_LazyImportFrom(self, node: libcst.LazyImportFrom) -> bool:
+        """Leave a lazy `from` import as it is, since the dotted name it holds is a module rather than an attribute."""
         return False
 
     @override

@@ -4,14 +4,10 @@ Note: `import json` below resolves to the standard library's module, not this on
 """
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from functools import cache
-from types import UnionType
-from typing import TYPE_CHECKING, Final, TypeAliasType, TypeIs, get_args, get_origin, get_type_hints, is_typeddict
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
-    from types import GenericAlias
+from types import GenericAlias, UnionType
+from typing import Final, TypeAliasType, TypeIs, get_args, get_origin, get_type_hints, is_typeddict
 
 # What reads one JSON value and reports where it ends, and the characters JSON ignores between two values.
 _DECODER: Final[json.JSONDecoder] = json.JSONDecoder()

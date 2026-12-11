@@ -7,9 +7,10 @@ import signal
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 from unittest import TestCase
 from unittest.mock import ANY, Mock, patch
+lazy from collections.abc import Callable
 
 import requests
 from requests import Response
@@ -64,9 +65,6 @@ from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, DIGEST, DIGEST1
 
 from .log_fields import at, create_location, dependency, published_version
 from .log_messages import adopted_drift_report, logged_extra, message_of
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 class GetLoggerTests(TestCase):
@@ -123,7 +121,7 @@ class LogMessageTests(TestCase):
             Unserved,
         )
         messages += [str(member) for enum in enums for member in enum]
-        messages += [word for move in _DRIFT_MOVES.values() for word in (move.mover, move.moved, move.advice)]
+        messages += [*(move.mover, move.moved, move.advice) for move in _DRIFT_MOVES.values()]
         # Guard against the introspection silently covering the fragments alone, as it did when the messages stopped
         # being plain strings:
         self.assertIn(str(message_of(Logger.reference_left_as_is)), messages)

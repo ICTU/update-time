@@ -1,18 +1,14 @@
 """Update a pnpm workspace that a pnpm-workspace.yaml roots, and judge the markers of the file's catalogs."""
 
-from typing import TYPE_CHECKING
+lazy from pathlib import Path
 
 from update_time.io.process import is_installed
+lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.manifests.npm_declaration import Declaration
 
 from .manager_choice import choice_in_directory
 from .marker_policy import MARKER_POLICY, NO_LOCK_FILE_POLICY
 from .pnpm import PNPM
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from update_time.domain.marker_policy import MarkerPolicy
-    from update_time.manifests.npm_declaration import Declaration
 
 
 def update_pnpm_workspace(workspace_file: Path) -> MarkerPolicy[Declaration]:

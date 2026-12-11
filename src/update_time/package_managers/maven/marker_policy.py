@@ -1,12 +1,12 @@
 """Which directives on a pom's dependencies and plugins decide nothing, and the report of their markers."""
 
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.redundancy import Cause
-from update_time.io.log import get_logger
-from update_time.manifests.pom_xml import is_resolved
+from update_time.io.log import Logger, get_logger
+from update_time.manifests.pom_xml import Declaration, is_resolved
 from update_time.markers.report import (
     report_marker,
     warn_about_redundant_update_directives,
@@ -15,10 +15,6 @@ from update_time.markers.report import (
 from update_time.sources import maven_central
 
 from .versions_plugin import range_held_back
-
-if TYPE_CHECKING:
-    from update_time.io.log import Logger
-    from update_time.manifests.pom_xml import Declaration
 
 _LOG: Final[Logger] = get_logger("pom.xml")
 

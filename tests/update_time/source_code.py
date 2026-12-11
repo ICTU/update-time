@@ -5,10 +5,7 @@ import contextlib
 import pathlib
 import tempfile
 from functools import cache
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
+lazy from collections.abc import Generator, Iterator
 
 
 @cache

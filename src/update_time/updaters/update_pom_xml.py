@@ -1,13 +1,15 @@
 """Find pom.xml files and update the dependencies and plugins they declare with Maven."""
 
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Mapping
+lazy from pathlib import Path
 
 from update_time.domain.file_type import POM_XML
 from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause
 from update_time.formats.xml import FORMAT
 from update_time.io.filesystem import glob_for
-from update_time.io.log import FileContent, get_logger
+from update_time.io.log import FileContent, Logger, get_logger
 from update_time.manifests.pom_xml import (
     Declaration,
     PomXml,
@@ -17,7 +19,7 @@ from update_time.manifests.pom_xml import (
     without_versions_left_to,
 )
 from update_time.package_managers.maven.marker_policy import report_markers, report_redundant_scopes
-from update_time.package_managers.maven.reactor import reactors
+from update_time.package_managers.maven.reactor import Reactor, reactors
 from update_time.package_managers.maven.versions_plugin import (
     names_rules_of_its_own,
     report_new_versions,
@@ -26,14 +28,6 @@ from update_time.package_managers.maven.versions_plugin import (
 from update_time.primitives.iterables import unique
 from update_time.references.delegated import warn_about_pinned_versions, warn_about_projects
 from update_time.sources import maven_central
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-    from pathlib import Path
-
-    from update_time.io.log import Logger
-    from update_time.package_managers.maven.reactor import Reactor
-
 
 _LOG: Final[Logger] = get_logger("pom.xml")
 

@@ -229,8 +229,7 @@ class ParseMarkerPrecedenceTest(unittest.TestCase):
         """Test that the cases pin every field `Marker.merge` takes from one marker."""
         cannot_combine = _fields_that_cannot_combine()
         self.assertNotEqual(cannot_combine, set())  # An empty read would pass the check below without checking.
-        pinned = {name for _inline, _above, expected in self.CASES for name in _fields_set(expected)}
-        self.assertEqual(pinned, cannot_combine)
+        self.assertEqual({*_fields_set(expected) for _inline, _above, expected in self.CASES}, cannot_combine)
 
 
 def _fields_that_cannot_combine() -> set[str]:

@@ -9,49 +9,35 @@ from enum import StrEnum
 from functools import wraps
 from logging import DEBUG, ERROR, INFO, WARNING
 from signal import SIGINT, SIGQUIT, Signals
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Concatenate, Final, Protocol, cast, override
+from typing import Concatenate, Final, Protocol, cast, override
+lazy from collections.abc import Callable, Iterable, Mapping, Sequence
+lazy from datetime import datetime
+lazy from pathlib import Path
 
 from requests.exceptions import Timeout
 from rich.console import Console
+lazy from requests import Response
 
 from update_time.domain.cooldown import COOLDOWN, cooldown_end
-from update_time.domain.dependency import tag_of
-from update_time.domain.marker import Scope
-from update_time.domain.reference import DriftKind
+from update_time.domain.dependency import DependencyVersion, FloatingPin, Unserved, tag_of
+from update_time.domain.marker import Marker, Scope, Threshold
+from update_time.domain.reference import DriftedPin, DriftKind, Reference, RefKind, ResolvedReference
 from update_time.domain.staleness import STALE_AFTER
-from update_time.domain.vulnerability import VULNERABILITY_LEVEL
+from update_time.domain.vulnerability import VULNERABILITY_LEVEL, Vulnerability
 from update_time.primitives.environment import EnvVar
 from update_time.primitives.location import Location
 from update_time.primitives.text import prose_list
 from update_time.primitives.timestamp import days_since, utc_date_and_time
+lazy from update_time.domain.archival import Archival
+lazy from update_time.domain.bound import BoundRedundancy
+lazy from update_time.domain.redundancy import Reason
+lazy from update_time.domain.release import Release
+lazy from update_time.domain.source import NotLookedUp
+lazy from update_time.domain.version import VersionString
+lazy from update_time.domain.yank import Yank
+lazy from update_time.primitives.command import Command
 
 from .console import CHANGES, LOG_THEME, MESSAGE_NAME, NOTE, configure_logging, delimit_dependency, delimit_location
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
-    from datetime import datetime
-    from pathlib import Path
-
-    from requests import Response
-
-    from update_time.domain.archival import Archival
-    from update_time.domain.bound import BoundRedundancy
-    from update_time.domain.dependency import (
-        DependencyVersion,
-        FloatingPin,
-        Unserved,
-    )
-    from update_time.domain.marker import Marker, Threshold
-    from update_time.domain.redundancy import Reason
-    from update_time.domain.reference import DriftedPin, Reference, RefKind, ResolvedReference
-    from update_time.domain.release import Release
-    from update_time.domain.source import NotLookedUp
-    from update_time.domain.version import VersionString
-    from update_time.domain.vulnerability import Vulnerability
-    from update_time.domain.yank import Yank
-    from update_time.primitives.command import Command
-
 
 # The log levels that can be selected on the command line.
 LOG_LEVELS: Final[tuple[str, ...]] = ("DEBUG", "INFO", "WARNING", "ERROR")
@@ -59,7 +45,7 @@ LOG_LEVELS: Final[tuple[str, ...]] = ("DEBUG", "INFO", "WARNING", "ERROR")
 LOG_LEVEL: Final[EnvVar[str]] = EnvVar("_UPDATE_TIME_LOG_LEVEL", default="INFO", parse=str)
 
 # The log names the key beside the signal a terminal sends for it.
-_KEYS: Final[MappingProxyType[Signals, str]] = MappingProxyType({SIGINT: "Ctrl-C", SIGQUIT: "Ctrl-\\"})
+_KEYS: Final[frozendict[Signals, str]] = frozendict({SIGINT: "Ctrl-C", SIGQUIT: "Ctrl-\\"})
 
 
 _HOLES_PATTERN: Final[re.Pattern[str]] = re.compile(r"%\((\w+)\)")
@@ -155,15 +141,18 @@ class _DriftMove:
 
 
 # How each kind of hash pin drifts: a re-pushed image, or a moved ref.
-_DRIFT_MOVES: Final[dict[DriftKind, _DriftMove]] = {
-    DriftKind.DIGEST: _DriftMove(mover="registry", moved="now serves", advice="the change is expected"),
-    DriftKind.TAG: _DriftMove(mover="tag", moved="now points at", advice="the tag was moved deliberately"),
-    # A branch's drift names its newest commit older than the cooldown, which the branch may have moved on from already.
-    DriftKind.BRANCH: _DriftMove(
-        mover="branch", moved="has moved on to", advice="the branch moved to a commit you trust"
-    ),
-    DriftKind.REF: _DriftMove(mover="ref", moved="now points at", advice="the ref moved to a commit you trust"),
-}
+_DRIFT_MOVES: Final[frozendict[DriftKind, _DriftMove]] = frozendict(
+    {
+        DriftKind.DIGEST: _DriftMove(mover="registry", moved="now serves", advice="the change is expected"),
+        DriftKind.TAG: _DriftMove(mover="tag", moved="now points at", advice="the tag was moved deliberately"),
+        # A branch's drift names its newest commit older than the cooldown, which the branch may have moved on from
+        # already.
+        DriftKind.BRANCH: _DriftMove(
+            mover="branch", moved="has moved on to", advice="the branch moved to a commit you trust"
+        ),
+        DriftKind.REF: _DriftMove(mover="ref", moved="now points at", advice="the ref moved to a commit you trust"),
+    }
+)
 
 
 def _effective_pom_unused(problem: str, cause: str) -> str:
@@ -175,7 +164,7 @@ def _effective_pom_unused(problem: str, cause: str) -> str:
 
 
 # How the report that a marker silenced a warning names that warning, by the scope that steers it.
-_WARNINGS: Final[MappingProxyType[Scope, str]] = MappingProxyType(
+_WARNINGS: Final[frozendict[Scope, str]] = frozendict(
     {
         Scope.STALE: "staleness",
         Scope.YANKED: "yank",
@@ -185,7 +174,7 @@ _WARNINGS: Final[MappingProxyType[Scope, str]] = MappingProxyType(
 )
 
 # What an `ignore` that silences nothing finds in place of what it would silence, by its scope.
-_FINDINGS: Final[MappingProxyType[Scope, str]] = MappingProxyType(
+_FINDINGS: Final[frozendict[Scope, str]] = frozendict(
     {
         Scope.YANKED: "version {} was not yanked",
         Scope.VULNERABLE: "version {} has no such vulnerability",

@@ -2,11 +2,11 @@
 
 import posixpath
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
-from update_time.formats.json import is_object
+from update_time.formats.json import JSON, is_object
 from update_time.io.process import json_output
-from update_time.lock_files.locked_versions import ROOT_PROJECT
+from update_time.lock_files.locked_versions import ROOT_PROJECT, LockedVersions
 from update_time.lock_files.package_lock_json import PACKAGE_LOCK, SHRINKWRAP, PackageLock
 from update_time.primitives.command import Command
 
@@ -19,11 +19,6 @@ from .package_manager import (
     PackageManager,
     package_json_workspace_root,
 )
-
-if TYPE_CHECKING:
-    from update_time.formats.json import JSON
-    from update_time.lock_files.locked_versions import LockedVersions
-
 
 _COMMON_NPM_OPTIONS: Final[tuple[str, ...]] = ("--include=dev", "--silent")
 _NPM_LIST: Final[Command] = Command("npm", "list", "--json", "--depth=0", *_COMMON_NPM_OPTIONS, "--package-lock-only")

@@ -1,7 +1,7 @@
 """Build what a test hands the code under test: declarations, references, bounds, vulnerabilities, and instants."""
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+lazy from unittest.mock import Mock
 
 from update_time.domain.dependency import NO_VERSION, DependencyVersion
 from update_time.domain.marker import NO_MARKER, Marker
@@ -11,11 +11,7 @@ from update_time.domain.vulnerability import Vulnerability
 from update_time.manifests.python_dependency_toml import Declaration
 from update_time.markers.parser import _parse_bound
 from update_time.primitives.location import Location
-
-if TYPE_CHECKING:
-    from unittest.mock import Mock
-
-    from update_time.domain.bound import Verb, VersionBound
+lazy from update_time.domain.bound import Verb, VersionBound
 
 
 def declaration(  # noqa: PLR0913 — a declaration is that many facts

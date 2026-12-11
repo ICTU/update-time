@@ -1,6 +1,9 @@
 """The test case shared by the updaters of a file naming a runtime version, such as an `.nvmrc`."""
 
-from typing import TYPE_CHECKING, ClassVar, Final, override
+from typing import ClassVar, Final, override
+lazy from datetime import datetime
+lazy from pathlib import Path
+lazy from unittest.mock import Mock
 
 from tests.file_mocks import FakeFiles, mock_path
 from tests.update_time.base_test_cases import LoggingTestCase
@@ -8,11 +11,6 @@ from tests.update_time.fixtures import PAST_COOLDOWN_DATE, SCAN_ROOT
 from tests.update_time.registry import RegistryRequestsMixin, registry_serving_one_digest
 
 from .scanning import ScanTestCase
-
-if TYPE_CHECKING:
-    from datetime import datetime
-    from pathlib import Path
-    from unittest.mock import Mock
 
 # What the JSON parser reports for a `package.json` that holds `{` alone.
 UNPARSABLE_JSON: Final[str] = "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"

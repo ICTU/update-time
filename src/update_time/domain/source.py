@@ -2,27 +2,18 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING
+lazy from collections.abc import Callable
 
 from update_time.primitives.lookup import LookedUp
 
-from .changelog import NO_CHANGES
-from .dependency import DependencyVersion
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from .bound import NewVersionGetter
-    from .changelog import ChangesGetter
-    from .dependency import (
-        PinnedDependency,
-        PublicationDateGetter,
-    )
-    from .name import DependencyName
-    from .project import ProjectGetter
-    from .version import VersionString
-    from .vulnerability import Ecosystem
-    from .yank import YankGetter
+from .changelog import NO_CHANGES, ChangesGetter
+from .dependency import DependencyVersion, PinnedDependency, PublicationDateGetter
+lazy from .bound import NewVersionGetter
+lazy from .name import DependencyName
+lazy from .project import ProjectGetter
+lazy from .version import VersionString
+lazy from .vulnerability import Ecosystem
+lazy from .yank import YankGetter
 
 
 def every_dependency(_pinned: PinnedDependency) -> bool:

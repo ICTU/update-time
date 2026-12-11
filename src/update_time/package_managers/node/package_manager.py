@@ -3,32 +3,24 @@
 import re
 from dataclasses import dataclass, field
 from functools import cache, partial
-from typing import TYPE_CHECKING, Final
+from typing import Final
+lazy from collections.abc import Callable, Mapping
+lazy from pathlib import Path
 
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.filesystem import is_scanned
-from update_time.io.log import FileContent, NotRunCause, ToolFailure, ToolTask, get_logger
+from update_time.io.log import FileContent, Logger, NotRunCause, ToolFailure, ToolTask, get_logger
 from update_time.io.process import is_installed, result_or_failure, run
-from update_time.lock_files.locked_versions import ROOT_PROJECT, WorkspaceLinks
+from update_time.lock_files.locked_versions import ROOT_PROJECT, LinkingLock, LockedVersions, WorkspaceLinks
 from update_time.manifests.catalogs_yaml import CatalogsYaml
-from update_time.manifests.npm_declaration import Catalogs
+from update_time.manifests.npm_declaration import Catalogs, Declaration
 from update_time.manifests.package_json import PackageJson
-from update_time.primitives.command import Command
+from update_time.primitives.command import Command, Result
+lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.domain.name import DependencyName
 
 from .marker_policy import BINARY_LOCK_POLICY, MARKER_POLICY, NO_LOCK_FILE_POLICY, CheckedFile
 from .project_update import ProjectBeforeUpdate, ProjectUpdate, log_updates
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-    from pathlib import Path
-
-    from update_time.domain.marker_policy import MarkerPolicy
-    from update_time.domain.name import DependencyName
-    from update_time.io.log import Logger
-    from update_time.lock_files.locked_versions import LinkingLock, LockedVersions
-    from update_time.manifests.npm_declaration import Declaration
-    from update_time.primitives.command import Result
-
 
 _LOG: Final[Logger] = get_logger("package.json")
 # The warning that the lock recording links to members cannot be read, naming what was looked for.
@@ -287,7 +279,7 @@ def _binary_lock_policy(workspace: _Workspace, binary_lock: Path) -> MarkerPolic
 def _member_names(workspace: _Workspace) -> frozenset[DependencyName]:
     """Return the names of the packages that the workspace's members declare, whether or not the scan reaches them."""
     root, patterns = workspace.root, workspace.member_patterns()
-    folders = {folder for pattern in patterns if not pattern.startswith("!") for folder in root.glob(pattern)}
+    folders = {*root.glob(pattern) for pattern in patterns if not pattern.startswith("!")}
     members = (
         PackageJson.readable(folder / "package.json")
         for folder in folders
@@ -302,7 +294,7 @@ def _matches(member: Path, workspace_patterns: list[str]) -> bool:
     A pattern that starts with `!` takes out the directories it matches, wherever it sits among the patterns. A pattern
     with braces, such as `packages/{a,b}`, stands for each of the choices between them.
     """
-    patterns = [expanded for pattern in workspace_patterns for expanded in _without_braces(pattern)]
+    patterns = [*_without_braces(pattern) for pattern in workspace_patterns]
     excluded = any(member.full_match(pattern.removeprefix("!")) for pattern in patterns if pattern.startswith("!"))
     return not excluded and any(member.full_match(pattern) for pattern in patterns if not pattern.startswith("!"))
 
@@ -312,7 +304,7 @@ def _without_braces(pattern: str) -> list[str]:
     if (braces := _BRACES.search(pattern)) is None:
         return [pattern]
     head, tail = pattern[: braces.start()], pattern[braces.end() :]
-    return [expanded for choice in braces["choices"].split(",") for expanded in _without_braces(head + choice + tail)]
+    return [*_without_braces(head + choice + tail) for choice in braces["choices"].split(",")]
 
 
 @cache

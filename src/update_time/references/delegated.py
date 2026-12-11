@@ -1,20 +1,16 @@
 """The checks a dependency gets when a package manager updates it rather than Update-time rewriting its line."""
 
-from typing import TYPE_CHECKING
+lazy from collections.abc import Iterable, Sequence
 
 from update_time.domain.dependency import DependencyVersion
 from update_time.domain.reference import Reference, ResolvedReference
+lazy from update_time.domain.project import ProjectGetter
+lazy from update_time.domain.source import Source
+lazy from update_time.domain.yank import YankGetter
+lazy from update_time.io.log import Logger
 
 from .resolve import report_project_checks, report_yank
 from .vulnerability import warn_about_vulnerable_dependencies
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
-
-    from update_time.domain.project import ProjectGetter
-    from update_time.domain.source import Source
-    from update_time.domain.yank import YankGetter
-    from update_time.io.log import Logger
 
 
 def warn_about_delegated_checks(served: Sequence[Reference], log: Logger, source: Source) -> None:

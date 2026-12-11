@@ -3,9 +3,11 @@
 import re
 import string
 from functools import cache, partial
-from typing import TYPE_CHECKING, Final, NotRequired, TypedDict
+from typing import Final, NotRequired, TypedDict
+lazy from datetime import datetime
 
 from packaging.utils import parse_sdist_filename, parse_wheel_filename
+lazy from packaging.version import Version
 
 from update_time.domain.archival import Archival
 from update_time.domain.changelog import NO_CHANGES, Changes, get_version_changes_from_changelog
@@ -15,34 +17,25 @@ from update_time.domain.dependency import (
     PinnedDependency,
 )
 from update_time.domain.github_repository import GitHubRepository
-from update_time.domain.name import normalized_python_name
+from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.domain.release import Release
 from update_time.domain.source import Source, every_dependency
-from update_time.domain.version import is_valid, parsed_version
+from update_time.domain.version import VersionString, is_valid, parsed_version
 from update_time.domain.vulnerability import Ecosystem
 from update_time.domain.yank import Yank
 from update_time.formats.markdown import is_content_type, is_file
 from update_time.io.fetch import fetch, fetch_json
-from update_time.io.log import get_logger
+from update_time.io.log import Logger, get_logger
 from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import newest_timestamp, parse_timestamp
+lazy from update_time.domain.bound import VersionBound
 
 from .github.changelog import (
     changes_from_changelog_file,
     changes_from_release,
     github_to_raw,
 )
-
-if TYPE_CHECKING:
-    from datetime import datetime
-
-    from packaging.version import Version
-
-    from update_time.domain.bound import VersionBound
-    from update_time.domain.name import DependencyName
-    from update_time.domain.version import VersionString
-    from update_time.io.log import Logger
 
 _LOG: Final[Logger] = get_logger("pypi")
 
@@ -58,7 +51,9 @@ _REPOSITORY_URL_LABELS_BY_RANK: Final[tuple[set[str], ...]] = (
     {"source", "repository", "sourcecode", "github"},
     {"homepage"},
 )
-_LABEL_NORMALIZATION: Final[dict[int, int | None]] = str.maketrans("", "", string.punctuation + string.whitespace)
+_LABEL_NORMALIZATION: Final[frozendict[int, int | None]] = frozendict(
+    str.maketrans("", "", string.punctuation + string.whitespace)
+)
 # Matches a GitHub repository URL wherever it sits in prose, such as the description a project posts to PyPI.
 _GITHUB_URL_RE: Final[re.Pattern[str]] = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+")
 

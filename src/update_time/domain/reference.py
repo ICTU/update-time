@@ -3,27 +3,21 @@
 import re
 from dataclasses import dataclass, field, fields, replace
 from enum import Enum, StrEnum
-from typing import TYPE_CHECKING, Final, Self
+from typing import Final, Self
+lazy from collections.abc import Sequence
 
 from update_time.primitives.digest import COMMIT_SHA
+lazy from update_time.primitives.location import Location
 
 from .cooldown import COOLDOWN
-from .dependency import PinnedDependency
+from .dependency import DependencyVersion, PinnedDependency
 from .marker import NO_MARKER, Marker, Scope, Threshold
-from .project import NO_PROJECT
+from .project import NO_PROJECT, Project
 from .staleness import STALE_AFTER
 from .vulnerability import VULNERABILITY_LEVEL
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from update_time.primitives.location import Location
-
-    from .bound import VersionBound
-    from .dependency import DependencyVersion
-    from .name import DependencyName
-    from .project import Project
-    from .version import VersionString
+lazy from .bound import VersionBound
+lazy from .name import DependencyName
+lazy from .version import VersionString
 
 # A variable or a template standing in for part of a reference, whose value Update-time does not know: a `$VAR` or
 # `${VAR}`, a Helm `{{ .Values.tag }}`, or a CircleCI `<< parameters.tag >>`. A `$VAR` takes every word character

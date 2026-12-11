@@ -1,20 +1,14 @@
 """The config of a pyproject.toml or of PEP 723 inline script metadata, and the parse that checks its shape."""
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final, Self, cast
+from typing import Final, Self, cast
+lazy from collections.abc import Callable, Mapping
+lazy from pathlib import Path
 
-from update_time.domain.name import normalized_python_name
+from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.formats import toml
-from update_time.formats.toml import is_array, is_table, load
+from update_time.formats.toml import TOML, is_array, is_table, load
 from update_time.io.file import read_text
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-    from pathlib import Path
-
-    from update_time.domain.name import DependencyName
-    from update_time.formats.toml import TOML
-
 
 type _Keys = tuple[str, ...]
 

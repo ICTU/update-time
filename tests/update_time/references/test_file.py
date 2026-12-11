@@ -1,7 +1,6 @@
 """Unit tests for the file-rewrite orchestration."""
 
 import unittest
-from typing import TYPE_CHECKING
 from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
@@ -11,14 +10,12 @@ from update_time.domain.source import NotLookedUp, Source
 from update_time.io.log import FileContent
 from update_time.references import file
 from update_time.references.file import _ImagesNotPulled, update_file, update_yaml_files
+lazy from update_time.domain.bound import NewVersionGetter
 
 from tests.file_mocks import mock_path
 from tests.update_time.fixtures import DIGEST, IMAGE_REGEXP
 
 from .getters import new_version_getter
-
-if TYPE_CHECKING:
-    from update_time.domain.bound import NewVersionGetter
 
 
 class UpdateFileTest(unittest.TestCase):

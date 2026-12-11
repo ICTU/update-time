@@ -1,11 +1,18 @@
 """Unit tests for the GitHub Action update script."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from itertools import product
 from logging import ERROR, WARNING
-from typing import TYPE_CHECKING, Final, cast
-from unittest.mock import ANY, Mock, call, patch
+from typing import Final, cast
+from unittest.mock import (
+    ANY,
+    Mock,
+    _patch,  # simplint: ignore[private-import-path] # no public patcher type
+    call,
+    patch,
+)
+lazy from contextlib import ContextDecorator
 
 import requests
 
@@ -18,7 +25,7 @@ from update_time.domain.dependency import DependencyVersion, PinnedDependency, U
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.marker import Scope
 from update_time.domain.project import Project
-from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, Reason, bound_decides_nothing
 from update_time.domain.reference import DriftedPin, DriftKind, RefKind
 from update_time.domain.release import Release
 from update_time.domain.source import NotLookedUp, Source
@@ -44,6 +51,7 @@ from update_time.sources.github.tags import highest_version_at
 from update_time.sources.github.versions import version_at_tag
 from update_time.updaters import update_github_action
 from update_time.updaters.update_github_action import _update_github_actions
+lazy from update_time.formats.json import JSON
 
 from tests.file_mocks import mock_path
 from tests.http_mocks import patch_get_response, unparsable_response
@@ -89,14 +97,6 @@ from tests.update_time.sources.osv_answers import (
 )
 
 from .fixtures import ADVISORY, VULNERABILITY
-
-if TYPE_CHECKING:
-    from contextlib import ContextDecorator
-    from datetime import datetime
-    from unittest.mock import _patch  # simplint: ignore[private-import-path] # no public patcher type
-
-    from update_time.domain.redundancy import Reason
-    from update_time.formats.json import JSON
 
 # The directives the tests write in a marker, and expect named as what opted a reference in.
 _ALLOW_HASH_DRIFT: Final[str] = "allow[hash-drift]"
@@ -785,10 +785,9 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         location, reason = Location(workflow_yml, 1), GITHUB_RATE_LIMITED_REASON
         self.assert_unpinned_ref_logged("actions/checkout", "stable-2024", location, reason, ref=RefKind.REF)
 
-    @kills.replace(
+    @kills.force_true(
         _looked_up_tag,
-        "return False",
-        "return True",
+        "False",
         "a branch in a repository with a full page of tags is followed as a tag",
         case="a full page of tags",
     )
