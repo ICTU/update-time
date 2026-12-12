@@ -6,6 +6,7 @@ from functools import partial
 from typing import ClassVar
 lazy from collections.abc import Iterable, Mapping, Sequence
 
+from update_time.domain.bound import MAX_UPDATE_LEVEL
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.redundancy import Cause
@@ -16,7 +17,7 @@ from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, Write
 from update_time.io.process import is_installed, run
 from update_time.lock_files import compiled_requirements_txt
 from update_time.manifests.requirements_txt_source import declarations
-from update_time.markers.report import warn_if_the_bound_is_redundant
+from update_time.markers.report import warn_if_the_bound_or_level_is_redundant
 from update_time.primitives.command import Command
 from update_time.primitives.text import line_ending
 lazy from update_time.domain.dependency import PinnedDependency
@@ -128,18 +129,18 @@ class RequirementsCompiler(ABC):
                 self.log.pinned_version_unreadable(self.compiled.path, pin.name, pin.version)
                 continue
             for declaration in declarations.get(normalized_python_name(pin.name), ()):
-                self._warn_if_the_bound_is_redundant(declaration, pin)
+                self._warn_if_the_bound_or_level_is_redundant(declaration, pin)
             if upgrade := _upgrade(pin, _marker_of(pin, declarations)):
                 upgrades.extend(("--upgrade-package", upgrade))
         return upgrades
 
-    def _warn_if_the_bound_is_redundant(self, declaration: Reference, pin: PinnedDependency) -> None:
-        """Warn where the bound on a requirement without an exact pin decides nothing at the version the file pins.
+    def _warn_if_the_bound_or_level_is_redundant(self, declaration: Reference, pin: PinnedDependency) -> None:
+        """Warn where the bound or level of a requirement without an exact pin decides nothing at the version pinned.
 
-        The bound on an exact pin is judged where Update-time updates the pin.
+        The bound and the level of an exact pin are judged where Update-time updates the pin.
         """
         if not declaration.current_version:
-            warn_if_the_bound_is_redundant(replace(declaration, current_version=pin.version), self.log)
+            warn_if_the_bound_or_level_is_redundant(replace(declaration, current_version=pin.version), self.log)
 
     def _write_compiled(self, text: str) -> bool:
         """Write the text the tool printed to the compiled file, and return whether the write succeeded."""
@@ -168,8 +169,8 @@ class RequirementsCompiler(ABC):
     def steering_policy[ReferenceT: Reference](self, policy: MarkerPolicy[ReferenceT]) -> MarkerPolicy[ReferenceT]:
         """Return the policy, with the markers of a requirement without an exact pin judged as steering the recompile.
 
-        A bound and an `ignore[update]` steer the recompile. So does a cooldown, where the tool takes the cooldown of a
-        package.
+        A bound, a level, and an `ignore[update]` steer the recompile. So does a cooldown, where the tool takes the
+        cooldown of a package.
         """
         cooldown_cause = None if self.package_cooldown_option else Cause.COOLDOWN_PER_RUN
         return replace(
@@ -179,6 +180,9 @@ class RequirementsCompiler(ABC):
             ),
             bound_redundancy=lambda reference: (
                 policy.bound_redundancy(reference) if reference.current_version else None
+            ),
+            level_redundancy=lambda reference: (
+                policy.level_redundancy_of(reference) if reference.current_version else None
             ),
             cooldown_redundancy=lambda reference: (
                 policy.cooldown_redundancy(reference) if reference.current_version else cooldown_cause
@@ -192,6 +196,6 @@ def _marker_of(pin: PinnedDependency, declarations: _ByPackage) -> Marker:
 
 
 def _upgrade(pin: PinnedDependency, marker: Marker) -> str:
-    """Return the pin's package as `--upgrade-package` takes it, narrowed by its bound, or "" to hold it back."""
-    specifier = marker.update_specifier(pin.version)
+    """Return the pin's package as `--upgrade-package` takes it, narrowed by bound and level, or "" to hold it back."""
+    specifier = marker.update_specifier(pin.version, marker.max_update_level.value_or(MAX_UPDATE_LEVEL.get()))
     return "" if specifier is None else f"{pin.name}{specifier}"

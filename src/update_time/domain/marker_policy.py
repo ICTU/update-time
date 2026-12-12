@@ -14,7 +14,8 @@ class MarkerPolicy[ReferenceT: Reference]:
 
     `hold_back_redundancy` gives the reason an `ignore[update]` keeps nothing for a reference, or None where it keeps
     the reference's version where it is. `bound_redundancy` gives the reason a bound decides nothing for a reference,
-    or None where it narrows the versions the reference is updated to.
+    or None where it narrows the versions the reference is updated to. `level_redundancy` does the same for a level,
+    where the policy judges a level otherwise than a bound (see `level_redundancy_of`).
 
     `unchecked_scopes` names the warning scopes that Update-time leaves unchecked for a reference, each with the reason.
     `cooldown_redundancy` gives the reason a marker's cooldown holds nothing back for a reference, or None where it
@@ -32,6 +33,7 @@ class MarkerPolicy[ReferenceT: Reference]:
         Cause.PIN_NOT_FLOATING if reference.current_version else Cause.RANGE_NEVER_PINNED
     )
     versions_checked_elsewhere: Callable[[ReferenceT], bool] = lambda _reference: False
+    level_redundancy: Callable[[ReferenceT], Reason | None] | None = None
 
     @property
     def policy_for_more_than_one_manager(self) -> MarkerPolicy[ReferenceT]:
@@ -44,6 +46,7 @@ class MarkerPolicy[ReferenceT: Reference]:
             self,
             hold_back_redundancy=lambda _reference: cause,
             bound_redundancy=lambda _reference: bound_decides_nothing(cause),
+            level_redundancy=None,
             cooldown_redundancy=lambda _reference: cause,
         )
 
@@ -80,3 +83,7 @@ class MarkerPolicy[ReferenceT: Reference]:
     def steers_the_update(self, reference: ReferenceT) -> bool:
         """Return whether the reference's marker steers the update, which it does where an `ignore[update]` keeps it."""
         return self.hold_back_redundancy(reference) is None
+
+    def level_redundancy_of(self, reference: ReferenceT) -> Reason | None:
+        """Return the reason a level decides nothing for the reference: the policy's own, or else the bound's."""
+        return (self.level_redundancy or self.bound_redundancy)(reference)

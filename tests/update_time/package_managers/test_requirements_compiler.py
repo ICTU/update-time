@@ -8,8 +8,9 @@ lazy from collections.abc import Mapping, Sequence
 lazy from pathlib import Path
 
 from mutation_time.mutation import kills
-from update_time.domain.bound import BoundRedundancy
+from update_time.domain.bound import BoundRedundancy, UpdateLevel
 from update_time.domain.cooldown import COOLDOWN
+from update_time.domain.reference import combined_marker
 from update_time.domain.version import VersionScheme
 from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, WriteFailureConsequence, _bound_reason
 from update_time.lock_files import compiled_requirements_txt
@@ -17,7 +18,7 @@ from update_time.lock_files.compiled_requirements_txt import CompiledRequirement
 from update_time.manifests.requirements_txt_source import declarations
 from update_time.package_managers import pip_tools
 from update_time.package_managers.moved_versions import log_moved_versions, moved_versions
-from update_time.package_managers.requirements_compiler import RequirementsCompiler
+from update_time.package_managers.requirements_compiler import RequirementsCompiler, _upgrade
 from update_time.package_managers.requirements_txt_files import _compiler_for
 from update_time.package_managers.uv.requirements_compiler import UvPipCompile
 from update_time.primitives.command import Command
@@ -37,6 +38,7 @@ from tests.update_time.lock_files.lock_file_contents import (
     requirements_compiled_by_uv,
 )
 from tests.update_time.manifests.manifest_contents import pyproject
+from tests.update_time.run_settings import max_update_level
 from tests.update_time.sources.pypi_answers import (
     UPLOAD_TIME_WITHOUT_CHANGELOG,
     pypi_answer,
@@ -493,6 +495,48 @@ class RecompileTest(UvSettingsTestCase):
                 upgrades = ("--upgrade-package", upgrade, "--upgrade-package", "werkzeug")
                 self.assert_recompiled("--exclude-newer", "7 days", *upgrades, command=_UV_DEV_COMMAND)
 
+    @kills.replace(
+        combined_marker,
+        "max(references, key=lambda reference: reference.max_update_level)",
+        "references[0]",
+        "a package two sources declare takes the level of the source read first",
+        case="in the source annotated last",
+    )
+    @kills.replace(
+        combined_marker,
+        "strictest = max(",
+        "strictest = min(",
+        "a package two sources declare takes the looser of their levels",
+        case="in the source annotated first",
+    )
+    def test_the_strictest_level_of_the_declarations_of_a_package_narrows_its_upgrade(self):
+        """Test that uv may upgrade a package that both sources declare only as far as the stricter level allows."""
+        minor = "flask>=0.1  # update-time: set[max-update-level=minor]\n"
+        patch = "flask>=0.1  # update-time: set[max-update-level=patch]\n"
+        cases = {"in the source annotated first": (patch, minor), "in the source annotated last": (minor, patch)}
+        for case, (base, dev) in cases.items():
+            with self.subTest(case):
+                self.recompile(
+                    {COMPILED_FILE: _compiled_from_dev_and_base(), SOURCE_FILE: base, _DEV: f"werkzeug==3.0\n{dev}"}
+                )
+                upgrades = ("--upgrade-package", "flask==1.0.*", "--upgrade-package", "werkzeug")
+                self.assert_recompiled("--exclude-newer", "7 days", *upgrades, command=_UV_DEV_COMMAND)
+
+    @kills.replace(
+        _upgrade,
+        "value_or(MAX_UPDATE_LEVEL.get())",
+        "value_or(MAX_UPDATE_LEVEL.default)",
+        "a transitive pin takes every level of update, whatever the run's level",
+    )
+    def test_a_package_no_source_declares_takes_the_runs_level(self):
+        """Test that uv may upgrade a package the compiled file pins for another one only as far as the run's level."""
+        with max_update_level(UpdateLevel.MINOR):
+            self.recompile(
+                {COMPILED_FILE: requirements_compiled_by_uv("base.in") + _TRANSITIVE_PIN, SOURCE_FILE: "flask>=1\n"}
+            )
+        upgrades = ("--upgrade-package", "flask==1.*", "--upgrade-package", "werkzeug==3.*")
+        self.assert_recompiled("--exclude-newer", "7 days", *upgrades)
+
     def test_a_package_the_source_holds_back_is_not_upgraded(self):
         """Test that uv does not upgrade a package whose marker in the source holds its update back."""
         cases = {
@@ -526,7 +570,7 @@ class RecompileTest(UvSettingsTestCase):
         """Test that a bound that never has an effect, or blocks every update, at the pinned version is warned about."""
         for directive, redundancy in {
             "allow[update>=0.1]": BoundRedundancy.NO_EFFECT,
-            "ignore[patch-update]": BoundRedundancy.BLOCKS_ALL,
+            "ignore[update>=0]": BoundRedundancy.BLOCKS_ALL,
         }.items():
             with self.subTest(directive):
                 self.recompile(compiled_by_uv_from(f"flask>=0.1  # update-time: {directive}\n"))
@@ -536,7 +580,7 @@ class RecompileTest(UvSettingsTestCase):
                 )
 
     @kills.force_true(
-        RequirementsCompiler._warn_if_the_bound_is_redundant,
+        RequirementsCompiler._warn_if_the_bound_or_level_is_redundant,
         "not declaration.current_version",
         "a bound on an exact pin is warned about twice, by the recompile as well as by the update",
     )
@@ -555,13 +599,19 @@ class RecompileTest(UvSettingsTestCase):
             "ignore[update<=0.5]": "flask>0.5",
             "ignore[update==2.*]": "flask!=2.*",
             "ignore[update!=1.0]": "flask==1.0",
-            "ignore[minor-update]": "flask==1.0.*",
-            "allow[minor-update]": "flask==1.*",
+            "set[max-update-level=minor]": "flask==1.*",
         }
         for bound, upgrade in cases.items():
             with self.subTest(bound):
                 self.recompile(compiled_by_uv_from(f"flask>=0.1  # update-time: {bound}\n"))
                 self.assert_recompiled("--exclude-newer", "7 days", "--upgrade-package", upgrade)
+
+    def test_a_level_and_a_bound_in_the_source_narrow_the_upgrade_together(self):
+        """Test that uv may upgrade a package only to the versions both its level and its bound in the source keep."""
+        self.recompile(
+            compiled_by_uv_from("flask>=0.1  # update-time: set[max-update-level=minor] allow[update<1.5]\n")
+        )
+        self.assert_recompiled("--exclude-newer", "7 days", "--upgrade-package", "flask<1.5,==1.*")
 
     def test_a_cooldown_in_the_source_applies_to_its_package(self):
         """Test that uv gets the cooldown a requirement's marker sets as the `exclude-newer` of that package alone."""

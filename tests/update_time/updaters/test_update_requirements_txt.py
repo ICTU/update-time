@@ -321,7 +321,7 @@ class UpdateRequirementsTxtTest(ScanTestCase, LoggingTestCase):
             "set[cooldown=30]": "set[cooldown=30]",
             "ignore[update]": "ignore[update]",
             "allow[update<5]": "allow[update<5]",
-            "ignore[minor-update]": "ignore[minor-update]",
+            "set[max-update-level=minor]": "set[max-update-level=minor]",
             "ignore[update] allow[update<5]": "ignore[update]",
         }
         for marker, directive in markers.items():
@@ -1146,7 +1146,7 @@ class UpdateRequirementsTxtTest(ScanTestCase, LoggingTestCase):
         cases = {
             "uv": (
                 requirements_compiled_by_uv("base.in"),
-                ("set[cooldown=30]", "ignore[update]", "allow[update<5]", "ignore[minor-update]"),
+                ("set[cooldown=30]", "ignore[update]", "allow[update<5]", "set[max-update-level=minor]"),
             ),
             "pip-compile": (requirements_compiled_by_pip_compile("base.in"), ("ignore[update]", "allow[update<5]")),
         }

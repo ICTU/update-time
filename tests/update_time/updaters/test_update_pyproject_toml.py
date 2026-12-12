@@ -41,7 +41,7 @@ from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_dependency_toml import PythonDependencyToml
 from update_time.markers.parser import parse_directives
-from update_time.markers.report import _redundant_warning_directives
+from update_time.markers.report import _redundant_hold_back_directives, _redundant_warning_directives
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
 from update_time.package_managers.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
 from update_time.package_managers.uv.lock import (
@@ -259,7 +259,7 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
     )
     def test_a_bound_that_decides_nothing_at_the_current_version_is_redundant(self):
         """Test that a bound blocking every update at the version locked before is warned about."""
-        directive = "ignore[patch-update]"
+        directive = "ignore[update>=1.0]"
         self.files_after_update(_locked_project(pyproject("package>=0.9", marker=directive)), _uv_lock("1.0"))
         self.assert_logged_among_others(
             Logger.redundant_directive,
@@ -275,15 +275,28 @@ class UpdatePyprojectTomlsTest(_PyprojectTomlLockTestCase):
         "by_name.get(declaration.dependency, [])",
         "a declaration that spells its name its own way misses the version the uv.lock recorded",
     )
-    def test_a_bound_narrows_the_requirement_uv_locks(self):
-        """Test that a level bound on a name the file spells its own way joins the requirement uv locks.
+    def test_a_level_on_a_name_spelled_its_own_way_narrows_the_requirement_uv_locks(self):
+        """Test that a level on a name the file spells its own way joins the requirement uv locks.
 
-        The bound is anchored at the version uv locks for the file as written, and the file keeps the text it wrote.
+        The level is anchored at the version uv locks for the file as written, and the file keeps the text it wrote.
         """
-        contents = pyproject("Package>=0.9", marker="ignore[minor-update]")
+        contents = pyproject("Package>=0.9", marker="set[max-update-level=patch]")
         left = self.files_after_update(_locked_project(contents), _uv_lock("1.1"))
         self.assertEqual(self.text_locked_with_upgrade(), contents.replace("Package>=0.9", "Package==1.0.*,>=0.9"))
         self.assertEqual(left[PYPROJECT_TOML], contents)
+
+    def test_a_level_narrows_the_requirement_uv_locks(self):
+        """Test that a level joins the requirement uv locks, together with a bound beside it."""
+        cases = {
+            "set[max-update-level=minor]": "package==1.*,>=0.9",
+            "set[max-update-level=minor] allow[update<1.5]": "package<1.5,==1.*,>=0.9",
+            "set[max-update-level=minor] ignore[update>=1.2,<1.4]": "package==1.0,>=0.9",
+        }
+        for directives, locked_spec in cases.items():
+            with self.subTest(directives=directives):
+                contents = pyproject("package>=0.9", marker=directives)
+                self.files_after_update(_locked_project(contents), _uv_lock("1.1"))
+                self.assertEqual(self.text_locked_with_upgrade(), contents.replace("package>=0.9", locked_spec))
 
     def test_a_build_requirement_keeps_its_pin_where_a_dependency_of_the_same_name_moves(self):
         """Test that a build requirement, which uv does not lock, keeps its pin while a dependency of its name moves."""
@@ -1556,6 +1569,19 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         self.assert_no_redundant_directive_logged()
 
     @kills.replace(
+        RequirementsCompiler.steering_policy,
+        "policy.level_redundancy_of(reference) if reference.current_version else None",
+        "policy.level_redundancy_of(reference)",
+        "a level narrowing the recompile is reported as redundant where uv locks several versions",
+    )
+    def test_a_level_in_a_source_uv_manages_is_not_redundant_where_uv_recompiles_the_file(self):
+        """Test that a level on a requirement uv locks at several versions steers uv's recompile of the source."""
+        self.update_a_source(
+            pyproject("package>=1", marker="set[max-update-level=minor]"), uv_lock=_forked_uv_lock("1.1", "1.4")
+        )
+        self.assert_no_redundant_directive_logged()
+
+    @kills.replace(
         requirements_txt_files,
         "for compiled in compiled_files if compiled.recompile_command)",
         "for compiled in compiled_files)",
@@ -1742,8 +1768,8 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         self.assert_no_ignored_logged()
 
     def test_a_directive_takes_the_version_a_lock_of_the_file_as_written_records(self):
-        """Test that an `ignore[update]` and a level bound take the version uv locks, though the uv.lock had none."""
-        locked_specs = {"ignore[update]": "package==1.0,>=0.9", "ignore[minor-update]": "package==1.0.*,>=0.9"}
+        """Test that an `ignore[update]` and a level take the version uv locks, though the uv.lock had none."""
+        locked_specs = {"ignore[update]": "package==1.0,>=0.9", "set[max-update-level=patch]": "package==1.0.*,>=0.9"}
         for directive, locked_spec in locked_specs.items():
             with self.subTest(directive=directive):
                 contents = pyproject("package>=0.9", marker=f"{directive} set[cooldown=30]")
@@ -1757,29 +1783,46 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         'return versions.pop() if len(versions) == 1 else ""',
         'return versions.pop() if versions else ""',
         "an `ignore[update]` holds a dependency on one of the versions it is locked at, and moves it off the rest",
+        case="a level alone",
     )
     @kills.replace(
         _current_version_redundancy,
         "return Cause.SEVERAL_LOCKED_VERSIONS if several else",
         "return Cause.NO_LOCKED_VERSION if several else",
         "a directive on a dependency locked at several versions is reported as if none were locked",
+        case="a level alone",
     )
-    @kills.replace(
+    @kills.delete(
         kept_lock_policy,
-        "return None\n        return _current_version_redundancy(declaration, locked_as_written)",
-        "return None\n        return None",
-        "a level bound without a version to anchor at, the lock recording several, goes unreported",
+        " or _current_version_redundancy(declaration, locked_as_written)",
+        "a level without a version to anchor at, the lock recording several, goes unreported",
+        case="a level alone",
     )
-    def test_a_directive_on_a_dependency_locked_at_several_versions_narrows_nothing_and_is_reported(self):
-        """Test that a level bound leaves a dependency the lock records at two versions to uv, and is reported."""
+    @kills.prepend(
+        _redundant_hold_back_directives,
+        "(level := marker.max_update_level.directive)",
+        "not bound and ",
+        "a level beside a bound goes unreported, though it decides nothing",
+        case="a bound beside the level",
+    )
+    def test_a_level_on_a_dependency_locked_at_several_versions_narrows_nothing_and_is_reported(self):
+        """Test that a level leaves a dependency the lock records at two versions to uv, and is reported.
+
+        A bound beside the level narrows the lock all the same.
+        """
         forked = _forked_uv_lock("1.1", "1.4")
-        directive = "ignore[minor-update]"
-        contents = pyproject("package>=1.0", marker=directive)
-        self.files_after_update({PYPROJECT_TOML: contents, _UV_LOCK: forked}, forked, lock_as_written=forked)
-        self.assertEqual(self.text_locked_with_upgrade(), contents)
-        self.assert_redundant_directive_logged(
-            Cause.SEVERAL_LOCKED_VERSIONS, "package", Location(PYPROJECT_TOML, 2), directive
-        )
+        level = "set[max-update-level=patch]"
+        for case, (directives, locked) in {
+            "a level alone": (level, "package>=1.0"),
+            "a bound beside the level": (f"allow[update<5] {level}", "package<5,>=1.0"),
+        }.items():
+            with self.subTest(case):
+                contents = pyproject("package>=1.0", marker=directives)
+                self.files_after_update({PYPROJECT_TOML: contents, _UV_LOCK: forked}, forked, lock_as_written=forked)
+                self.assertEqual(self.text_locked_with_upgrade(), contents.replace("package>=1.0", locked))
+                self.assert_redundant_directive_logged(
+                    Cause.SEVERAL_LOCKED_VERSIONS, "package", Location(PYPROJECT_TOML, 2), level
+                )
 
     @kills.replace(
         current_version,
@@ -1788,8 +1831,8 @@ class RedundantDirectiveTest(_PyprojectTomlLockTestCase):
         "a bound on an exact pin narrows nothing where the lock records the package at several versions",
     )
     def test_a_bound_on_an_exact_pin_takes_the_pinned_version_where_the_lock_records_several(self):
-        """Test that a level bound on an exact pin narrows from the pinned version, though the lock records two."""
-        contents = pyproject("package==1.1", marker="ignore[minor-update] set[cooldown=30]")
+        """Test that a level on an exact pin narrows from the pinned version, though the lock records two."""
+        contents = pyproject("package==1.1", marker="set[max-update-level=patch] set[cooldown=30]")
         forked = _forked_uv_lock("1.1", "1.4")
         self.files_after_update({PYPROJECT_TOML: contents, _UV_LOCK: forked}, forked, lock_as_written=forked)
         self.assertEqual(self.text_locked_with_upgrade(), contents.replace("package==1.1", "package==1.1.*,>=1.1"))

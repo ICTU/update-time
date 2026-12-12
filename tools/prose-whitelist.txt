@@ -12,7 +12,6 @@ A bare word parses as a name, with no call in it.
 A branch names no version to resolve an update for.
 A check about the version a reference is left on has none to run on where the reference pins none, so its scope holds nothing back there.
 A class a framework discovers is found by scanning the module rather than by importing it, and an entry point is reached by running its file, so neither has a caller to find and reporting it would buy nothing.
-A component the current version doesn't have counts as zero, so `ignore[minor-update]` on `node:22` blocks `22.1`.
 A condition rather than a rule of its own because archunitpython records a dependency on the module a name comes from, not on the name, and a source may use `cooldown.within_cooldown` while reading no setting.
 A constraint on the versions a reference may update to: keep the candidates it matches, or drop them.
 A declaration pinning no exact version has none to replace, so its spec comes back as it was.
@@ -108,7 +107,6 @@ Match an exact pin: the name followed by `==` and a version that ends there.
 Mutate the code the finding describes and say what that showed, or don't report it.
 Name the dependency's newest release in the staleness warning, instead of the version the run leaves the reference on.
 Name the directive a redundant-marker warning is about, instead of every `ignore` directive on the reference's line, so a directive beside it that holds plenty back is no longer reported as holding nothing back.
-Name the versions the reference may move to, or the level of update it may not make.
 Neither patch is ever stopped: no test may lift the refusal.
 No newer version; the pin's own release is yanked.
 No newer version; the pin's release is vulnerable.
@@ -386,7 +384,6 @@ a file type the dependency types declare goes unnamed in the help.
 a fixture the test being checked reads.
 a lower-case `from` introduces no base image, so its line is left as it is.
 a machine-executor image naming no tag is not collected, so it is looked up on a registry.
-a major-update bound on a v4 pin is live, so no redundancy warning.
 a mutation the test did not kill is reported without naming which mutation it was.
 a mutation the test module cannot import escapes the check rather than being reported as broken.
 a mutation the test module cannot import is reported as broken without naming the error.

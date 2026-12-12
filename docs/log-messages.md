@@ -198,7 +198,7 @@ The version that an executable, such as yarn, reports in a directory.
 DEBUG Holding back every version of humanize in docs/requirements.txt:12 (update-time: ignore[update]) (update-held-back)
 ```
 
-A reference's marker holds back the versions the line names, and the line names the directive. An `ignore[update]` holds back every version. On a pom, so does a bound that holds back every version, such as one naming `34.1rc1`. Another bound on a pom holds back the versions the line writes as a Maven range. See [Holding a reference back](../README.md#holding-a-reference-back), [Seeing what a marker did](../README.md#seeing-what-a-marker-did), and [Maven dependencies › Markers](../README.md#markers-2).
+A reference's marker or `--max-update-level` holds back the versions the line names, and the line names the directives, the option, or both. An `ignore[update]` holds back every version. On a pom, so does a bound or a level that holds back every version, such as a bound naming `34.1rc1`. Another bound or level on a pom holds back the versions the line writes as a Maven range. See [Holding a reference back](../README.md#holding-a-reference-back), [Update level](../README.md#-update-level), [Seeing what a marker did](../README.md#seeing-what-a-marker-did), and [Maven dependencies › Markers](../README.md#markers-2).
 
 ### updated-by-workspace-root
 

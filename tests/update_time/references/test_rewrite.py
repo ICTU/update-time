@@ -4,7 +4,7 @@ from dataclasses import replace
 from typing import Final
 lazy from unittest.mock import Mock
 
-from update_time.domain.bound import NO_BOUND, NewVersionGetter, Verb, VersionBound
+from update_time.domain.bound import NO_BOUND, NewVersionGetter, UpdateLevel, Verb, VersionBound, level_bound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, FloatingPin, PinnedDependency
 from update_time.domain.marker import NO_MARKER, Marker, Scope, Threshold
@@ -319,9 +319,8 @@ class UpdateReferencesTest(MockLoggerTestCase):
         cases = {
             "allow[update<3.13]": ("3.12", "3.12.9", bound(Verb.ALLOW, "update<3.13")),
             "ignore[update>=3.13]": ("3.12", "3.12.9", bound(Verb.IGNORE, "update>=3.13")),
-            "ignore[minor-update]": ("3.12.1", "3.12.9", bound(Verb.IGNORE, "minor-update")),
-            "allow[minor-update]": ("3.12.1", "3.13.0", bound(Verb.ALLOW, "minor-update")),
-            "ignore[major-update]": ("3.12", "3.12.9", bound(Verb.IGNORE, "major-update")),
+            "set[max-update-level=patch]": ("3.12.1", "3.12.9", level_bound(UpdateLevel.PATCH)),
+            "set[max-update-level=minor]": ("3.12.1", "3.13.0", level_bound(UpdateLevel.MINOR)),
             "allow[update<3.13] (pinned until the 3.13 migration)": (
                 "3.12",
                 "3.12.9",
@@ -347,22 +346,18 @@ class UpdateReferencesTest(MockLoggerTestCase):
         dependency, _, version = image.partition(":")
         get_new_version.assert_called_once_with(PinnedDependency(dependency, version), version_bound, cooldown)
 
-    def test_ignore_update_wins_over_level_bound(self):
-        """Test that a reference marked both `ignore[update]` and a level bound is left untouched."""
+    def test_ignore_update_wins_over_a_level(self):
+        """Test that a reference marked both `ignore[update]` and a level is left untouched."""
         get_new_version = new_version_getter("3.13")
-        lines = ["# update-time: ignore[update]", "image: python:3.12  # update-time: allow[minor-update]"]
+        lines = ["# update-time: ignore[update]", "image: python:3.12  # update-time: set[max-update-level=minor]"]
         self.assertEqual(self.rewrite(lines, IMAGE_REGEXP, get_new_version), lines)
 
     def test_a_bound_combines_with_hash_drift_in_one_bracket(self):
-        """Test that an `allow` bracket combines a level or a specifier bound with the hash-drift opt-in."""
-        for case, item in {"a level bound": "minor-update", "a specifier bound": "update<3.15"}.items():
-            with self.subTest(case):
-                get_new_version = mock_new_version_getter(DependencyVersion(version="3.14", sha=DIGEST2))
-                lines = [f"image: python:3.14@{DIGEST1}  # update-time: allow[{item}, hash-drift]"]
-                self.assertEqual(
-                    self.rewrite(lines, _SHA_REGEXP, get_new_version), [lines[0].replace(DIGEST1, DIGEST2)]
-                )
-                self.assert_resolved(get_new_version, "python:3.14", bound(Verb.ALLOW, item))
+        """Test that an `allow` bracket combines a bound with the hash-drift opt-in."""
+        get_new_version = mock_new_version_getter(DependencyVersion(version="3.14", sha=DIGEST2))
+        lines = [f"image: python:3.14@{DIGEST1}  # update-time: allow[update<3.15, hash-drift]"]
+        self.assertEqual(self.rewrite(lines, _SHA_REGEXP, get_new_version), [lines[0].replace(DIGEST1, DIGEST2)])
+        self.assert_resolved(get_new_version, "python:3.14", bound(Verb.ALLOW, "update<3.15"))
 
     def test_directive_list_combines_bound_and_hash_drift(self):
         """Test that a bound and an `allow[hash-drift]` directive listed after one prefix both apply."""

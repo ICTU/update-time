@@ -14,6 +14,7 @@ from unittest.mock import Mock, call, patch
 
 import update_time
 from mutation_time.mutation import kills
+from update_time.domain.bound import MAX_UPDATE_LEVEL
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
 from update_time.domain.vulnerability import IGNORE_VULNERABILITIES
@@ -206,6 +207,11 @@ class UpdateMainTest(unittest.TestCase):
 
     @kills.delete(
         update._pass_settings_down,
+        "MAX_UPDATE_LEVEL.set(UPDATE_LEVELS[args.max_update_level])",
+        "the updaters run on the default update level, whatever --max-update-level says",
+    )
+    @kills.delete(
+        update._pass_settings_down,
         "STALE_AFTER.set(args.stale_after)",
         "the updaters run on the default staleness threshold, whatever --stale-after says",
     )
@@ -221,6 +227,17 @@ class UpdateMainTest(unittest.TestCase):
         exit_code, environment = self.run_main(mock_popen)
         self.assertEqual(exit_code, 0)
         self.assertEqual(settings - environment.keys(), set())
+
+    @kills.replace(
+        update._pass_settings_down,
+        "UPDATE_LEVELS[args.max_update_level]",
+        "MAX_UPDATE_LEVEL.default",
+        "the updaters run on every level of update, whatever level --max-update-level names",
+    )
+    def test_main_passes_the_update_level_to_subprocesses(self, mock_popen: Mock):
+        """Test that main exports the level --max-update-level names, so the updater subprocesses hold back the rest."""
+        exit_code, environment = self.run_main(mock_popen, "--max-update-level", "minor")
+        self.assertEqual((exit_code, environment[MAX_UPDATE_LEVEL.name]), (0, "minor"))
 
     def test_main_changes_to_the_default_directory(self, mock_popen: Mock):
         """Test that main changes to the current directory when no path is given."""

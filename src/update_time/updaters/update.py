@@ -13,6 +13,7 @@ lazy from argparse import Namespace
 lazy from collections.abc import Iterator, Mapping
 lazy from types import FrameType
 
+from update_time.domain.bound import MAX_UPDATE_LEVEL, UPDATE_LEVELS
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency_type import DEPENDENCY_TYPES, DependencyType
 from update_time.domain.staleness import STALE_AFTER
@@ -131,6 +132,7 @@ def _pass_settings_down(args: Namespace, logger: Logger) -> None:
     COOLDOWN.set(args.cooldown)
     STALE_AFTER.set(args.stale_after)
     VULNERABILITY_LEVEL.set(args.vulnerability_level)
+    MAX_UPDATE_LEVEL.set(UPDATE_LEVELS[args.max_update_level])
     IGNORE_VULNERABILITIES.set(args.ignore_vulnerability)
     configure_excluded_paths(args.exclude_path, logger)
 

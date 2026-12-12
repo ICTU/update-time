@@ -2,6 +2,7 @@
 
 lazy from collections.abc import Iterable, Iterator, Mapping
 
+from update_time.domain.bound import MAX_UPDATE_LEVEL
 from update_time.domain.marker import Scope
 from update_time.domain.redundancy import WARNING_DIRECTIVES, Cause, Reason, hash_drift_redundancy, opt_in_redundancy
 from update_time.domain.reference import Reference
@@ -30,10 +31,15 @@ def report_marker(reference: Reference, log: Logger, *, steers_the_update: bool)
         log.ignored(reference)
 
 
-def warn_if_the_bound_is_redundant(reference: Reference, log: Logger) -> None:
-    """Warn where the marker's bound never has an effect, or blocks every update, at the reference's version."""
+def warn_if_the_bound_or_level_is_redundant(reference: Reference, log: Logger) -> None:
+    """Warn where the marker's bound never has an effect, or blocks every update, at the reference's version.
+
+    Warn as well where the marker's level is the run's level.
+    """
     if (redundancy := reference.marker.bound_redundancy_at(reference.current_version)) is not None:
         log.redundant_bound(reference, redundancy)
+    if reference.marker.max_update_level.value == (run_level := MAX_UPDATE_LEVEL.get()):
+        log.redundant_update_level(reference, run_level)
 
 
 def warn_if_the_opt_in_is_redundant(reference: Reference, scope: Scope, reason: Reason | None, log: Logger) -> None:
@@ -79,13 +85,17 @@ def _redundant_hold_back_directives[ReferenceT: Reference](
 ) -> Iterator[tuple[str, Reason]]:
     """Yield each redundant directive steering the update, with the reason it is redundant.
 
-    The policy says why an `ignore[update]` or a bound decides nothing for the reference. A redundant `ignore[update]`
-    is reported alone, since a bound beside it adds nothing to that report.
+    The policy says why an `ignore[update]`, a bound, or a level decides nothing for the reference. A redundant
+    `ignore[update]` is reported alone, since a bound or a level beside it adds nothing to that report.
     """
-    if reference.marker.ignores(Scope.UPDATE) and (hold_back_reason := policy.hold_back_redundancy(reference)):
-        yield reference.marker.scope_directive(Scope.UPDATE), hold_back_reason
-    elif (bound := reference.marker.version_bound_directive) and (bound_reason := policy.bound_redundancy(reference)):
+    marker = reference.marker
+    if marker.ignores(Scope.UPDATE) and (hold_back_reason := policy.hold_back_redundancy(reference)):
+        yield marker.scope_directive(Scope.UPDATE), hold_back_reason
+        return
+    if (bound := marker.version_bound_directive) and (bound_reason := policy.bound_redundancy(reference)):
         yield bound, bound_reason
+    if (level := marker.max_update_level.directive) and (level_reason := policy.level_redundancy_of(reference)):
+        yield level, level_reason
 
 
 def _redundant_cooldown_directive[ReferenceT: Reference](

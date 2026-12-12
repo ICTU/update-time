@@ -18,7 +18,7 @@ from rich.logging import RichHandler
 
 from mutation_time.mutation import kills
 from update_time.domain.archival import Archival, ArchivedSubject
-from update_time.domain.bound import BoundRedundancy, Verb
+from update_time.domain.bound import BoundRedundancy, UpdateLevel, Verb
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.dependency import (
     DependencyVersion,
@@ -42,6 +42,7 @@ from update_time.io.log import (
     ToolFailure,
     ToolTask,
     _binary_lock_reason,
+    _hold_back_cause,
     _locked_version,
     _LogMessage,
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
@@ -52,6 +53,7 @@ from update_time.io.log import (
     _reactor_clauses,
     _risk_level_reason,
     _unsupported_manager_reason,
+    _update_level_reason,
     get_logger,
     set_log_level,
 )
@@ -900,6 +902,36 @@ class LoggerTests(LoggingTestCase):
             "vulnerabilities in version 4.2.0",
         )
 
+    @kills.delete(
+        _update_level_reason,
+        " and {run_setting}",
+        "the warning about a level leaves out the run's level it matches",
+        case="minor",
+    )
+    @kills.replace(
+        _update_level_reason,
+        '"the default level {}"',
+        '"--max-update-level {}"',
+        "the warning names the default level as an option the run did not pass",
+        case="major",
+    )
+    def test_redundant_update_level(self):
+        """Test that the warning names the level as written, and the run's level as the default or as the option."""
+        location = create_location("Dockerfile", 2)
+        for level, run_words in {
+            UpdateLevel.MAJOR: "the default level major",
+            UpdateLevel.MINOR: "--max-update-level minor",
+        }.items():
+            with self.subTest(level=str(level)):
+                marker = parse_directives(f"set[max-update-level={level}]")
+                _new_logger().redundant_update_level(Reference("python", "3.12", location, marker=marker), level)
+                self.assert_message(
+                    Logger.redundant_directive,
+                    logging.WARNING,
+                    f"Redundant update-time directive set[max-update-level={level}] for {dependency('python')} in "
+                    f"{at('Dockerfile:2')}: the level {level} and {run_words} keep the same updates",
+                )
+
     def test_yanked_dependency_warning(self):
         """Test that the warning quotes the maintainer's reason, and says so where they gave none."""
         location = create_location("requirements.txt", 9)
@@ -969,8 +1001,8 @@ class LoggerTests(LoggingTestCase):
         """Test that a bound deciding nothing for a 3.12 pin is warned about, naming it and how it is redundant."""
         location = create_location("Dockerfile", 6)
         for verb, item, redundancy in (
-            (Verb.ALLOW, "major-update", BoundRedundancy.NO_EFFECT),
-            (Verb.IGNORE, "patch-update", BoundRedundancy.BLOCKS_ALL),
+            (Verb.ALLOW, "update>=0", BoundRedundancy.NO_EFFECT),
+            (Verb.IGNORE, "update>=0", BoundRedundancy.BLOCKS_ALL),
         ):
             directive = f"{verb.value}[{item}]"
             with self.subTest(bound=directive):
@@ -995,10 +1027,9 @@ class LoggerTests(LoggingTestCase):
             f"Recognised update-time marker {raw} for {dependency('python')} in {at('Dockerfile:6')}",
         )
 
-    @kills.replace(
-        Logger.ignored,
-        '"every version", reference.marker.bound_directive)',
-        '"every version", reference.marker.version_bound_directive or "ignore[update]")',
+    @kills.force_false(
+        _hold_back_cause,
+        "marker.ignores(Scope.UPDATE)",
         "an `ignore[update]` beside a bound is reported under the bound's directive",
     )
     def test_ignored(self):
@@ -1020,8 +1051,9 @@ class LoggerTests(LoggingTestCase):
     )
     def test_holding_back_range(self):
         """Test that the versions a bound holds back are named as the range Maven reads, with the directive."""
-        guava = reference("com.google.guava:guava", create_location("pom.xml", 12))
-        _new_logger().holding_back_range(guava, "[34,)", "ignore[update>=34]")
+        marker = parse_directives("ignore[update>=34]")
+        guava = Reference("com.google.guava:guava", "33.0.0-jre", create_location("pom.xml", 12), marker=marker)
+        _new_logger().holding_back_range(guava, "[34,)")
         self.assert_message(
             Logger.held_back,
             logging.DEBUG,

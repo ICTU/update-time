@@ -84,7 +84,7 @@ def kept_lock_policy(locked_as_written: RecordedVersions | None) -> MarkerPolicy
 
     An `ignore[update]` keeps a declaration where it has a version to keep: an exact pin, or the version uv locks as
     written for a declaration whose bound narrows the lock. Such an `ignore[update]` leaves the bound beside it nothing
-    to decide. A level bound needs that version to anchor at.
+    to decide. A level needs that version to anchor at.
     """
 
     def hold_back_redundancy(declaration: Declaration) -> Cause | None:
@@ -97,11 +97,17 @@ def kept_lock_policy(locked_as_written: RecordedVersions | None) -> MarkerPolicy
             return reason
         if declaration.marker.ignores(Scope.UPDATE) and hold_back_redundancy(declaration) is None:
             return bound_decides_nothing(Cause.UPDATE_HELD_BACK)
-        if declaration.marker.version_bound.level is None:
-            return None
-        return _current_version_redundancy(declaration, locked_as_written)
+        return None
 
-    return replace(MARKER_POLICY, hold_back_redundancy=hold_back_redundancy, bound_redundancy=bound_redundancy)
+    def level_redundancy(declaration: Declaration) -> Reason | None:
+        return bound_redundancy(declaration) or _current_version_redundancy(declaration, locked_as_written)
+
+    return replace(
+        MARKER_POLICY,
+        hold_back_redundancy=hold_back_redundancy,
+        bound_redundancy=bound_redundancy,
+        level_redundancy=level_redundancy,
+    )
 
 
 def is_narrowable(declaration: Declaration) -> bool:

@@ -507,8 +507,8 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
 
     @kills.replace(
         _warn_about_redundant_update_directives,
-        "(marker.scope_directive(Scope.UPDATE), marker.version_bound_directive)",
-        "(marker.version_bound_directive,)",
+        "(marker.scope_directive(Scope.UPDATE), *marker.narrowing_directives)",
+        "(*marker.narrowing_directives,)",
         "an `ignore[update]` on an image never looked up is not reported, though it holds nothing back",
         case="ignore[update]",
     )

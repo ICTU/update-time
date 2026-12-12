@@ -5,7 +5,7 @@ from typing import Final
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from update_time.domain.bound import UpdateLevel, Verb, VersionBound
+from update_time.domain.bound import UPDATE_LEVELS, Verb, VersionBound
 from update_time.domain.marker import Marker, Scope, Threshold, directive
 from update_time.domain.vulnerability import NO_RISK_LEVEL, RISK_LEVELS
 lazy from update_time.primitives.line import Line
@@ -20,6 +20,7 @@ _OPTIONAL_SCOPES: Final[Scope] = Scope.HASH_DRIFT | Scope.FLOATING_PIN
 _STALE_AFTER: Final[str] = "stale-after"
 _COOLDOWN: Final[str] = "cooldown"
 _VULNERABILITY_LEVEL: Final[str] = "vulnerability-level"
+_MAX_UPDATE_LEVEL: Final[str] = "max-update-level"
 
 
 # The keyword bracket items each verb recognises, and the marker each expresses. Each ignorable scope takes one item
@@ -67,6 +68,11 @@ _SETTING_DAY_COUNT_ITEM: Final[re.Pattern[str]] = re.compile(rf"(?P<key>{_STALE_
 # The `set` item for a risk level names the option it overrides and a risk level, as in `vulnerability-level=high`.
 _SETTING_RISK_LEVEL_ITEM: Final[re.Pattern[str]] = re.compile(
     rf"{_VULNERABILITY_LEVEL}=(?P<level>{'|'.join([*RISK_LEVELS, NO_RISK_LEVEL])})"
+)
+
+# An update-level `set` item names the option it overrides and a level, as in `max-update-level=minor`.
+_SETTING_UPDATE_LEVEL_ITEM: Final[re.Pattern[str]] = re.compile(
+    rf"{_MAX_UPDATE_LEVEL}=(?P<level>{'|'.join(UPDATE_LEVELS)})"
 )
 
 # An advisory bracket item: the `vulnerable` scope narrowed to the advisory the identifier after the `=` names
@@ -131,7 +137,7 @@ def _parse_bracket(verb: Verb, bracket: str) -> Marker:
     """Return the marker for a directive's bracket: its comma-separated items parsed for the verb and merged.
 
     An unrecognised item becomes one of the `invalid_items`, so a mistyped scope or bound (`ignore[updaet]`,
-    `allow[patch-updates]`) can be warned about.
+    `allow[hash-drfit]`) can be warned about.
     """
     marker = Marker()
     for item in _bracket_items(bracket):
@@ -161,6 +167,8 @@ def _parse_setting_item(item: str) -> Marker | None:
     set_directive = directive(Verb.SET, item)
     if (match := _SETTING_RISK_LEVEL_ITEM.fullmatch(item)) is not None:
         return Marker(vulnerable=Threshold(value=match.group("level"), directive=set_directive))
+    if (match := _SETTING_UPDATE_LEVEL_ITEM.fullmatch(item)) is not None:
+        return Marker(max_update_level=Threshold(value=UPDATE_LEVELS[match.group("level")], directive=set_directive))
     if (match := _SETTING_DAY_COUNT_ITEM.fullmatch(item)) is None:
         return None
     day_count = Threshold(value=int(match.group("days")), directive=set_directive)
@@ -199,8 +207,6 @@ def _parse_bound(verb: Verb, item: str) -> VersionBound | None:
 
     An `update` bound whose specifier is unparsable raises `InvalidSpecifier` rather than returning None.
     """
-    if (level := next((level for level in UpdateLevel if item == f"{level.name.lower()}-update"), None)) is not None:
-        return VersionBound(verb, level=level, item=item)
     if item.startswith("update"):
         return VersionBound(verb, SpecifierSet(item.removeprefix("update")), item=item)
     return None
