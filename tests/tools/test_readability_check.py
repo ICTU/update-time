@@ -46,10 +46,9 @@ _FLATTENED_BLOCK: Final[str] = "if found:\nanchor = getattr(anchor, name)"
 class IsCodeTest(unittest.TestCase):
     """Unit tests for telling Python source from prose, so a lint rule's test cases are not measured as sentences."""
 
-    @kills.replace(
+    @kills.delete(
         readability_check._is_code,
-        r'(source, f"{header}\n{textwrap.indent(body, _INDENT)}\n{_INDENT}pass"):',
-        "(source,):",
+        r', f"{header}\n{textwrap.indent(body, _INDENT)}\n{_INDENT}pass"',
         "the check measures a snippet as prose when it does not parse on its own, so code reads as a sentence",
         case=_HEADER_ALONE,
     )
@@ -66,10 +65,10 @@ class IsCodeTest(unittest.TestCase):
         "the block leaves a flattened body unindented, so it fails to parse and reads as prose",
         case=_FLATTENED_BLOCK,
     )
-    @kills.replace(
+    @kills.append(
         readability_check._is_code,
-        "for candidate in (source,",
-        'for candidate in (source.split("\\n")[0],',
+        "for candidate in (source",
+        '.split("\\n")[0]',
         "a snippet is tried by its first line alone, so a test case across lines reads as prose",
         case=_ACROSS_LINES,
     )

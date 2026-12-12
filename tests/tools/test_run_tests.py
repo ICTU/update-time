@@ -47,8 +47,8 @@ class RunShardTest(unittest.TestCase):
 
     @kills.replace(
         _run_shard,
-        "except Exception:",
-        "except ImportError:",
+        "Exception",
+        "ImportError",
         "a module raising an error other than an ImportError while it loads aborts the whole run",
         raises="AttributeError: type object 'X' has no attribute 'y'",
     )

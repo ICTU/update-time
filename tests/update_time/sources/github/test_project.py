@@ -105,8 +105,7 @@ class ArchivalTest(LoggingTestCase):
     def test_archived_flag(self, mock_get: Mock):
         """Test that a repository reads as archived exactly when GitHub's repository endpoint flags it archived.
 
-        A repository whose endpoint answers with an error leaves the archival unknown. Each case names a repository
-        of its own, since the response is cached per repository.
+        A repository whose endpoint answers with an error leaves the archival unknown.
         """
         archived = Archival(archived=True, subject=ArchivedSubject.REPOSITORY)
         active = Archival(subject=ArchivedSubject.REPOSITORY)
@@ -138,10 +137,10 @@ class ArchivalTest(LoggingTestCase):
         reason = 'the response holds a value of the wrong type at ["archived"]'
         self.assert_invalid_response_logged(repository_url("owner/repo"), reason)
 
-    @kills.replace(
+    @kills.append(
         _GitHubRepositoryJSON,
-        "(TypedDict):",
-        "(TypedDict, total=False):",
+        "(TypedDict",
+        ", total=False",
         "a repository GitHub answers about without the archived flag ends the run with a traceback",
         raises="KeyError: 'archived'",
     )

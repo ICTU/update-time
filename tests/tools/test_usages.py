@@ -209,8 +209,8 @@ class MainTest(unittest.TestCase):
     )
     @kills.replace(
         _named,
-        "Position(path=path, line=name.lineno - 1, column=name.col_offset)",
-        "Position(path=path, line=name.lineno - 1, column=target.col_offset)",
+        "name.col_offset",
+        "target.col_offset",
         "each name of a tuple is looked up at the position of the first, so the report counts that name's usages",
         case="SECOND",
     )

@@ -190,31 +190,20 @@ class _Unanswered:
     asked: str
     separator: str
     event: str
-    unknown: str
     in_between: str
 
 
-_COOLDOWN_UNVERIFIED: Final[str] = "the cooldown can't be verified"
 # What each source was asked about a candidate, by the kind of candidate.
 _UNDATED_TAG: Final[_Unanswered] = _Unanswered(
     asked="determine from Docker Hub when",
     separator=":",
     event=" was pushed",
-    unknown=_COOLDOWN_UNVERIFIED,
     in_between="tags",
 )
 _UNDATED_COMMIT: Final[_Unanswered] = _Unanswered(
     asked="determine from GitHub when",
     separator=" ",
     event=" was committed",
-    unknown=_COOLDOWN_UNVERIFIED,
-    in_between="versions",
-)
-_UNFETCHED_METADATA: Final[_Unanswered] = _Unanswered(
-    asked="fetch from PyPI the metadata of",
-    separator=" ",
-    event="",
-    unknown="its yank state and publication date are unknown",
     in_between="versions",
 )
 
@@ -702,12 +691,13 @@ class Logger:
         """Log that the commit SHA of a release could not be fetched."""
         return {"dependency": dependency, "version": version, "reason": reason, "url": url}
 
-    def no_release_metadata(self, dependency: str, candidate: str, current: str, reason: str) -> None:
-        """Log that PyPI did not serve a release's metadata."""
-        self.unknown_version_date(_UNFETCHED_METADATA, dependency, candidate, current, reason)
+    def undated_push(self, dependency: str, candidate: str, current: str, reason: str) -> None:
+        """Log that Docker Hub could not date an image tag."""
+        self.unknown_version_date(_UNDATED_TAG, dependency, candidate, current, reason)
 
     @_error(
-        "Could not %(asked)s %(dependency)s%(separator)s%(candidate)s%(event)s (%(reason)s), so %(unknown)s; "
+        "Could not %(asked)s %(dependency)s%(separator)s%(candidate)s%(event)s (%(reason)s), "
+        "so the cooldown can't be verified; "
         "%(dependency)s stays on %(current)s rather than trying the %(in_between)s in between",
         "version-date-unknown",
     )
@@ -717,10 +707,6 @@ class Logger:
         """Log that a source did not answer for a candidate, so the reference stays on its version."""
         fields = {"dependency": dependency, "candidate": candidate, "current": current, "reason": reason}
         return {**fields, **asdict(unanswered)}
-
-    def undated_push(self, dependency: str, candidate: str, current: str, reason: str) -> None:
-        """Log that Docker Hub could not date an image tag."""
-        self.unknown_version_date(_UNDATED_TAG, dependency, candidate, current, reason)
 
     def undated_commit(self, dependency: str, candidate: str, current: str, reason: str) -> None:
         """Log that GitHub could not date the commit a version tag points at."""

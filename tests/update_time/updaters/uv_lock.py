@@ -10,11 +10,11 @@ lazy from pathlib import Path
 lazy from update_time.primitives.command import Command
 
 from tests.file_mocks import FakeFiles
-from tests.http_mocks import mock_response, patch_get
+from tests.http_mocks import patch_get
 from tests.process_mocks import RunStub, executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
 from tests.update_time.package_managers.uv_settings import UNSET_EXCLUDE_NEWER, uv_settings_answer
-from tests.update_time.sources.pypi_answers import pypi_metadata_without_changelog
+from tests.update_time.sources.pypi_answers import pypi_answer
 
 from .scanning import ScanTestCase
 
@@ -92,7 +92,7 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
 
         self.mock_run.side_effect = self._answering_settings(uv_lock)
         self.mock_run.return_value = Mock(stdout="", stderr="")
-        self.mock_get.return_value = mock_response(pypi_metadata_without_changelog())
+        self.mock_get.side_effect = self.mock_get.side_effect or pypi_answer
         self.mock_glob.return_value = list(discovered) or [self.manifest]
         with fake_files.patched():
             self.update()

@@ -1,11 +1,12 @@
-"""The GitHub API: authenticated, cached requests, the rate limit they spend, and the listings they fetch."""
+"""The GitHub API: authenticated requests, the rate limit they spend, and the listings they fetch."""
 
 import os
 from datetime import UTC, datetime
 from functools import cache, partial
 from typing import Final
+lazy from collections.abc import Callable
 
-from update_time.io.fetch import Response, json_body, look_up
+from update_time.io.fetch import Response, fetch_json, look_up
 from update_time.io.log import Logger, get_logger
 lazy from update_time.domain.github_repository import GitHubRepository
 lazy from update_time.primitives.lookup import LookedUp
@@ -25,22 +26,27 @@ def listing[Item](
     repository: GitHubRepository, path: str, statuses_meaning_absent: tuple[int, ...] = (), *, body: type[list[Item]]
 ) -> tuple[Item, ...] | None:
     """Fetch a listing of items under the repository's API path: empty when it lists nothing, None when it failed."""
-    found = look_up_github(f"{GITHUB_API}/{repository}/{path}", statuses_meaning_absent)
-    if (items := github_json(found, body=body).value) is None:
+    if (items := github_json(f"{GITHUB_API}/{repository}/{path}", statuses_meaning_absent, body=body).value) is None:
         return None
     return tuple(items)
 
 
-@cache
-def look_up_github(url: str, statuses_meaning_absent: tuple[int, ...] = ()) -> LookedUp[Response]:
-    """Look up a GitHub API URL once per run, authenticated where a token is set.
+def github_json[Body](url: str, statuses_meaning_absent: tuple[int, ...] = (), *, body: type[Body]) -> LookedUp[Body]:
+    """Return the JSON body GitHub answers the API URL with, as the body type, or why it can't be read."""
+    headers, on_response = _authorization()
+    return fetch_json(
+        url, _LOG, body=body, statuses_meaning_absent=statuses_meaning_absent, on_response=on_response, headers=headers
+    )
 
-    Omitting the authorization header or the cache spends rate limit rather than failing, which nothing but an
-    exhausted run catches, so every API request goes through here.
+
+def _authorization() -> tuple[dict[str, str], Callable[[Response], None]]:
+    """Return the headers authorizing a request where a token is set, and the check of the rate limit it spends.
+
+    Omitting the authorization header spends rate limit rather than failing, which nothing but an exhausted run
+    catches, so every API request takes these headers.
     """
     headers = {"Authorization": f"Bearer {github_token}"} if (github_token := os.environ.get(TOKEN_VARIABLE)) else {}
-    on_response = partial(_report_used_up_rate_limit, authenticated="Authorization" in headers)
-    return look_up(url, _LOG, statuses_meaning_absent=statuses_meaning_absent, on_response=on_response, headers=headers)
+    return headers, partial(_report_used_up_rate_limit, authenticated="Authorization" in headers)
 
 
 def _report_used_up_rate_limit(response: Response, *, authenticated: bool) -> None:
@@ -62,10 +68,7 @@ def _log_used_up_rate_limit(limit: int, reset: datetime, *, authenticated: bool)
     _LOG.github_rate_limit_used_up(limit, reset, authenticated=authenticated)
 
 
-@cache
-def github_json[Body](found: LookedUp[Response], *, body: type[Body]) -> LookedUp[Body]:
-    """Return the JSON body of the response a GitHub lookup found, read once per lookup, so a bad body is logged once.
-
-    `look_up_github` caches each lookup, so the callers of one URL pass the same lookup.
-    """
-    return json_body(found, _LOG, body=body)
+def look_up_github(url: str, statuses_meaning_absent: tuple[int, ...] = ()) -> LookedUp[Response]:
+    """Look up a GitHub API URL, authenticated where a token is set."""
+    headers, on_response = _authorization()
+    return look_up(url, _LOG, statuses_meaning_absent=statuses_meaning_absent, on_response=on_response, headers=headers)

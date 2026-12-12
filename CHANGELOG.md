@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Changed
 
-- Require Python 3.15 or later. See [#610](https://github.com/ICTU/update-time/issues/610).
+- Require Python 3.15 or later. Closes [#610](https://github.com/ICTU/update-time/issues/610).
 
 ### Fixed
 
@@ -17,6 +17,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 - Warn about every item of a marker that Update-time cannot read, rather than about the first alone. See [#546](https://github.com/ICTU/update-time/issues/546).
 - Hold back a newer build of an image tag, such as `26.0.2_10-jre` after `26.0.2_9-jre`, with `ignore[patch-update]`, and stop reporting a version bound that lets a newer build through as blocking every update. See [#546](https://github.com/ICTU/update-time/issues/546).
 - Leave a Python package that the lock or the compiled file did not record before the run unreported, as for npm, pnpm, yarn, and bun, rather than reporting it as a new version. See [#546](https://github.com/ICTU/update-time/issues/546).
+- Ask a source once for an answer the run already has, rather than once per repository, URL, or candidate, as for a container registry's probe and jsDelivr's listings. See [#550](https://github.com/ICTU/update-time/issues/550).
+- Stop reading a container registry's tag listing that links back to a page it already served, and warn about it, rather than requesting that page without end. See [#550](https://github.com/ICTU/update-time/issues/550).
+- Adopt a PyPI release whose metadata PyPI does not serve, without a changelog, rather than keeping the reference on its version and logging an error. See [#550](https://github.com/ICTU/update-time/issues/550).
+- Read an npm package document that marks a version `"deprecated": false`, as `react`'s does, rather than warning that it holds a value of the wrong type and checking none of the package's versions. See [#550](https://github.com/ICTU/update-time/issues/550).
+- Show the changelog of a GitHub Action or pre-commit hook version that is tagged but not released once, rather than again for each reference that moves to it from another version. See [#550](https://github.com/ICTU/update-time/issues/550).
 
 ## 0.0.66 - 2026-12-10
 

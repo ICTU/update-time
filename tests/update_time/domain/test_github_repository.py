@@ -37,10 +37,10 @@ class GitHubRepositoryTest(unittest.TestCase):
         """Test that a GitHub sponsors URL does not name a repository."""
         self.assertIsNone(GitHubRepository.from_url("https://github.com/sponsors/ICTU"))
 
-    @kills.replace(
+    @kills.append(
         GitHubRepository.of,
-        'dependency.split("/")',
-        'dependency.split("/", 1)',
+        'dependency.split("/"',
+        ", 1",
         "an action in a subdirectory is looked up as a repository named after its path, which GitHub does not serve",
     )
     def test_a_dependency_in_a_subdirectory_names_the_repository_holding_it(self):

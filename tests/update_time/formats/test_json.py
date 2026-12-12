@@ -82,10 +82,9 @@ class EntryOffsetTest(unittest.TestCase):
 class ShapeProblemTest(unittest.TestCase):
     """Unit tests for what keeps a JSON value from having the shape its type declares."""
 
-    @kills.replace(
+    @kills.force_empty_string(
         _object_problem,
-        'return f"lacks a value at {_location((*path, missing[0]))}"',
-        'return ""',
+        'f"lacks a value at {_location((*path, missing[0]))}"',
         "the source gets a body without the key it reads, and ends the run",
     )
     def test_a_value_without_a_required_key(self):

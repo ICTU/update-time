@@ -69,10 +69,10 @@ class ReportMarkerTest(unittest.TestCase):
         "an unreadable item is never warned about",
         case="invalid items",
     )
-    @kills.replace(
+    @kills.append(
         report_marker,
-        "in marker.invalid_items:",
-        "in marker.invalid_items[:1]:",
+        "in marker.invalid_items",
+        "[:1]",
         "of several unreadable items, the first alone is warned about",
         case="invalid items",
     )

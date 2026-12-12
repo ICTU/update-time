@@ -3,7 +3,6 @@
 import re
 from dataclasses import dataclass, replace
 from enum import Enum, auto
-from functools import partial
 lazy from collections.abc import Callable
 lazy from datetime import datetime
 
@@ -135,7 +134,7 @@ class PinUpdater:
         else:
             # The drift names the normalised version, so a rev frozen as v4.5.0 is reported as 4.5.0.
             moved = replace(reference, current_version=latest.version)
-            committed = DeferredLookup(partial(commit_date, GitHubRepository.of(reference.dependency), latest.sha))
+            committed = DeferredLookup(commit_date, GitHubRepository.of(reference.dependency), latest.sha)
             return self._drifted_pin(DriftKind.TAG, moved, latest, publication=committed)
         return latest
 

@@ -70,10 +70,7 @@ class GetLatestVersionTest(LoggingTestCase):
         self.assertEqual(len(self.records(WARNING)), 2)  # One could-not-fetch warning per endpoint
 
     def test_a_repository_offering_no_valid_version_keeps_the_current_one(self):
-        """Test which repositories leave the reference on its current version, saying they do not tag a release.
-
-        Each case names a repository of its own, since the releases and tags are cached per repository.
-        """
+        """Test which repositories leave the reference on its current version, saying they do not tag a release."""
         cases = {
             "no releases and no tags": ([], []),
             "only a draft release": ([github_release_json("1.1", draft=True)], []),
@@ -113,11 +110,7 @@ class GetLatestVersionTest(LoggingTestCase):
         releases=[github_release_json("1.1", published_at=days_ago(10))], tags=[], commit=github_commits_json()
     )
     def test_cooldown_decides_eligibility(self):
-        """Test that a version is held back or adopted according to the cooldown the getter is passed.
-
-        The two cooldowns are resolved for the same action, so the result cached for the first would answer the
-        second if the cache did not key on the cooldown.
-        """
+        """Test that a version is held back or adopted according to the cooldown the getter is passed."""
         for cooldown_days, expected in ((30, "1.0"), (5, "1.1")):
             with self.subTest(cooldown_days=cooldown_days):
                 latest = get_latest_version("owner/cooldown", "1.0", cooldown_days=cooldown_days)
@@ -180,10 +173,7 @@ class GetLatestVersionTest(LoggingTestCase):
         self.assert_version(get_latest_version("owner/moved release", "1.0"), "1.0", "", "")
 
     def test_tag_takes_the_earliest_publication_date_of_the_releases_of_its_commit(self):
-        """Test that a tag without a release takes the earliest date of its commit's releases, whatever the tag order.
-
-        Each case names a repository of its own, since the releases and tags are cached per repository.
-        """
+        """Test that a tag without a release takes the earliest date of its commit's releases, in any tag order."""
         releases = [
             github_release_json("v8.3", published_at=PAST_COOLDOWN_DATE),
             github_release_json("v8", published_at=FRESH_DATE),
@@ -199,9 +189,13 @@ class GetLatestVersionTest(LoggingTestCase):
                 self.assert_version(latest, "8.3.0", "", COMMIT_SHA)
                 self.assertEqual(latest.publication.value, PAST_COOLDOWN_DATE)
 
+    @kills.uncache(
+        versions.get_latest_version, "a tag whose commit cannot be dated is reported again for every reference to it"
+    )
     @patch_github(releases=[], tags=[github_tag_json("v1.1")])
     def test_skip_tag_whose_commit_cannot_be_fetched(self):
-        """Test that a tag is skipped, and the skip logged with the reason, when its commit can't be fetched."""
+        """Test that a tag whose commit can't be fetched is skipped, its skip logged once, however often asked."""
+        get_latest_version("owner/no date", "1.0")
         self.assert_tag_skipped("owner/no date", "HTTP 404")
 
     def assert_tag_skipped(self, dependency: str, reason: str) -> None:

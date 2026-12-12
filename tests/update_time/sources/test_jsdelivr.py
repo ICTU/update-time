@@ -10,7 +10,7 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
 from update_time.domain.yank import Yank
 from update_time.io.log import Logger
-from update_time.sources.jsdelivr import integrity_hash, version_getter
+from update_time.sources.jsdelivr import _file_hashes, version_getter
 
 from tests.http_mocks import mock_response, patch_get, unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
@@ -95,8 +95,7 @@ class GetLatestVersionTest(LoggingTestCase):
                     npm_registry({"1.1": published}),
                     mock_response(_FLAT_FILES),
                 ]
-                dependency = f"clipboard{cooldown_days}"  # A fresh name per case, as the npm fetches are cached.
-                self.assertEqual(_get_latest_version(dependency, "1.0", _FILENAME, cooldown_days).version, expected)
+                self.assertEqual(_get_latest_version("clipboard", "1.0", _FILENAME, cooldown_days).version, expected)
 
     def test_deprecated_current_version_attached(self, mock_get: Mock):
         """Test that when the pin stays put on a deprecated version, its deprecation is attached as a yank."""
@@ -128,7 +127,7 @@ class GetLatestVersionTest(LoggingTestCase):
         self.assert_invalid_json_logged(url)
 
     @kills.replace(
-        integrity_hash,
+        _file_hashes,
         "body=_FileListingJSON",
         "body=dict",
         "a file listing jsDelivr answers without its files ends the run with a traceback",

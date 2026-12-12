@@ -15,8 +15,8 @@ class ReportNetworkSettingsTest(unittest.TestCase):
 
     @kills.replace(
         _redacted_url,
-        '":".join(_REDACTED for part',
-        '":".join(part for part',
+        "_REDACTED",
+        "part",
         "a proxy's user and password are written to the log",
         case="user and password",
     )
@@ -29,8 +29,8 @@ class ReportNetworkSettingsTest(unittest.TestCase):
     )
     @kills.replace(
         _redacted_url,
-        'return f"{parts.scheme}://',
-        'return f"http://',
+        "{parts.scheme}",
+        "http",
         "a SOCKS proxy is logged as an HTTP one",
         case="another scheme",
     )
@@ -80,10 +80,11 @@ class ReportNetworkSettingsTest(unittest.TestCase):
         "a CA bundle CURL_CA_BUNDLE names is logged as the default one, though requests uses it",
         case="curl only",
     )
-    @kills.replace(
+    @kills.swap(
         network.report_network_settings,
-        'os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE")',
-        'os.environ.get("CURL_CA_BUNDLE") or os.environ.get("REQUESTS_CA_BUNDLE")',
+        "REQUESTS_CA_BUNDLE",
+        '") or os.environ.get("',
+        "CURL_CA_BUNDLE",
         "the CA bundle CURL_CA_BUNDLE names is logged, though requests uses the one REQUESTS_CA_BUNDLE names",
         case="both",
     )

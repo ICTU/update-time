@@ -97,10 +97,10 @@ class GlobForTest(unittest.TestCase):
         "a file under a hidden start folder, such as `.github`, is skipped as hidden",
         case="a hidden start folder, such as .github",
     )
-    @kills.replace(
+    @kills.append(
         _holds_unnamed_hidden_part,
-        "_hidden(relative_path.parts)",
-        "_hidden(relative_path.parts[:-1])",
+        "_hidden(relative_path.parts",
+        "[:-1]",
         "the walk returns a hidden file that the pattern does not name, such as `.env.txt`",
         case="a hidden file outside the pattern",
     )
@@ -111,10 +111,10 @@ class GlobForTest(unittest.TestCase):
         "a hidden file that a case-insensitive pattern names is skipped where its case differs, as `.NOTES.TXT` is",
         case="a hidden file a wildcard matches, in any case",
     )
-    @kills.replace(
+    @kills.append(
         _holds_unnamed_hidden_part,
-        "_hidden(relative_path.parts)",
-        "_hidden(relative_path.parts[-1:])",
+        "_hidden(relative_path.parts",
+        "[-1:]",
         "the walk returns a file in a hidden folder that the pattern does not name, such as `.git`",
         case="a hidden folder outside the pattern",
     )

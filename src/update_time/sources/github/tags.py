@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 from datetime import datetime
-from functools import cached_property, partial, total_ordering
+from functools import cached_property, total_ordering
 from typing import Final, NotRequired, TypedDict
 
 from packaging.version import Version
@@ -188,7 +188,7 @@ class TaggedVersion:
         """
         if self.has_release or self.published_at is not None:
             return LookedUp(self.published_at)
-        return DeferredLookup(partial(commit_date, self.repository, self._commit_ref))
+        return DeferredLookup(commit_date, self.repository, self._commit_ref)
 
     @property
     def _commit_ref(self) -> GitRef:

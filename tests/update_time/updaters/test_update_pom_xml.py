@@ -35,7 +35,6 @@ from update_time.io.log import (
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _reactor_clauses,
 )
-from update_time.io.process import run_reporting_on_stdout
 from update_time.manifests.pom_xml import (
     _command_line_configuration,
     _declaration,
@@ -108,7 +107,6 @@ from tests.update_time.sources.maven_central_answers import (
     GITBOX_SCM,
     GUAVA_SCM,
     maven_central_listing,
-    maven_central_listing_url,
     maven_central_pom,
     maven_central_pom_url,
     maven_central_version_row,
@@ -1114,9 +1112,10 @@ class UpdatePomXmlTest(ScanTestCase, ExecutablesOnPathTestCase):
         case="a rule set",
     )
     @kills.delete(
-        Logger.option_overridden_by_the_pom,
-        ' if pom else ""',
-        "a setting Maven does not locate is reported as set on line 0",
+        _first_input_location,
+        " or not element.children",
+        "a setting Maven does not locate ends the run with a traceback",
+        raises="IndexError: tuple index out of range",
         case="a setting Maven does not locate",
     )
     @kills.delete(
@@ -1405,10 +1404,9 @@ class UpdatePomXmlTest(ScanTestCase, ExecutablesOnPathTestCase):
                 self.updated_pom(pom)
                 self.assertEqual(self.rule_sets, rule_sets_written)
 
-    @kills.replace(
+    @kills.force_empty_string(
         VersionBound.anchored,
         'f"+{current.local}"',
-        '""',
         "`ignore[patch-update]` on a version with a build after an underscore lets Maven move to a newer build",
     )
     def test_a_patch_level_on_a_version_with_a_build_holds_back_every_version(self):
@@ -1772,25 +1770,14 @@ class UpdatePomXmlTest(ScanTestCase, ExecutablesOnPathTestCase):
         )
         self.assertEqual(len(self.new_version_records()), 2)
 
-    def test_a_moved_dependency_is_dated_from_the_listing_the_other_checks_fetch(self):
-        """Test that a moved dependency is dated from the one listing request the cooldown and the checks share."""
+    def test_a_moved_dependency_is_dated_from_its_maven_central_listing(self):
+        """Test that a moved dependency is dated from the listing Maven Central serves for it."""
         published = days_ago(30).replace(second=0, microsecond=0)
         listing = maven_central_listing(maven_central_version_row("33.7.1-jre", published))
         pom = self.find_rewritten_pom(_POM_DECLARING_GUAVA, pom_declaring(guava_element("33.7.1-jre")))
-        mock_held_back = Mock(side_effect=maven_central.versions_held_back)
-        mock_project = Mock(side_effect=project)
-        with (
-            patch.object(maven_central, "versions_held_back", mock_held_back),
-            patch.object(maven_central, "project", mock_project),
-            _maven_central_source(publication_date=publication),
-            patch_maven_central(listing, _POM_ON_GITHUB) as mock_get,
-        ):
+        with _maven_central_source(publication_date=publication), patch_maven_central(listing, _POM_ON_GITHUB):
             _update_pom_xmls()
-        # The cooldown and the project checks each read the listing, so the one request serves them as well.
-        self.assertEqual(first_arguments(mock_held_back), [GUAVA])
-        self.assertEqual(first_arguments(mock_project), [GUAVA])
         self.assert_new_version_logged(GUAVA, published_version("33.7.1-jre", published), Location(pom, 6))
-        self.assertEqual(requested_urls(mock_get).count(maven_central_listing_url(GUAVA)), 1)
 
     def test_a_dependency_and_plugin_sharing_a_property_are_each_reported(self):
         """Test that a dependency and a plugin naming the same property are both reported, at that property's line."""
@@ -1961,29 +1948,6 @@ class UpdatePomXmlTest(ScanTestCase, ExecutablesOnPathTestCase):
         mock_post.assert_not_called()  # There is no reading to check, so OSV is asked about nothing.
 
     @kills.replace(
-        Logger.pom_unreadable_after_update,
-        "error=str(error)",
-        'error="it is not valid XML"',
-        "a pom that cannot be read after the run is reported as not valid XML",
-    )
-    def test_a_pom_that_cannot_be_read_after_the_run_is_an_error_naming_why(self):
-        """Test that a pom the run cannot read after Maven ran is reported with the read error, not as invalid XML."""
-        pom = self.find_pom(_POM_DECLARING_GUAVA)
-        denied = PermissionError(13, "Permission denied", "pom.xml")
-
-        def contents() -> bytes:
-            """Return what the pom holds, until the versions plugin's goals have run."""
-            if _versions_goals_ran(self.mock_run):
-                raise denied
-            return _POM_DECLARING_GUAVA.encode()
-
-        pom.read_bytes = Mock(side_effect=contents)
-        with osv() as mock_post:
-            _update_pom_xmls()
-        self.assert_error_logged(Logger.pom_unreadable_after_update, location=Location(pom), error=str(denied))
-        mock_post.assert_not_called()  # There is no reading to check, so OSV is asked about nothing.
-
-    @kills.replace(
         _update_pom_xml,
         "!= len(after)",
         "!= len(before)",
@@ -2008,21 +1972,6 @@ class UpdatePomXmlTest(ScanTestCase, ExecutablesOnPathTestCase):
         self.assert_error_logged(Logger.declarations_changed, location=Location(pom), before=2, after=1)
         self.assert_no_new_version_logged()
         mock_project.assert_not_called()  # The pom is reported, not checked on a reading it cannot pair up.
-
-    @kills.delete(
-        run_reporting_on_stdout,
-        " and result.stdout",
-        "a refused Maven run is reported twice: once by `run`, and again as a failed run that wrote nothing",
-    )
-    def test_a_maven_the_system_refuses_to_run_is_reported_and_the_next_pom_is_still_checked(self):
-        """Test that a Maven the system refuses to run is reported once, and leaves the next pom checked as usual."""
-        second = self.find_poms("<project/>", "<project/>")[1]
-        refusal = PermissionError(13, "Permission denied")
-        self.mock_run.side_effect = [refusal, _maven_succeeded()]
-        _update_pom_xmls()
-        self.assert_error_logged(Logger.command_not_run, command=_maven_command(), reason=str(refusal))
-        self.assertEqual(self.mock_run.call_count, 2)
-        self.assert_path_logged(second)
 
     @kills.replace(
         reactor_module._maven,

@@ -31,12 +31,20 @@ class LookedUp[T]:
         return LookedUp(None, self.reason, absent=self.absent)
 
 
-class DeferredLookup[T]:
-    """A lookup made the first time its outcome is read, so an outcome nobody reads costs nothing."""
+@dataclass(frozen=True, init=False)
+class DeferredLookup[T, *Arguments]:
+    """A lookup made the first time its outcome is read, so an outcome nobody reads costs nothing.
 
-    def __init__(self, look_up: Callable[[], LookedUp[T]]) -> None:
+    Lookups of one function and its arguments compare equal.
+    """
+
+    _look_up: Callable[[*Arguments], LookedUp[T]]
+    _arguments: tuple[*Arguments]
+
+    def __init__(self, look_up: Callable[[*Arguments], LookedUp[T]], *arguments: *Arguments) -> None:
         """Remember how to look the thing up."""
-        self._look_up = look_up
+        object.__setattr__(self, "_look_up", look_up)
+        object.__setattr__(self, "_arguments", arguments)
 
     @property
     def value(self) -> T | None:
@@ -46,7 +54,7 @@ class DeferredLookup[T]:
     @cached_property
     def _outcome(self) -> LookedUp[T]:
         """Look the thing up, once."""
-        return self._look_up()
+        return self._look_up(*self._arguments)
 
     @property
     def reason(self) -> str:

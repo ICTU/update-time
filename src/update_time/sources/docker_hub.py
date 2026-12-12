@@ -8,7 +8,6 @@ cooldown can only be enforced for Docker Hub images, and only there can an image
 
 import os
 from dataclasses import dataclass
-from functools import cache
 from http import HTTPStatus
 from typing import Final, NotRequired, TypedDict
 lazy from datetime import datetime
@@ -87,9 +86,8 @@ def _repository_url(repository: str) -> str:
     return f"{_REGISTRY}/v2/namespaces/{namespace}/repositories/{repo}"
 
 
-@cache
 def _listing_page(url: str) -> LookedUp[_ListingPage]:
-    """Return one page of the listing, cached so a second floating tag of the repository reuses the pages read.
+    """Return one page of the listing.
 
     A 404 means Docker Hub does not serve the repository, so the page is absent. Any other failure is logged, and
     reads as a page listing nothing.
@@ -111,7 +109,6 @@ class _TagListingJSON(TypedDict):
     next: NotRequired[str | None]
 
 
-@cache
 def _api_headers() -> dict[str, str]:
     """Return Docker Hub API request headers, with a bearer token when the token endpoint answers with one.
 
@@ -198,7 +195,6 @@ def newest_pushes(repository: str) -> dict[str, datetime]:
 _ARCHIVED_STATUS: Final[str] = "archived"
 
 
-@cache
 def archival(repository: str) -> Archival | None:
     """Return what Docker Hub declares about the repository: whether it is archived, or None where it can't be read."""
     url = _repository_url(repository)

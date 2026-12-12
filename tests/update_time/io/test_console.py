@@ -17,7 +17,17 @@ from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.dependency import DependencyVersion
 from update_time.formats import restructured_text
 from update_time.io import console as console_module
-from update_time.io.console import _MARKDOWN_PARSER, LOG_THEME, MESSAGE_NAME, _LogHighlighter, configure_logging
+from update_time.io.console import (
+    _MARKDOWN_PARSER,
+    LOG_THEME,
+    MESSAGE_NAME,
+    _ChangelogMarkdown,
+    _LogHandler,
+    _LogHighlighter,
+    _RawHtml,
+    configure_logging,
+    named_message,
+)
 from update_time.io.log import Logger, get_logger
 from update_time.primitives.command import Command
 
@@ -39,7 +49,7 @@ class RecordRenderingTests(TestCase):
     RELEASE_PAGE = "https://github.com/python-humanize/humanize/releases/tag/4.15.0"
 
     @kills.force_true(
-        console_module._LogHandler._changes_markup,
+        _LogHandler._changes_markup,
         "self.console.is_terminal",
         "a link's URL is written into an escape nothing renders, so a file or a CI log holds the text alone",
     )
@@ -85,7 +95,7 @@ class RecordRenderingTests(TestCase):
         log.pinned(reference("pkg", create_location("requirements.txt", 3)), DependencyVersion("1.2.0"))
 
     @kills.delete(
-        console_module.named_message,
+        named_message,
         '.partition("\\n")[0]',
         "the name of a command's failure follows the output the command wrote, so it reads as part of that output",
     )
@@ -108,7 +118,7 @@ class RecordRenderingTests(TestCase):
                 self.assertTrue(first_line.rstrip().endswith("requirements.txt:3: 1.2.0 (new-version)"), first_line)
 
     @kills.delete(
-        console_module.named_message,
+        named_message,
         "#{name}",
         "the name of the log message links to the top of the index rather than to its entry",
     )
@@ -117,14 +127,13 @@ class RecordRenderingTests(TestCase):
         url = "https://github.com/ICTU/update-time/blob/main/docs/log-messages.md#pinned"
         self.assertIn(f";{url}\x1b\\", self.rendered(self.report_pin, styles=True))
 
-    @kills.replace(
-        console_module.named_message,
+    @kills.force_empty_string(
+        named_message,
         "_MESSAGE_NAME_STYLE",
-        '""',
         "the name of a log message is as bright as the message, so the message no longer stands out",
     )
     @kills.replace(
-        console_module.named_message,
+        named_message,
         "named.stylize(_MESSAGE_NAME_STYLE, first_line_end)",
         "named.stylize(_MESSAGE_NAME_STYLE, 0)",
         "the message is as dim as its name, so the message no longer stands out",
@@ -151,21 +160,21 @@ class RecordRenderingTests(TestCase):
         self.assertEqual([line.strip(_BOX_SIDE).strip() for line in lines[1:-1]], contents, rendered)
 
     @kills.replace(
-        console_module._ChangelogMarkdown._without_blank_blocks,
-        "{index - 1, index, index + 1} & tags_alone",
-        "{index} & tags_alone",
+        _ChangelogMarkdown._without_blank_blocks,
+        "{index - 1, index, index + 1}",
+        "{index}",
         "an HTML anchor above a heading still shows as a blank line, its paragraph kept without its text",
         case="between headings",
     )
     @kills.replace(
-        console_module._ChangelogMarkdown._without_blank_blocks,
+        _ChangelogMarkdown._without_blank_blocks,
         "all(",
         "any(",
         "a line of changes that opens with an HTML anchor is dropped, its text with it",
         case="beside text",
     )
     @kills.delete(
-        console_module._ChangelogMarkdown._without_blank_blocks,
+        _ChangelogMarkdown._without_blank_blocks,
         ", index + 1",
         "an HTML anchor alone in a quote or a list item closes that block early, so the changes after it lose the "
         "quote or vanish",
@@ -187,12 +196,12 @@ class RecordRenderingTests(TestCase):
                 self.assert_boxed(self.rendered_changes(Changes(markup, markdown=True, url="")), contents)
 
     @kills.delete(
-        console_module._ChangelogMarkdown,
+        _ChangelogMarkdown,
         ', "html_block": _RawHtml',
         "a raw HTML block is dropped, taking the changes a `<details>` section wraps with it",
     )
     @kills.replace(
-        console_module._RawHtml.__rich_console__,
+        _RawHtml.__rich_console__,
         "html_to_text(self.html)",
         "self.html.strip()",
         "a raw HTML block shows its tags, which the reader has to read past",
@@ -204,7 +213,7 @@ class RecordRenderingTests(TestCase):
         self.assert_boxed(rendered, ["1.2.0", "", "Dependency updates", "", "• bump foo"])
 
     @kills.force_true(
-        console_module._ChangelogMarkdown.__rich_console__,
+        _ChangelogMarkdown.__rich_console__,
         "index or segment != Segment.line()",
         "the list, quote, or table that opens a changelog gets a line break above it",
     )
@@ -213,7 +222,7 @@ class RecordRenderingTests(TestCase):
         self.assert_boxed(self.rendered_changes(Changes("- A fix\n", markdown=True, url="")), ["• A fix"])
 
     @kills.replace(
-        console_module._ChangelogMarkdown._without_blank_blocks,
+        _ChangelogMarkdown._without_blank_blocks,
         'if tokens[index - 1].type == "paragraph_open"',
         'if token.type == "inline"',
         "a table cell holding nothing is dropped, moving the cells after it a column to the left",
@@ -227,7 +236,7 @@ class RecordRenderingTests(TestCase):
         self.assertEqual(row.index("3"), header.index("c"), rendered)
 
     @kills.delete(
-        console_module.configure_logging,
+        configure_logging,
         "logging.getLogger(_MARKDOWN_PARSER).setLevel(WARNING)\n    ",
         "the Markdown parser traces every block rule it tries, burying the run's own debug output",
     )
@@ -246,19 +255,19 @@ class RecordRenderingTests(TestCase):
         self.assertNotIn("[coverage 7.16.0]", rendered)
 
     @kills.delete(
-        console_module._ChangelogMarkdown._unindent_headings,
+        _ChangelogMarkdown._unindent_headings,
         ".lstrip()",
         "a heading opening with non-breaking spaces is indented by them",
         case="text",
     )
     @kills.delete(
-        console_module._ChangelogMarkdown._unindent_headings,
+        _ChangelogMarkdown._unindent_headings,
         ' and title.children[0].type == "text"',
         "a code span opening a heading loses the spaces the project wrote in it",
         case="code",
     )
     @kills.replace(
-        console_module._ChangelogMarkdown._unindent_headings,
+        _ChangelogMarkdown._unindent_headings,
         "lstrip()",
         'replace("\\xa0", "")',
         "a heading loses the non-breaking spaces inside its title, running its words together",
@@ -289,7 +298,7 @@ class RecordRenderingTests(TestCase):
         self.assertNotIn(":zap:", rendered)
 
     @kills.replace(
-        console_module._ChangelogMarkdown.__init__,
+        _ChangelogMarkdown.__init__,
         "super().__init__(markup, hyperlinks=hyperlinks)",
         "super().__init__(Emoji.replace(markup), hyperlinks=hyperlinks)",
         "replacing before the parse eats the shortcodes a code span and a fenced block hold",
@@ -302,9 +311,9 @@ class RecordRenderingTests(TestCase):
         self.assertIn("label: ':zap:'", rendered)  # and so does the fenced block
 
     @kills.replace(
-        console_module._LogHandler.render_message,
-        "return Group(rendered, Text(note))",
-        "return Group(rendered, Panel(Text(note)))",
+        _LogHandler.render_message,
+        "Text(note)",
+        "Panel(Text(note))",
         "Update-time's own note about a changelog is boxed as if it were a changelog's changes",
     )
     def test_a_note_about_the_changelog_is_not_boxed(self):

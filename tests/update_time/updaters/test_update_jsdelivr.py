@@ -187,8 +187,7 @@ class UpdateJsdelivrsTest(LoggingTestCase):
         """Test that a bare URL string is reported even when another jsDelivr URL follows it."""
         mock_get.side_effect = [
             jsdelivr_versions("2.0.11"),
-            npm_registry({"2.0.11": _ELIGIBLE}),
-            jsdelivr_versions("2.0.11"),  # the second URL's version list; the npm registry document is cached
+            npm_registry({"2.0.11": _ELIGIBLE}),  # the second URL reads both from the cache
             _served(HASH1),  # the second URL stays on its version, so its declared hash is compared against this one
         ]
         mock_conf = self.update(_conf(_URL, _entry(_URL, _INTEGRITY)), mock_glob)

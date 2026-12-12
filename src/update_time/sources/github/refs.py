@@ -61,7 +61,7 @@ def newest_commit_past_cooldown(
         found = look_up_github(url, (HTTPStatus.NOT_FOUND,))
         if (response := found.value) is None:
             return found.failure()
-        if (page := github_json(found, body=list[CommitJSON])).value is None:
+        if (page := github_json(url, (HTTPStatus.NOT_FOUND,), body=list[CommitJSON])).value is None:
             return page.failure()
         commits.extend(page.value)
         if (newest := _newest_on_the_line(commits, cooldown_days)) is not None:
@@ -92,9 +92,7 @@ def moved_on(dependency: DependencyName, pinned: str, commit: str) -> LookedUp[b
     """
     repository = GitHubRepository.of(dependency)
     # A comparison lists the commits between the two, which the answer needs none of.
-    found = github_json(
-        look_up_github(f"{GITHUB_API}/{repository}/compare/{pinned}...{commit}?per_page=1"), body=_ComparisonJSON
-    )
+    found = github_json(f"{GITHUB_API}/{repository}/compare/{pinned}...{commit}?per_page=1", body=_ComparisonJSON)
     if (comparison := found.value) is None:
         return found.failure()
     return LookedUp(comparison["status"] in _MOVED_ON)
@@ -128,7 +126,7 @@ def is_tag(dependency: DependencyName, ref: GitRef) -> bool | None:
 
 
 def _looked_up_tag(repository: GitHubRepository, ref: GitRef) -> bool | None:
-    """Return whether GitHub finds a tag of the ref's name once per run, or None when it refuses to say."""
+    """Return whether GitHub finds a tag of the ref's name, or None when it refuses to say."""
     found = look_up_github(f"{GITHUB_API}/{repository}/git/ref/tags/{ref}", (HTTPStatus.NOT_FOUND,))
     if found.absent:
         return False

@@ -82,7 +82,6 @@ Assert that the run reported no archival, having asked the given URLs and GitHub
 Check each requirement that pins no exact version.
 Converting is what the bands, which are floats, compare against; an unset score would band as no level.
 Coverage stays at 100%, and `just test` enforces it, so you need no separate coverage command.
-Create PyPI release metadata without project URLs, so the test needs no changelog response mocked.
 Drop a test from the list only once every test on it passes, or when I tell you to drop it.
 Each case declares the same package with a specifier that pins no exact version: another of the PEP 440 operators, or a `==` naming a range.
 Each case: the directive list, the marker it expresses, and the verbatim text the marker keeps.
@@ -420,7 +419,6 @@ the content type a changelog URL is served with is passed over, so its Markdown 
 the document dates no version, so newest_release returns None.
 the line below declares nothing, so this steers no declaration.
 the repository reports no archival, so a switched-off staleness check skips the pom it reads.
-the second URL's version list; the npm registry document is cached.
 the updater script '' is on disk but registered for no dependency type.
 the updater script 'stray' is on disk but registered for no dependency type.
 uv then rejects the script, and Update-time reads no dependency from that block.
