@@ -41,21 +41,21 @@ dev = [
     "archunitpython==1.8.1",
     "bandit==1.9.4",
     "codespell==2.4.3",
-    "coverage==7.17.5",
+    "coverage==7.18.0",
     "fixit==2.2.1",
     "libcst==1.9.0",
     "mypy==2.4.1",
     "nltk==3.10.4",
     "pip-audit==2.10.1",
-    "pyproject-fmt==2.31.2",
+    "pyproject-fmt==2.31.4",
     "ruff==0.17.6",
-    "simplint==0.14.8",
+    "simplint==0.15.0",
     "troml==0.4.1",
-    "ty==0.0.113",
-    "types-pyyaml==6.0.12.20261122",
+    "ty==1.2.0",
+    "types-pyyaml==6.0.12.20261206",
     "types-requests==2.33.0.20261030",
     "unittest-xml-reporting==4.0.0",
-    "vale==3.28.1.0",
+    "vale==3.29.0.0",
     "vulture==2.16",
     "yamllint==1.38.0",
     "zizmor==1.33.1",
@@ -177,6 +177,10 @@ per-file-ignores = { "tests/mutation_time/mutation_subject_package/*" = [
 ] }
 naming.keep-names = [
     "kills", # Reads as the verb of each mutation a test registers, as in `@kills.replace(...)`
+]
+imports.filter-lazy-effects = [
+    "ignore::SMP318:requests",                                      # The eager import of requests.exceptions beside the lazy one loads requests and its warning filters
+    "ignore::sys-modules-access:tests.mutation_time.test_mutation", # Its lazy import is of collections.abc, which loads at startup
 ]
 
 [tool.fixit]
