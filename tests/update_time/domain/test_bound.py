@@ -6,7 +6,19 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
 from mutation_time.mutation import kills
-from update_time.domain.bound import NO_BOUND, BoundRedundancy, UpdateLevel, Verb, VersionBound, alternative_bound
+from update_time.domain.bound import (
+    NO_BOUND,
+    BoundRedundancy,
+    UpdateLevel,
+    Verb,
+    VersionBound,
+    alternative_bound,
+    joint_bound,
+    keeping_each,
+    level_bound,
+)
+
+from tests.update_time.domain_objects import bound
 
 
 class VersionBoundTest(unittest.TestCase):
@@ -119,58 +131,32 @@ class VersionBoundTest(unittest.TestCase):
 class LevelBoundTest(unittest.TestCase):
     """Unit tests for the level-based version bounds."""
 
-    def test_ignore_keeps_the_line_at_the_named_level(self):
-        """Test that `ignore[<level>-update]` keeps the current line at that level and drops the rest.
+    def test_a_level_keeps_the_updates_up_to_the_level(self):
+        """Test that a level keeps the updates of the current line up to that level and drops the rest.
 
-        The two minor-level cases anchor at different versions, pinning that the bound ratchets along as the
+        The two patch-level cases anchor at different versions, pinning that the bound ratchets along as the
         reference advances.
         """
         cases = (
-            (UpdateLevel.MAJOR, "3.12.1", "3.99.0", "4.0.0"),
-            (UpdateLevel.MINOR, "3.12.1", "3.12.9", "3.13.0"),
-            (UpdateLevel.MINOR, "3.13.0", "3.13.1", "3.14.0"),
-            (UpdateLevel.PATCH, "3.12.1", "3.12.1", "3.12.2"),
+            (UpdateLevel.MINOR, "3.12.1", "3.99.0", "4.0.0"),
+            (UpdateLevel.PATCH, "3.12.1", "3.12.9", "3.13.0"),
+            (UpdateLevel.PATCH, "3.13.0", "3.13.1", "3.14.0"),
         )
         for level, current_version, kept, dropped in cases:
             with self.subTest(level=level, current_version=current_version):
-                version_bound = VersionBound(Verb.IGNORE, level=level)
+                version_bound = level_bound(level)
                 self.assertTrue(version_bound.keeps(Version(kept), current_version))
                 self.assertFalse(version_bound.keeps(Version(dropped), current_version))
 
-    @kills.delete(
-        VersionBound.anchored,
-        "+{current.local}",
-        "`ignore[patch-update]` lets a newer build of the version through",
-    )
-    def test_ignore_patch_update_drops_a_newer_build(self):
-        """Test that `ignore[patch-update]` on a tag with a build number keeps that build and drops a newer one."""
-        version_bound = VersionBound(Verb.IGNORE, level=UpdateLevel.PATCH)
-        self.assertTrue(version_bound.keeps(Version("26.0.2+9"), "26.0.2_9-jre"))
-        self.assertFalse(version_bound.keeps(Version("26.0.2+10"), "26.0.2_9-jre"))
-
-    def test_allow_minor_is_the_complement_of_ignore_major(self):
-        """Test that `allow[minor-update]` keeps exactly what `ignore[major-update]` keeps."""
-        allow_minor = VersionBound(Verb.ALLOW, level=UpdateLevel.MINOR)
-        ignore_major = VersionBound(Verb.IGNORE, level=UpdateLevel.MAJOR)
-        for candidate in ("3.12.9", "3.99.0", "4.0.0"):
-            with self.subTest(candidate=candidate):
-                self.assertEqual(
-                    allow_minor.keeps(Version(candidate), "3.12.1"), ignore_major.keeps(Version(candidate), "3.12.1")
-                )
-
-    def test_allow_major_keeps_every_update(self):
-        """Test that `allow[major-update]` keeps every update (`redundancy` flags it as having no effect)."""
-        self.assertTrue(VersionBound(Verb.ALLOW, level=UpdateLevel.MAJOR).keeps(Version("99.0"), "3.12.1"))
-
     def test_missing_components_count_as_zero(self):
         """Test that a component the current version is missing counts as zero, as version comparison pads it."""
-        version_bound = VersionBound(Verb.IGNORE, level=UpdateLevel.MINOR)
+        version_bound = level_bound(UpdateLevel.PATCH)
         self.assertTrue(version_bound.keeps(Version("22.0.9"), "22"))
         self.assertFalse(version_bound.keeps(Version("22.1"), "22"))
 
     def test_anchors_to_the_main_version_of_an_image_tag(self):
         """Test that an image tag with a label prefix or variant suffix is anchored by its main version component."""
-        version_bound = VersionBound(Verb.IGNORE, level=UpdateLevel.MINOR)
+        version_bound = level_bound(UpdateLevel.PATCH)
         self.assertTrue(version_bound.keeps(Version("3.14.9"), "3.14.6-alpine3.23"))
         self.assertFalse(version_bound.keeps(Version("3.15.0"), "3.14.6-alpine3.23"))
         self.assertTrue(version_bound.keeps(Version("3.12.9"), "python3.12-slim"))
@@ -180,26 +166,47 @@ class LevelBoundTest(unittest.TestCase):
 
     def test_anchors_to_the_first_numbers_a_version_holds(self):
         """Test that a version PEP 440 cannot read, nor as an image tag, anchors at the first numbers it holds."""
-        version_bound = VersionBound(Verb.IGNORE, level=UpdateLevel.MINOR)
+        version_bound = level_bound(UpdateLevel.PATCH)
         self.assertTrue(version_bound.keeps(Version("4.1.999"), "4.1.100.Final"))
         self.assertFalse(version_bound.keeps(Version("4.2.0"), "4.1.100.Final"))
 
     def test_epoch_is_kept_in_the_anchor(self):
         """Test that a current version with an epoch anchors the bound within that epoch."""
-        version_bound = VersionBound(Verb.IGNORE, level=UpdateLevel.MAJOR)
+        version_bound = level_bound(UpdateLevel.MINOR)
         self.assertTrue(version_bound.keeps(Version("1!2.9"), "1!2.3"))
         self.assertFalse(version_bound.keeps(Version("1!3.0"), "1!2.3"))
 
     def test_unparsable_current_version_keeps_every_update(self):
         """Test that a current version without a parsable version can't anchor the bound, leaving updates unbounded."""
-        self.assertTrue(VersionBound(Verb.IGNORE, level=UpdateLevel.MINOR).keeps(Version("99.0"), "not-a-version"))
+        self.assertTrue(level_bound(UpdateLevel.PATCH).keeps(Version("99.0"), "not-a-version"))
 
-    def test_redundancy_of_level_bounds(self):
-        """Test that a level bound is classified by its anchored equivalent."""
-        self.assertEqual(
-            BoundRedundancy.NO_EFFECT, VersionBound(Verb.ALLOW, level=UpdateLevel.MAJOR).redundancy("3.12")
-        )
-        self.assertEqual(
-            BoundRedundancy.BLOCKS_ALL, VersionBound(Verb.IGNORE, level=UpdateLevel.PATCH).redundancy("3.12.1")
-        )
-        self.assertIsNone(VersionBound(Verb.IGNORE, level=UpdateLevel.MINOR).redundancy("3.12"))
+    @kills.replace(
+        VersionBound.anchored,
+        "if self.clauses:",
+        "if False:",
+        "a level beside a bound reads as a specifier that does not parse",
+        case="beside a bound with an allow form",
+    )
+    @kills.replace(
+        VersionBound.anchored,
+        "keeping_each(self.clauses, current_version)",
+        "keeping_each(self.clauses[1:], current_version)",
+        "a version bound beside a level lets the updates above the level through",
+        case="beside a bound with an allow form",
+    )
+    @kills.replace(
+        keeping_each,
+        "return BLOCK_ALL_UPDATES",
+        "return NO_BOUND",
+        "a level beside a bound dropping a range from the middle lets every update through",
+        case="beside a bound without one",
+    )
+    def test_a_level_beside_a_bound_reads_as_one_specifier(self):
+        """Test that a level beside a bound reads as the specifier keeping what both keep, or as none."""
+        for case, (version_bound, specifier) in {
+            "beside a bound with an allow form": (bound(Verb.ALLOW, "update<1.5"), "<1.5,==1.*"),
+            "beside a bound without one": (bound(Verb.IGNORE, "update>=1.2,<1.4"), None),
+        }.items():
+            with self.subTest(case):
+                level_and_bound = joint_bound(level_bound(UpdateLevel.MINOR), version_bound)
+                self.assertEqual(level_and_bound.specifier_in_allow_form("1.0"), specifier)

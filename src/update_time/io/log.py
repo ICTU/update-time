@@ -18,6 +18,7 @@ from requests.exceptions import Timeout
 from rich.console import Console
 lazy from requests import Response
 
+from update_time.domain.bound import MAX_UPDATE_LEVEL, BoundRedundancy, UpdateLevel
 from update_time.domain.cooldown import COOLDOWN, cooldown_end
 from update_time.domain.dependency import DependencyVersion, FloatingPin, Unserved, tag_of
 from update_time.domain.marker import Marker, Scope, Threshold
@@ -29,7 +30,6 @@ from update_time.primitives.location import Location
 from update_time.primitives.text import prose_list
 from update_time.primitives.timestamp import days_since, utc_date_and_time
 lazy from update_time.domain.archival import Archival
-lazy from update_time.domain.bound import BoundRedundancy
 lazy from update_time.domain.redundancy import Reason
 lazy from update_time.domain.release import Release
 lazy from update_time.domain.source import NotLookedUp
@@ -682,6 +682,11 @@ class Logger:
         reason = _risk_level_reason(level.value, run_level, reference.current_version)
         self.redundant_directive(reference, level.directive, reason)
 
+    def redundant_update_level(self, reference: Reference, run_level: UpdateLevel) -> None:
+        """Warn that the marker's level keeps the same updates as the run's level does."""
+        level = reference.marker.max_update_level
+        self.redundant_directive(reference, level.directive, _update_level_reason(level.value, run_level))
+
     @_error(
         "Could not fetch the commit of the release %(dependency)s@%(version)s, so a reference cannot be pinned to it "
         "(%(reason)s): %(url)s",
@@ -780,16 +785,14 @@ class Logger:
         reason = _bound_reason(redundancy, reference.current_version)
         self.redundant_directive(reference, reference.marker.version_bound_directive, reason)
 
-    def holding_back_range(self, reference: Reference, maven_range: str, directive: str) -> None:
-        """Log the range of versions a bound holds the reference back from, as the package manager reads it."""
-        self.held_back(reference, f"the versions {maven_range}", directive)
+    def holding_back_range(self, reference: Reference, maven_range: str) -> None:
+        """Log the range of the reference's versions that is held back, as the package manager reads it."""
+        self.held_back(reference, f"the versions {maven_range}")
 
-    @_debug(
-        "Holding back %(versions)s of %(dependency)s in %(location)s (update-time: %(directive)s)", "update-held-back"
-    )
-    def held_back(self, reference: Reference, versions: str, directive: str) -> _Fields:
-        """Log that a marker holds the versions back from the reference, naming the directive."""
-        return self._reference_fields(reference, versions=versions, directive=directive)
+    @_debug("Holding back %(versions)s of %(dependency)s in %(location)s (%(cause)s)", "update-held-back")
+    def held_back(self, reference: Reference, versions: str) -> _Fields:
+        """Log which of the reference's versions are held back, and the directives or the option holding them back."""
+        return self._reference_fields(reference, versions=versions, cause=_hold_back_cause(reference))
 
     @_debug(
         "Holding back the versions of %(dependency)s in %(location)s that the requires-python %(requires_python)s "
@@ -863,7 +866,7 @@ class Logger:
 
     def ignored(self, reference: Reference) -> None:
         """Log that a marker held a reference's update back."""
-        self.held_back(reference, "every version", reference.marker.bound_directive)
+        self.held_back(reference, "every version")
 
     @_debug("Checking if there are updates for %(location)s", "file-checked")
     def path(self, path: Path) -> _Fields:
@@ -1239,9 +1242,26 @@ def _risk_level_reason(level: str | None, run_level: str, version: str) -> str:
     return f"the risk level {level} and {run_setting} report the same vulnerabilities in version {version}"
 
 
+def _update_level_reason(level: UpdateLevel | None, run_level: UpdateLevel) -> str:
+    """Return why a level is redundant: it keeps the same updates as the run's level does."""
+    run_setting = _run_setting(MAX_UPDATE_LEVEL, run_level, "--max-update-level", "the default level {}")
+    return f"the level {level} and {run_setting} keep the same updates"
+
+
 def _bound_reason(redundancy: BoundRedundancy, version: str) -> str:
     """Return why a bound is redundant at the version: it never has an effect there, or blocks every update."""
     return f"this bound {redundancy} at version {version}"
+
+
+def _hold_back_cause(reference: Reference) -> str:
+    """Return what holds the reference's update back: its marker's directives, the run's level, or both."""
+    marker = reference.marker
+    if marker.ignores(Scope.UPDATE):
+        return f"update-time: {marker.scope_directive(Scope.UPDATE)}"
+    causes = [f"update-time: {' '.join(directives)}"] if (directives := marker.narrowing_directives) else []
+    if marker.max_update_level.value is None and (run_level := MAX_UPDATE_LEVEL.get()) != MAX_UPDATE_LEVEL.default:
+        causes.append(f"--max-update-level {run_level}")
+    return "; ".join(causes)
 
 
 def _binary_lock_reason(lock: Path, text_lock: Path) -> str:

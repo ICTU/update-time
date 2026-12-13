@@ -12,31 +12,32 @@ lazy from update_time.domain.version import VersionString
 def maven_range(bound: VersionBound, current_version: VersionString) -> str | None:
     """Return the Maven range of the versions the bound drops, or None where the rule set cannot express it.
 
-    The rule set expresses a bound whose clauses each name a release, a level-based one once the current version
-    anchors it. The range is empty where the bound does not drop any version.
+    The rule set expresses a bound whose specifier clauses each name a release, and a level-based one once the current
+    version anchors it. It expresses a joint bound where it expresses each of its bounds. The range is empty where the
+    bound does not drop any version.
     """
+    kept = _kept(bound, current_version)
+    return None if kept is None else ",".join(str(interval) for interval in _complement(kept))
+
+
+def _kept(bound: VersionBound, current_version: VersionString) -> list[_Interval] | None:
+    """Return the sorted intervals of the versions the bound keeps, or None where the rule set cannot express them."""
+    if bound.clauses:
+        kept = [_Interval()]
+        for part in bound.clauses:
+            if (part_kept := _kept(part, current_version)) is None:
+                return None
+            kept = _intersection(kept, part_kept)
+        return kept
     if (anchored := bound.anchored(current_version)) is None:
         return None
     clauses = list(anchored.specifier or ())
     if not all(_names_a_release(clause) for clause in clauses):
         return None
-    intervals = [_Interval()]
+    matched = [_Interval()]
     for clause in clauses:
-        intervals = [
-            both for interval in intervals for piece in _pieces(clause) if not (both := interval & piece).empty
-        ]
-    if anchored.verb is Verb.ALLOW:
-        intervals = _complement(intervals)
-    return ",".join(str(interval) for interval in intervals)
-
-
-def _names_a_release(clause: Specifier) -> bool:
-    """Return whether the clause names a release: a version of numbers alone."""
-    try:
-        version = Version(clause.version.removesuffix(".*"))
-    except InvalidVersion:
-        return False
-    return str(version) == ".".join(str(component) for component in version.release)
+        matched = _intersection(matched, _pieces(clause))
+    return matched if anchored.verb is Verb.ALLOW else _complement(matched)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -77,6 +78,20 @@ def _tighter(boundary: _Boundary | None, other: _Boundary | None, *, after: bool
     if boundary.version != other.version:
         return boundary if (boundary.version > other.version) == after else other
     return other if boundary.included else boundary
+
+
+def _intersection(intervals: list[_Interval], others: list[_Interval]) -> list[_Interval]:
+    """Return the intervals of the versions both lists hold."""
+    return [both for interval in intervals for other in others if not (both := interval & other).empty]
+
+
+def _names_a_release(clause: Specifier) -> bool:
+    """Return whether the clause names a release: a version of numbers alone."""
+    try:
+        version = Version(clause.version.removesuffix(".*"))
+    except InvalidVersion:
+        return False
+    return str(version) == ".".join(str(component) for component in version.release)
 
 
 def _pieces(clause: Specifier) -> list[_Interval]:

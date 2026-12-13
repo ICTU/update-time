@@ -328,6 +328,24 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
             "allow[update>=1]",
         )
 
+    @kills.replace(
+        _warn_about_redundant_update_directives,
+        "marker.scope_directive(Scope.UPDATE), *marker.narrowing_directives)",
+        "marker.scope_directive(Scope.UPDATE), marker.version_bound_directive)",
+        "a level on an image never looked up is not reported, though it holds nothing back",
+    )
+    def test_a_level_on_a_built_image_is_redundant_because_of_the_build(self):
+        """Test that a level on a built image is reported, naming the build."""
+        self.requests.side_effect = mock_docker_registry(docker_tag("1.3.0", DIGEST))
+        marker = "# update-time: set[max-update-level=minor]"
+        mock_manifest = self.updated_file(f"services:\n  api:\n    build: .\n    image: acme/api:1.2.3  {marker}\n")
+        self.assert_redundant_directive_logged(
+            CauseAndConsequence(NotLookedUp.BUILT_IMAGE, Consequence.NEVER_UPDATED),
+            "acme/api",
+            Location(mock_manifest, 4),
+            "set[max-update-level=minor]",
+        )
+
     def test_helm_chart_that_does_not_parse_is_updated(self):
         """Test that a Helm chart whose YAML does not parse is updated, a Go-templated chart being no valid YAML."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))

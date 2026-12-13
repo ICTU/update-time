@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 lazy import argparse
 
 from mutation_time.mutation import kills
+from update_time.domain.bound import MAX_UPDATE_LEVEL, UPDATE_LEVELS
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
 from update_time.domain.vulnerability import RISK_LEVELS, VULNERABILITY_LEVEL
@@ -120,6 +121,8 @@ class CommandLineInterfaceTest(unittest.TestCase):
             "a log level, upper-cased": (("--log-level", "debug"), "log_level", "DEBUG"),
             "the default risk level": ((), "vulnerability_level", VULNERABILITY_LEVEL.default),
             "a risk level, lower-cased": (("--vulnerability-level", "HIGH"), "vulnerability_level", "high"),
+            "the default update level": ((), "max_update_level", str(MAX_UPDATE_LEVEL.default)),
+            "an update level, lower-cased": (("--max-update-level", "MINOR"), "max_update_level", "minor"),
             "no path excluded by default": ((), "exclude_path", []),
             "comma-separated paths": (("--exclude-path", "vendor,packages/legacy"), "exclude_path", vendor_and_legacy),
             "paths stripped of whitespace and trailing separators": (
@@ -149,6 +152,7 @@ class CommandLineInterfaceTest(unittest.TestCase):
             "a cooldown that is not a whole number": (["--cooldown", "abc"], "invalid days value: 'abc'"),
             "a log level it does not know": (["--log-level", "verbose"], "invalid choice"),
             "a risk level it does not know": (["--vulnerability-level", "hgih"], "invalid choice"),
+            "an update level it does not know": (["--max-update-level", "mojor"], "invalid choice"),
             "an absolute excluded path": (["--exclude-path", "/etc"], "/etc is not a relative path"),
             "an excluded path outside the scan root": (
                 ["--exclude-path", "../sibling"],
@@ -196,3 +200,7 @@ class CommandLineInterfaceTest(unittest.TestCase):
         """Test that the help names every value --vulnerability-level accepts."""
         levels = ",".join(RISK_LEVELS)
         self.assertIn(f"--vulnerability-level {{{levels}}}", self.stdout_of("--help"))
+
+    def test_help_enumerates_the_update_levels(self):
+        """Test that the help names every value --max-update-level accepts."""
+        self.assertIn(f"--max-update-level {{{','.join(UPDATE_LEVELS)}}}", self.stdout_of("--help"))

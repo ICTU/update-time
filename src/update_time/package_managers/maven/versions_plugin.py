@@ -10,9 +10,8 @@ from pathlib import Path
 from typing import Final
 lazy from collections.abc import Generator
 
-from update_time.domain.bound import NO_BOUND
+from update_time.domain.bound import BLOCK_ALL_UPDATES, NO_BOUND
 from update_time.domain.dependency import DependencyVersion
-from update_time.domain.marker import Scope
 from update_time.domain.reference import Reference
 from update_time.io.log import Logger, get_logger
 from update_time.manifests.pom_xml import (
@@ -133,9 +132,8 @@ def range_held_back(declaration: Declaration) -> str | None:
     The range is empty where the marker does not hold any version back. Where the rule set cannot express a bound,
     the marker holds every version back, so Maven never crosses the bound.
     """
-    if declaration.marker.ignores(Scope.UPDATE):
+    if (bound := declaration.bound_in_force) == BLOCK_ALL_UPDATES:
         return None
-    bound = declaration.marker.version_bound
     return "" if bound == NO_BOUND else maven_range(bound, declaration.current_version)
 
 

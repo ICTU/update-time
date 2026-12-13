@@ -18,7 +18,7 @@ import requests
 
 from mutation_time.mutation import kills
 from update_time.domain import redundancy
-from update_time.domain.bound import NO_BOUND, BoundRedundancy, Verb, VersionBound
+from update_time.domain.bound import NO_BOUND, BoundRedundancy, UpdateLevel, Verb, VersionBound, level_bound
 from update_time.domain.changelog import Changes
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
@@ -289,16 +289,15 @@ class UpdateGitHubActionsTest(GitHubProjectMixin, LoggingTestCase):
         self.assert_new_version_logged("actions/checkout", "4.2.0", Location(workflow_yml, 1))
         self.assert_no_warnings_logged()  # a `<5` bound on a v4 pin is live, so no redundancy warning
 
-    def test_level_bound_passes_bound_and_pins(self, mock_glob: Mock, mock_get_latest_version: Mock):
-        """Test that an `ignore[major-update]` marker passes the level bound to the source."""
+    def test_a_level_passes_its_bound_and_pins(self, mock_glob: Mock, mock_get_latest_version: Mock):
+        """Test that a `set[max-update-level=minor]` marker passes the bound of its level to the source."""
         mock_get_latest_version.return_value = github_version("4.2.0")
-        workflow_yml = _scanned_workflow(mock_glob, "uses: actions/checkout@v4  # update-time: ignore[major-update]\n")
-        workflow_yml.write_text.assert_called_with(
-            f"uses: actions/checkout@{COMMIT_SHA2} # v4.2.0  # update-time: ignore[major-update]\n"
-        )
-        self.assert_resolved(mock_get_latest_version, "v4", bound(Verb.IGNORE, "major-update"))
+        marker = "# update-time: set[max-update-level=minor]"
+        workflow_yml = _scanned_workflow(mock_glob, f"uses: actions/checkout@v4  {marker}\n")
+        workflow_yml.write_text.assert_called_with(f"uses: actions/checkout@{COMMIT_SHA2} # v4.2.0  {marker}\n")
+        self.assert_resolved(mock_get_latest_version, "v4", level_bound(UpdateLevel.MINOR))
         self.assert_new_version_logged("actions/checkout", "4.2.0", Location(workflow_yml, 1))
-        self.assert_no_warnings_logged()  # a major-update bound on a v4 pin is live, so no redundancy warning
+        self.assert_no_warnings_logged()  # a level on a v4 pin is live, so it is not warned about
 
     def test_preceding_ignore_marker_leaves_action_untouched(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that a standalone `# update-time: ignore[update]` comment holds back the action on the line below it."""
@@ -483,8 +482,8 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
 
     @kills.replace(
         _warn_about_redundant_update_directives,
-        "(marker.scope_directive(Scope.UPDATE), marker.version_bound_directive)",
-        "(marker.version_bound_directive,)",
+        "(marker.scope_directive(Scope.UPDATE), *marker.narrowing_directives)",
+        "(*marker.narrowing_directives,)",
         "an `ignore[update]` on a workflow of the scanned repository is not reported, though it holds nothing back",
         case="ignore[update]",
     )
@@ -1475,6 +1474,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
             _ALLOW_FLOATING_PIN: Cause.PIN_NOT_FLOATING,
             "set[cooldown=30]": CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.COOLDOWN_HOLDS_NOTHING_BACK),
             "allow[update<4]": bound_decides_nothing(Cause.PINS_A_COMMIT),
+            "set[max-update-level=minor]": bound_decides_nothing(Cause.PINS_A_COMMIT),
         }
         commit, listed_commits = github_commits_json(full_commit_sha("3e8a870")), github_not_found()
         for (case, (ref, written)), (directive, reason) in product(commit_shas.items(), directives.items()):
@@ -1626,7 +1626,7 @@ class UpdateGitHubActionsThroughTheSourceTest(LoggingTestCase):
         ceiling = "allow[update<4]"
         cases = {
             "branch": ("actions/checkout@main", ceiling, ceiling),
-            "level bound": ("actions/checkout@main", "ignore[major-update]", "ignore[major-update]"),
+            "level": ("actions/checkout@main", "set[max-update-level=minor]", "set[max-update-level=minor]"),
             "pinned branch": (f"actions/checkout@{COMMIT_SHA1} # main", ceiling, ceiling),
             "held-back branch": ("actions/checkout@main", f"ignore[update] {ceiling}", ceiling),
         }

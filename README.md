@@ -47,6 +47,7 @@ Update-time rewrites the files in place and logs what it did:
   - [📦 What is updated](#-what-is-updated)
   - [📌 Pinning](#-pinning)
   - [⏳ Cooldown](#-cooldown)
+  - [📶 Update level](#-update-level)
 - [⚠️ Warnings](#️-warnings)
   - [🕸️ Stale dependencies](#️-stale-dependencies)
   - [🚫 Yanked dependencies](#-yanked-dependencies)
@@ -96,7 +97,9 @@ update-time
 
 ```console
 $ update-time -h
-usage: update-time [-h] [-V] [--cooldown DAYS] [--stale-after DAYS]
+usage: update-time [-h] [-V] [--cooldown DAYS]
+                   [--max-update-level {major,minor,patch}]
+                   [--stale-after DAYS]
                    [--vulnerability-level {low,moderate,high,critical}]
                    [--ignore-vulnerability IDS] [--exclude-path PATHS]
                    [--force] [--log-level {DEBUG,INFO,WARNING,ERROR}]
@@ -123,6 +126,15 @@ options:
                         except for references that set a cooldown of their own
                         with an `# update-time: set[cooldown=DAYS]` marker
                         (default: 7)
+  --max-update-level {major,minor,patch}
+                        hold back the updates above this level of a
+                        dependency's version: `minor` takes minor and patch
+                        updates, and `patch` takes patch updates alone, except
+                        for references that set a level of their own with an
+                        `# update-time: set[max-update-level=LEVEL]` marker.
+                        npm, pnpm, yarn, and bun keep a dependency within the
+                        range its package.json or catalog declares instead
+                        (default: major)
   --stale-after DAYS    warn when a dependency's newest release is older than
                         this many days; `0` disables the check, except for
                         references that set a threshold of their own with an
@@ -219,7 +231,7 @@ Run with `--log-level DEBUG` to see which of these variables are set. The log na
 
 Update-time scans your repository for references. A *reference* is one occurrence of a dependency in a file, such as `FROM python:3.12` in a Dockerfile or `humanize==4.15.0` in a `requirements.txt`. Each reference has a *dependency type*, such as Docker images or Python dependencies. The dependency type decides which files Update-time looks in. It also decides the *source* that Update-time asks for versions, such as Docker Hub or PyPI.
 
-Update-time updates each version pin to the newest version that its source offers. It waits until that version is older than the cooldown. It also adds a hash pin wherever the reference can hold one.
+Update-time updates each version pin to the newest version that its source offers. It waits until that version is older than the cooldown, and can hold back the major or minor updates. It also adds a hash pin wherever the reference can hold one.
 
 Where a source does not say when a newer version or a moved commit was published, Update-time leaves the reference as it is and logs why at `ERROR`. It does the same where GitHub does not answer which commit a branch or tag points at. Where a package manager fails, Update-time logs the package manager's error. Where the package manager fails or is not on the path, Update-time reports at `ERROR` which file it did not update.
 
@@ -261,7 +273,7 @@ Registries may name one image under several tags, so a floating tag shares its d
 A [bound](#bounding-an-update) does not prevent pinning, so `allow[update<3.13]` on `python:latest` still pins to `3.14.7`, the version that tag serves. From the next run on, the reference is a version pin like any other, and Update-time updates, bounds, and checks it as one.
 
 > [!IMPORTANT]
-> Once pinned, a reference no longer follows a channel. Later runs move `node:lts` pinned to `24.19.0` to whatever version is newest, LTS or not. To keep the channel, mark the reference `# update-time: allow[floating-pin]` (see [Keeping a pin floating](#keeping-a-pin-floating)). To keep the pin under 25, add a bound. From the next run on, `ignore[major-update]` or `allow[update<25]` holds it there (see [Bounding an update](#bounding-an-update)).
+> Once pinned, a reference no longer follows a channel. Later runs move `node:lts` pinned to `24.19.0` to whatever version is newest, LTS or not. To keep the channel, mark the reference `# update-time: allow[floating-pin]` (see [Keeping a pin floating](#keeping-a-pin-floating)). To keep the pin under 25, set a level or add a bound. From the next run on, `set[max-update-level=minor]` or `allow[update<25]` holds it there (see [Setting an update level](#setting-an-update-level) and [Bounding an update](#bounding-an-update)).
 
 Update-time leaves a floating tag as it is where it does not find a version tag serving the same image, or cannot read the digest the tag serves. It reports why at `DEBUG`:
 
@@ -340,6 +352,20 @@ A lock file or a compiled requirements file can hold a version younger than the 
 
 > [!NOTE]
 > The cooldown holds back updates and the adoption of [hash drift](#hash-drift). Pinning does not change what the reference resolves to, so the cooldown does not hold back a [pin](#-pinning).
+
+### 📶 Update level
+
+By default, Update-time takes every update, whatever its level. Pass `--max-update-level` to hold back the larger ones. `--max-update-level minor` takes the minor and patch updates and holds back the major ones. `--max-update-level patch` takes the patch updates alone. A marker can set a level of its own for a reference (see [Setting an update level](#setting-an-update-level)).
+
+So you can take updates in two rhythms without editing a file. Run `update-time --max-update-level minor` on a schedule for the routine updates. Run `update-time` without the option when you are ready for the major ones.
+
+The levels are positional, not semantic: they refer to a component's position in the version, not to the project's compatibility promises. So “stay on Python 3.12” is `--max-update-level patch`, although Python 3.13 shipped breaking changes.
+
+The level holds back what lies above the version the reference is on, so it moves along with the reference. Under `--max-update-level patch`, `python:3.12.1` moves to the newest `3.12` release, and from `3.13.0` on to the newest `3.13` release. A missing component counts as zero, so the level `patch` on `node:22` holds back `22.1`. A GitHub Action or pre-commit hook on a tag such as `v4` is on the release the tag points at, so the level `patch` moves `v4` on `4.3.1` to the newest `4.3` release. The level does not affect a version embedded in a suffix, such as the `3.23` in `alpine3.23`.
+
+A [bound](#bounding-an-update) applies on top of the level, so under `--max-update-level minor`, `allow[update<3.5]` on `3.2` moves to the newest `3.4` release. Update-time applies the cooldown and adds the hash pin as usual, within the level. Staleness is still measured against the newest release.
+
+npm, pnpm, yarn, and bun keep a dependency within the range its `package.json` or catalog declares, so the level does not reach them. uv does not take the level for the dependencies of a dependency either, so a `uv.lock` can move one of them across a major version.
 
 ## ⚠️ Warnings
 
@@ -549,6 +575,7 @@ A `set` directive overrides a command-line option for the reference carrying it,
 | `stale-after=DAYS` | the [staleness threshold](#setting-a-staleness-threshold) | `--stale-after` |
 | `cooldown=DAYS` | the [cooldown](#setting-a-cooldown-period) | `--cooldown` |
 | `vulnerability-level=LEVEL` | the [risk level](#setting-a-risk-level) to warn from | `--vulnerability-level` |
+| `max-update-level=LEVEL` | the [update level](#setting-an-update-level) to update up to | `--max-update-level` |
 
 A marker can set several values in one bracket, as `set[stale-after=90, cooldown=30]` does.
 
@@ -584,6 +611,17 @@ django==3.2.0  # update-time: set[vulnerability-level=high] (we act on high and 
 
 `set[vulnerability-level=none]` silences every vulnerability warning for one reference, a vulnerability of unknown severity included.
 
+#### Setting an update level
+
+`# update-time: set[max-update-level=patch]` keeps the reference to patch updates, and is a per-reference `--max-update-level patch` (see [Update level](#-update-level)). Use it for a dependency you keep on its line until you migrate:
+
+```dockerfile
+# update-time: set[max-update-level=patch]
+FROM python:3.12.1-bookworm-slim
+```
+
+`set[max-update-level=major]` lets one reference take every update under `--max-update-level minor`.
+
 ### Adopting hash drift
 
 `# update-time: allow[hash-drift]` opts an already-pinned reference *into* adopting its drift, in this run and in every later one (see [Hash drift](#hash-drift)). Update-time then re-pins the reference to the new digest or commit, instead of only warning about the drift, and logs that at `INFO` like any other change. As with an update, Update-time waits until the new digest or commit is older than the [cooldown](#-cooldown), and holds the drift back without a warning until then. For a branch, it takes the newest commit that is. A registry other than Docker Hub does not date an image, so there it re-pins at once. An `ignore[update]` beside it wins (see [Holding a reference back](#holding-a-reference-back)).
@@ -602,9 +640,7 @@ Update-time still checks a reference kept floating for [hash drift](#hash-drift)
 
 ### Bounding an update
 
-A bound lets a reference keep updating, while it blocks the jump you are not ready for. Name the versions the reference may move to, or the level of update it may not make. A bound narrows updates and nothing else: staleness is still measured against the project's newest overall release, and a reference still gets the hash pin of the version it lands on, even when the bound excludes the version the reference is on.
-
-#### Bounding how far a reference may update
+A bound lets a reference keep updating, while it blocks the jump you are not ready for. It names the versions the reference may move to. To hold back the updates above a level instead, set an [update level](#setting-an-update-level). A bound narrows updates and nothing else: staleness is still measured against the project's newest overall release, and a reference still gets the hash pin of the version it lands on, even when the bound excludes the version the reference is on.
 
 To keep the `python:3.12` patch releases, say, and avoid `3.13` until you migrate, add a [PEP 440](https://peps.python.org/pep-0440/) version specifier directly after `update` inside the brackets. `# update-time: allow[update<specifier>]` **keeps only** the updates whose version satisfies the specifier. `# update-time: ignore[update<specifier>]` **drops** the updates whose version satisfies it, and the plain `ignore[update]` is the drop-everything case.
 
@@ -628,25 +664,7 @@ A bounded reference still advances as far as the bound allows. On `3.12.8`, `all
 
 Choose the operator deliberately. To keep `3.12` together with its patch releases while blocking `3.13`, use `<3.13`, `==3.12.*`, or `~=3.12.0`. Don't use `<=3.12` if you want to stay on `3.12`. Since `3.12.1 > 3.12` in PEP 440, it also blocks `3.12.1`, which is rarely what “stay on 3.12” means.
 
-#### Bounding by update level
-
-A specifier bound names the version it must not reach, so it goes stale. After you migrate to `3.13`, an `allow[update<3.13]` blocks every update until you rewrite the comment. A level-based bound states the policy instead, holding back or keeping updates by how significant they are:
-
-| Directive | Effect | Complement |
-| :-------- | :----- | :--------- |
-| `ignore[major-update]` | minor and patch updates only | `allow[minor-update]` |
-| `ignore[minor-update]` | patch updates only | `allow[patch-update]` |
-
-Pick whichever verb reads best in context. Unlike a specifier bound, a level-based bound anchors to the currently pinned version on every run. So it ratchets along as the reference advances. `ignore[minor-update]` on `python:3.12.1` blocks `3.13` today, and blocks `3.14` as soon as you migrate the pin to `3.13`. The comment never needs editing:
-
-```dockerfile
-# update-time: ignore[minor-update]
-FROM python:3.12.1-bookworm-slim
-```
-
-The levels are positional, not semantic: they refer to the component's position in the version, not to the project's compatibility promises. So “stay on Python 3.12” is `ignore[minor-update]`, although Python 3.13 shipped breaking changes.
-
-A level bound does not affect a version embedded in a suffix, such as the `3.23` in `alpine3.23`. A component the current version doesn't have counts as zero, so `ignore[minor-update]` on `node:22` blocks `22.1`. A level bound treats a newer build, such as `26.0.2_10-jre` after `26.0.2_9-jre`, as a patch update. Where the file has a lock, a `pyproject.toml` or inline script metadata dependency without an exact pin anchors at the version uv locks for the file as written (see [Python dependencies](#markers)).
+A specifier bound names the version it must not reach, so it goes stale. After you migrate to `3.13`, an `allow[update<3.13]` blocks every update until you rewrite the comment. A level moves along with the reference, so `set[max-update-level=patch]` keeps working after the migration.
 
 ### Writing a marker
 
@@ -736,7 +754,7 @@ That line says the marker was read. It quotes the marker as the file writes it, 
 
 Run with `--log-level DEBUG` to see what a marker held back or silenced. Update-time logs every update held back, every pin kept floating, and every warning silenced, each on a line of its own. Each line names the directive it obeyed.
 
-A line about a warning appears only when the marker actually silenced one, so an `ignore[yanked]` on a version that was never yanked produces none. A line about the update appears whenever the marker holds the update back, whether or not a newer version was available. An item Update-time cannot read does nothing, so it gets an [invalid](#invalid-markers) warning rather than a line. A bound produces a line only on a `pom.xml` dependency or plugin whose version Maven updates. That line names the versions the bound holds back.
+A line about a warning appears only when the marker actually silenced one, so an `ignore[yanked]` on a version that was never yanked produces none. A line about the update appears whenever the marker holds the update back, whether or not a newer version was available. An item Update-time cannot read does nothing, so it gets an [invalid](#invalid-markers) warning rather than a line. A bound or a level produces a line only on a `pom.xml` dependency or plugin whose version Maven updates. That line names the versions held back, and the directives or the `--max-update-level` holding them back.
 
 ### Redundant markers
 
@@ -778,7 +796,7 @@ WARNING Redundant update-time directive set[vulnerability-level=high] for django
 
 #### Where a marker does not steer the update
 
-An `ignore[update]`, a bound, and a `set[cooldown=…]` each steer the update. Update-time reports each of them as redundant on a reference it does not update, such as an image the file builds, or a `requirements.txt` requirement without an exact pin outside the source of a compiled file. It also reports them where something else decides the update, such as the rules a pom's versions plugin configuration names:
+An `ignore[update]`, a bound, a level, and a `set[cooldown=…]` each steer the update. Update-time reports each of them as redundant on a reference it does not update, such as an image the file builds, or a `requirements.txt` requirement without an exact pin outside the source of a compiled file. It also reports them where something else decides the update, such as the rules a pom's versions plugin configuration names:
 
 ```console
 WARNING Redundant update-time directive allow[update<5] for humanize in docs/requirements.txt:12: this requirement does not pin a version to update (redundant-directive)
@@ -816,8 +834,8 @@ WARNING Redundant update-time directive allow[hash-drift] for clipboard in docs/
 
 A [bound](#bounding-an-update) can be redundant in two ways:
 
-- Either the bound **never has an effect**, so removing it would change nothing. Examples are `allow[update>=3.12]` on a `3.12` pin, and `allow[major-update]` on any pin.
-- Or the bound **blocks every update**, so it is an `ignore[update]` in disguise. Use `ignore[update]` instead if you mean to hold every update back. Examples are `ignore[update>=3.12]` on a `3.12` pin, and `ignore[patch-update]` on any pin.
+- Either the bound **never has an effect**, so removing it would change nothing. An example is `allow[update>=3.12]` on a `3.12` pin.
+- Or the bound **blocks every update**, so it is an `ignore[update]` in disguise. Use `ignore[update]` instead if you mean to hold every update back. An example is `ignore[update>=3.12]` on a `3.12` pin.
 
 Update-time reports the two as:
 
@@ -826,11 +844,19 @@ WARNING Redundant update-time directive allow[update>=3.12] for python in Docker
 WARNING Redundant update-time directive ignore[update>=3.12] for python in Dockerfile:2: this bound blocks every update at version 3.12 (redundant-directive)
 ```
 
-Update-time also reports a bound as redundant on a reference whose version the bound cannot narrow. A `package.json` dependency is one, since the package manager moves it within the range the file declares. A GitHub Action that names a branch or a commit is another, since it does not name a version to bound. Where a version tag points at its commit, Update-time judges the bound at that version instead:
+Update-time also reports a bound or a level as redundant on a reference whose version it cannot narrow. A `package.json` dependency is one, since the package manager moves it within the range the file declares. A GitHub Action that names a branch or a commit is another, since it does not name a version to bound. Where a version tag points at its commit, Update-time judges the bound at that version instead:
 
 ```console
 WARNING Redundant update-time directive allow[update<5] for actions/checkout in .github/workflows/ci.yml:17: this reference pins a commit rather than a version, so a bound decides nothing (redundant-directive)
 WARNING Redundant update-time directive allow[update<6] for actions/setup-python in .github/workflows/ci.yml:18: this reference follows a branch or a floating tag rather than a version, so a bound decides nothing (redundant-directive)
+```
+
+#### A level
+
+A level such as `set[max-update-level=minor]` is redundant where `--max-update-level` names the same level:
+
+```console
+WARNING Redundant update-time directive set[max-update-level=minor] for python in Dockerfile:2: the level minor and --max-update-level minor keep the same updates (redundant-directive)
 ```
 
 #### A directive asking for the default
@@ -858,7 +884,7 @@ A `set` item names a key Update-time knows and a value for it. So Update-time re
 
 A day count must be a whole number of days. So Update-time reports `set[stale-after=-5]` and `set[cooldown=1.5]` as invalid.
 
-A risk level must be one of `low`, `moderate`, `high`, `critical`, and `none`, spelled in lower case. So Update-time reports `set[vulnerability-level=hgih]` as invalid. An advisory is named by `ignore` alone, so `allow[vulnerable=GHSA-…]` is invalid as well. So is a second advisory written without a `vulnerable=` of its own, as in `ignore[vulnerable=GHSA-…,CVE-…]`.
+A risk level must be one of `low`, `moderate`, `high`, `critical`, and `none`, spelled in lower case. So Update-time reports `set[vulnerability-level=hgih]` as invalid. An advisory is named by `ignore` alone, so `allow[vulnerable=GHSA-…]` is invalid as well. So is a second advisory written without a `vulnerable=` of its own, as in `ignore[vulnerable=GHSA-…,CVE-…]`. An update level must be one of `major`, `minor`, and `patch`, spelled in lower case. So Update-time reports `set[max-update-level=Minor]` as invalid.
 
 Update-time reports an `update-time` field it cannot read as an invalid item too. It reads the field whole, so an unreadable field drops every directive it carries. The warning names the field, since a field of the wrong shape does not hold a directive to quote:
 
@@ -980,7 +1006,7 @@ Write a marker for a pin in a `requirements.txt`, or in the source of a compiled
 
 An `ignore[update]` holds the dependency's update back, so Update-time leaves that pin as the file wrote it and reports no new version for it. On a dependency that does not pin an exact version, in a `pyproject.toml` that uv manages or in inline script metadata, an `ignore[update]` keeps the version uv locks for the file as written. In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, it keeps nothing, since uv resolves the dependency afresh on every run. Update-time rewrites only the line a marker sits on, and leaves the text of the other declarations of that name alone.
 
-In a `pyproject.toml` that uv manages and in inline script metadata, a bound narrows the versions uv locks, whether or not its dependency pins an exact version. So `humanize>=4  # update-time: allow[update<5]` keeps humanize below 5, and `humanize==4.10.0  # update-time: ignore[major-update]` moves the pin to the newest 4.x. A bound that leaves out the version, such as `allow[update<4]` on `humanize==4.10.0`, keeps the dependency on that version. A level bound on a dependency without an exact pin anchors at the version uv locks for the file as written.
+In a `pyproject.toml` that uv manages and in inline script metadata, a bound narrows the versions uv locks, whether or not its dependency pins an exact version. So `humanize>=4  # update-time: allow[update<5]` keeps humanize below 5, and `humanize==4.10.0  # update-time: set[max-update-level=minor]` moves the pin to the newest 4.x. A bound that leaves out the version, such as `allow[update<4]` on `humanize==4.10.0`, keeps the dependency on that version. A level on a dependency without an exact pin holds back what lies above the version uv locks for the file as written. A level holds nothing back on a dependency the lock records at several versions, and Update-time reports it as redundant there.
 
 In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, a bound on a dependency without an exact pin holds nothing back, since uv resolves the dependency afresh on every run. uv resolves a name together for the whole workspace or script, so a marker that holds one declaration of a name back holds every declaration of that name. The file does not hold the bound, so a `uv lock --upgrade` you run yourself moves a dependency without an exact pin past it.
 
@@ -1213,7 +1239,7 @@ WARNING Redundant update-time directive set[cooldown=30] for nl.example:internal
 
 Where Maven updates the version, and the pom's versions plugin configuration does not name rules of its own, an `ignore[update]` holds back every version of the artefact.
 
-A bound holds back the versions it drops. Update-time reports those versions at `DEBUG`, as Maven ranges (see [Seeing what a marker did](#seeing-what-a-marker-did)). A bound compares the number of a version alone, so `allow[update<=32.1.3]` keeps guava's `32.1.3-jre`. A bound that names a version other than a release, such as `34.1rc1`, holds back every version. So does a level bound on a version that does not hold a number, such as `RELEASE`.
+A bound holds back the versions it drops. Update-time reports those versions at `DEBUG`, as Maven ranges (see [Seeing what a marker did](#seeing-what-a-marker-did)). A bound compares the number of a version alone, so `allow[update<=32.1.3]` keeps guava's `32.1.3-jre`. A bound that names a version other than a release, such as `34.1rc1`, holds back every version. So does a level on a version that does not hold a number, such as `RELEASE`.
 
 A pom can declare an artefact more than once, and Maven moves all those declarations to the same version (see [What versions are updated?](#what-versions-are-updated-2)). So a marker on one of those declarations steers all of them. Update-time holds back the versions each declaration's bound drops, and the versions published inside the longest cooldown among the declarations. A declaration whose marker does not set a cooldown has the run's cooldown.
 
@@ -1380,7 +1406,7 @@ A `.python-version` entry and an `.nvmrc` version take a marker in either placem
 nvm ignores a comment in an `.nvmrc` from version 0.40.0 on. An older nvm reads the first line of the `.nvmrc` as the version, so a marker breaks it in either placement. `actions/setup-node` reads a line with an inline comment as a version, comment and all. So the line-above form is the safer placement for an `.nvmrc` that a workflow passes as `node-version-file`:
 
 ```text
-# update-time: ignore[major-update]
+# update-time: set[max-update-level=minor]
 v24.22.1
 ```
 
@@ -1393,7 +1419,7 @@ The Node engine version takes its marker in the `package.json`'s `update-time` f
 }
 ```
 
-A marker on a base image steers that image alone. To keep the Node engine version, the Node version, or the Python version in step with a base image you hold back, give that version the same marker. Say a Dockerfile's `FROM node:24-alpine` carries `ignore[major-update]`. The engine then stays on 24 only when its `update-time` field holds `ignore[major-update]` as well.
+A marker on a base image steers that image alone. To keep the Node engine version, the Node version, or the Python version in step with a base image you hold back, give that version the same marker. Say a Dockerfile's `FROM node:24-alpine` carries `set[max-update-level=minor]`. The engine then stays on 24 only when its `update-time` field holds `set[max-update-level=minor]` as well.
 
 ### Docker images
 

@@ -21,7 +21,7 @@ from requests import Response
 from rich.text import Text
 
 from update_time.domain.archival import Archival, ArchivedSubject
-from update_time.domain.bound import BoundRedundancy
+from update_time.domain.bound import BoundRedundancy, UpdateLevel
 from update_time.domain.dependency import (
     DependencyVersion,
     FloatingPin,
@@ -177,6 +177,10 @@ def _redundant_directives(log: Logger, capture: _Capture) -> None:
     level = Marker(vulnerable=Threshold(value="high", directive="set[vulnerability-level=high]"))
     log.redundant_vulnerable_level(reference("django", _REQUIREMENTS, "4.2.0", level), "low")
     capture.block("@@REDUNDANT_VULNERABLE_LEVEL_WARNING@@")
+
+    minor = Marker(max_update_level=Threshold(value=UpdateLevel.MINOR, directive="set[max-update-level=minor]"))
+    log.redundant_update_level(reference("python", _DOCKERFILE, "3.12", minor), UpdateLevel.MINOR)
+    capture.block("@@REDUNDANT_UPDATE_LEVEL_WARNING@@")
 
     log.redundant_directive(reference("python", _DOCKERFILE), "ignore[yanked]", Cause.NO_YANK_CONCEPT)
     log.redundant_directive(

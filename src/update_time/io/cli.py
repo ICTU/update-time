@@ -6,6 +6,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Final
 
+from update_time.domain.bound import MAX_UPDATE_LEVEL, UPDATE_LEVELS
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
 from update_time.domain.staleness import STALE_AFTER
@@ -49,6 +50,16 @@ def parse_args() -> argparse.Namespace:
         metavar="DAYS",
         help="number of days to hold back a newly published version, except for references that set a cooldown of "
         "their own with an `# update-time: set[cooldown=DAYS]` marker (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--max-update-level",
+        type=str.lower,
+        choices=list(UPDATE_LEVELS),
+        default=str(MAX_UPDATE_LEVEL.default),
+        help="hold back the updates above this level of a dependency's version: `minor` takes minor and patch "
+        "updates, and `patch` takes patch updates alone, except for references that set a level of their own with an "
+        "`# update-time: set[max-update-level=LEVEL]` marker. npm, pnpm, yarn, and bun keep a dependency within the "
+        "range its package.json or catalog declares instead (default: %(default)s)",
     )
     parser.add_argument(
         "--stale-after",

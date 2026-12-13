@@ -606,7 +606,7 @@ class LoggingTestCase(CacheClearingTestCase):
             "dependency": dependency,
             "location": location,
             "versions": "every version",
-            "directive": directive,
+            "cause": ANY if directive is ANY else f"update-time: {directive}",
         }
         assert_logged(Logger.held_back, **fields)
 

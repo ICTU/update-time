@@ -3,9 +3,10 @@
 import unittest
 
 from packaging.specifiers import SpecifierSet
+from packaging.version import Version
 
 from mutation_time.mutation import kills
-from update_time.domain.bound import NO_BOUND, BoundRedundancy, Verb, VersionBound
+from update_time.domain.bound import NO_BOUND, BoundRedundancy, UpdateLevel, Verb, VersionBound
 from update_time.domain.marker import Marker, Scope, spell
 from update_time.markers.parser import parse_directives
 
@@ -78,7 +79,7 @@ class BoundRedundancyTest(unittest.TestCase):
     )
     def test_a_bound_deciding_nothing_is_redundant(self):
         """Test that a bound that blocks every update at version 3.12 is redundant there."""
-        marker = Marker(version_bound=bound(Verb.IGNORE, "patch-update"))
+        marker = Marker(version_bound=bound(Verb.IGNORE, "update>=0"))
         self.assertEqual(marker.bound_redundancy_at("3.12"), BoundRedundancy.BLOCKS_ALL)
 
     @kills.delete(
@@ -89,6 +90,41 @@ class BoundRedundancyTest(unittest.TestCase):
     def test_a_marker_without_a_bound_is_not_redundant(self):
         """Test that the unmarked default is not redundant at version 3.12."""
         self.assertIsNone(Marker().bound_redundancy_at("3.12"))
+
+
+class BoundInForceTest(unittest.TestCase):
+    """Unit tests for the bound an update obeys."""
+
+    @kills.replace(
+        Marker.bound_at,
+        "if self.version_bound == NO_BOUND:\n            return by_level",
+        "if self.version_bound == NO_BOUND:\n            return NO_BOUND",
+        "a level without a version bound beside it holds nothing back",
+    )
+    def test_the_level_holds_back_the_updates_above_it(self):
+        """Test that the level `minor` keeps a minor update and drops a major one."""
+        bound_in_force = Marker().bound_at(UpdateLevel.MINOR)
+        self.assertTrue(bound_in_force.keeps(Version("3.9"), "3.2"))
+        self.assertFalse(bound_in_force.keeps(Version("4.0"), "3.2"))
+
+    @kills.replace(
+        Marker.bound_at,
+        "return self.version_bound if by_level == NO_BOUND else joint_bound(by_level, self.version_bound)",
+        "return self.version_bound",
+        "a version bound beside an update level lets the updates above the level through",
+    )
+    @kills.replace(
+        Marker.bound_at,
+        "joint_bound(by_level, self.version_bound)",
+        "by_level",
+        "an update level lets the versions a version bound beside it drops through",
+    )
+    def test_the_level_and_a_version_bound_each_hold_back_what_they_drop(self):
+        """Test that the level `minor` drops `4.0`, and `ignore[update==3.6]` beside it drops `3.6`."""
+        bound_in_force = parse_directives("ignore[update==3.6]").bound_at(UpdateLevel.MINOR)
+        self.assertTrue(bound_in_force.keeps(Version("3.5"), "3.2"))
+        self.assertFalse(bound_in_force.keeps(Version("3.6"), "3.2"))
+        self.assertFalse(bound_in_force.keeps(Version("4.0"), "3.2"))
 
 
 class SpellBoundTest(unittest.TestCase):

@@ -5,7 +5,7 @@ from logging import WARNING
 import requests
 
 from mutation_time.mutation import kills
-from update_time.domain.bound import NO_BOUND, Verb, VersionBound
+from update_time.domain.bound import NO_BOUND, UpdateLevel, Verb, VersionBound, level_bound
 from update_time.domain.cooldown import COOLDOWN, CooldownWalk
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
 from update_time.io.log import _UNDATED_COMMIT, Logger
@@ -57,6 +57,26 @@ class GetLatestVersionTest(LoggingTestCase):
         """Test that a version bound drops out-of-bound releases so a bounded release wins over a higher one."""
         latest = get_latest_version("owner/bounded", "1.0", bound(Verb.ALLOW, "update<2"))
         self.assert_version(latest, "1.1", "", COMMIT_SHA)
+
+    @patch_github(
+        releases=[],
+        tags=[
+            github_tag_json("v4", COMMIT_SHA1),
+            github_tag_json("v4.3.1", COMMIT_SHA1),
+            github_tag_json("v4.0.2", COMMIT_SHA2),
+            github_tag_json("v4.3.2"),
+        ],
+        commit=github_commits_json(date=PAST_COOLDOWN_DATE),
+    )
+    @kills.replace(
+        versions.get_latest_version,
+        "version_bound.keeps(version.version, anchor)",
+        "version_bound.keeps(version.version, current_version)",
+        "a level on `v4` anchors at `4`, so it moves the reference to an older release than `v4` points at",
+    )
+    def test_a_level_anchors_at_the_most_precise_version_on_the_commit_of_the_tag(self):
+        """Test that the level `patch` on `v4` keeps the patch updates of the version `v4` points at."""
+        self.assertEqual(get_latest_version("owner/major-tag", "v4", level_bound(UpdateLevel.PATCH)).version, "4.3.2")
 
     @patch_github(releases=[github_release_json("0.9")], tags=[])
     def test_older_release_kept(self):

@@ -80,8 +80,6 @@ class ParseMarkerScopeTest(unittest.TestCase):
         """Test that an item the language cannot read is reported as an invalid item, and the items beside it apply."""
         cases = {
             "a scope typo": ("ignore[updaet]", Marker(invalid_items=("updaet",))),
-            "a level-name typo": ("ignore[mega-update]", Marker(invalid_items=("mega-update",))),
-            "a plural typo of `patch-update`": ("allow[patch-updates]", Marker(invalid_items=("patch-updates",))),
             "a bracket with nothing in it": ("ignore[]", Marker(invalid_items=("",))),
             "a bracket left unclosed, keeping its `[`": ("ignore[update<4", Marker(invalid_items=("[update<4",))),
             "a bound, without its `update` prefix": ("allow[update<<3.13]", Marker(invalid_items=("<<3.13",))),
@@ -151,6 +149,17 @@ class ParseMarkerSetTest(unittest.TestCase):
                 self.assertEqual(parse_marker(_line(f"humanize==4.15.0  # update-time: set[{item}]")), expected)
 
     @kills.replace(
+        parser._parse_setting_item,
+        'UPDATE_LEVELS[match.group("level")]',
+        'UPDATE_LEVELS["minor"]',
+        "a `set` item sets the same update level, whichever level it names",
+    )
+    def test_an_update_level_item_sets_the_level_it_names(self):
+        """Test that `set[max-update-level=patch]` sets the patch level."""
+        marker = parse_marker(_line("humanize==4.15.0  # update-time: set[max-update-level=patch]"))
+        self.assertEqual(marker, Marker(max_update_level=Threshold(value=UpdateLevel.PATCH)))
+
+    @kills.replace(
         parser,
         r"{_COOLDOWN})=(?P<days>\d+)",
         r"{_COOLDOWN})=?(?P<days>\d*)",
@@ -182,6 +191,14 @@ class ParseMarkerSetTest(unittest.TestCase):
     )
     @kills.replace(
         parser,
+        "(?P<level>{'|'.join(UPDATE_LEVELS)})",
+        r"(?P<level>\w+)",
+        "a `set` item takes any word as an update level, ending the run",
+        raises="KeyError: 'mojor'",
+        case="a misspelled update level",
+    )
+    @kills.replace(
+        parser,
         "{_COOLDOWN})=(?P<days>",
         "{_COOLDOWN}).(?P<days>",
         "a `set` item takes a comparison for its `=`, so `cooldown<30` sets a cooldown of 30 days",
@@ -195,6 +212,7 @@ class ParseMarkerSetTest(unittest.TestCase):
             "a negative day count": "cooldown=-5",
             "a fractional day count": "stale-after=1.5",
             "a misspelled risk level": "vulnerability-level=hgih",
+            "a misspelled update level": "max-update-level=mojor",
             "a comparison": "cooldown<30",
         }
         for case, item in cases.items():
@@ -215,6 +233,11 @@ class ParseMarkerPrecedenceTest(unittest.TestCase):
             "set[vulnerability-level=high]",
             "set[vulnerability-level=critical]",
             Marker(vulnerable=Threshold(value="high")),
+        ),
+        (
+            "set[max-update-level=minor]",
+            "set[max-update-level=patch]",
+            Marker(max_update_level=Threshold(value=UpdateLevel.MINOR)),
         ),
     )
 
@@ -363,35 +386,12 @@ class ParseBoundTest(unittest.TestCase):
         self.assertRaises(InvalidSpecifier, _parse_bound, Verb.ALLOW, "update@@@")
 
     def test_item_that_is_no_bound(self):
-        """Test that an item that is neither kind of bound returns None rather than raising."""
+        """Test that an item that is not a bound returns None rather than raising."""
         self.assertIsNone(_parse_bound(Verb.IGNORE, "stale"))
 
     def test_the_item_as_written_does_not_affect_equality(self):
         """Test that the item as written is presentation metadata: differently spelled bounds are equal."""
         self.assertEqual(_parse_bound(Verb.ALLOW, "update>=3.10,<3.13"), _parse_bound(Verb.ALLOW, "update<3.13,>=3.10"))
-
-
-class ParseLevelBoundTest(unittest.TestCase):
-    """Unit tests for parsing a `<level>-update` marker item into a version bound."""
-
-    def test_valid_levels(self):
-        """Test that each level name parses into a bound carrying the level and the verb."""
-        for name in ("major", "minor", "patch"):
-            with self.subTest(name=name):
-                self.assertEqual(
-                    _parse_bound(Verb.ALLOW, f"{name}-update"),
-                    VersionBound(Verb.ALLOW, level=UpdateLevel[name.upper()]),
-                )
-
-    def test_ignore_verb(self):
-        """Test that the verb distinguishes an `ignore` bound from an `allow` bound."""
-        self.assertEqual(_parse_bound(Verb.IGNORE, "major-update"), VersionBound(Verb.IGNORE, level=UpdateLevel.MAJOR))
-
-    def test_an_item_naming_no_level_is_not_a_bound(self):
-        """Test that an unknown level name, or a level name without the `-update` suffix, is not a bound."""
-        for case, item in {"an unknown level": "mega-update", "a level without the suffix": "major"}.items():
-            with self.subTest(case):
-                self.assertIsNone(_parse_bound(Verb.ALLOW, item))
 
     def test_bare_update(self):
         """Test that a bare `update` item parses as the keep-all bound."""

@@ -251,7 +251,7 @@ class LatestVersionTest(MockLoggerTestCase):
 
     def test_warns_about_a_redundant_bound(self):
         """Test that the reference's bound is checked for redundancy against its current version."""
-        marker = Marker(version_bound=bound(Verb.IGNORE, "patch-update"))
+        marker = Marker(version_bound=bound(Verb.IGNORE, "update>=0"))
         self.latest_version(marker)
         self.logger.redundant_bound.assert_called_once_with(self.reference(marker=marker), BoundRedundancy.BLOCKS_ALL)
 

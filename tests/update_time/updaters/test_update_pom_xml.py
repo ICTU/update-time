@@ -7,6 +7,7 @@ from pathlib import Path
 from subprocess import CalledProcessError  # nosec
 from typing import Final, override
 from unittest.mock import (
+    ANY,
     Mock,
     _Call,  # simplint: ignore[private-import-path] # no public call type
     _patch,  # simplint: ignore[private-import-path] # no public patcher type
@@ -16,7 +17,7 @@ from unittest.mock import (
 lazy from collections.abc import Generator
 
 from mutation_time.mutation import kills
-from update_time.domain.bound import BoundRedundancy, Verb, VersionBound
+from update_time.domain.bound import BoundRedundancy, UpdateLevel, Verb
 from update_time.domain.changelog import NO_CHANGES, Changes, ChangesGetter
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.marker import Marker, Scope, Threshold
@@ -33,6 +34,7 @@ from update_time.io.log import (
     ToolTask,
     _bound_reason,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
+    _hold_back_cause,
     _reactor_clauses,
 )
 from update_time.manifests.pom_xml import (
@@ -57,7 +59,7 @@ from update_time.package_managers.maven.marker_policy import (
     _report_scopes_checked_at_the_managing_declaration,
     report_markers,
 )
-from update_time.package_managers.maven.version_range import _Boundary, _complement, _Interval
+from update_time.package_managers.maven.version_range import _Boundary, _Interval, _kept
 from update_time.package_managers.maven.versions_plugin import OverrideConsequence
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
@@ -102,7 +104,7 @@ from tests.update_time.manifests.manifest_contents import (
     profiles_element,
     properties_element,
 )
-from tests.update_time.run_settings import staleness_disabled
+from tests.update_time.run_settings import max_update_level, staleness_disabled
 from tests.update_time.sources.maven_central_answers import (
     GITBOX_SCM,
     GUAVA_SCM,
@@ -1257,7 +1259,7 @@ class UpdatePomXmlTest(ScanTestCase, ExecutablesOnPathTestCase):
                     dependency=GUAVA,
                     location=Location(pom, 6),
                     versions="the versions [34,)",
-                    directive="ignore[update>=34]",
+                    cause="update-time: ignore[update>=34]",
                 )
 
     def test_a_version_without_a_number_puts_no_variant_in_its_rule(self):
@@ -1351,11 +1353,24 @@ class UpdatePomXmlTest(ScanTestCase, ExecutablesOnPathTestCase):
         "two clauses keep the later of their upper ends, so `!=34.1,<35` holds back every version from 34.1 on",
         case="ignore[update!=34.1,<35]",
     )
+    @kills.replace(
+        _kept,
+        "kept = _intersection(kept, part_kept)",
+        "kept = part_kept",
+        "a level beside a bound holds back what the bound drops alone",
+        case="set[max-update-level=minor] ignore[update>=33.2,<33.4]",
+    )
     def test_a_bound_holds_back_the_versions_all_its_clauses_match(self):
-        """Test that a bound of several clauses holds back the versions every clause matches, and nothing where none."""
+        """Test that a bound of several clauses holds back the versions every clause matches, and nothing where none.
+
+        A level beside a bound holds back what either drops.
+        """
         for directive, rule_sets_written in {
             "ignore[update!=34.1,<35]": [_guava_range_held_back("(,34.1),[34.1.0.0.0.1,35)")],
             "ignore[update===34.1,!=34.1]": [_GUAVA_ON_ITS_VARIANT],
+            "set[max-update-level=minor] ignore[update>=33.2,<33.4]": [
+                _guava_range_held_back("(,33),[33.2,33.4),[34,)")
+            ],
         }.items():
             with self.subTest(directive=directive):
                 self.updated_pom(_pom_marking_guava(directive))
@@ -1365,53 +1380,44 @@ class UpdatePomXmlTest(ScanTestCase, ExecutablesOnPathTestCase):
         _Boundary.lower_end,
         " if self.included else '('",
         "a range starting past a version starts at it, so `allow[update===34.1]` holds 34.1 back",
-        case="allow[update===34.1]",
-    )
-    @kills.replace(
-        _complement,
-        "_Interval(lower=lower, upper=_flipped(interval.lower))",
-        "_Interval(lower=None, upper=_flipped(interval.lower))",
-        "a gap between two allowed ranges starts open, so `allow[update!=34.1]` holds back every version below 34.1",
-        case="allow[update!=34.1]",
     )
     def test_an_allow_bound_holds_back_the_versions_outside_it(self):
-        """Test that an `allow` bound holds back the ranges of versions its clauses do not match."""
-        for directive, maven_range in {
-            "allow[update!=34.1]": "[34.1,34.1.0.0.0.1)",
-            "allow[update===34.1]": "(,34.1),(34.1,)",
-        }.items():
-            with self.subTest(directive=directive):
-                self.updated_pom(_pom_marking_guava(directive))
-                self.assertEqual(self.rule_sets, [_guava_range_held_back(maven_range)])
+        """Test that an `allow` bound holds back the ranges of versions its clause does not match."""
+        self.updated_pom(_pom_marking_guava("allow[update===34.1]"))
+        self.assertEqual(self.rule_sets, [_guava_range_held_back("(,34.1),(34.1,)")])
 
-    def test_a_level_bound_holds_back_what_it_drops_from_its_version(self):
-        """Test that a level bound holds back what it drops from its declaration's version on, or every version."""
-        own_property = _marked_property("guava.version", "32.1.0-jre", "ignore[minor-update]")
+    def test_a_level_holds_back_what_it_drops_from_a_property_or_every_version(self):
+        """Test that a level holds back what it drops from its property's version on, or every version."""
+        own_property = _marked_property("guava.version", "32.1.0-jre", "set[max-update-level=patch]")
         cases = {
-            "a version": (_pom_marking_guava("ignore[major-update]"), [_guava_range_held_back("(,33),[34,)")]),
             "a property of its own": (
                 pom_declaring(guava_element("${guava.version}"), properties=own_property),
                 [_guava_range_held_back("(,32.1),[32.2,)")],
             ),
             "a version without numbers": (
-                pom_declaring(marked_at_its_version(guava_element("RELEASE"), "ignore[major-update]")),
+                pom_declaring(marked_at_its_version(guava_element("RELEASE"), "set[max-update-level=minor]")),
                 [_GUAVA_HELD_BACK],
             ),
-            "a level keeping every version": (_pom_marking_guava("allow[major-update]"), [_GUAVA_ON_ITS_VARIANT]),
+            "a level keeping every version": (
+                _pom_marking_guava("set[max-update-level=major]"),
+                [_GUAVA_ON_ITS_VARIANT],
+            ),
         }
         for case, (pom, rule_sets_written) in cases.items():
             with self.subTest(case=case):
                 self.updated_pom(pom)
                 self.assertEqual(self.rule_sets, rule_sets_written)
 
-    @kills.force_empty_string(
-        VersionBound.anchored,
-        'f"+{current.local}"',
-        "`ignore[patch-update]` on a version with a build after an underscore lets Maven move to a newer build",
+    @kills.replace(
+        _kept,
+        "is None:\n                return None",
+        "is None:\n                continue",
+        "the bound beside a level decides alone on `RELEASE`",
     )
-    def test_a_patch_level_on_a_version_with_a_build_holds_back_every_version(self):
-        """Test that `ignore[patch-update]` on a version such as `5.3.27_1` holds back every version."""
-        self.updated_pom(pom_declaring(marked_at_its_version(guava_element("5.3.27_1"), "ignore[patch-update]")))
+    def test_a_level_beside_a_bound_on_a_version_without_numbers_holds_back_every_version(self):
+        """Test that a level beside a bound holds back every version of a declaration on `RELEASE`."""
+        marker = "set[max-update-level=minor] allow[update<34]"
+        self.updated_pom(pom_declaring(marked_at_its_version(guava_element("RELEASE"), marker)))
         self.assertEqual(self.rule_sets, [_GUAVA_HELD_BACK])
 
     def test_the_range_a_bound_holds_back_is_reported(self):
@@ -1422,8 +1428,48 @@ class UpdatePomXmlTest(ScanTestCase, ExecutablesOnPathTestCase):
             dependency=GUAVA,
             location=Location(pom, 6),
             versions="the versions [34,)",
-            directive="ignore[update>=34]",
+            cause="update-time: ignore[update>=34]",
         )
+
+    @kills.delete(
+        _hold_back_cause,
+        "marker.max_update_level.value is None and ",
+        "the line names the run's level beside a level the marker sets",
+        case="a level of its own",
+    )
+    @kills.delete_statement(
+        _hold_back_cause,
+        'causes.append(f"--max-update-level {run_level}")',
+        "the run's level goes unnamed in the line about what it holds back",
+        case="the run's level",
+    )
+    @kills.replace(
+        _hold_back_cause,
+        'return "; ".join(causes)',
+        "return causes[0]",
+        "the line about a bound under the run's level names the bound alone",
+        case="a bound under the run's level",
+    )
+    def test_what_a_level_holds_back_is_reported_naming_the_level(self):
+        """Test that the versions a level holds back are reported, naming the marker, the option, or both."""
+        level = "set[max-update-level=minor]"
+        for case, (contents, versions, cause) in {
+            "a level of its own": (_pom_marking_guava(level), "the versions (,33),[34,)", f"update-time: {level}"),
+            "the run's level": (
+                pom_declaring(guava_element("33.0.0-jre")),
+                "the versions (,33),[34,)",
+                "--max-update-level minor",
+            ),
+            "a bound under the run's level": (
+                _pom_marking_guava("allow[update<33.5]"),
+                ANY,
+                "update-time: allow[update<33.5]; --max-update-level minor",
+            ),
+        }.items():
+            with self.subTest(case), max_update_level(UpdateLevel.MINOR):
+                pom = self.updated_pom(contents)
+                fields = {"dependency": GUAVA, "location": Location(pom, 6), "versions": versions}
+                self.assert_logged_among_others(Logger.held_back, **fields, cause=cause)
 
     def test_a_bound_is_redundant_where_the_pom_names_rules_of_its_own(self):
         """Test that a bound on a pom whose versions plugin names rules of its own holds nothing back."""

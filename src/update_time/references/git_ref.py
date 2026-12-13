@@ -16,7 +16,7 @@ from update_time.domain.reference import DriftKind, Reference, RefKind
 from update_time.domain.source import NotLookedUp, Source, every_dependency, every_dependency_looked_up
 from update_time.domain.version import is_valid
 from update_time.markers.parser import opens_with_a_marker
-from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
+from update_time.markers.report import warn_if_the_bound_or_level_is_redundant, warn_if_the_opt_in_is_redundant
 from update_time.primitives.digest import SHORT_COMMIT_SHA
 from update_time.primitives.lookup import DeferredLookup, LookedUp, Lookup
 from update_time.primitives.text import replace_match
@@ -229,7 +229,7 @@ class PinUpdater:
         """
         marker, log = reference.marker, self.logger
         if pin is not None and pin.tag_name:
-            warn_if_the_bound_is_redundant(replace(reference, current_version=pin.version), log)
+            warn_if_the_bound_or_level_is_redundant(replace(reference, current_version=pin.version), log)
             return
         if names_a_commit and (cooldown := marker.cooldown_directive):
             log.redundant_directive(
@@ -237,14 +237,9 @@ class PinUpdater:
             )
         no_drift = Cause.NO_DRIFT_FOR_A_COMMIT if names_a_commit else None
         warn_if_the_opt_in_is_redundant(reference, Scope.HASH_DRIFT, no_drift, log)
-        if bound := marker.version_bound_directive:
-            log.redundant_directive(
-                reference,
-                bound,
-                bound_decides_nothing(Cause.PINS_A_COMMIT)
-                if names_a_commit
-                else bound_decides_nothing(Cause.FOLLOWS_A_BRANCH),
-            )
+        cause = Cause.PINS_A_COMMIT if names_a_commit else Cause.FOLLOWS_A_BRANCH
+        for narrowing in marker.narrowing_directives:
+            log.redundant_directive(reference, narrowing, bound_decides_nothing(cause))
         if self.source.reports_vulnerabilities(reference.pinned) and (
             vulnerable := marker.directive_for(Scope.VULNERABLE)
         ):

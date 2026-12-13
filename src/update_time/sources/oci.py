@@ -79,7 +79,7 @@ def _latest_tag(pinned: PinnedDependency, version_bound: VersionBound, cooldown_
 
 
 def bounded_tag_getter(bound: VersionBound) -> NewVersionGetter:
-    """Return a getter of the latest tag that both the bound and the marker's bound keep."""
+    """Return a getter of the latest tag that both the bound and the reference's bound in force keep."""
 
     def get_new_version(
         pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int, /

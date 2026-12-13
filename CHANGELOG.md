@@ -6,16 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- Hold back the updates above a level for every reference in the run with `--max-update-level {major,minor,patch}`, and for one reference with an `# update-time: set[max-update-level=LEVEL]` marker. Closes [#146](https://github.com/ICTU/update-time/issues/146).
+
 ### Changed
 
 - Require Python 3.15 or later. Closes [#610](https://github.com/ICTU/update-time/issues/610).
+
+### Removed
+
+- Remove the level-based directives `ignore[major-update]`, `ignore[minor-update]`, `allow[major-update]`, `allow[minor-update]`, `allow[patch-update]`, and `ignore[patch-update]`. Update-time reports them as invalid items; use `set[max-update-level=LEVEL]` instead. See [#146](https://github.com/ICTU/update-time/issues/146).
 
 ### Fixed
 
 - Warn where npm or pnpm cannot report whether its settings hold a cooldown, as Update-time does for uv, pip, and yarn, rather than applying the cooldown without a word. See [#546](https://github.com/ICTU/update-time/issues/546).
 - Give the first line a tool printed as the reason its settings cannot be read, rather than everything it printed, and log the commands that read a tool's settings at `DEBUG`, as other commands are. See [#546](https://github.com/ICTU/update-time/issues/546).
 - Warn about every item of a marker that Update-time cannot read, rather than about the first alone. See [#546](https://github.com/ICTU/update-time/issues/546).
-- Hold back a newer build of an image tag, such as `26.0.2_10-jre` after `26.0.2_9-jre`, with `ignore[patch-update]`, and stop reporting a version bound that lets a newer build through as blocking every update. See [#546](https://github.com/ICTU/update-time/issues/546).
 - Leave a Python package that the lock or the compiled file did not record before the run unreported, as for npm, pnpm, yarn, and bun, rather than reporting it as a new version. See [#546](https://github.com/ICTU/update-time/issues/546).
 - Ask a source once for an answer the run already has, rather than once per repository, URL, or candidate, as for a container registry's probe and jsDelivr's listings. See [#550](https://github.com/ICTU/update-time/issues/550).
 - Stop reading a container registry's tag listing that links back to a page it already served, and warn about it, rather than requesting that page without end. See [#550](https://github.com/ICTU/update-time/issues/550).

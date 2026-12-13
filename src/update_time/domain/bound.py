@@ -10,6 +10,8 @@ lazy from collections.abc import Callable, Iterable
 from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 
+from update_time.primitives.environment import EnvVar
+
 from .dependency import DependencyVersion, PinnedDependency
 from .image_tag import DASHED_SNAPSHOT, ImageTag
 from .version import VERSION_NUMBERS, VersionString, parsed_version
@@ -56,11 +58,24 @@ class Verb(enum.StrEnum):
 
 
 class UpdateLevel(enum.IntEnum):
-    """The version components a level-based bound can name, each valued with the component's position."""
+    """The levels of update, each valued with the position of the version component it changes."""
 
     MAJOR = 0
     MINOR = 1
     PATCH = 2
+
+    def __str__(self) -> str:
+        """Return the level as the language spells it, such as `minor`."""
+        return self.name.lower()
+
+
+# The update levels, keyed by their spelling.
+UPDATE_LEVELS: Final[frozendict[str, UpdateLevel]] = frozendict({str(level): level for level in UpdateLevel})
+
+# Private channel that passes --max-update-level from the CLI to the updater subprocesses.
+MAX_UPDATE_LEVEL: Final[EnvVar[UpdateLevel]] = EnvVar(
+    "_UPDATE_TIME_MAX_UPDATE_LEVEL", default=UpdateLevel.MAJOR, parse=UPDATE_LEVELS.__getitem__
+)
 
 
 # The operator keeping exactly the versions a clause with the other operator drops, so the bound an `ignore` item
@@ -74,11 +89,11 @@ _COMPLEMENTS: Final[frozendict[str, str]] = frozendict(
 class VersionBound:
     """A constraint on the versions a reference may update to: keep the candidates it matches, or drop them.
 
-    The bound holds one of four forms. A `specifier` is absolute (`update<3.13`). A `level` is relative to whatever
-    version is currently pinned (`minor-update`, see `anchored`). A `joint_bound` holds `clauses`, and keeps what
-    each of them keeps. An `alternative_bound` holds `alternatives`, and keeps what any of them keeps. `redundancy`
-    reads the specifiers of the alternatives, but not of the clauses. The `item` is the text its creator spelled,
-    compared as no part of the bound, so two spellings of one bound are equal and cache alike.
+    The bound holds one of four forms. A `specifier` is absolute (`update<3.13`). A `level` keeps the updates up to
+    it, relative to whatever version is currently pinned (see `anchored`). A `joint_bound` holds `clauses`, and keeps
+    what each of them keeps. An `alternative_bound` holds `alternatives`, and keeps what any of them keeps.
+    `redundancy` reads the specifiers of the alternatives, but not of the clauses. The `item` is the text its creator
+    spelled, compared as no part of the bound, so two spellings of one bound are equal and cache alike.
     """
 
     verb: Verb
@@ -91,7 +106,7 @@ class VersionBound:
     def specifier_in_allow_form(self, current_version: VersionString) -> str | None:
         """Return the specifier an `allow[update…]` item would carry to keep the same versions, or None if none can.
 
-        A level-based bound is anchored to the current version first, as `keeps` anchors it.
+        The bound is anchored to the current version first (see `anchored`).
         """
         bound = self.anchored(current_version) or NO_BOUND
         if bound.verb is Verb.ALLOW:
@@ -102,42 +117,33 @@ class VersionBound:
         return f"{_COMPLEMENTS[clauses[0].operator]}{clauses[0].version}"
 
     def anchored(self, current_version: VersionString) -> VersionBound | None:
-        """Return the bound as an absolute one: this bound, or a level-based one anchored to the current version.
+        """Return the bound as an absolute one, anchoring a level-based or joint bound to the current version.
 
-        A level-based bound may not change the components before the named level, and for `ignore` the level's own
-        component too. Those are pinned with a `==<prefix>.*` specifier, so `ignore[minor-update]` on `3.12.1`
-        resolves to `==3.12.*`, and on `3.13.0` to `==3.13.*`. A missing component counts as zero, so `22` resolves
-        to `==22.0.*`. A bound that fixes every component pins the build too, so `ignore[patch-update]` on
-        `26.0.2_9-jre` resolves to `==26.0.2+9` and drops a newer build. A bound that fixes nothing resolves to
-        `NO_BOUND`. A level-based bound resolves to None where the current version will not parse.
+        A level-based bound may not change the components before its level, which a `==<prefix>.*` specifier pins.
+        So the level `patch` on `3.12.1` resolves to `==3.12.*`, and on `3.13.0` to `==3.13.*`. A missing component
+        counts as zero, so the level `patch` on `22` resolves to `==22.0.*`. A level-based bound resolves to None where
+        the current version will not parse.
+
+        A joint bound resolves to the bound keeping what each of its clauses keeps, which blocks every update where no
+        specifier can say which versions those are (see `keeping_each`).
         """
+        if self.clauses:
+            return keeping_each(self.clauses, current_version)
         if (level := self.level) is None:
             return self
-        fixed = level + (0 if self.verb is Verb.ALLOW else 1)
-        if fixed == 0:
-            return NO_BOUND
         if (current := _parse_version(current_version)) is None:
             return None
-        release = current.release + (0,) * (fixed - len(current.release))
-        if fixed == len(UpdateLevel):  # Every component is fixed: pin the current release, and its build, exactly.
-            pinned, tail = release, "" if current.local is None else f"+{current.local}"
-        else:
-            pinned, tail = release[:fixed], ".*"
+        release = current.release + (0,) * (level - len(current.release))
         epoch = f"{current.epoch}!" if current.epoch else ""
-        specifier = f"=={epoch}{'.'.join(str(component) for component in pinned)}{tail}"
+        specifier = f"=={epoch}{'.'.join(str(component) for component in release[:level])}.*"
         return VersionBound(Verb.ALLOW, SpecifierSet(specifier))
 
     def redundancy(self, current_version: VersionString) -> BoundRedundancy | None:
         """Classify the bound for the current version, or None when it is live (bounds some updates but not all).
 
-        A level-based bound is classified by its anchored equivalent, so `allow[major-update]` never has an effect
-        and `ignore[patch-update]` blocks every update. "Every version above" is sampled per region rather than
-        enumerated (see `_probe_versions`), so `allow[update>=3.13,<3.15]` on a `3.12` pin comes out live rather
-        than blocking.
+        "Every version above" is sampled per region rather than enumerated (see `_probe_versions`), so
+        `allow[update>=3.13,<3.15]` on a `3.12` pin comes out live rather than blocking.
         """
-        if self.level is not None:
-            anchored = self.anchored(current_version)
-            return None if anchored is None else anchored.redundancy(current_version)
         if (current := _parse_version(current_version)) is None:
             return None
         keeps_above = [self.keeps(version, current_version) for version in self._probe_versions(current)]
@@ -204,6 +210,11 @@ NO_BOUND: Final[VersionBound] = VersionBound(Verb.ALLOW, SpecifierSet(""), item=
 # does not find a candidate and keeps the current version, so a yanked pin whose update is held back is still
 # detected.
 BLOCK_ALL_UPDATES: Final[VersionBound] = VersionBound(Verb.IGNORE, SpecifierSet(""), item="update")
+
+
+def level_bound(level: UpdateLevel) -> VersionBound:
+    """Return the bound keeping the updates up to the level, such as the minor and patch updates for `minor`."""
+    return NO_BOUND if level is UpdateLevel.MAJOR else VersionBound(Verb.ALLOW, level=level)
 
 
 def keeping_each(bounds: Iterable[VersionBound], current_version: VersionString) -> VersionBound:

@@ -51,7 +51,9 @@ def get_latest_version(pinned: PinnedDependency, version_bound: VersionBound, co
     Where the repository does not tag a release to update to, the current version comes back marked as unserved.
 
     The current version is a candidate too, so a reference to a version tag is pinned to its commit without an update.
-    Neither the cooldown nor a bound holds the current version back, since the reference uses it already.
+    Neither the cooldown nor a bound holds the current version back, since the reference uses it already. A level
+    anchors at the most precise version tag on the commit of the current one, so `v4` takes the patch updates of the
+    release it points at.
     """
     action, current_version = pinned.name, pinned.version
     tagged_versions = repository_versions(GitHubRepository.of(action))
@@ -62,11 +64,13 @@ def get_latest_version(pinned: PinnedDependency, version_bound: VersionBound, co
         return DependencyVersion(current_version, unserved=Unserved.RELEASES)
     current = Version(current_version)
     own_tag = _own_tag(tagged_versions, current)
+    on_its_commit = [version for version in valid_versions if own_tag is not None and version.sha == own_tag.sha]
+    anchor = str(max(on_its_commit).version) if on_its_commit else current_version
     candidates = [
         version
         for version in valid_versions
         if version.version >= current
-        and (version.version == current or version_bound.keeps(version.version, current_version))
+        and (version.version == current or version_bound.keeps(version.version, anchor))
         and not _tags_another_commit(version, own_tag)
     ]
     changes_by_version = {version.version: version.body for version in valid_versions if version.body}

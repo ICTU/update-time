@@ -9,13 +9,13 @@ lazy from collections.abc import Sequence
 from update_time.primitives.digest import COMMIT_SHA
 lazy from update_time.primitives.location import Location
 
+from .bound import MAX_UPDATE_LEVEL, UpdateLevel, VersionBound
 from .cooldown import COOLDOWN
 from .dependency import DependencyVersion, PinnedDependency
 from .marker import NO_MARKER, Marker, Scope, Threshold
 from .project import NO_PROJECT, Project
 from .staleness import STALE_AFTER
 from .vulnerability import VULNERABILITY_LEVEL
-lazy from .bound import VersionBound
 lazy from .name import DependencyName
 lazy from .version import VersionString
 
@@ -78,6 +78,16 @@ class Reference:
         return self.marker.vulnerable.value_or(VULNERABILITY_LEVEL.get())
 
     @property
+    def bound_in_force(self) -> VersionBound:
+        """Return the bound the reference's update obeys, at the reference's level (see `Marker.bound_at`)."""
+        return self.marker.bound_at(self.max_update_level)
+
+    @property
+    def max_update_level(self) -> UpdateLevel:
+        """Return the highest level of update the reference takes: its own, or the run's."""
+        return self.marker.max_update_level.value_or(MAX_UPDATE_LEVEL.get())
+
+    @property
     def names_a_full_sha(self) -> bool:
         """Return whether the reference names a full commit SHA alone, without a comment naming a version or ref."""
         return re.fullmatch(COMMIT_SHA, self.current_version) is not None
@@ -114,9 +124,14 @@ class ResolvedReference(Reference):
 def combined_marker(references: Sequence[Reference], current_version: VersionString) -> Marker:
     """Return the references' markers combined into one, for a reference at the current version (see `Marker.combined`).
 
-    Where a marker sets a cooldown, the longest cooldown applies, the run's counting for a reference that sets none.
+    The strictest level applies. Where a marker sets a cooldown, the longest cooldown applies. The run's level and
+    cooldown count for a reference that sets none.
     """
     marker = Marker.combined([reference.marker for reference in references], current_version)
+    if references:
+        strictest = max(references, key=lambda reference: reference.max_update_level)
+        level = Threshold(strictest.max_update_level, strictest.marker.max_update_level.directive)
+        marker = replace(marker, max_update_level=level)
     if marker.cooldown.value is None:
         return marker
     longest = max(references, key=lambda reference: reference.cooldown_days)

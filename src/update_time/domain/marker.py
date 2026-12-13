@@ -8,7 +8,17 @@ lazy from collections.abc import Sequence
 
 from packaging.version import Version
 
-from .bound import BLOCK_ALL_UPDATES, NO_BOUND, BoundRedundancy, Verb, VersionBound, keeping_each
+from .bound import (
+    BLOCK_ALL_UPDATES,
+    NO_BOUND,
+    BoundRedundancy,
+    UpdateLevel,
+    Verb,
+    VersionBound,
+    joint_bound,
+    keeping_each,
+    level_bound,
+)
 lazy from .version import VersionString
 
 
@@ -44,10 +54,11 @@ _NO_SCOPE: Final[Scope] = Scope(0)
 
 @dataclass(frozen=True)
 class Threshold[T]:
-    """What a `set` item sets for the reference carrying it: a staleness threshold, a cooldown, or a risk level.
+    """What a `set` item sets for the reference carrying it: a day count, a risk level, or an update level.
 
     `value` is what the item sets for this reference alone, overriding the global setting: a number of days for a
-    staleness threshold or a cooldown, a risk level for the vulnerability check; None when the reference sets none.
+    staleness threshold or a cooldown, a risk level for the vulnerability check, and an update level for the update;
+    None when the reference sets none.
     `directive` is the directive that sets `value` (`set[cooldown=30]`), so a warning about this item alone never
     shows the directives beside it, which may hold plenty back. It is empty when the reference does not set a value.
     Comparisons leave it out, so two thresholds compare by the value they set.
@@ -76,7 +87,8 @@ class Marker:
     `ignored_advisories` are the advisories an `ignore[vulnerable=ID]` silences, as the user spelled them.
     `allowed_scopes` are the scopes an `allow` opts into, such as `allow[hash-drift]` and `allow[floating-pin]`.
     `version_bound` is the bound an `allow` or `ignore` directive sets (see `VersionBound`).
-    `stale`, `cooldown`, and `vulnerable` are what `set` items set, such as `set[stale-after=90]` (see `Threshold`).
+    `stale`, `cooldown`, `vulnerable`, and `max_update_level` are what `set` items set, such as `set[stale-after=90]`
+    (see `Threshold`).
 
     `invalid_items` are the texts of the bracket items that do not parse, such as an invalid version specifier.
     `default_directives` are the directives asking for what Update-time does by default, such as `ignore[hash-drift]`.
@@ -93,6 +105,7 @@ class Marker:
     stale: Threshold[int] = Threshold()
     cooldown: Threshold[int] = Threshold()
     vulnerable: Threshold[str] = Threshold()
+    max_update_level: Threshold[UpdateLevel] = Threshold()
     invalid_items: tuple[str, ...] = ()
     default_directives: tuple[str, ...] = field(compare=False, default=())
     raw: str = field(compare=False, default="")
@@ -103,28 +116,13 @@ class Marker:
         return self.spelling or self.raw
 
     @property
-    def bound_directive(self) -> str:
-        """Return the bound in force, as the language spells it, or nothing when the marker sets none."""
-        bound = self.bound_in_force
-        return "" if bound == NO_BOUND else spell(bound)
-
-    @property
-    def bound_in_force(self) -> VersionBound:
-        """Return the bound an update obeys, which holds every version back where the marker ignores the update."""
-        return BLOCK_ALL_UPDATES if self.ignores(Scope.UPDATE) else self.version_bound
-
-    def ignores(self, scope: Scope) -> bool:
-        """Return whether the marker holds the scope back outright.
-
-        The outright form of a scope is one that a bound cannot express: `ignore[update]` blocks every version, and a
-        bound narrows the versions an update may take. A check whose forms fold into one decision reads this alongside
-        them (see `directive_for`).
-        """
-        return scope in self.ignored_scopes
+    def narrowing_directives(self) -> tuple[str, ...]:
+        """Return the directives narrowing which versions an update may take: the marker's bound and level."""
+        return tuple(filter(None, (self.version_bound_directive, self.max_update_level.directive)))
 
     @property
     def version_bound_directive(self) -> str:
-        """Return the directive narrowing which versions an update may take, or nothing when the marker sets none.
+        """Return the directive setting the marker's version bound, or nothing when the marker sets none.
 
         The bound is named as the item the user wrote, since `ignore` and `allow` can each set one. An
         `ignore[update]` beside it leaves it named.
@@ -181,16 +179,37 @@ class Marker:
         """
         return directive(Verb.IGNORE, str(scope)) if self.ignores(scope) else ""
 
-    def update_specifier(self, current_version: VersionString) -> str | None:
-        """Return the specifier keeping an update within the marker's bound, or None where the marker holds it back.
+    def ignores(self, scope: Scope) -> bool:
+        """Return whether the marker holds the scope back outright.
+
+        The outright form of a scope is one that a bound cannot express: `ignore[update]` blocks every version, and a
+        bound narrows the versions an update may take. A check whose forms fold into one decision reads this alongside
+        them (see `directive_for`).
+        """
+        return scope in self.ignored_scopes
+
+    def update_specifier(self, current_version: VersionString, level: UpdateLevel) -> str | None:
+        """Return the specifier keeping an update at the level within the marker's bound, or None to hold it back.
 
         A bound that leaves the current version out holds the update back, since the update would move into the bound.
         So does a bound that a specifier cannot carry.
         """
-        bound = self.bound_in_force
+        bound = self.bound_at(level)
         if not bound.keeps(Version(current_version), current_version):
             return None
         return bound.specifier_in_allow_form(current_version)
+
+    def bound_at(self, level: UpdateLevel) -> VersionBound:
+        """Return the bound an update at the level obeys, which holds every version back where the marker ignores it.
+
+        Otherwise, the update obeys both the level and the marker's version bound.
+        """
+        if self.ignores(Scope.UPDATE):
+            return BLOCK_ALL_UPDATES
+        by_level = level_bound(level)
+        if self.version_bound == NO_BOUND:
+            return by_level
+        return self.version_bound if by_level == NO_BOUND else joint_bound(by_level, self.version_bound)
 
     def bound_redundancy_at(self, current_version: VersionString) -> BoundRedundancy | None:
         """Return how the marker's bound is redundant at the current version, or None where it sets none or is live."""
@@ -233,6 +252,7 @@ class Marker:
             stale=self.stale.merge(other.stale),
             cooldown=self.cooldown.merge(other.cooldown),
             vulnerable=self.vulnerable.merge(other.vulnerable),
+            max_update_level=self.max_update_level.merge(other.max_update_level),
             invalid_items=self.invalid_items + other.invalid_items,
             default_directives=self.default_directives + other.default_directives,
             raw=" ".join(part for part in (self.raw, other.raw) if part),

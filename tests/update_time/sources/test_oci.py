@@ -9,7 +9,7 @@ lazy from datetime import datetime
 import requests
 
 from mutation_time.mutation import kills
-from update_time.domain.bound import NO_BOUND, Verb, VersionBound
+from update_time.domain.bound import NO_BOUND, UpdateLevel, Verb, VersionBound, level_bound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
     DependencyVersion,
@@ -252,7 +252,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
     def test_level_bound_anchors_to_the_current_tag(self):
         """Test that a level bound is anchored to the current tag, keeping updates within the pinned minor line."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.12.9", DIGEST1), docker_tag("3.13.0", DIGEST2))
-        self.assertEqual(_latest("level-bounded", "3.12.1", bound(Verb.IGNORE, "minor-update")).version, "3.12.9")
+        self.assertEqual(_latest("level-bounded", "3.12.1", level_bound(UpdateLevel.PATCH)).version, "3.12.9")
 
     def test_bound_narrows_candidates(self):
         """Test that a version bound drops out-of-bound tags so a bounded tag wins over a higher one."""

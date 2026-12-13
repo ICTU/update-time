@@ -13,7 +13,7 @@ from update_time.domain.redundancy import (
 )
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.staleness import STALE_AFTER, release_judged_alike, stale_release, staleness_is_checked
-from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
+from update_time.markers.report import warn_if_the_bound_or_level_is_redundant, warn_if_the_opt_in_is_redundant
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.source import NotLookedUp, Source
 lazy from update_time.io.log import Logger
@@ -26,7 +26,7 @@ def latest_version(reference: Reference, source: Source, log: Logger) -> Depende
     never_updated = source.why_never_updated(reference.pinned)
     _warn_about_redundant_update_directives(reference, never_updated, log)
     report_directives_the_source_cannot_apply(reference, source, log)
-    version_bound = marker.bound_in_force
+    version_bound = reference.bound_in_force
     days = reference.cooldown_days
     not_looked_up = source.why_not_looked_up(reference.pinned)
     if new_version is None or not_looked_up is not None:
@@ -52,10 +52,10 @@ def _warn_about_redundant_update_directives(
     marker = reference.marker
     if never_updated is not None:
         reason = CauseAndConsequence(never_updated, Consequence.NEVER_UPDATED)
-        for directive in filter(None, (marker.scope_directive(Scope.UPDATE), marker.version_bound_directive)):
+        for directive in filter(None, (marker.scope_directive(Scope.UPDATE), *marker.narrowing_directives)):
             log.redundant_directive(reference, directive, reason)
     else:
-        warn_if_the_bound_is_redundant(reference, log)
+        warn_if_the_bound_or_level_is_redundant(reference, log)
 
 
 def report_directives_the_source_cannot_apply(reference: Reference, source: Source, log: Logger) -> None:

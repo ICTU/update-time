@@ -4,7 +4,7 @@ from unittest.mock import Mock, call, patch
 
 from mutation_time.mutation import kills
 from update_time.domain.archival import Archival, ArchivedSubject
-from update_time.domain.bound import NO_BOUND, Verb, VersionBound
+from update_time.domain.bound import NO_BOUND, UpdateLevel, Verb, VersionBound, level_bound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
     DependencyVersion,
@@ -400,11 +400,11 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
     def test_a_bound_is_passed_to_the_source_and_the_bounded_release_pinned(
         self, mock_glob: Mock, mock_get_latest_version: Mock
     ):
-        """Test that a specifier or a level bound is passed to the source, and the release it bounds is pinned."""
+        """Test that a specifier bound or a level is passed to the source, and the release it bounds is pinned."""
         mock_get_latest_version.return_value = github_version("4.6.0")
         for case, (directive, version_bound) in {
             "a specifier bound": ("allow[update<5]", bound(Verb.ALLOW, "update<5")),
-            "a level bound": ("ignore[major-update]", bound(Verb.IGNORE, "major-update")),
+            "a level": ("set[max-update-level=minor]", level_bound(UpdateLevel.MINOR)),
         }.items():
             with self.subTest(case):
                 mock_get_latest_version.reset_mock()
