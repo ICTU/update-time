@@ -30,7 +30,7 @@ _ODD_REPORTED_AS_EVEN: Final[Mutation] = Mutation(
     anchor=mutation_subject.is_even,
     old="number % 2 == 0",
     new="number % 2 != 0",
-    regression="an odd number is reported as even",
+    change="replaces `number % 2 == 0` with `number % 2 != 0`",
 )
 
 
@@ -44,12 +44,7 @@ _COPIES: Final[list[str]] = ["tests.a.ATest.test_m", "tests.c.CTest.test_m"]
 class CandidatesTest(unittest.TestCase):
     """Unit tests for the tests of its module that may kill a mutation besides the test registering it."""
 
-    @kills.append(
-        audit_mutations._SuiteRun.candidates,
-        "for line in lines",
-        "[:1]",
-        "a test that ran a mutated line other than the first is not checked, so its kill goes unreported",
-    )
+    @kills.append(audit_mutations._SuiteRun.candidates, "for line in lines", "[:1]")
     def test_the_other_tests_of_its_module_that_ran_the_mutated_lines(self):
         """Test that the candidates are the other tests of the registered test's module that ran a mutated line."""
         run = _run_of_lines(
@@ -65,10 +60,7 @@ class CandidatesTest(unittest.TestCase):
         )
 
     @kills.replace(
-        audit_mutations._SuiteRun.candidates,
-        "if _module(test) in modules]",
-        "if _module(context) in modules]",
-        "the audit does not check a mixin's test in the module of a class inheriting it, so its kill goes unreported",
+        audit_mutations._SuiteRun.candidates, "if _module(test) in modules]", "if _module(context) in modules]"
     )
     def test_a_test_a_mixin_defines_stands_for_its_copy_in_each_class_inheriting_it(self):
         """Test that a mixin's test is a candidate in each class of the registered test's module inheriting it."""
@@ -79,7 +71,6 @@ class CandidatesTest(unittest.TestCase):
         audit_mutations._SuiteRun.candidates,
         "modules = {_module(test) for test in self._ids(registered)}",
         "modules = {_module(registered)}",
-        "the audit looks for the other killers of a mixin's registration in the mixin's own module, and misses them",
     )
     def test_a_registered_test_a_mixin_defines_is_no_candidate_in_any_class_inheriting_it(self):
         """Test that a registered test a mixin defines is audited in its copies' modules, the copies not counting."""
@@ -104,30 +95,15 @@ class PassesUnmutatedTest(unittest.TestCase):
 class AuditTest(unittest.TestCase):
     """Unit tests for checking each registered mutation against the other tests that ran its lines."""
 
-    @kills.delete(
-        audit_mutations._audit,
-        "finding for finding in findings if finding.killers",
-        "the audit leaves out a registration whose mutation another test kills as well",
-    )
-    @kills.replace(
-        audit_mutations._finding,
-        "unnamed.check(candidate)",
-        "mutation.check(candidate)",
-        "a registration naming a case is checked against other tests by that name, so it is stale and goes unreported",
-    )
+    @kills.delete(audit_mutations._audit, "finding for finding in findings if finding.killers")
+    @kills.replace(audit_mutations._finding, "unnamed.check(candidate)", "mutation.check(candidate)")
     def test_a_registration_another_test_kills_too(self):
         """Test that a registration whose mutation another test kills as well is reported, though it names a case."""
         mutation = dataclasses.replace(_ODD_REPORTED_AS_EVEN, case="three")
         findings = _audit([(_REGISTERED, mutation)], _run_with(_A_TABLE))
-        self.assertEqual(
-            findings, [_Finding(registered=_REGISTERED, regression=mutation.regression, killers=[_A_TABLE])]
-        )
+        self.assertEqual(findings, [_Finding(registered=_REGISTERED, change=mutation.change, killers=[_A_TABLE])])
 
-    @kills.delete(
-        audit_mutations._finding,
-        "is Outcome.KILLED",
-        "every candidate that passes without the mutation counts as a kill, whatever the mutated run shows",
-    )
+    @kills.delete(audit_mutations._finding, "is Outcome.KILLED")
     def test_a_registration_only_its_own_test_kills(self):
         """Test that a registration whose mutation the other tests that ran its lines survive is not reported."""
         run = _run_with(_A_SURVIVOR)
@@ -148,19 +124,14 @@ class AuditTest(unittest.TestCase):
         passes.assert_called_once_with(_ANOTHER_KILLER)
         checked.assert_not_called()
 
-    @kills.replace(
-        audit_mutations._audit,
-        "cache(_passes_unmutated)",
-        "_passes_unmutated",
-        "a candidate runs against the code as it is again for each registration it is a candidate for",
-    )
+    @kills.replace(audit_mutations._audit, "cache(_passes_unmutated)", "_passes_unmutated")
     def test_a_candidate_of_several_registrations_is_run_against_the_unmutated_code_once(self):
         """Test that a candidate is run against the code as it is once, however many registrations it is checked for."""
         even_reported_as_odd = Mutation(
             anchor=mutation_subject.is_even,
             old="number % 2 == 0",
             new="number % 2 == 1",
-            regression="an even number is reported as odd",
+            change="replaces `number % 2 == 0` with `number % 2 == 1`",
         )
         registrations = [(_REGISTERED, _ODD_REPORTED_AS_EVEN), (_REGISTERED, even_reported_as_odd)]
         with (
@@ -208,13 +179,13 @@ class MainTest(unittest.TestCase):
         """Test that each registration other tests kill as well is reported with them, and that the run fails."""
         self.assertEqual(
             self.report(
-                [_Finding(registered=_REGISTERED, regression="a regression", killers=[_ANOTHER_KILLER, _A_SURVIVOR])]
+                [_Finding(registered=_REGISTERED, change="deletes `x`", killers=[_ANOTHER_KILLER, _A_SURVIVOR])]
             ),
             1,
         )
         self.assertEqual(
             self.written.getvalue(),
-            f"{_REGISTERED}: a regression; also killed by {_ANOTHER_KILLER}, {_A_SURVIVOR}\n"
+            f"{_REGISTERED}: deletes `x`; also killed by {_ANOTHER_KILLER}, {_A_SURVIVOR}\n"
             "registrations other tests kill as well: 1\n",
         )
 
@@ -232,12 +203,7 @@ class MainTest(unittest.TestCase):
         ):
             return main()
 
-    @kills.replace(
-        audit_mutations.main,
-        "if loader.errors:",
-        "if False:",
-        "the audit passes over a test module that fails to import, leaving its registrations unaudited",
-    )
+    @kills.replace(audit_mutations.main, "if loader.errors:", "if False:")
     def test_a_test_module_that_fails_to_import_fails_the_run_unaudited(self):
         """Test that a test module discovery cannot import is reported, and fails the run before any audit."""
 

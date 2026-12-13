@@ -108,24 +108,9 @@ _DATED_LISTING: Final[str] = _listing_of(_GUAVA_VERSION)
 class ProjectTest(LoggingTestCase):
     """Unit tests for reading whether the repository behind an artefact is archived."""
 
-    @kills.delete(
-        pom_xml,
-        ' "connection", "developerConnection"',
-        "a pom naming its repository in a connection alone is read as naming none, so its archival goes unread",
-        case="connection",
-    )
-    @kills.delete(
-        pom_xml,
-        ', "developerConnection"',
-        "a pom naming its repository in a developer connection alone is read as naming none",
-        case="developerConnection",
-    )
-    @kills.delete(
-        pom_xml,
-        '"url", ',
-        "a pom naming its repository in its scm's url alone is read as naming none",
-        case="url",
-    )
+    @kills.delete(pom_xml, ' "connection", "developerConnection"', case="connection")
+    @kills.delete(pom_xml, ', "developerConnection"', case="developerConnection")
+    @kills.delete(pom_xml, '"url", ', case="url")
     def test_a_pom_naming_an_archived_repository(self):
         """Test that an artefact whose pom names a repository GitHub declares archived is reported as archived.
 
@@ -230,11 +215,7 @@ class ProjectTest(LoggingTestCase):
                     archival = project(GUAVA).archival
                 self.assert_github_unasked(mock_get, archival, _GUAVA_LISTING, _GUAVA_POM)
 
-    @kills.delete(
-        _parent_pom,
-        "    if scm_urls(pom):\n        return LookedUp(None, absent=True)\n",
-        "an artefact whose pom names its repository on another host is given its generic parent's repository",
-    )
+    @kills.delete(_parent_pom, "    if scm_urls(pom):\n        return LookedUp(None, absent=True)\n")
     def test_a_pom_naming_a_repository_on_another_host(self):
         """Test that an artefact whose pom names a repository outside GitHub leaves its parent and GitHub unasked."""
         served = maven_central_pom(GITBOX_SCM, parent=_GUAVA_PARENT)
@@ -256,12 +237,8 @@ class ProjectTest(LoggingTestCase):
         self.assert_github_unasked(mock_get, archival, _GUAVA_LISTING, _GUAVA_POM)
         self.assert_could_not_fetch_logged(_GUAVA_POM, status=404, reason="Not Found")
 
-    @kills.delete_statement(
-        _pom,
-        "_LOG.invalid_response(url, parse_failure(FORMAT))",
-        "an artefact pom whose XML does not parse goes unreported",
-    )
-    @kills.uncache(_pom, "a pom that does not parse is warned about again by every check reading it")
+    @kills.delete_statement(_pom, "_LOG.invalid_response(url, parse_failure(FORMAT))")
+    @kills.uncache(_pom)
     def test_a_pom_whose_xml_does_not_parse(self):
         """Test that an artefact whose pom does not parse is warned about once, and leaves GitHub unasked."""
         with patch_maven_central(_DATED_LISTING, "<project><scm>", archived=True) as mock_get:
@@ -284,39 +261,24 @@ def _serve_guava_with_parent(mock_get: Mock, parent_pom: str, responses: dict[st
 class LacksAGitHubRepositoryTest(LoggingTestCase):
     """Unit tests for telling whether an artefact's poms name a repository on GitHub."""
 
-    @kills.append(
-        _pom_repository,
-        "return LookedUp(None",
-        ", absent=True",
-        "a pom that fails to fetch reads as lacking a repository, so its `archived` scope is reported as redundant",
-        case="a pom that fails to fetch",
-    )
+    @kills.append(_pom_repository, "return LookedUp(None", ", absent=True", case="a pom that fails to fetch")
     @kills.append(
         _parent_pom,
         "LookedUp(_pom(parent_pom.name, parent_pom.version)",
         ", absent=True",
-        "a parent pom that fails to fetch reads as lacking a repository, so the `archived` scope is reported too",
         case="a parent pom that fails to fetch",
     )
-    @kills.append(
-        _repository,
-        "return LookedUp(None",
-        ", absent=True",
-        "a listing that fails to fetch reads as lacking a repository, so the `archived` scope is reported too",
-        case="a listing that fails to fetch",
-    )
+    @kills.append(_repository, "return LookedUp(None", ", absent=True", case="a listing that fails to fetch")
     @kills.replace(
         _parent_pom,
         "return LookedUp(None, absent=True) if parent_pom is None else",
         "return LookedUp(None) if parent_pom is None else",
-        "a pom naming neither a repository nor a parent reads as unknown, so its `archived` scope goes unreported",
         case="a pom lacking both a repository and a parent",
     )
     @kills.replace(
         _parent_pom,
         "if scm_urls(pom):\n        return LookedUp(None, absent=True)",
         "if scm_urls(pom):\n        return LookedUp(None)",
-        "a pom naming a repository outside GitHub reads as unknown, so its `archived` scope goes unreported",
         case="a pom naming a repository outside GitHub",
     )
     def test_an_artefact_lacks_a_github_repository_only_where_its_poms_say_so(self):
@@ -351,12 +313,7 @@ class GetChangesTest(LoggingTestCase):
             self.assertEqual(_get_changes(GUAVA, _GUAVA_VERSION), "")
         self.assertEqual(requested_urls(mock_get), [_GUAVA_LISTING, _GUAVA_POM])
 
-    @kills.append(
-        _get_changes,
-        "_release_tags(artefact, repository, ",
-        "_newest_release(artefact).",
-        "the newest release's changes are reported for a version the run left behind it",
-    )
+    @kills.append(_get_changes, "_release_tags(artefact, repository, ", "_newest_release(artefact).")
     def test_the_changes_are_those_of_the_release_matching_the_version(self):
         """Test that the changes are the body of the release for the version the run left the dependency on."""
         releases = [
@@ -372,38 +329,24 @@ class GetChangesTest(LoggingTestCase):
             _get_changes(GUAVA, "33.6.0-jre")
         self.assertIn(_GUAVA_POM, requested_urls(mock_get))
 
-    @kills.replace(
-        _release_tags,
-        "(artifact_id,",
-        "(artefact,",
-        "a release tagged by the artifact's name goes unmatched, since the tag names never carry the group",
-        case="artifact name over repository name",
-    )
-    @kills.delete(
-        _release_tags,
-        ", repository.name",
-        "a release tagged by the repository's name rather than the artifact's goes unmatched",
-        case="repository name over version alone",
-    )
+    @kills.replace(_release_tags, "(artifact_id,", "(artefact,", case="artifact name over repository name")
+    @kills.delete(_release_tags, ", repository.name", case="repository name over version alone")
     @kills.replace(
         _release_tags,
         "(artifact_id, spelling, repository.name)",
         "(repository.name, spelling, artifact_id)",
-        "a repository tagging one version by both names has the repository's release reported for the artifact",
         case="artifact name over repository name",
     )
     @kills.replace(
         _release_tags,
         "*release_tags(artifact_id, spelling, repository.name),",
         "*release_tags(artifact_id, spelling),\n            *release_tags(repository.name, spelling),",
-        "a repository tagging one version by its name and by the version alone has the wrong release reported",
         case="repository name over version alone",
     )
     @kills.replace(
         _spellings,
         '(version, _QUALIFIER.sub("", version))',
         '(_QUALIFIER.sub("", version), version)',
-        "a repository tagging one version with and without its qualifier has the wrong release reported for it",
         case="qualifier over no qualifier",
     )
     def test_the_more_specific_of_two_tags_for_a_version_takes_precedence(self):
@@ -439,27 +382,10 @@ class GetChangesTest(LoggingTestCase):
                 with patch_maven_central(_listing_of(version), maven_central_pom(GUAVA_SCM), releases=releases):
                     self.assertEqual(_get_changes(GUAVA, version), f"Changes in {version}")
 
-    @kills.replace(
-        _release_tags,
-        "in _VERSION_PREFIXES",
-        "in ()",
-        "a release tagged with a prefix other than `v` goes unmatched",
-        case="version-",
-    )
-    @kills.replace(
-        _release_tags,
-        'f"{prefix}{spelling}"',
-        'f"{prefix}{version}"',
-        "a release tagged with a prefix other than `v` and without the version's qualifier goes unmatched",
-        case="prefix without the qualifier",
-    )
-    @kills.delete(
-        maven_central,
-        '"version-", ',
-        "a release tagged with the version behind `version-` goes unmatched",
-        case="version-",
-    )
-    @kills.delete(maven_central, ', "REL"', "a release tagged with the version behind `REL` goes unmatched", case="REL")
+    @kills.replace(_release_tags, "in _VERSION_PREFIXES", "in ()", case="version-")
+    @kills.replace(_release_tags, 'f"{prefix}{spelling}"', 'f"{prefix}{version}"', case="prefix without the qualifier")
+    @kills.delete(maven_central, '"version-", ', case="version-")
+    @kills.delete(maven_central, ', "REL"', case="REL")
     def test_a_release_tagged_with_a_prefix_other_than_v_matches(self):
         """Test that a release tagged with the version behind `r`, `version-`, or `REL` holds the version's changes."""
         cases = {
@@ -469,17 +395,8 @@ class GetChangesTest(LoggingTestCase):
         }
         self.assert_changes_from_releases(cases)
 
-    @kills.delete(
-        _get_changes,
-        " or _changes_from_changelog_file(repository, version)",
-        "the changes of a version its repository tagged without publishing a release go unreported",
-    )
-    @kills.replace(
-        _changes_from_changelog_file,
-        "in _spellings(version)",
-        "in (version,)",
-        "a changelog heading the version without the qualifier Maven appends has its changes go unreported",
-    )
+    @kills.delete(_get_changes, " or _changes_from_changelog_file(repository, version)")
+    @kills.replace(_changes_from_changelog_file, "in _spellings(version)", "in (version,)")
     def test_the_changes_come_from_a_changelog_file_where_no_release_matches(self):
         """Test that the changes come from the changelog file when the repository did not release the version."""
         with patch_get() as mock_get:
@@ -506,18 +423,8 @@ class GetChangesTest(LoggingTestCase):
             },
         )
 
-    @kills.prepend(
-        _get_changes,
-        "changes_from_tagged_release(",
-        "changes_from_changelog_file(repository, version) or ",
-        "the changelog file wins over the release the repository published for the version",
-    )
-    @kills.prepend(
-        _get_changes,
-        "tags =",
-        "changelog = changes_from_changelog_file(repository, version)\n    ",
-        "every dependency Maven moved costs a changelog file request, whether or not a release matched",
-    )
+    @kills.prepend(_get_changes, "changes_from_tagged_release(", "changes_from_changelog_file(repository, version) or ")
+    @kills.prepend(_get_changes, "tags =", "changelog = changes_from_changelog_file(repository, version)\n    ")
     def test_a_matching_release_wins_over_the_changelog_file(self):
         """Test that the changes come from the release matching the version, without reading the changelog file."""
         releases = [github_release_json(f"v{_GUAVA_VERSION}", body="Changes in 33.7.1")]
@@ -547,7 +454,6 @@ class GetChangesTest(LoggingTestCase):
         _get_changes,
         "_repository(artefact)",
         "_named_repository(_pom(artefact, _newest_release(artefact).version), artefact)",
-        "an artefact whose pom leaves its repository to the parent pom has its changes go unreported",
     )
     def test_the_changes_come_from_the_repository_the_parent_pom_names(self):
         """Test that an artefact whose own pom does not name a GitHub repository has its parent's release notes."""
@@ -569,12 +475,8 @@ class VersionsHeldBackTest(LoggingTestCase):
         with patch_get_response(text=maven_central_listing(past_cooldown, fresh)):
             self.assertEqual(versions_held_back(GUAVA, COOLDOWN.default), ("33.7.1-jre",))
 
-    @kills.delete(
-        _listing,
-        "_LOG.unserved_listing(url, found.reason)",
-        "an artefact Maven Central does not serve is passed over without a word at debug",
-    )
-    @kills.uncache(_listing, "an unserved listing is reported again by every check reading it")
+    @kills.delete(_listing, "_LOG.unserved_listing(url, found.reason)")
+    @kills.uncache(_listing)
     def test_an_unserved_listing_holds_no_version_back(self):
         """Test that an unserved listing is reported at debug once, and that the run holds nothing back."""
         # The repository serves this error page beside the status. A run that read it as a listing would find nothing.
@@ -605,19 +507,10 @@ class VersionsHeldBackTest(LoggingTestCase):
         "try:\n        return datetime.strptime(published, _PUBLISHED_FORMAT).replace(tzinfo=UTC)\n"
         "    except ValueError:\n        return None\n",
         "return datetime.strptime(published, _PUBLISHED_FORMAT).replace(tzinfo=UTC)\n",
-        "one row the repository dated outside the calendar ends the run over every pom",
         raises="ValueError: time data '2026-13-45 99:99' does not match format '%Y-%m-%d %H:%M'",
     )
-    @kills.force_false(
-        _held_back,
-        "True",
-        "the versions plugin adopts a version dated outside the calendar, with the cooldown unchecked",
-    )
-    @kills.delete(
-        _held_back,
-        '_LOG.unreadable_publication_date(artefact, row["version"], row["published"])',
-        "a version dated outside the calendar is held back without a word",
-    )
+    @kills.force_false(_held_back, "True")
+    @kills.delete(_held_back, '_LOG.unreadable_publication_date(artefact, row["version"], row["published"])')
     def test_a_row_dated_in_a_shape_the_format_cannot_read_is_held_back_and_logged(self):
         """Test that a version whose date does not parse is held back and logged, and the rows beside it are read."""
         unreadable = maven_central_dated_row("33.7.2-jre/", "2026-13-45 99:99", "-")
@@ -631,12 +524,7 @@ class VersionsHeldBackTest(LoggingTestCase):
             date="2026-13-45 99:99",
         )
 
-    @kills.prepend(
-        maven_central,
-        '"[^>]*>',
-        "?",
-        "a file beside the versions reads as a version, so the metadata files are held back as releases",
-    )
+    @kills.prepend(maven_central, '"[^>]*>', "?")
     def test_a_metadata_file_is_not_held_back(self):
         """Test that a metadata file the listing dates inside the cooldown is not among the versions held back."""
         published = days_ago(1)
@@ -650,20 +538,8 @@ class VersionsHeldBackTest(LoggingTestCase):
 class ServesTest(LoggingTestCase):
     """Unit tests for telling whether the repository serves an artefact."""
 
-    @kills.replace(
-        _listing,
-        "LookedUp(None)",
-        "LookedUp(None, absent=True)",
-        "a server error or a failed request reads as an artefact the repository lacks, so its scopes are reported "
-        "as redundant",
-        case="a server error",
-    )
-    @kills.force_true(
-        serves,
-        "not _listing(artefact).absent",
-        "an artefact Maven Central does not serve reads as served, so its scopes are not reported as redundant",
-        case="a missing listing",
-    )
+    @kills.replace(_listing, "LookedUp(None)", "LookedUp(None, absent=True)", case="a server error")
+    @kills.force_true(serves, "not _listing(artefact).absent", case="a missing listing")
     def test_an_artefact_is_unserved_only_where_the_repository_lacks_its_listing(self):
         """Test that a missing listing reads as an unserved artefact, and a failed request as a served one."""
         missing = error_response(404, url=_GUAVA_LISTING, text="")
@@ -681,13 +557,8 @@ class ServesTest(LoggingTestCase):
 class PublicationTest(LoggingTestCase):
     """Unit tests for finding a version's row in the listing to date the version by."""
 
-    @kills.delete(publication, " == version", "a new version is dated by whichever row the listing holds first")
-    @kills.delete(
-        publication,
-        ", None",
-        "the run over every pom ends where the listing lacks a new version",
-        raises="StopIteration",
-    )
+    @kills.delete(publication, " == version")
+    @kills.delete(publication, ", None", raises="StopIteration")
     def test_a_version_is_dated_by_its_own_row(self):
         """Test that a version the listing lacks is undated, rather than dated by another version's row."""
         older = maven_central_version_row("33.7.0-jre", datetime(2026, 9, 1, 8, 0, tzinfo=UTC))
@@ -699,12 +570,7 @@ class PublicationTest(LoggingTestCase):
 class PublishedTest(unittest.TestCase):
     """Unit tests for reading the date the listing holds for a version."""
 
-    @kills.replace(
-        _published,
-        "replace(tzinfo=UTC)",
-        "astimezone()",
-        "a date is read in the machine's own zone, so a version falls on the wrong side of the cooldown",
-    )
+    @kills.replace(_published, "replace(tzinfo=UTC)", "astimezone()")
     @time_zone("Asia/Tokyo")
     def test_a_date_is_read_as_gmt(self):
         """Test that a date is read as GMT, whatever zone the machine runs in."""

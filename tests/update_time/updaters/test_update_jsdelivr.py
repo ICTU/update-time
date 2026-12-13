@@ -210,11 +210,7 @@ class UpdateJsdelivrsTest(LoggingTestCase):
         mock_conf.write_text.assert_not_called()  # no newer version, so no rewrite
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(mock_conf, 3))
 
-    @kills.force_false(
-        _archival_alone,
-        "not get_project.declares_archival(dependency)",
-        "a URL whose version is not PEP 440 is looked up at the npm registry, although npm does not archive",
-    )
+    @kills.force_false(_archival_alone, "not get_project.declares_archival(dependency)")
     def test_a_url_whose_version_is_not_pep_440_is_not_checked_for_staleness(self, mock_get: Mock, mock_glob: Mock):
         """Test that a URL on a version such as `1.` is left alone, and the npm registry is not asked about it."""
         stale = npm_registry({"1.0": STALE_DATE.isoformat()})

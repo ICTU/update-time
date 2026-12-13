@@ -79,12 +79,7 @@ class ProblemsTest(unittest.TestCase):
             with self.subTest(document=description):
                 self.assertEqual(_problems(markdown), expected)
 
-    @kills.replace(
-        _type_section_problems,
-        "if not any(_documents(title, name) for title in titles)",
-        "if not titles",
-        "a declared dependency type goes unreported as long as the details chapter has a section for another",
-    )
+    @kills.replace(_type_section_problems, "if not any(_documents(title, name) for title in titles)", "if not titles")
     def test_declared_type_without_a_section_is_reported(self):
         """Test that a dependency type no section in the details chapter names is reported, naming the type."""
         markdown = _details_chapter(*_TYPE_NAMES[:-1])
@@ -98,7 +93,6 @@ class ProblemsTest(unittest.TestCase):
         if not any(_documents(title, name) for name in _TYPE_NAMES)
     ]
 """,
-        "a section of the details chapter that documents no dependency type goes unreported",
     )
     def test_section_documenting_no_declared_type_is_reported(self):
         """Test that a section in the details chapter naming no declared dependency type is reported."""
@@ -106,11 +100,7 @@ class ProblemsTest(unittest.TestCase):
         expected = ["the details chapter's section 'Cargo crates' documents no dependency type"]
         self.assertEqual(_problems(markdown), expected)
 
-    @kills.delete(
-        _problems,
-        "        + _files_problems(markdown)\n",
-        "a file a dependency type declares that the README's Files table leaves out goes unreported",
-    )
+    @kills.delete(_problems, "        + _files_problems(markdown)\n")
     def test_file_a_types_cell_leaves_out_is_reported(self):
         """Test that a file type a dependency type declares that its Files cell doesn't name is reported."""
         markdown = f"{_details_chapter()}\n{_files_table({_TYPE_NAMES[-1]: 'a file'})}"
@@ -265,36 +255,21 @@ class LinkTextTest(unittest.TestCase):
         expected = [f"the link {link} should read [{self.SECTION}{_SEPARATOR}{self.SUBSECTION}]"]
         self.assertEqual(_link_text_problems(document, self.README), expected)
 
-    @kills.delete(
-        _link_text_problem,
-        '_SEPARATOR not in link["text"] or ',
-        "a link in plain words is reported as reading other than its heading's section and subsection",
-    )
+    @kills.delete(_link_text_problem, '_SEPARATOR not in link["text"] or ')
     def test_link_in_plain_words_passes_where_its_anchor_exists(self):
         """Test that a link in plain words is held to its anchor alone, rather than to the headings' text."""
         document = "See [the versions](../README.md#what-versions-are-updated).\n"
         self.assertEqual(_link_text_problems(document, self.README), [])
 
-    @kills.replace(
-        _link_text_problem,
-        "is None:",
-        "is False:",
-        "a link to a missing anchor is reported as reading None",
-        case="naming a section and a subsection",
-    )
+    @kills.replace(_link_text_problem, "is None:", "is False:", case="naming a section and a subsection")
     @kills.prepend(
         _link_text_problem,
         '(expected := texts.get(link["anchor"])) is None',
         '_SEPARATOR in link["text"] and ',
-        "a link in plain words to a missing anchor passes the check",
         case="in plain words",
     )
     @kills.replace(
-        readme_structure_check,
-        r"(?P<text>(?:[^\[\]]|\[[^\]]*\])+)",
-        r"(?P<text>[^\]]+)",
-        "a link whose text quotes a bracket, as `ignore[update]` does, passes with a missing anchor",
-        case="holding brackets",
+        readme_structure_check, r"(?P<text>(?:[^\[\]]|\[[^\]]*\])+)", r"(?P<text>[^\]]+)", case="holding brackets"
     )
     def test_link_to_an_anchor_no_heading_provides_is_reported(self):
         """Test that a link to an anchor no heading of the README provides is reported, whatever its text names."""
@@ -333,9 +308,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.run_main({"docs/README.md.in": _chapter_without_markers()}), (1, expected))
 
     @kills.delete_statement(
-        main,
-        "reports += [(path, _link_text_problems(path.read_text(), readme_text)) for path in documents]",
-        "the links of the log-message index go unchecked",
+        main, "reports += [(path, _link_text_problems(path.read_text(), readme_text)) for path in documents]"
     )
     def test_links_of_a_later_document_are_checked_against_the_first(self):
         """Test that the links of each document after the first are checked against the first, under their path."""

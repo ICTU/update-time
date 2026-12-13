@@ -17,31 +17,12 @@ from .lock_file_contents import bun_lock_contents
 class LockedVersionsTest(unittest.TestCase):
     """Unit tests for the versions a bun.lock records for the dependencies of each workspace."""
 
-    @kills.append(
-        BunLock._entries,
-        "for section in DEPENDENCY_SECTIONS",
-        "[:1]",
-        "the versions bun moved for dev and optional dependencies go unreported",
-        case="every dependency section",
-    )
+    @kills.append(BunLock._entries, "for section in DEPENDENCY_SECTIONS", "[:1]", case="every dependency section")
+    @kills.delete(BunLock._entries, " if path else None", case="a root named after a package it depends on")
     @kills.delete(
-        BunLock._entries,
-        " if path else None",
-        "a root named after a package it depends on gets the versions that package's own dependencies resolve to",
-        case="a root named after a package it depends on",
+        _entry, "packages[own] if member is not None and own in packages else ", case="a scoped member's own version"
     )
-    @kills.delete(
-        _entry,
-        "packages[own] if member is not None and own in packages else ",
-        "a member that resolves a dependency to a version of its own gets the version the workspaces share",
-        case="a scoped member's own version",
-    )
-    @kills.delete(
-        _version,
-        ' or ":" in version',
-        "a workspace member, a git repository, or a path reads as the version of a dependency",
-        case="entries that do not name a registry version",
-    )
+    @kills.delete(_version, ' or ":" in version', case="entries that do not name a registry version")
     def test_versions_per_workspace(self):
         """Test that each workspace gets the version the lock records for it, and an entry without one is left out."""
         cases = {
@@ -83,7 +64,6 @@ class LockedVersionsTest(unittest.TestCase):
         _resolution,
         "next(iter(package.elements()), Document())",
         "package.elements()[0]",
-        "an empty bun.lock entry stops the run",
         raises="IndexError: list index out of range",
         case="an empty entry",
     )
@@ -91,7 +71,6 @@ class LockedVersionsTest(unittest.TestCase):
         _resolution,
         "Document()).string()",
         "Document())._value",
-        "a bun.lock entry whose first element is not a string stops the run",
         raises="AttributeError: 'int' object has no attribute 'rsplit'",
         case="an entry whose first element is not a string",
     )
@@ -105,16 +84,10 @@ class LockedVersionsTest(unittest.TestCase):
                 contents = lock.replace(entry, entry_without_a_resolution)
                 self.assertEqual(BunLock.read(mock_path(contents)).versions(), {Path(): {}})
 
-    @kills.delete(
-        BunLock.read,
-        ' or "lockfileVersion" not in document',
-        "a bun.lock holding merge conflict markers reads as a lock that records nothing",
-        case="a merge conflict",
-    )
+    @kills.delete(BunLock.read, ' or "lockfileVersion" not in document', case="a merge conflict")
     @kills.delete(
         BunLock.read,
         "document is None or ",
-        "a bun.lock that does not parse ends the run with a traceback",
         raises="TypeError: argument of type 'NoneType' is not a container or iterable",
         case="not JSON",
     )
@@ -128,11 +101,7 @@ class LockedVersionsTest(unittest.TestCase):
 class LinksTest(unittest.TestCase):
     """Unit tests for the dependencies a bun.lock links to members of the workspace."""
 
-    @kills.delete(
-        BunLock.links,
-        '"" if folder == Path() else ',
-        "a dependency of the workspace root on a member is checked against the npm registry",
-    )
+    @kills.delete(BunLock.links, '"" if folder == Path() else ')
     def test_a_dependency_of_the_root_on_a_member_is_linked(self):
         """Test that the root's dependency on a member is linked, as the root's workspace in the lock records it."""
         workspaces = {"": {"name": "root", "dependencies": {"a": "0.1.0"}}, "packages/a": {"name": "a"}}

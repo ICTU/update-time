@@ -23,16 +23,10 @@ class MemberObjectsTest(unittest.TestCase):
     @kills.force_false(
         member_objects,
         "not is_object(value)",
-        "a value other than an object is read as an object of objects",
         case="a value that is not an object",
         raises="AttributeError: 'list' object has no attribute 'items'",
     )
-    @kills.force_true(
-        member_objects,
-        "len(members) == len(value)",
-        "an object with a member other than an object is read as one without that member",
-        case="a member that is not an object",
-    )
+    @kills.force_true(member_objects, "len(members) == len(value)", case="a member that is not an object")
     def test_the_members_of_an_object_of_objects(self):
         """Test that an object of objects gives its members, and that any other value gives none."""
         self.assertEqual(member_objects({"a": {"version": "1.0"}}), {"a": {"version": "1.0"}})
@@ -82,11 +76,7 @@ class EntryOffsetTest(unittest.TestCase):
 class ShapeProblemTest(unittest.TestCase):
     """Unit tests for what keeps a JSON value from having the shape its type declares."""
 
-    @kills.force_empty_string(
-        _object_problem,
-        'f"lacks a value at {_location((*path, missing[0]))}"',
-        "the source gets a body without the key it reads, and ends the run",
-    )
+    @kills.force_empty_string(_object_problem, 'f"lacks a value at {_location((*path, missing[0]))}"')
     def test_a_value_without_a_required_key(self):
         """Test that an object lacking a key its TypedDict requires names that key."""
         self.assertEqual(shape_problem({"other": "value"}, _Body), 'lacks a value at ["key"]')
@@ -94,21 +84,14 @@ class ShapeProblemTest(unittest.TestCase):
     @kills.force_false(
         shape_problem,
         "isinstance(shape, TypeAliasType)",
-        "the source gets a value of another shape than a type alias names, and ends the run",
         case="a number in a map a type alias names",
         raises="TypeError: the shape check does not know the type form _Map",
     )
-    @kills.delete(
-        _location,
-        ", ensure_ascii=False",
-        "a warning names a key outside ASCII by its escape codes, so the reader cannot find it in the answer",
-        case="a number in a map at a key outside ASCII",
-    )
+    @kills.delete(_location, ", ensure_ascii=False", case="a number in a map at a key outside ASCII")
     @kills.replace(
         _union_problem,
         "return next((problem for problem in problems if problem != wrong_type), wrong_type)",
         "return wrong_type",
-        "the warning names the union instead of the key where the value goes wrong",
         case="a number in a nested object",
     )
     def test_a_value_of_the_wrong_type(self):
@@ -131,21 +114,18 @@ class ShapeProblemTest(unittest.TestCase):
         shape_problem,
         "if is_object(value) else _wrong_type(path)",
         'if is_object(value) else ""',
-        "the source gets another kind of value where it reads an object, and ends the run",
         case="a list for an object",
     )
     @kills.replace(
         shape_problem,
         "if is_object(value)\n            else _wrong_type(path)",
         'if is_object(value)\n            else ""',
-        "the source gets another kind of value where it reads a map, and ends the run",
         case="a string for a map",
     )
     @kills.replace(
         shape_problem,
         "if is_array(value)\n            else _wrong_type(path)",
         'if is_array(value)\n            else ""',
-        "the source gets another kind of value where it reads a list, and ends the run",
         case="an object for a list",
     )
     def test_a_value_of_another_kind_than_an_object_map_or_list(self):
@@ -164,7 +144,6 @@ class ShapeProblemTest(unittest.TestCase):
         shape_problem,
         "origin in {dict, Mapping}",
         "origin is dict",
-        "an answer whose type declares a part as any JSON value ends the run with a traceback",
         raises="TypeError: the shape check does not know the type form "
         "collections.abc.Mapping[str, update_time.formats.json.JSON]",
     )
@@ -172,7 +151,6 @@ class ShapeProblemTest(unittest.TestCase):
         shape_problem,
         "origin in {list, Sequence}",
         "origin is list",
-        "an answer whose type declares a part as any JSON value ends the run with a traceback",
         raises="TypeError: the shape check does not know the type form "
         "collections.abc.Sequence[update_time.formats.json.JSON]",
     )
@@ -180,21 +158,12 @@ class ShapeProblemTest(unittest.TestCase):
         """Test that any JSON value, objects and arrays nested in each other included, has the shape of `JSON`."""
         self.assertEqual(shape_problem({"key": [1, 1.5, "text", True, None, {}]}, JSON), "")
 
-    @kills.delete(
-        _is_of,
-        " or (shape is float and type(value) is int)",
-        "an answer giving a whole number where its type declares a float is warned about and dropped",
-    )
+    @kills.delete(_is_of, " or (shape is float and type(value) is int)")
     def test_an_integer_where_a_float_is_declared(self):
         """Test that a whole number, which JSON writes without a fraction, has the shape of a float."""
         self.assertEqual(shape_problem(7, float), "")
 
-    @kills.replace(
-        shape_problem,
-        "raise TypeError(unknown_form)",
-        'return ""',
-        "a body type written with a type form the check does not know leaves the value unchecked",
-    )
+    @kills.replace(shape_problem, "raise TypeError(unknown_form)", 'return ""')
     def test_a_type_form_the_check_does_not_know_raises(self):
         """Test that a type form the check cannot check a value against, such as a literal, raises."""
         with self.assertRaises(TypeError):

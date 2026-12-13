@@ -94,29 +94,19 @@ class GlobForTest(unittest.TestCase):
         filesystem.glob_for,
         "_is_skipped(path.relative_to(start)",
         "_is_skipped(path.relative_to(root)",
-        "a file under a hidden start folder, such as `.github`, is skipped as hidden",
         case="a hidden start folder, such as .github",
     )
     @kills.append(
-        _holds_unnamed_hidden_part,
-        "_hidden(relative_path.parts",
-        "[:-1]",
-        "the walk returns a hidden file that the pattern does not name, such as `.env.txt`",
-        case="a hidden file outside the pattern",
+        _holds_unnamed_hidden_part, "_hidden(relative_path.parts", "[:-1]", case="a hidden file outside the pattern"
     )
     @kills.replace(
         _holds_unnamed_hidden_part,
         "segment, case_sensitive=case_sensitive)",
         "segment, case_sensitive=True)",
-        "a hidden file that a case-insensitive pattern names is skipped where its case differs, as `.NOTES.TXT` is",
         case="a hidden file a wildcard matches, in any case",
     )
     @kills.append(
-        _holds_unnamed_hidden_part,
-        "_hidden(relative_path.parts",
-        "[-1:]",
-        "the walk returns a file in a hidden folder that the pattern does not name, such as `.git`",
-        case="a hidden folder outside the pattern",
+        _holds_unnamed_hidden_part, "_hidden(relative_path.parts", "[-1:]", case="a hidden folder outside the pattern"
     )
     def test_hidden_folders_and_files_are_skipped_unless_named(self, mock_glob: Mock):
         """Test that the walk skips a hidden folder or file, except one the pattern or the start folder names."""

@@ -71,12 +71,7 @@ class MainTest(unittest.TestCase):
         self.probe(mock_path(_ORIGINAL))
         self.assertEqual(self.run_command.call_args.kwargs.get("env", {}).get(CHECKS_OFF), "1")
 
-    @kills.replace(
-        main,
-        "file_name, _, anchor = sys.argv[1].partition(_ANCHOR)",
-        'file_name, anchor = sys.argv[1], ""',
-        "the whole argument is read as a file name, so the probe looks for the snippet in the whole file",
-    )
+    @kills.replace(main, "file_name, _, anchor = sys.argv[1].partition(_ANCHOR)", 'file_name, anchor = sys.argv[1], ""')
     def test_an_anchor_named_after_the_file(self):
         """Test that a snippet the file holds twice is replaced inside the definition the anchor names."""
         # A file whose two functions end on the same line, so the file holds the snippet twice and each function once.
@@ -143,11 +138,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.probe(mock_path(_ORIGINAL), outputs=("FAILED (failures=1)\n",)), 0)
         self.assertNotIn("errors", self.reported.getvalue())
 
-    @kills.force_false(
-        _verdict,
-        "result.returncode != _TESTS_FAILED",
-        "the probe reports a gate failure as a kill, crediting a guard that never fired",
-    )
+    @kills.force_false(_verdict, "result.returncode != _TESTS_FAILED")
     def test_a_run_that_only_the_coverage_gate_failed(self):
         """Test that a gate failing beyond the tests is reported as unguarded rather than as a kill."""
         self.assertEqual(self.probe(mock_path(_ORIGINAL), returncode=2), 4)
@@ -164,7 +155,6 @@ class MainTest(unittest.TestCase):
         main,
         "status = _verdict(result, command)\n    sys.stdout.flush()\n    sys.stdout.write(result.stdout)",
         "sys.stdout.write(result.stdout)\n    status = _verdict(result, command)\n    sys.stdout.flush()",
-        "the report opens with the run's output, so its verdict sits at the end of a long report",
     )
     def test_the_commands_output_is_written_through_after_the_verdict(self):
         """Test that what the command wrote reaches the reader, after the verdict, so the report opens with it."""
@@ -172,9 +162,7 @@ class MainTest(unittest.TestCase):
         reported = self.reported.getvalue()
         self.assertLess(reported.index("killed by test_one"), reported.index("Ran 928 tests"))
 
-    @kills.delete_statement(
-        main, "sys.stdout.flush()", "a report written to a file opens with the run's errors, and ends with the verdict"
-    )
+    @kills.delete_statement(main, "sys.stdout.flush()")
     def test_the_verdict_is_flushed_before_the_commands_errors_are_written(self):
         """Test that the verdict reaches a file before the run's stderr, which unlike stdout is not buffered."""
         streams = Mock()
@@ -196,13 +184,7 @@ class MainTest(unittest.TestCase):
         """Test that a command that passes means nothing guards the mutated code."""
         self.assertEqual(self.probe(mock_path(_ORIGINAL), returncode=0), 1)
 
-    @kills.replace(
-        main,
-        "OSError",
-        "ValueError",
-        "the run ends with a traceback where the probe cannot read the file, which its scale reads as survival",
-        raises="FileNotFoundError: [Errno 2] No such file or directory",
-    )
+    @kills.replace(main, "OSError", "ValueError", raises="FileNotFoundError: [Errno 2] No such file or directory")
     def test_a_file_that_cannot_be_read(self):
         """Test that a file the probe cannot read is reported, rather than ending the run with a traceback."""
         unreadable = Mock(read_text=Mock(side_effect=FileNotFoundError(2, "No such file or directory")))

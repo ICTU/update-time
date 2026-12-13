@@ -10,11 +10,7 @@ from update_time.domain.release import Release
 class ReleaseTest(unittest.TestCase):
     """Unit tests for the release a dependency's source published."""
 
-    @kills.delete(
-        Release._sortable_version,
-        "parsed_version(self.version) or ",
-        "releases published at one moment order by the order the source listed them in",
-    )
+    @kills.delete(Release._sortable_version, "parsed_version(self.version) or ")
     def test_a_tie_is_broken_by_version(self):
         """Test that two releases published at one moment are ordered by version, though the newest is listed first.
 

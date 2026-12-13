@@ -396,31 +396,31 @@ class KillsReplaceInsteadOfHelper(LintRule):
     """Require a `kills.replace` whose replacement a dedicated `kills` helper writes to use that helper."""
 
     VALID = [
-        Valid('@kills.replace(module, "^v?", "^", "a prefixed version is left as it is")\ndef test(self): ...\n'),
-        Valid('@kills.delete(module, "v?", "a prefixed version is left as it is")\ndef test(self): ...\n'),
-        Valid('@kills.replace(module, "v?", PREFIX, "a prefixed version is left as it is")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "^v?", "^")\ndef test(self): ...\n'),
+        Valid('@kills.delete(module, "v?")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "v?", PREFIX)\ndef test(self): ...\n'),
         Valid("@kills.replace(*MUTATION)\ndef test(self): ...\n"),  # The rule passes over a replacement it cannot read.
-        Valid('@kills.replace(module, SNIPPET, "x > 1 or y", "y is taken")\ndef test(self): ...\n'),
-        Valid('@kills.replace(module, "x > 1", "x > 1", "nothing changes")\ndef test(self): ...\n'),
-        Valid('@kills.replace(module, "def f(a", "def f(", "f takes no argument")\ndef test(self): ...\n'),
-        Valid('@kills.replace(module, "return a", "return b", "b is returned")\ndef test(self): ...\n'),
-        Valid('@kills.replace(module, "return True", "return False", "nothing is taken")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, SNIPPET, "x > 1 or y")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "x > 1", "x > 1")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "def f(a", "def f(")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "return a", "return b")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "return True", "return False")\ndef test(self): ...\n'),
         # A helper would replace the condition alone, which may not occur once in the code the mutation anchors on.
-        Valid('@kills.replace(module, "if x > 1:", "if True:", "every value is taken")\ndef test(self): ...\n'),
+        Valid('@kills.replace(module, "if x > 1:", "if True:")\ndef test(self): ...\n'),
     ]
     INVALID = [
-        Invalid('@kills.replace(module, "v?", "", "a prefixed version is left as it is")\ndef test(self): ...\n'),
-        Invalid('@kills.replace(module, "v?", new=r"", regression="a prefixed version")\ndef test(self): ...\n'),
-        Invalid('@kills.replace(module, "x > 1", "True", "every value is taken")\ndef test(self): ...\n'),
-        Invalid('@kills.replace(module, "x > 1", "False", "no value is taken")\ndef test(self): ...\n'),
-        Invalid('@kills.replace(module, "cache[x]", "None", "nothing is found")\ndef test(self): ...\n'),
-        Invalid('@kills.replace(module, "log(x)", "pass", "nothing is logged")\ndef test(self): ...\n'),
-        Invalid('@kills.replace(module, "log(x)", "pa" "ss", "nothing is logged")\ndef test(self): ...\n'),
-        Invalid('@kills.replace(module, "x > 1", "x > 1 or y", "y is taken")\ndef test(self): ...\n'),
-        Invalid('@kills.replace(module, "x > 1", "not x > 1", "the check is inverted")\ndef test(self): ...\n'),
-        Invalid('@kills.replace(module, "@cache\\ndef f(", "def f(", "f runs again")\ndef test(self): ...\n'),
-        Invalid('@kills.replace(module, "return cache[x]", "return None", "nothing is found")\ndef test(self): ...\n'),
-        Invalid('@kills.replace(module, "return x", "return x or y", "y is taken")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "v?", "")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "v?", new=r"")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "x > 1", "True")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "x > 1", "False")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "cache[x]", "None")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "log(x)", "pass")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "log(x)", "pa" "ss")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "x > 1", "x > 1 or y")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "x > 1", "not x > 1")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "@cache\\ndef f(", "def f(")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "return cache[x]", "return None")\ndef test(self): ...\n'),
+        Invalid('@kills.replace(module, "return x", "return x or y")\ndef test(self): ...\n'),
     ]
 
     def visit_Call(self, node: libcst.Call) -> None:

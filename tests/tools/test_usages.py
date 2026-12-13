@@ -147,39 +147,22 @@ class MainTest(unittest.TestCase):
         ):
             return main()
 
-    @kills.replace(_targets, "return [target]", "return []", "the report says nothing defines an annotated constant")
+    @kills.replace(_targets, "return [target]", "return []")
     def test_the_usages_of_an_annotated_constant(self):
         """Test that an annotated module-level constant is looked up at its name."""
         self.assertEqual(self.report("pkg.mod.TARGET", {_DEFINING_MODULE: "TARGET: int = 1\n"}, []), 0)
         self.requested.assert_called_once_with(_Position(path=_DEFINING_MODULE, line=0, column=0))
 
-    @kills.replace(
-        _named,
-        'yield f"{prefix}{name.id}"',
-        "yield target.id",
-        "the report says nothing defines a class attribute named through its class",
-    )
+    @kills.replace(_named, 'yield f"{prefix}{name.id}"', "yield target.id")
     def test_the_usages_of_a_class_attribute(self):
         """Test that a class attribute is looked up inside its class."""
         source = "class Holder:\n    TARGET = 1\n"
         self.assertEqual(self.report("pkg.mod.Holder.TARGET", {_DEFINING_MODULE: source}, []), 0)
         self.requested.assert_called_once_with(_Position(path=_DEFINING_MODULE, line=1, column=4))
 
-    @kills.delete_statement(
-        _named,
-        "yield from _instance_attributes(node, prefix, path)",
-        "the report says nothing defines an attribute that `__init__` assigns",
-    )
-    @kills.delete(
-        _instance_attributes,
-        ' and target.value.id == "self"',
-        "an attribute `__init__` assigns on another object is taken for one of the instance",
-    )
-    @kills.delete(
-        _instance_attributes,
-        " - len(target.attr)",
-        "the language server is asked about the end of the attribute's name rather than its start",
-    )
+    @kills.delete_statement(_named, "yield from _instance_attributes(node, prefix, path)")
+    @kills.delete(_instance_attributes, ' and target.value.id == "self"')
+    @kills.delete(_instance_attributes, " - len(target.attr)")
     def test_the_usages_of_an_instance_attribute(self):
         """Test that an attribute `__init__` assigns on the instance, not on another object, is looked up there."""
         source = (
@@ -195,25 +178,14 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.report("TARGET", {_DEFINING_MODULE: source}, []), 0)
         self.requested.assert_called_once_with(_Position(path=_DEFINING_MODULE, line=0, column=0))
 
-    @kills.replace(_targets, "return [name]", "return []", "the report says nothing defines a type alias")
+    @kills.replace(_targets, "return [name]", "return []")
     def test_the_usages_of_a_type_alias(self):
         """Test that a type alias is looked up at its name."""
         self.assertEqual(self.report("pkg.mod.Target", {_DEFINING_MODULE: "type Target = int\n"}, []), 0)
         self.requested.assert_called_once_with(_Position(path=_DEFINING_MODULE, line=0, column=5))
 
-    @kills.delete(
-        _assigned_names,
-        "target.elts if isinstance(target, ast.Tuple) else ",
-        "the report says nothing defines a name that an assignment to a tuple binds",
-        case="FIRST",
-    )
-    @kills.replace(
-        _named,
-        "name.col_offset",
-        "target.col_offset",
-        "each name of a tuple is looked up at the position of the first, so the report counts that name's usages",
-        case="SECOND",
-    )
+    @kills.delete(_assigned_names, "target.elts if isinstance(target, ast.Tuple) else ", case="FIRST")
+    @kills.replace(_named, "name.col_offset", "target.col_offset", case="SECOND")
     def test_each_name_of_a_tuple_target_is_looked_up_where_it_is_written(self):
         """Test that each name an assignment to a tuple defines is looked up at its own position."""
         for name, column in (("FIRST", 0), ("SECOND", 7)):
@@ -224,7 +196,6 @@ class MainTest(unittest.TestCase):
     @kills.force_true(
         _assigned_names,
         "isinstance(element, ast.Name)",
-        "a module-level assignment to an attribute ends the report with a traceback",
         raises="AttributeError: 'Attribute' object has no attribute 'id'. Did you mean '.value.id' instead of '.id'?",
     )
     def test_an_assignment_to_an_attribute_defines_nothing(self):
@@ -233,11 +204,7 @@ class MainTest(unittest.TestCase):
         self.assertIn("nothing defines TARGET", self.reported.getvalue())
         self.requested.assert_not_called()
 
-    @kills.delete_statement(
-        _module,
-        'parts = parts[:-1] if parts[-1] == "__init__" else parts',
-        "the report says nothing defines a name that the `__init__.py` of a package defines",
-    )
+    @kills.delete_statement(_module, 'parts = parts[:-1] if parts[-1] == "__init__" else parts')
     def test_a_function_the_init_of_a_package_defines_is_looked_up_by_the_package_s_name(self):
         """Test that a function the `__init__.py` of a package defines is looked up there, named by the package."""
         package = Path("src/pkg/__init__.py")

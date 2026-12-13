@@ -46,11 +46,7 @@ class VersionBoundTest(unittest.TestCase):
         self.assertFalse(version_bound.keeps(Version("21.0.0"), "20.1.0"))
         self.assertFalse(version_bound.keeps(Version("23.0.0"), "20.1.0"))
 
-    @kills.delete(
-        VersionBound._probe_versions,
-        ", *alternatives",
-        "an alternative bound that drops the versions between its bounds reads as one that never has an effect",
-    )
+    @kills.delete(VersionBound._probe_versions, ", *alternatives")
     def test_an_alternative_bound_excluding_the_versions_between_its_bounds_is_live(self):
         """Test that an alternative bound that drops the versions between its bounds is live rather than redundant."""
         version_bound = alternative_bound(
@@ -58,9 +54,7 @@ class VersionBoundTest(unittest.TestCase):
         )
         self.assertIsNone(version_bound.redundancy("20.1.0"))
 
-    @kills.replace(
-        alternative_bound, "BLOCK_ALL_UPDATES", "NO_BOUND", "an alternative bound of no bounds keeps every version"
-    )
+    @kills.replace(alternative_bound, "BLOCK_ALL_UPDATES", "NO_BOUND")
     def test_an_alternative_bound_without_bounds_keeps_nothing(self):
         """Test that an alternative bound without bounds drops every version."""
         self.assertFalse(alternative_bound().keeps(Version("1.0"), "0.9"))
@@ -97,9 +91,7 @@ class VersionBoundTest(unittest.TestCase):
                 self.assertEqual(VersionBound(verb, SpecifierSet(specifier)).redundancy(current), expected)
 
     @kills.delete_statement(
-        VersionBound._probe_versions,
-        'probes.add(Version(f"{current.public}+{_SENTINEL_VERSION}"))',
-        "an inclusive ceiling at a tag with a build is said to block every update, while a newer build passes it",
+        VersionBound._probe_versions, 'probes.add(Version(f"{current.public}+{_SENTINEL_VERSION}"))'
     )
     def test_an_inclusive_ceiling_at_a_version_with_a_build_is_live(self):
         """Test that `allow[update<=26.0.2]` on `26.0.2_9-jre` is live, since it keeps a newer build of 26.0.2."""
@@ -180,27 +172,14 @@ class LevelBoundTest(unittest.TestCase):
         """Test that a current version without a parsable version can't anchor the bound, leaving updates unbounded."""
         self.assertTrue(level_bound(UpdateLevel.PATCH).keeps(Version("99.0"), "not-a-version"))
 
-    @kills.replace(
-        VersionBound.anchored,
-        "if self.clauses:",
-        "if False:",
-        "a level beside a bound reads as a specifier that does not parse",
-        case="beside a bound with an allow form",
-    )
+    @kills.replace(VersionBound.anchored, "if self.clauses:", "if False:", case="beside a bound with an allow form")
     @kills.replace(
         VersionBound.anchored,
         "keeping_each(self.clauses, current_version)",
         "keeping_each(self.clauses[1:], current_version)",
-        "a version bound beside a level lets the updates above the level through",
         case="beside a bound with an allow form",
     )
-    @kills.replace(
-        keeping_each,
-        "return BLOCK_ALL_UPDATES",
-        "return NO_BOUND",
-        "a level beside a bound dropping a range from the middle lets every update through",
-        case="beside a bound without one",
-    )
+    @kills.replace(keeping_each, "return BLOCK_ALL_UPDATES", "return NO_BOUND", case="beside a bound without one")
     def test_a_level_beside_a_bound_reads_as_one_specifier(self):
         """Test that a level beside a bound reads as the specifier keeping what both keep, or as none."""
         for case, (version_bound, specifier) in {

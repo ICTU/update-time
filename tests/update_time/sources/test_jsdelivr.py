@@ -107,11 +107,7 @@ class GetLatestVersionTest(LoggingTestCase):
         self.assertEqual(latest.version, "1.0")
         self.assertEqual(latest.yank, Yank(yanked=True, reason="use 2.0 instead"))
 
-    @kills.delete(
-        version_getter,
-        ", unserved=Unserved.VERSION",
-        "a URL whose version is not PEP 440 is looked up at the npm registry and checked for staleness",
-    )
+    @kills.delete(version_getter, ", unserved=Unserved.VERSION")
     def test_unparsable_current_version_left_alone(self, mock_get: Mock):
         """Test that an unparsable current version, such as `1.`, is left unchanged and unserved, querying nothing."""
         latest = _get_latest_version("clipboard", "1.", _FILENAME)
@@ -126,13 +122,7 @@ class GetLatestVersionTest(LoggingTestCase):
         self.assertEqual(_get_latest_version("clipboard", "1.0", _FILENAME).version, "1.0")
         self.assert_invalid_json_logged(url)
 
-    @kills.replace(
-        _file_hashes,
-        "body=_FileListingJSON",
-        "body=dict",
-        "a file listing jsDelivr answers without its files ends the run with a traceback",
-        raises="KeyError: 'files'",
-    )
+    @kills.replace(_file_hashes, "body=_FileListingJSON", "body=dict", raises="KeyError: 'files'")
     def test_integrity_listing_without_files_keeps_current(self, mock_get: Mock):
         """Test that a jsDelivr file listing without its files is warned about, leaving the version unchanged."""
         url = "https://data.jsdelivr.com/v1/packages/npm/clipboard@1.1?structure=flat"

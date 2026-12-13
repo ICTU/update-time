@@ -69,11 +69,7 @@ class ScannedFileTypesTest(unittest.TestCase):
     @kills.each(
         _SCANS,
         lambda scan: kills.append(
-            scan[0],
-            "from update_time.domain.file_type import ",
-            "PYPROJECT_TOML as ",
-            "a script walks another file type than the one whose files it updates",
-            case=_script(scan[0]),
+            scan[0], "from update_time.domain.file_type import ", "PYPROJECT_TOML as ", case=_script(scan[0])
         ),
     )
     def test_each_script_scans_its_own_file_type(self):
@@ -86,24 +82,14 @@ class ScannedFileTypesTest(unittest.TestCase):
                 walk.assert_called_once()
                 self.assertEqual(walk.call_args.args, (expected,))
 
-    @kills.replace(
-        _update_pyproject_tomls,
-        "glob_for(REQUIREMENTS_TXT)",
-        "glob_for(PYPROJECT_TOML)",
-        "the pyproject.toml script reads its own files as the requirements files a recompile reads it from",
-    )
+    @kills.replace(_update_pyproject_tomls, "glob_for(REQUIREMENTS_TXT)", "glob_for(PYPROJECT_TOML)")
     def test_pyproject_toml_script_scans_the_requirements_files_and_the_pyproject_toml_files(self):
         """Test that the pyproject.toml script walks the requirements files and then the pyproject.toml files."""
         with patch(f"{_update_pyproject_tomls.__module__}.glob_for", return_value=[]) as walk:
             _update_pyproject_tomls()
         self.assertEqual([call.args[0] for call in walk.call_args_list], [REQUIREMENTS_TXT, PYPROJECT_TOML])
 
-    @kills.replace(
-        _update_container_images,
-        "glob_for(GITLAB_CI_CONFIG)",
-        "glob_for(HELM_CHARTS)",
-        "the container image script walks the Helm charts in place of the GitLab CI config",
-    )
+    @kills.replace(_update_container_images, "glob_for(GITLAB_CI_CONFIG)", "glob_for(HELM_CHARTS)")
     def test_container_image_script_scans_each_image_file_type(self):
         """Test that the container image script walks each file type whose images it updates, once."""
         module = _update_container_images.__module__

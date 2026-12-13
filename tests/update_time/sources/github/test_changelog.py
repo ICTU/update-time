@@ -104,7 +104,6 @@ class GetReleaseTest(LoggingTestCase):
         release_tags,
         'for name in names for joiner in ("-v", "-", "@", "/")',
         ' if name == package or joiner != "/"',
-        "a monorepo joining the unscoped name and the version with a slash has no changelog reported",
         raises="AttributeError: 'NoneType' object has no attribute 'tag_name'",
         case="gizmo/7.0.0",
     )
@@ -121,12 +120,7 @@ class GetReleaseTest(LoggingTestCase):
         """Test finding a scoped npm package's release where the monorepo joins its unscoped name and version by `/`."""
         self.assert_releases("monorepo tagging without the scope", [("@scope/gizmo", "7.0.0", "gizmo/7.0.0")])
 
-    @kills.replace(
-        _package_names,
-        "[package, unscoped]",
-        "[unscoped, package]",
-        "a repository tagging one version both with and without the scope has the wrong release reported for it",
-    )
+    @kills.replace(_package_names, "[package, unscoped]", "[unscoped, package]")
     @patch_get_response(
         [
             github_release_json("react@11.14.0", body="Unscoped"),
@@ -154,13 +148,7 @@ class GetReleaseTest(LoggingTestCase):
         ]
         self.assert_releases("monorepo tagging the version too", cases)
 
-    @kills.swap(
-        release_tags,
-        '"-v"',
-        ", ",
-        '"-"',
-        "a repository spelling one version's tag both ways has the wrong release reported for it",
-    )
+    @kills.swap(release_tags, '"-v"', ", ", '"-"')
     @patch_get_response(
         [
             github_release_json("25.0.4"),
@@ -235,13 +223,7 @@ class ChangesFromReleaseTest(CacheClearingTestCase):
             changes_from_release(GitHubRepository("owner", "repo without matching release"), "any", "1.1"), ""
         )
 
-    @kills.replace(
-        TaggedVersion.from_release,
-        'release.get("body")',
-        'release["body"]',
-        "a release GitHub answers without a body ends the run with a traceback",
-        raises="KeyError: 'body'",
-    )
+    @kills.replace(TaggedVersion.from_release, 'release.get("body")', 'release["body"]', raises="KeyError: 'body'")
     @patch_get_response(
         [{key: value for key, value in github_release_json("1.1", html_url=RELEASE_PAGE).items() if key != "body"}]
     )
@@ -259,12 +241,7 @@ class ChangesFromChangelogFileTest(LoggingTestCase):
     CHANGELOG = markdown_changelog("1.1")
     CHANGES = markdown_changes("1.1")
 
-    @kills.prepend(
-        changes_from_changelog_file,
-        "if directory and",
-        "_list_contents(repository)\n    ",
-        "a package whose own directory holds its changelog costs a listing of the repository's root as well",
-    )
+    @kills.prepend(changes_from_changelog_file, "if directory and", "_list_contents(repository)\n    ")
     @patch_get()
     def test_changelog_file_in_a_directory(self, mock_get: Mock):
         """Test that a changelog file in the package's directory supplies the changes, leaving the root unread."""
@@ -286,18 +263,8 @@ class ChangesFromChangelogFileTest(LoggingTestCase):
         files = {file_url(name): mock_response(text=self.CHANGELOG) for names in listings.values() for name in names}
         respond_per_url(mock_get, responses | files | dict(answers or {}))
 
-    @kills.replace(
-        _ContentJSON,
-        "git_url: str | None",
-        "git_url: str",
-        "a root listing holding an entry without a git URL, as GitHub's schema allows, is dropped with a warning",
-    )
-    @kills.delete(
-        _list_tree,
-        "git_url is None or ",
-        "a documentation directory without a git URL makes Update-time ask for the tree at `None`",
-        raises="KeyError: 'None?recursive=1'",
-    )
+    @kills.replace(_ContentJSON, "git_url: str | None", "git_url: str")
+    @kills.delete(_list_tree, "git_url is None or ", raises="KeyError: 'None?recursive=1'")
     @patch_get()
     def test_a_documentation_directory_without_a_git_url_is_passed_over(self, mock_get: Mock):
         """Test that a documentation directory GitHub lists with a null `git_url` is passed over, without a warning."""
@@ -314,18 +281,8 @@ class ChangesFromChangelogFileTest(LoggingTestCase):
         self.assertEqual(changes_from_changelog_file(self.MONOREPO, "1.1", "packages/package"), self.CHANGES)
         self.assertIn(contents_url(self.MONOREPO, "packages/package"), requested_urls(mock_get))
 
-    @kills.force_false(
-        _changes_from_files,
-        'is_file(entry["name"])',
-        "a Markdown changelog in a repository's root is read as text, so its markup is shown raw",
-        case="CHANGELOG.md",
-    )
-    @kills.force_true(
-        _changes_from_files,
-        'is_file(entry["name"])',
-        "a changelog in a repository's root that is not Markdown is rendered as Markdown",
-        case="CHANGELOG.rst",
-    )
+    @kills.force_false(_changes_from_files, 'is_file(entry["name"])', case="CHANGELOG.md")
+    @kills.force_true(_changes_from_files, 'is_file(entry["name"])', case="CHANGELOG.rst")
     @patch_get()
     def test_the_changes_link_the_files_page_in_the_markup_its_extension_names(self, mock_get: Mock):
         """Test that a changelog file's changes link its page, and that its extension says whether they're Markdown."""
@@ -337,17 +294,11 @@ class ChangesFromChangelogFileTest(LoggingTestCase):
                 self.assertEqual(changes.markdown, markdown)
                 self.assertEqual(changes.url, page_url(name))
 
-    @kills.delete(
-        _list_contents,
-        "(HTTPStatus.NOT_FOUND,) if directory else ",
-        "a package whose registry metadata names a directory that moved warns on every run",
-        case="not served",
-    )
+    @kills.delete(_list_contents, "(HTTPStatus.NOT_FOUND,) if directory else ", case="not served")
     @kills.replace(
         _list_contents,
         "(HTTPStatus.NOT_FOUND,) if directory else ",
         "tuple(HTTPStatus) if directory else ",
-        "GitHub refusing to list a package's directory goes unreported",
         case="refused",
     )
     @patch_get()
@@ -371,15 +322,9 @@ class ChangesFromChangelogFileTest(LoggingTestCase):
     @kills.delete(
         _list_contents,
         " if isinstance(entries, list) else ()",
-        "a directory the contents endpoint answers with a file ends the run with a traceback",
         raises="TypeError: string indices must be integers, not 'str'",
     )
-    @kills.replace(
-        _list_contents,
-        ", _ContentsJSON)",
-        ", list[_ContentJSON])",
-        "the contents endpoint answers a directory with a file, and Update-time warns that it cannot read the answer",
-    )
+    @kills.replace(_list_contents, ", _ContentsJSON)", ", list[_ContentJSON])")
     @patch_get()
     def test_directory_answered_as_a_file(self, mock_get: Mock):
         """Test that a directory GitHub answers with a file leaves the repository's root to supply the changes."""

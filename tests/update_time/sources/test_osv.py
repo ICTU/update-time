@@ -107,7 +107,6 @@ class GetVulnerabilitiesTest(LoggingTestCase):
         _vulnerability,
         'frozenset(record.get("aliases") or []),',
         'frozenset(record.get("aliases", [])),',
-        "an advisory whose aliases OSV reports as null ends the run with a traceback",
         raises="TypeError: 'NoneType' object is not iterable",
         case="aliases",
     )
@@ -115,7 +114,6 @@ class GetVulnerabilitiesTest(LoggingTestCase):
         _risk_level,
         'for severity in record.get("severity") or []}',
         'for severity in record.get("severity", [])}',
-        "an advisory whose severity OSV reports as null ends the run with a traceback",
         raises="TypeError: 'NoneType' object is not iterable",
         case="severity",
     )
@@ -130,10 +128,7 @@ class GetVulnerabilitiesTest(LoggingTestCase):
                 )
 
     @kills.replace(
-        _Record,
-        "database_specific: NotRequired[_RecordDatabaseJSON]",
-        "database_specific: NotRequired[dict[str, str]]",
-        "an advisory listing its CWE ids, as GitHub's do, is dropped with a warning",
+        _Record, "database_specific: NotRequired[_RecordDatabaseJSON]", "database_specific: NotRequired[dict[str, str]]"
     )
     def test_an_advisory_whose_database_section_holds_a_list_is_read_at_its_level(self, mock_post: Mock):
         """Test that a list beside the severity in a record's database section, as GHSA's CWE ids, leaves it read."""
@@ -320,12 +315,7 @@ class GetVulnerabilitiesTest(LoggingTestCase):
         self.assertEqual(get_vulnerabilities([_REFERENCE, _OTHER_REFERENCE], Ecosystem.PYPI), [None, None])
         self.assert_invalid_json_logged(url)
 
-    @kills.replace(
-        get_vulnerabilities,
-        "batched(queries, _BATCH_SIZE, strict=False)",
-        "[queries]",
-        "a run with more pins than a batch takes asks OSV about all at once, which OSV refuses, so none is checked",
-    )
+    @kills.replace(get_vulnerabilities, "batched(queries, _BATCH_SIZE, strict=False)", "[queries]")
     def test_more_references_than_a_batch_takes_are_asked_about_in_batches(self, mock_post: Mock):
         """Test that one pin more than a batch takes is asked about in a full batch and a batch of one."""
         pins = _BATCH_SIZE + 1
@@ -387,12 +377,7 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
             {"at the last affected version": ("v45.0.7", _ACTION_VULNERABILITIES), "past it": ("v45.0.8", [])}
         )
 
-    @kills.replace(
-        _events_name,
-        "named = False\n    return named",
-        "return False\n    return named",
-        "a range is read as ending at its first fix, so a version after a reintroduction goes unreported",
-    )
+    @kills.replace(_events_name, "named = False\n    return named", "return False\n    return named")
     def test_a_version_is_reported_where_a_range_reintroduces_the_vulnerability_after_a_fix(self, mock_post: Mock):
         """Test that an action version is reported between a range's second introduction and its second fix."""
         events = ({"introduced": "1.0.0"}, {"fixed": "2.0.0"}, {"introduced": "3.0.0"}, {"fixed": "4.0.0"})
@@ -415,11 +400,7 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
                 mock_post.side_effect = osv_api(_advisory_affecting(_GHSA, entry))
                 self.assertEqual(_action_vulnerabilities("v45.0.0"), [[]])
 
-    @kills.delete(
-        _entry_names,
-        ' if range_["type"] == "ECOSYSTEM"',
-        "a range of commits is read as a range of versions, and its commit SHA warned about as unreadable",
-    )
+    @kills.delete(_entry_names, ' if range_["type"] == "ECOSYSTEM"')
     def test_a_git_range_is_passed_over(self, mock_post: Mock):
         """Test that a `GIT` range is passed over, so a version the `ECOSYSTEM` range fixes stays unreported."""
         versions: JSON = {"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "0.1.22"}]}
@@ -461,9 +442,7 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
                     _action_vulnerabilities(version)
                 self.assert_logged(Logger.unreadable_affected_versions, advisory=_GHSA, error=ANY)
 
-    @kills.uncache(
-        _advisory_records, "an advisory of another shape is warned about again for every reference to its package"
-    )
+    @kills.uncache(_advisory_records)
     def test_an_advisory_of_another_shape_is_warned_about_once_however_many_references_meet_it(self, mock_post: Mock):
         """Test that two references to one action, whose advisory is of another shape than a record, warn once."""
         mock_post.side_effect = osv_api(_action_advisory(_GHSA, {"introduced": "0"}) | {"summary": 5})
@@ -492,11 +471,7 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
             }
         )
 
-    @kills.delete(
-        _in_range,
-        " and at <= version",
-        "an open range names a version below its introduction, wherever the last known affected range holds it",
-    )
+    @kills.delete(_in_range, " and at <= version")
     def test_the_last_known_affected_version_range_bounds_an_open_range(self, mock_post: Mock):
         """Test that the last known affected version range bounds an open range from its introduction on, not below."""
         bounded = {"last_known_affected_version_range": "< 3.0.0"}
@@ -507,7 +482,6 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
         _Affected,
         "database_specific: NotRequired[_AffectedDatabaseJSON]",
         "database_specific: NotRequired[dict[str, str]]",
-        "an advisory whose affected entry lists its CWE ids is dropped with a warning",
     )
     def test_a_list_beside_the_last_known_affected_version_range_leaves_it_read(self, mock_post: Mock):
         """Test that a list in an affected entry's database section, as GitHub's CWE ids, leaves the bound read."""

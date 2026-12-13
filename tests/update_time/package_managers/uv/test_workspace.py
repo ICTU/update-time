@@ -69,14 +69,12 @@ class WorkspaceTableTest(unittest.TestCase):
         pyproject_config,
         '"workspace"), is_table',
         '"workspace"), bool',
-        "a pyproject.toml whose workspace is not a table stops the walk up the tree with a traceback",
         raises="AttributeError: 'str' object has no attribute 'get'",
         case="a workspace that is not a table",
     )
     @kills.delete(
         pyproject_config.read,
         ", ValueError",
-        "a pyproject.toml that is not valid TOML stops the walk up the tree with a traceback",
         raises="tomllib.TOMLDecodeError: Expected '=' after a key in a key/value pair (at line 1, column 6)",
         case="not valid TOML",
     )
@@ -101,19 +99,16 @@ class ByWorkspaceTest(LoggingTestCase):
         _path_sourced_roots,
         "_sourcing_files(project)",
         "[project.path]",
-        "the order passes over the path sources of a workspace root, which its members inherit",
         case="a member inheriting the source of its workspace root",
     )
     @kills.delete(
         _path_sourced_projects,
         "if source.dependency in declared",
-        "the order counts a source that uv passes over, so it finds a cycle uv does not have",
         case="a project sourcing a dependency it does not declare",
     )
     @kills.delete(
         _ordered_workspaces,
         "_LOG.path_source_cycle(root for root in workspaces if root in cycle)",
-        "a cycle of path sources has its workspaces updated together without saying why",
         case="projects sourcing each other",
     )
     def test_a_workspace_comes_after_the_workspaces_it_sources_by_path(self):

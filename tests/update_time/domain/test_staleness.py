@@ -50,18 +50,11 @@ class IsStaleTest(unittest.TestCase):
 class ReleaseJudgedAlikeTest(unittest.TestCase):
     """Unit tests for telling whether two staleness thresholds judge a project's newest release alike."""
 
-    @kills.replace(
-        release_judged_alike,
-        ") != _is_stale(",
-        ") or _is_stale(",
-        "a threshold that warns about the release, as the run does, is never reported as redundant",
-        case="both warn",
-    )
+    @kills.replace(release_judged_alike, ") != _is_stale(", ") or _is_stale(", case="both warn")
     @kills.replace(
         release_judged_alike,
         "_is_stale(newest.published, threshold) != _is_stale(",
         "not _is_stale(",
-        "a threshold that is quiet about the release, as the run is, is never reported as redundant",
         case="neither warns",
     )
     def test_a_release_both_thresholds_judge_alike(self):
@@ -75,24 +68,16 @@ class ReleaseJudgedAlikeTest(unittest.TestCase):
 class StaleReleaseTest(unittest.TestCase):
     """Unit tests for picking the newest release to warn about."""
 
-    @kills.replace(
-        stale_release, "return newest if", "return None if", "a release older than the threshold is never warned about"
-    )
+    @kills.replace(stale_release, "return newest if", "return None if")
     def test_an_old_newest_release_is_warned_about(self):
         """Test that the newest release is returned where it is older than the threshold."""
         newest = Release("4.15.0", days_ago(100))
         self.assertEqual(stale_release(Project(newest=newest), 90), newest)
 
-    @kills.force_true(
-        stale_release,
-        "_is_stale(newest.published, threshold)",
-        "every dated release is warned about, however recent",
-        case="recent",
-    )
+    @kills.force_true(stale_release, "_is_stale(newest.published, threshold)", case="recent")
     @kills.delete(
         stale_release,
         "newest is not None and ",
-        "a project without a dated release ends the run with a traceback",
         raises="AttributeError: 'NoneType' object has no attribute 'published'",
         case="undated",
     )

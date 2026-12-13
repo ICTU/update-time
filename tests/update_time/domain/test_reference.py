@@ -19,14 +19,12 @@ class MaxUpdateLevelTest(unittest.TestCase):
         Reference.max_update_level,
         "value_or(MAX_UPDATE_LEVEL.get())",
         "value_or(UpdateLevel.MAJOR)",
-        "a reference without a level of its own takes every level of update, whatever the run's level",
         case="without a level of its own",
     )
     @kills.replace(
         Reference.max_update_level,
         "return self.marker.max_update_level.value_or(MAX_UPDATE_LEVEL.get())",
         "return MAX_UPDATE_LEVEL.get()",
-        "a reference takes the run's level, whatever level its marker sets",
         case="with a level of its own",
     )
     def test_a_reference_takes_its_own_level_or_else_the_runs(self):

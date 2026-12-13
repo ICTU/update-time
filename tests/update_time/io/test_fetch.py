@@ -92,24 +92,11 @@ class FetchJsonTest(LoggingTestCase):
         self.assertEqual(fetch_json("https://example.org", _LOG, body=dict[str, str]), LookedUp({"key": "value"}))
         self.mock_log.assert_not_called()
 
-    @kills.append(
-        _SentRequest,
-        "method: str",
-        " = field(compare=False)",
-        "a HEAD request is answered with the response to a GET of the same URL",
-        case="another method",
-    )
-    @kills.append(
-        _SentRequest,
-        "sends: Hashable = field(init=False",
-        ", compare=False",
-        "a request is answered with the response to one that sent other headers, params, credentials, or payload",
-        case="other headers",
-    )
+    @kills.append(_SentRequest, "method: str", " = field(compare=False)", case="another method")
+    @kills.append(_SentRequest, "sends: Hashable = field(init=False", ", compare=False", case="other headers")
     @kills.force_false(
         _frozen,
         "isinstance(value, list | tuple)",
-        "a request sending a list, such as OSV's batch of queries, ends the run",
         raises="TypeError: cannot use 'tuple' as a set element (unhashable type: 'list')",
         case="another payload",
     )
@@ -144,7 +131,6 @@ class FetchJsonTest(LoggingTestCase):
         _SentRequest,
         "statuses_meaning_absent: tuple[int, ...] = ()",
         "statuses_meaning_absent: tuple[int, ...] = field(default=(), compare=False)",
-        "a status that one caller reads as absent is reported as a failure, or the other way round",
     )
     @patch_get()
     def test_a_response_read_another_way_shares_its_request_and_gives_the_other_reading(self, mock_get: Mock):
@@ -199,7 +185,7 @@ class FetchJsonTest(LoggingTestCase):
         )
         self.mock_log.assert_not_called()
 
-    @kills.uncache(_fetched_json, "each caller of the same JSON request reads its body, and warns about it, again")
+    @kills.uncache(_fetched_json)
     @patch_get(Mock(return_value=unparsable_response(ok=True, url="https://example.org")))
     def test_a_body_that_is_not_json_gives_its_reason_and_is_logged_once(self):
         """Test that a body that is not JSON gives the reason rather than raising, and one warning for two reads."""
@@ -218,7 +204,7 @@ class FetchJsonTest(LoggingTestCase):
 class LookUpTest(LoggingTestCase):
     """Unit tests for the look_up function."""
 
-    @kills.uncache(_looked_up, "each caller of the same request sends it again, and warns about its failure again")
+    @kills.uncache(_looked_up)
     @patch_get()
     def test_a_second_look_up_of_the_same_request_sends_no_request_and_logs_its_failure_once(self, mock_get: Mock):
         """Test that looking up a refused request twice sends one request, and logs the refusal once."""
@@ -227,12 +213,7 @@ class LookUpTest(LoggingTestCase):
         mock_get.assert_called_once()
         self.assert_logged(Logger.request_failed, url="https://example.org", failure="HTTP 503 Service Unavailable")
 
-    @kills.replace(
-        _SentRequest,
-        "default=None, compare=False",
-        "default=None",
-        "each GitHub lookup of one URL sends it again, since every lookup passes a callback of its own",
-    )
+    @kills.replace(_SentRequest, "default=None, compare=False", "default=None")
     @patch_get()
     def test_look_ups_with_other_response_callbacks_share_one_request(self, mock_get: Mock):
         """Test that two look-ups differing only in their response callback share one request and its callback."""
@@ -253,7 +234,6 @@ class FailureReasonTest(unittest.TestCase):
         _failure_reason,
         'message = body.get("message", "") if isinstance(body, dict) else ""',
         'message = (body or {}).get("message", "")',
-        "an error body that is a JSON list or string ends the run",
         raises="AttributeError: 'list' object has no attribute 'get'",
     )
     def test_a_json_body_other_than_an_object_gives_the_status_alone(self):
@@ -263,7 +243,6 @@ class FailureReasonTest(unittest.TestCase):
     @kills.delete(
         _failure_reason,
         "ValueError",
-        "an error body that is not JSON ends the run",
         raises="requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
     )
     def test_a_body_that_is_not_json_gives_the_status_alone(self):

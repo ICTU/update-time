@@ -41,6 +41,16 @@ def repository_url(repository: GitHubRepository | str) -> str:
     return f"{GITHUB_API}/{repository}"
 
 
+def tags_url(repository: str) -> str:
+    """Return the URL GitHub serves the repository's tags at."""
+    return f"{repository_url(repository)}/tags?per_page={PER_PAGE}"
+
+
+def commits_url(repository: str, ref: str) -> str:
+    """Return the URL GitHub serves the repository's commit the ref names at."""
+    return f"{repository_url(repository)}/commits/{ref}"
+
+
 def contents_url(repository: GitHubRepository | str, directory: str = "") -> str:
     """Return the URL GitHub serves the listing of the repository's directory at, its root by default."""
     return f"{repository_url(repository)}/contents/{directory}"

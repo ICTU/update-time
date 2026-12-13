@@ -20,12 +20,7 @@ from .io.log_fields import create_location
 class CacheClearingTest(unittest.TestCase):
     """Unit tests for the base test case that clears the caches."""
 
-    @kills.replace(
-        CacheClearingTestCase._start_new_run,
-        "len(module.__dict__)",
-        "0",
-        "a module is scanned for cached functions once, so a cached function added to it later keeps its answers",
-    )
+    @kills.replace(CacheClearingTestCase._start_new_run, "len(module.__dict__)", "0")
     def test_a_cache_no_list_names_is_cleared(self):
         """Test that a cached function added to a module after a scan of the module is cleared as well."""
         CacheClearingTestCase().setUp()
@@ -40,7 +35,6 @@ class CacheClearingTest(unittest.TestCase):
         CacheClearingTestCase._start_new_run,
         'name in module.__dict__ and hasattr(cached := module.__dict__[name], "cache_clear")',
         "cached := module.__dict__[name]",
-        "a name found holding a cached function is cleared whatever it holds now, so a plain function ends the run",
         raises="AttributeError: 'function' object has no attribute 'cache_clear'",
     )
     def test_a_cached_function_a_patch_replaced_with_a_plain_one_is_passed_over(self):

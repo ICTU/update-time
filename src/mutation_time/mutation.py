@@ -153,9 +153,7 @@ class _MutationResult:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Mutation:
-    """A change to a source file and the regression it stands in for.
-
-    The regression names what breaks when the change is made.
+    """A change to a source file, standing in for a regression, and the description a report gives of the change.
 
     A regression that crashes makes the test raise rather than fail, and so does a mutation that broke the test's
     scaffolding. Naming the error in `raises` tells the two apart: the test kills the mutation by raising that
@@ -173,7 +171,7 @@ class Mutation:
     anchor: _Anchor
     old: str
     new: str
-    regression: str
+    change: str
     raises: str = ""
     case: _CaseName | None = None
 
@@ -771,7 +769,7 @@ def _reason(error: Exception) -> str:
 
 
 def _failure(mutation: Mutation, result: _MutationResult) -> str:
-    """Return the message a mutation the test did not kill fails that test with, leading with the regression.
+    """Return the message a mutation the test did not kill fails that test with, leading with the change it makes.
 
     A survivor is one the test, or the case the mutation names, ran against and passed. Its message ends with the file
     and the line of the snippet the mutation changes, in the form an editor opens. A stale or broken mutation
@@ -780,10 +778,10 @@ def _failure(mutation: Mutation, result: _MutationResult) -> str:
     """
     if result.outcome == Outcome.SURVIVED:
         return (
-            f"{mutation.regression} — {_killer(mutation)} did not kill this mutation of {mutation.anchor_name} "
+            f"{mutation.change} — {_killer(mutation)} did not kill this mutation of {mutation.anchor_name} "
             f"({os.path.relpath(mutation.path)}:{mutation.lines.start})"
         )
-    return f"{mutation.regression} — this mutation of {mutation.anchor_name} is {result.outcome}: {result.reason}"
+    return f"{mutation.change} — this mutation of {mutation.anchor_name} is {result.outcome}: {result.reason}"
 
 
 def _killer(mutation: Mutation) -> str:
@@ -828,7 +826,7 @@ def _fail_unless_killed(test_case: unittest.TestCase, mutations: tuple[Mutation,
     results = []
     with patch.dict(os.environ, {_CHECKED_TEST: test_name}):
         for mutation in mutations:
-            with unittest.TestCase.subTest(test_case, regression=mutation.regression):
+            with unittest.TestCase.subTest(test_case, change=mutation.change):
                 result = mutation.check(test_name)
                 results.append(result)
                 test_case.assertEqual(result.outcome, Outcome.KILLED, _failure(mutation, result))
@@ -869,7 +867,7 @@ def _unnamed_registrations(mutations: tuple[Mutation, ...], results: list[_Mutat
         if mutation.case is None:
             yield _NamingFailure(
                 message="this registration does not name a case of the test's table",
-                parameters={"regression": mutation.regression},
+                parameters={"change": mutation.change},
             )
 
 
@@ -923,59 +921,64 @@ class _Kill(TypedDict, total=False):
 
 
 class _Kills:
-    """The decorators making a test kill a mutation: one per change a mutation makes, and `each` to repeat one."""
+    """The decorators making a test kill a mutation: one per change a mutation makes, and `each` to repeat one.
 
-    def replace(self, anchor: _Anchor, old: str, new: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
+    Each decorator describes the change its mutation makes, so a report says what the test did not catch.
+    """
+
+    def replace(self, anchor: _Anchor, old: str, new: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that replaces the snippet with the new code."""
-        return _registration(Mutation(anchor=anchor, old=old, new=new, regression=regression, **kill))
+        return _registration(Mutation(anchor=anchor, old=old, new=new, change=f"replaces `{old}` with `{new}`", **kill))
 
-    def delete(self, anchor: _Anchor, old: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
+    def delete(self, anchor: _Anchor, old: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that deletes the snippet."""
-        return _registration(Mutation(anchor=anchor, old=old, new="", regression=regression, **kill))
+        return _registration(Mutation(anchor=anchor, old=old, new="", change=f"deletes `{old}`", **kill))
 
-    def prepend(self, anchor: _Anchor, old: str, new: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
+    def prepend(self, anchor: _Anchor, old: str, new: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that inserts the new code before the snippet."""
-        return _registration(Mutation(anchor=anchor, old=old, new=new + old, regression=regression, **kill))
+        change = f"prepends `{new}` to `{old}`"
+        return _registration(Mutation(anchor=anchor, old=old, new=new + old, change=change, **kill))
 
-    def append(self, anchor: _Anchor, old: str, new: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
+    def append(self, anchor: _Anchor, old: str, new: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that inserts the new code after the snippet."""
-        return _registration(Mutation(anchor=anchor, old=old, new=old + new, regression=regression, **kill))
+        change = f"appends `{new}` to `{old}`"
+        return _registration(Mutation(anchor=anchor, old=old, new=old + new, change=change, **kill))
 
-    def swap(
-        self, anchor: _Anchor, first: str, between: str, second: str, regression: str, **kill: Unpack[_Kill]
-    ) -> _Registration:
+    def swap(self, anchor: _Anchor, first: str, between: str, second: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that swaps the two parts of the snippet around their middle."""
         old, new = first + between + second, second + between + first
-        return _registration(Mutation(anchor=anchor, old=old, new=new, regression=regression, **kill))
+        change = f"swaps `{first}` and `{second}`"
+        return _registration(Mutation(anchor=anchor, old=old, new=new, change=change, **kill))
 
-    def force_true(self, anchor: _Anchor, condition: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
+    def force_true(self, anchor: _Anchor, condition: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that replaces the condition with `True`."""
-        return _registration(Mutation(anchor=anchor, old=condition, new="True", regression=regression, **kill))
+        change = f"forces `{condition}` to `True`"
+        return _registration(Mutation(anchor=anchor, old=condition, new="True", change=change, **kill))
 
-    def force_false(self, anchor: _Anchor, condition: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
+    def force_false(self, anchor: _Anchor, condition: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that replaces the condition with `False`."""
-        return _registration(Mutation(anchor=anchor, old=condition, new="False", regression=regression, **kill))
+        change = f"forces `{condition}` to `False`"
+        return _registration(Mutation(anchor=anchor, old=condition, new="False", change=change, **kill))
 
-    def force_none(self, anchor: _Anchor, expression: str, regression: str, **kill: Unpack[_Kill]) -> _Registration:
+    def force_none(self, anchor: _Anchor, expression: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that replaces the expression with `None`."""
-        return _registration(Mutation(anchor=anchor, old=expression, new="None", regression=regression, **kill))
+        change = f"forces `{expression}` to `None`"
+        return _registration(Mutation(anchor=anchor, old=expression, new="None", change=change, **kill))
 
-    def force_empty_string(
-        self, anchor: _Anchor, expression: str, regression: str, **kill: Unpack[_Kill]
-    ) -> _Registration:
+    def force_empty_string(self, anchor: _Anchor, expression: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that replaces the expression with `""`."""
-        return _registration(Mutation(anchor=anchor, old=expression, new='""', regression=regression, **kill))
+        change = f'forces `{expression}` to `""`'
+        return _registration(Mutation(anchor=anchor, old=expression, new='""', change=change, **kill))
 
-    def delete_statement(
-        self, anchor: _Anchor, statement: str, regression: str, **kill: Unpack[_Kill]
-    ) -> _Registration:
+    def delete_statement(self, anchor: _Anchor, statement: str, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that deletes the statement.
 
         The mutation leaves `pass` where the statement was, so a block that held the statement alone still parses.
         """
-        return _registration(Mutation(anchor=anchor, old=statement, new="pass", regression=regression, **kill))
+        change = f"deletes `{statement}`"
+        return _registration(Mutation(anchor=anchor, old=statement, new="pass", change=change, **kill))
 
-    def uncache(self, function: _Function, regression: str, **kill: Unpack[_Kill]) -> _Registration:
+    def uncache(self, function: _Function, **kill: Unpack[_Kill]) -> _Registration:
         """Return a decorator registering the mutation that removes the function's cache decorator.
 
         The mutation is anchored on the function's module, since the decorator lies outside the function's span. Its
@@ -986,9 +989,8 @@ class _Kills:
         type_parameters = getattr(function, "__type_params__", ())
         definition = f"def {function.__qualname__}{'[' if type_parameters else '('}"
         module = sys.modules[function.__module__]
-        return _registration(
-            Mutation(anchor=module, old=f"@cache\n{definition}", new=definition, regression=regression, **kill)
-        )
+        old, change = f"@cache\n{definition}", f"removes the cache of `{function.__qualname__}`"
+        return _registration(Mutation(anchor=module, old=old, new=definition, change=change, **kill))
 
     def each(self, values: Iterable[_Value], registration: Callable[[_Value], _Registration]) -> _Registration:
         """Return a decorator registering the mutation the registration makes for each of the values, in their order.

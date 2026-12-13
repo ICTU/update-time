@@ -81,11 +81,7 @@ class GetLoggerTests(TestCase):
         self.assertTrue(rich_handlers)
         self.assertTrue(all(handler.console.stderr for handler in rich_handlers))
 
-    @kills.delete_statement(
-        set_log_level,
-        "_configure_root_logger()",
-        "the process logs at the level of whichever module logged first, rather than at --log-level",
-    )
+    @kills.delete_statement(set_log_level, "_configure_root_logger()")
     @patch_environ()
     @patch("update_time.io.log.configure_logging")
     def test_setting_the_log_level_configures_the_root_logger_at_it(self, mock_configure_logging: Mock):
@@ -258,18 +254,8 @@ class LoggerTests(LoggingTestCase):
         self.mock_log.assert_called_once()
         self.assert_last_message(log_method, level, rendered)
 
-    @kills.delete(
-        Logger.option_overridden_by_the_pom,
-        'f", set on line {line} of {pom}," if pom else ',
-        "a setting the effective pom locates is reported without the pom and the line that set it",
-        case="located",
-    )
-    @kills.delete(
-        Logger.option_overridden_by_the_pom,
-        ' if pom else ""',
-        "a setting Maven does not locate is reported as set on line 0",
-        case="not located",
-    )
+    @kills.delete(Logger.option_overridden_by_the_pom, 'f", set on line {line} of {pom}," if pom else ', case="located")
+    @kills.delete(Logger.option_overridden_by_the_pom, ' if pom else ""', case="not located")
     def test_a_setting_of_the_versions_plugin_names_where_the_pom_sets_it(self):
         """Test that a versions plugin setting that wins names the pom and line setting it, where Maven locates it."""
         pom = Path.cwd() / "pom.xml"
@@ -288,12 +274,7 @@ class LoggerTests(LoggingTestCase):
                     "so the marker holds nothing back",
                 )
 
-    @kills.replace(
-        Logger.pom_unreadable_after_update,
-        "error=str(error)",
-        'error="it is not valid XML"',
-        "a pom that cannot be read after the run is reported as not valid XML",
-    )
+    @kills.replace(Logger.pom_unreadable_after_update, "error=str(error)", 'error="it is not valid XML"')
     def test_a_pom_unreadable_after_the_update_is_reported_with_the_error(self):
         """Test that a pom that cannot be read after Maven rewrote it is reported with the error that kept it unread."""
         error = PermissionError(13, "Permission denied")
@@ -314,7 +295,7 @@ class LoggerTests(LoggingTestCase):
             f"Pinned {dependency('dependency')} in {at('Dockerfile:1')} to 1.0@{DIGEST}",
         )
 
-    @kills.delete(Logger.pinned, ' if version.sha else ""', "a pin without a hash ends in a bare @")
+    @kills.delete(Logger.pinned, ' if version.sha else ""')
     def test_pinned_without_a_hash(self):
         """Test that pinning a reference to a version without a hash is logged without one."""
         _new_logger().pinned(reference("python", create_location("Dockerfile", 2)), DependencyVersion("3.14.7"))
@@ -338,17 +319,9 @@ class LoggerTests(LoggingTestCase):
                 )
 
     @kills.delete(
-        Logger.held_back_by_cooldown,
-        'f" (update-time: {directive})" if directive else ',
-        "a line about a marker's cooldown leaves out the directive that set it",
-        case="marker's cooldown",
+        Logger.held_back_by_cooldown, 'f" (update-time: {directive})" if directive else ', case="marker's cooldown"
     )
-    @kills.delete(
-        Logger.held_back_by_cooldown,
-        ' if directive else ""',
-        "a line about the run's cooldown names an empty directive",
-        case="run's cooldown",
-    )
+    @kills.delete(Logger.held_back_by_cooldown, ' if directive else ""', case="run's cooldown")
     def test_held_back_by_cooldown(self):
         """Test that a version held back by the cooldown is reported, naming the directive that set the cooldown."""
         fresh = Release("3.15.0", datetime(2026, 10, 8, 13, 1, tzinfo=UTC))
@@ -379,37 +352,11 @@ class LoggerTests(LoggingTestCase):
                     f"{at('.github/workflows/ci.yml:17')}, so it was left as it is (HTTP 404, Not Found)",
                 )
 
-    @kills.delete(
-        _reactor_clauses,
-        ", ReactorCause.UNPARSABLE_POM",
-        "a reactor holding a pom that does not parse counts the poms left rather than its other poms",
-        case="unparsable pom",
-    )
-    @kills.delete(
-        _reactor_clauses,
-        "ReactorCause.AS_FOUND, ",
-        "a reactor unreadable as the scan found it counts the poms left rather than its other poms",
-        case="as found",
-    )
-    @kills.delete(
-        _reactor_clauses,
-        ' if cause is ReactorCause.UPDATED_POM else ""',
-        "every error ends in the advice to revert a pom",
-        case="read earlier",
-    )
-    @kills.replace(
-        _reactor_clauses,
-        "_delimited(pom)",
-        "str(pom)",
-        "the cause styles its pom as plain text",
-        case="updated pom",
-    )
-    @kills.delete(
-        _reactor_clauses,
-        ' if poms else ""',
-        "an update that broke the reactor in its run over the last pom counts zero poms left",
-        case="updated last pom",
-    )
+    @kills.delete(_reactor_clauses, ", ReactorCause.UNPARSABLE_POM", case="unparsable pom")
+    @kills.delete(_reactor_clauses, "ReactorCause.AS_FOUND, ", case="as found")
+    @kills.delete(_reactor_clauses, ' if cause is ReactorCause.UPDATED_POM else ""', case="read earlier")
+    @kills.replace(_reactor_clauses, "_delimited(pom)", "str(pom)", case="updated pom")
+    @kills.delete(_reactor_clauses, ' if poms else ""', case="updated last pom")
     def test_unreadable_reactor(self):
         """Test that a reactor Maven cannot read names the cause, the poms Maven does not run over, and any fix."""
         reactor = f"Maven cannot read the reactor in {at('.')}"
@@ -448,46 +395,14 @@ class LoggerTests(LoggingTestCase):
                 _new_logger().unreadable_reactor(Path(), cause, poms, pom)
                 self.assert_message(Logger.unreadable_reactor, logging.ERROR, rendered)
 
-    @kills.replace(
-        NotRunCause, "to install", "to resolve", "npm is said to resolve dependencies", case="nothing to install"
-    )
-    @kills.replace(
-        NotRunCause, "to resolve", "to install", "uv is said to install dependencies", case="nothing to resolve"
-    )
-    @kills.delete(
-        NotRunCause,
-        ", and %(manager)s would write %(file)s",
-        "the reason leaves out which lock the package manager would write",
-        case="no lock file",
-    )
-    @kills.delete(
-        NotRunCause,
-        ", and %(file)s does not exist",
-        "the reason leaves out which uv.lock is missing",
-        case="not a uv project",
-    )
-    @kills.delete(
-        NotRunCause, " of %(file)s", "the reason leaves out whose table sets managed = false", case="marked unmanaged"
-    )
-    @kills.replace(
-        _not_run_reason,
-        "_delimited(file)",
-        "str(file)",
-        "a reason styles its file as plain text",
-        case="workspace root outside the scan",
-    )
-    @kills.delete(
-        NotRunCause,
-        " %(file)s says why",
-        "the reason leaves out which workspace root the warning is about",
-        case="left with the workspace root",
-    )
-    @kills.delete(
-        NotRunCause,
-        " this pom is part of",
-        "the reason leaves out which reactor Maven cannot read",
-        case="reactor unreadable",
-    )
+    @kills.replace(NotRunCause, "to install", "to resolve", case="nothing to install")
+    @kills.replace(NotRunCause, "to resolve", "to install", case="nothing to resolve")
+    @kills.delete(NotRunCause, ", and %(manager)s would write %(file)s", case="no lock file")
+    @kills.delete(NotRunCause, ", and %(file)s does not exist", case="not a uv project")
+    @kills.delete(NotRunCause, " of %(file)s", case="marked unmanaged")
+    @kills.replace(_not_run_reason, "_delimited(file)", "str(file)", case="workspace root outside the scan")
+    @kills.delete(NotRunCause, " %(file)s says why", case="left with the workspace root")
+    @kills.delete(NotRunCause, " this pom is part of", case="reactor unreadable")
     def test_manager_not_run(self):
         """Test that a package manager not run for a file names the file, the manager, and the cause."""
         package_json, pyproject_toml = Path("app/package.json"), Path("app/pyproject.toml")
@@ -556,14 +471,8 @@ class LoggerTests(LoggingTestCase):
                     Logger.manager_not_run, logging.DEBUG, f"Not running {manager} for {at(str(path))}: {reason}"
                 )
 
-    @kills.replace(ToolFailure, '"failed"', '"stopped"', "a tool that failed is said to have stopped", case="failed")
-    @kills.replace(
-        ToolFailure,
-        '"is not on the path"',
-        '"failed"',
-        "a tool missing from the path is said to have failed, so the error does not say to install it",
-        case="not on the path",
-    )
+    @kills.replace(ToolFailure, '"failed"', '"stopped"', case="failed")
+    @kills.replace(ToolFailure, '"is not on the path"', '"failed"', case="not on the path")
     def test_tool_failed(self):
         """Test that a tool that did not do its task names the task, the file, the tool, and how it failed."""
         cases = {
@@ -590,12 +499,7 @@ class LoggerTests(LoggingTestCase):
             "unchanged",
         )
 
-    @kills.replace(
-        Logger.comment_naming_no_ref,
-        'replace(reference, current_version="")',
-        "reference",
-        "the line names the comment beside the commit SHA as the reference's tag",
-    )
+    @kills.replace(Logger.comment_naming_no_ref, 'replace(reference, current_version="")', "reference")
     def test_comment_naming_no_ref(self):
         """Test that a commit SHA whose comment does not name a ref is reported with the comment and its location."""
         location = create_location(".github/workflows/ci.yml", 17)
@@ -632,7 +536,6 @@ class LoggerTests(LoggingTestCase):
         Logger,
         '"Reference %(dependency)s%(tag)s in %(location)s was left as it is: %(reason)s"',
         '"Reference %(dependency)s%(tag)s in %(location)s was left as it is"',
-        "the line reports that a reference was left as it is without naming why",
     )
     def test_reference_left_as_is(self):
         """Test that a reference left as it is is reported with the tag it names and the reason."""
@@ -645,23 +548,14 @@ class LoggerTests(LoggingTestCase):
             "the Compose file builds this image",
         )
 
-    @kills.replace(
-        Logger.keeping_floating_pin,
-        '("floating tag", ":")',
-        '("floating tag", "@")',
-        "a floating tag is spelled as a ref",
-        case="a floating tag",
-    )
+    @kills.replace(Logger.keeping_floating_pin, '("floating tag", ":")', '("floating tag", "@")', case="a floating tag")
     @kills.replace(
         Logger.keeping_floating_pin,
         "tag_of(reference.current_version, separator)",
         "separator + reference.current_version",
-        "a tagless reference ends in a bare separator",
         case="a tagless reference",
     )
-    @kills.replace(
-        Logger.keeping_floating_pin, '(ref, "@")', '(ref, ":")', "a ref is spelled as an image tag", case="a branch"
-    )
+    @kills.replace(Logger.keeping_floating_pin, '(ref, "@")', '(ref, ":")', case="a branch")
     def test_keeping_a_floating_pin(self):
         """Test that keeping a floating pin is reported by its kind, with the name it has and what it resolves to."""
         location = create_location("ci.yml", 17)
@@ -788,20 +682,8 @@ class LoggerTests(LoggingTestCase):
             "(HTTP 429), so the cooldown can't be verified; not adopting the drift",
         )
 
-    @kills.replace(
-        _locked_version,
-        "if version:",
-        "if True:",
-        "a range rewritten without a locked version is reported as unchanged at an empty version",
-        case="no locked version",
-    )
-    @kills.replace(
-        _locked_version,
-        "if version:",
-        "if False:",
-        "a range rewritten with a locked version is reported as having none",
-        case="a locked version",
-    )
+    @kills.replace(_locked_version, "if version:", "if True:", case="no locked version")
+    @kills.replace(_locked_version, "if version:", "if False:", case="a locked version")
     def test_range_rewrite(self):
         """Test that a rewritten range names the version the lock file held, and says so where it held none."""
         pin = reference("minimatch", create_location("package.json", 3), "^3.1.2")
@@ -849,7 +731,6 @@ class LoggerTests(LoggingTestCase):
         log,
         '"Incompatible Python version %(dependency)s in %(location)s: version %(version)s falls outside the "',
         '"%(dependency)s %(version)s in %(location)s falls outside the "',
-        "the warning opens with the bare dependency name, unlike every other warning about a dependency",
     )
     def test_python_version_outside_requires_python_warning(self):
         """Test that an entry outside the `requires-python` is warned about with a label, as a dependency is."""
@@ -883,11 +764,7 @@ class LoggerTests(LoggingTestCase):
                     f"threshold of 90 days and {run_words} judge alike",
                 )
 
-    @kills.delete(
-        _risk_level_reason,
-        " in version {version}",
-        "the warning about a risk level leaves out the version it judged",
-    )
+    @kills.delete(_risk_level_reason, " in version {version}")
     def test_redundant_vulnerable_level(self):
         """Test that the warning names the level as written, the run's level, and the version judged."""
         marker = parse_directives("set[vulnerability-level=high]")
@@ -902,19 +779,8 @@ class LoggerTests(LoggingTestCase):
             "vulnerabilities in version 4.2.0",
         )
 
-    @kills.delete(
-        _update_level_reason,
-        " and {run_setting}",
-        "the warning about a level leaves out the run's level it matches",
-        case="minor",
-    )
-    @kills.replace(
-        _update_level_reason,
-        '"the default level {}"',
-        '"--max-update-level {}"',
-        "the warning names the default level as an option the run did not pass",
-        case="major",
-    )
+    @kills.delete(_update_level_reason, " and {run_setting}", case="minor")
+    @kills.replace(_update_level_reason, '"the default level {}"', '"--max-update-level {}"', case="major")
     def test_redundant_update_level(self):
         """Test that the warning names the level as written, and the run's level as the default or as the option."""
         location = create_location("Dockerfile", 2)
@@ -1027,11 +893,7 @@ class LoggerTests(LoggingTestCase):
             f"Recognised update-time marker {raw} for {dependency('python')} in {at('Dockerfile:6')}",
         )
 
-    @kills.force_false(
-        _hold_back_cause,
-        "marker.ignores(Scope.UPDATE)",
-        "an `ignore[update]` beside a bound is reported under the bound's directive",
-    )
+    @kills.force_false(_hold_back_cause, "marker.ignores(Scope.UPDATE)")
     def test_ignored(self):
         """Test that a held-back reference names the directive that held it back, not the ones written beside it."""
         marker = parse_directives("ignore[update] set[stale-after=0] allow[update<3.13, hash-drift]")
@@ -1043,12 +905,7 @@ class LoggerTests(LoggingTestCase):
             "(update-time: ignore[update])",
         )
 
-    @kills.replace(
-        Logger.holding_back_range,
-        'f"the versions {maven_range}"',
-        "maven_range",
-        "the line names the range without saying it holds versions",
-    )
+    @kills.replace(Logger.holding_back_range, 'f"the versions {maven_range}"', "maven_range")
     def test_holding_back_range(self):
         """Test that the versions a bound holds back are named as the range Maven reads, with the directive."""
         marker = parse_directives("ignore[update>=34]")
@@ -1095,12 +952,7 @@ class LoggerTests(LoggingTestCase):
                     f"{at('requirements.txt:9')}: {finding}",
                 )
 
-    @kills.replace(
-        Logger.globally_ignored_vulnerability,
-        "{','.join(sorted(passed))}",
-        "{vulnerability.advisory}",
-        "the run-wide line names the advisory as what the option was passed",
-    )
+    @kills.replace(Logger.globally_ignored_vulnerability, "{','.join(sorted(passed))}", "{vulnerability.advisory}")
     def test_globally_ignored_vulnerability(self):
         """Test that the run-wide option's line reads with the advisory, and quotes the identifiers it was passed."""
         pin = reference("django", create_location("requirements.txt", 9), "3.2.0")
@@ -1113,40 +965,13 @@ class LoggerTests(LoggingTestCase):
             f"in {at('requirements.txt:9')} (--ignore-vulnerability CVE-2021-31542,CVE-2022-28346)",
         )
 
+    @kills.replace(_binary_lock_reason, "_delimited(lock)", "lock", case="binary bun lock")
     @kills.replace(
-        _binary_lock_reason,
-        "_delimited(lock)",
-        "lock",
-        "the warning styles the binary lock as plain text",
-        case="binary bun lock",
+        _old_yarn_reason, "runs in {_delimited(directory)}", "runs in {directory}", case="yarn without a cooldown"
     )
-    @kills.replace(
-        _old_yarn_reason,
-        "runs in {_delimited(directory)}",
-        "runs in {directory}",
-        "the warning styles the directory the old yarn runs in as plain text",
-        case="yarn without a cooldown",
-    )
-    @kills.replace(
-        _node_managers_reason,
-        "_delimited",
-        "str",
-        "the warning styles the files naming different managers as plain text",
-        case="several node package managers",
-    )
-    @kills.replace(
-        _python_managers_reason,
-        "_delimited",
-        "str",
-        "the warning styles the lock files naming different managers as plain text",
-        case="several python package managers",
-    )
-    @kills.delete(
-        _unsupported_manager_reason,
-        "only ",
-        "the warning leaves out that Update-time supports the named managers alone",
-        case="unsupported package manager",
-    )
+    @kills.replace(_node_managers_reason, "_delimited", "str", case="several node package managers")
+    @kills.replace(_python_managers_reason, "_delimited", "str", case="several python package managers")
+    @kills.delete(_unsupported_manager_reason, "only ", case="unsupported package manager")
     def test_manager_cannot_run(self):
         """Test that a package manager Update-time cannot run is warned about, naming the manager and the reason."""
         package_json, pyproject_toml, here = Path.cwd() / "package.json", Path.cwd() / "pyproject.toml", Path.cwd()
@@ -1192,12 +1017,7 @@ class LoggerTests(LoggingTestCase):
                 log_message(_new_logger())
                 self.assert_message(Logger.manager_cannot_run, logging.WARNING, rendered)
 
-    @kills.replace(
-        _python_managers_reason,
-        '[f"[tool.{table}]" for table in tables]',
-        "list(tables)",
-        "the warning about the tables of more than one manager names a table by its bare name",
-    )
+    @kills.replace(_python_managers_reason, '[f"[tool.{table}]" for table in tables]', "list(tables)")
     def test_manager_cannot_run_names_the_tables_of_the_managers(self):
         """Test that the tables naming different package managers are named as the pyproject.toml writes them."""
         _new_logger().signals_of_more_than_one_manager(Path.cwd() / "pyproject.toml", [], ["poetry", "pdm"])
@@ -1235,7 +1055,6 @@ class LoggerTests(LoggingTestCase):
         Logger.configured_cooldown,
         "self._file_fields(recorded_in, configured=Location(path),",
         "self._file_fields(path, configured=Location(recorded_in),",
-        "the line names the file that records the cooldown as the file it is set for",
     )
     def test_configured_cooldown(self):
         """Test that a cooldown Update-time set is logged, naming the file it is set for and the file recording it."""
@@ -1297,19 +1116,8 @@ class LoggerTests(LoggingTestCase):
             "Running Update-time v0.0.48 on macOS-26.7.1-arm64-arm-64bit-Mach-O with Python 3.14.7",
         )
 
-    @kills.replace(
-        Logger.arguments,
-        "shlex",
-        '" "',
-        "an argument holding a space is logged as two arguments",
-        case="argument with a space",
-    )
-    @kills.delete(
-        Logger.arguments,
-        ' or "none"',
-        "a run without arguments logs nothing after the colon",
-        case="no arguments",
-    )
+    @kills.replace(Logger.arguments, "shlex", '" "', case="argument with a space")
+    @kills.delete(Logger.arguments, ' or "none"', case="no arguments")
     def test_arguments_logged_at_debug(self):
         """Test that the command-line arguments are logged at debug level, quoted as the shell reads them."""
         cases: tuple[tuple[str, list[str], str], ...] = (
@@ -1371,20 +1179,8 @@ class LoggerTests(LoggingTestCase):
                 _new_logger().network_settings(proxies, no_proxy, ca_bundle)
                 self.assert_message(Logger.network_settings, logging.DEBUG, f"Network settings: {rendered}")
 
-    @kills.replace(
-        Logger.github_rate_limit_used_up,
-        "if authenticated else",
-        "if True else",
-        "an anonymous run reports the limit of GITHUB_TOKEN",
-        case="anonymous",
-    )
-    @kills.replace(
-        Logger.github_rate_limit_used_up,
-        "if authenticated else",
-        "if False else",
-        "an authenticated run is advised to set GITHUB_TOKEN",
-        case="with a token",
-    )
+    @kills.replace(Logger.github_rate_limit_used_up, "if authenticated else", "if True else", case="anonymous")
+    @kills.replace(Logger.github_rate_limit_used_up, "if authenticated else", "if False else", case="with a token")
     def test_used_up_github_rate_limit_logged_at_error(self):
         """Test that a used-up GitHub rate limit is reported with its limit and reset, advising a missing token."""
         reset = datetime(2026, 10, 17, 15, 42, tzinfo=UTC)

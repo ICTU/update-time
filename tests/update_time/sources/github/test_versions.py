@@ -19,13 +19,13 @@ from tests.update_time.fixtures import COMMIT_SHA, COMMIT_SHA1, COMMIT_SHA2, FRE
 from tests.update_time.io.log_messages import unknown_version_date
 from tests.update_time.sources.github_answers import (
     GITHUB_RATE_LIMITED_REASON,
+    commits_url,
     github_commits_json,
     github_rate_limited,
     github_release_json,
     github_requests,
     github_tag_json,
     patch_github,
-    repository_url,
 )
 
 
@@ -72,7 +72,6 @@ class GetLatestVersionTest(LoggingTestCase):
         versions.get_latest_version,
         "version_bound.keeps(version.version, anchor)",
         "version_bound.keeps(version.version, current_version)",
-        "a level on `v4` anchors at `4`, so it moves the reference to an older release than `v4` points at",
     )
     def test_a_level_anchors_at_the_most_precise_version_on_the_commit_of_the_tag(self):
         """Test that the level `patch` on `v4` keeps the patch updates of the version `v4` points at."""
@@ -209,9 +208,7 @@ class GetLatestVersionTest(LoggingTestCase):
                 self.assert_version(latest, "8.3.0", "", COMMIT_SHA)
                 self.assertEqual(latest.publication.value, PAST_COOLDOWN_DATE)
 
-    @kills.uncache(
-        versions.get_latest_version, "a tag whose commit cannot be dated is reported again for every reference to it"
-    )
+    @kills.uncache(versions.get_latest_version)
     @patch_github(releases=[], tags=[github_tag_json("v1.1")])
     def test_skip_tag_whose_commit_cannot_be_fetched(self):
         """Test that a tag whose commit can't be fetched is skipped, its skip logged once, however often asked."""
@@ -232,10 +229,7 @@ class GetLatestVersionTest(LoggingTestCase):
         self.assert_tag_skipped("owner/no date", "the commit has no committer date")
 
     @kills.delete(
-        committer_date,
-        "not committer or ",
-        "a commit whose committer GitHub reports as null ends the run with a traceback",
-        raises="AttributeError: 'NoneType' object has no attribute 'get'",
+        committer_date, "not committer or ", raises="AttributeError: 'NoneType' object has no attribute 'get'"
     )
     @patch_github(
         releases=[],
@@ -246,17 +240,8 @@ class GetLatestVersionTest(LoggingTestCase):
         """Test that a tag is skipped, and the skip logged with the reason, when GitHub reports a null committer."""
         self.assert_tag_skipped("owner/no date", "the commit has no committer date")
 
-    @kills.replace(
-        versions.get_latest_version,
-        "lambda version: version.version == current,",
-        "lambda version: False,",
-        "a rate-limited commit leaves the reference unpinned, holding back its own version as well",
-    )
-    @kills.force_true(
-        CooldownWalk.past,
-        "publication.value is not None",
-        "a rate-limited commit is remembered as held back without a date, which the held-back line cannot render",
-    )
+    @kills.replace(versions.get_latest_version, "lambda version: version.version == current,", "lambda version: False,")
+    @kills.force_true(CooldownWalk.past, "publication.value is not None")
     @patch_github(
         releases=[],
         tags=[
@@ -275,7 +260,7 @@ class GetLatestVersionTest(LoggingTestCase):
         latest = get_latest_version(dependency, "1.0")
         self.assert_version(latest, "1.0", "", COMMIT_SHA)
         self.assertIsNone(latest.fresh_release)
-        self.assertEqual(github_requests("commits"), [f"{repository_url(dependency)}/commits/{COMMIT_SHA2}"])
+        self.assertEqual(github_requests("commits"), [commits_url(dependency, COMMIT_SHA2)])
         reason = GITHUB_RATE_LIMITED_REASON
         log_method, fields = unknown_version_date(
             _UNDATED_COMMIT, dependency=dependency, candidate="v1.2", current="1.0", reason=reason

@@ -113,11 +113,7 @@ class GetChangesTest(LoggingTestCase):
                 self.assertEqual(changes, markdown_changes("1.1"))
                 self.assertEqual(changes.url, url)
 
-    @kills.force_false(
-        _changelog_from_url,
-        "is_content_type(content_type)",
-        "the content type a changelog URL is served with is passed over, so its Markdown is shown raw",
-    )
+    @kills.force_false(_changelog_from_url, "is_content_type(content_type)")
     def test_the_content_type_says_the_changelog_url_is_markdown(self, mock_get: Mock):
         """Test that a changelog URL served as Markdown is read as Markdown, whatever its name says."""
         urls = {"changelog": "https://changes"}
@@ -128,33 +124,10 @@ class GetChangesTest(LoggingTestCase):
         self.assertEqual(changes, markdown_changes("1.1"))
         self.assertTrue(changes.markdown)
 
-    @kills.force_true(
-        _changelog_from_url,
-        "is_content_type(content_type) or is_file(url)",
-        "a changelog URL's extension is passed over, so a reStructuredText changelog is read as Markdown",
-        case="CHANGELOG.rst",
-    )
-    @kills.replace(
-        is_markdown_file,
-        "urlparse(name).path",
-        "name",
-        "a query or a fragment after a URL's extension hides it, so its Markdown is shown raw",
-        case="CHANGELOG.md#unreleased",
-    )
-    @kills.replace(
-        is_markdown_file,
-        "urlparse(name).path",
-        'name.partition("#")[0]',
-        "a query after a URL's extension hides it, so its Markdown is shown raw",
-        case="CHANGELOG.md?token=abc",
-    )
-    @kills.replace(
-        is_markdown_file,
-        "urlparse(name).path",
-        'name.partition("?")[0]',
-        "a fragment after a URL's extension hides it, so its Markdown is shown raw",
-        case="CHANGELOG.md#unreleased",
-    )
+    @kills.force_true(_changelog_from_url, "is_content_type(content_type) or is_file(url)", case="CHANGELOG.rst")
+    @kills.replace(is_markdown_file, "urlparse(name).path", "name", case="CHANGELOG.md#unreleased")
+    @kills.replace(is_markdown_file, "urlparse(name).path", 'name.partition("#")[0]', case="CHANGELOG.md?token=abc")
+    @kills.replace(is_markdown_file, "urlparse(name).path", 'name.partition("?")[0]', case="CHANGELOG.md#unreleased")
     def test_the_changelog_url_extension_says_whether_the_changes_are_markdown(self, mock_get: Mock):
         """Test that the extension of the changelog URL PyPI publishes says whether its changes are Markdown."""
         names = {"CHANGELOG.rst": False, "CHANGELOG.md#unreleased": True, "CHANGELOG.md?token=abc": True}
@@ -170,7 +143,6 @@ class GetChangesTest(LoggingTestCase):
         _changelog_from_url,
         'changelog_response.headers.get("Content-Type", "")',
         'changelog_response.headers["Content-Type"]',
-        "a changelog URL answered without a content type ends the run with a traceback",
         raises="KeyError: 'Content-Type'",
     )
     def test_changelog_url_without_content_type(self, mock_get: Mock):
@@ -261,17 +233,9 @@ class GetChangesTest(LoggingTestCase):
                 self.assertEqual(changes, changelog)
                 self.assertEqual(changes.url, f"https://pypi.org/project/{package}/1.1/")
 
-    @kills.force_true(
-        _changelog_from_description,
-        "is_content_type(content_type)",
-        "the content type is passed over, so a reStructuredText description is read as Markdown",
-        case="text/x-rst",
-    )
+    @kills.force_true(_changelog_from_description, "is_content_type(content_type)", case="text/x-rst")
     @kills.force_false(
-        _changelog_from_description,
-        "is_content_type(content_type)",
-        "a Markdown description is read as text, so its markup is shown raw",
-        case="text/markdown; charset=UTF-8; variant=GFM",
+        _changelog_from_description, "is_content_type(content_type)", case="text/markdown; charset=UTF-8; variant=GFM"
     )
     def test_the_content_type_says_whether_the_description_is_markdown(self, mock_get: Mock):
         """Test that the content type PyPI reports for a description says whether its changes are Markdown."""
@@ -306,7 +270,6 @@ class GetChangesTest(LoggingTestCase):
         _changelog_from_github_url_in_description,
         "for match in _GITHUB_URL_RE.finditer(description):",
         "for match in list(_GITHUB_URL_RE.finditer(description))[:1]:",
-        "a package whose description links another project above its own repository reports no changes",
     )
     def test_another_projects_url_in_description_is_passed_over(self, mock_get: Mock):
         """Test that a description linking another project before the package's own reports the package's changes."""
@@ -320,35 +283,30 @@ class GetChangesTest(LoggingTestCase):
         _names_the_package,
         "normalized_python_name(repository.name) == normalized_python_name(package)",
         "repository.name == package",
-        "a package whose repository spells its name with another separator, or in another case, reports no changes",
         case="python-pillow/Pillow",
     )
     @kills.replace(
         _names_the_package,
         "normalized_python_name(repository.name) == normalized_python_name(package)",
         "normalized_python_name(package) in normalized_python_name(repository.name)",
-        "a repository whose name merely contains the package's is read as the package's own",
         case="chrisjsewell/markdown-it-pyrs",
     )
     @kills.replace(
         _names_the_package,
         "normalized_python_name(repository.name) == normalized_python_name(package)",
         'repository.name.lower().replace(".", "-") == package',
-        "a package whose repository spells its name with an underscore does not report changes",
         case="Ousret/charset_normalizer",
     )
     @kills.replace(
         _names_the_package,
         "normalized_python_name(repository.name) == normalized_python_name(package)",
         'repository.name.lower().replace("_", "-") == package',
-        "a package whose repository spells its name with a dot does not report changes",
         case="zopefoundation/zope.interface",
     )
     @kills.replace(
         _names_the_package,
         "normalized_python_name(repository.name) == normalized_python_name(package)",
         'repository.name.replace("_", "-").replace(".", "-") == package',
-        "a package whose repository spells its name in another case does not report changes",
         case="python-pillow/Pillow",
     )
     def test_which_repository_names_match_the_package_name(self, mock_get: Mock):
@@ -373,7 +331,6 @@ class GetChangesTest(LoggingTestCase):
         changes_from_changelog_file,
         "return _changes_from_files(root, version) or _changes_from_documentation(repository, root, version)",
         "return _changes_from_documentation(repository, root, version) or _changes_from_files(root, version)",
-        "a repository whose root answers costs a documentation tree listing it has no need of",
     )
     def test_changelog_file_in_the_repository_root(self, mock_get: Mock):
         """Test that a changelog file in the root supplies the changes, leaving the documentation directory unread."""
@@ -462,11 +419,7 @@ class GetChangesTest(LoggingTestCase):
                 self.assertFalse(changes.markdown)
                 self.assertEqual(changes.url, f"https://github.com/{repository}/blob/HEAD/{directory}/{path}")
 
-    @kills.force_false(
-        _changes_from_tree,
-        "is_file(name)",
-        "a Markdown changelog below a documentation directory is read as text, so its markup is shown raw",
-    )
+    @kills.force_false(_changes_from_tree, "is_file(name)")
     def test_markdown_changelog_in_a_documentation_directory(self, mock_get: Mock):
         """Test that a changelog file below a documentation directory is read by its own extension."""
         files: dict[str, _RootEntry] = {"docs": {"changelog.md": markdown_changelog("1.1")}}
@@ -496,11 +449,7 @@ class GetChangesTest(LoggingTestCase):
         self.assertEqual(_get_changes("flask", "1.1"), "1.1\n===\n\n- Fixed foo")
         self.assertNotIn(tree_url("tests"), requested_urls(mock_get))
 
-    @kills.delete(
-        _list_tree,
-        ' if entry["type"] == "blob"',
-        "a directory named like a changelog in a documentation tree costs a request for the file it has none of",
-    )
+    @kills.delete(_list_tree, ' if entry["type"] == "blob"')
     def test_changelog_named_directory_in_the_tree(self, mock_get: Mock):
         """Test that a directory in the tree named like a changelog is passed over without a request."""
         repository = "pallets/flask"
@@ -531,11 +480,7 @@ class GetChangesTest(LoggingTestCase):
         self.assertEqual(_get_changes("gitpython", "1.1"), "")
         self.assert_could_not_fetch_logged(doc_tree_url)
 
-    @kills.delete(
-        _changes_from_files,
-        "and url ",
-        "a directory named like a changelog, such as pip's `news`, costs a request for the file it has none of",
-    )
+    @kills.delete(_changes_from_files, "and url ")
     def test_changelog_named_entry_that_is_no_file(self, mock_get: Mock):
         """Test that an entry named like a changelog with no file to fetch is passed over without a request."""
         changelog = "Changelog\n=========\n\n1.1\n===\n\n- Fixed foo\n"
@@ -575,7 +520,6 @@ class GetChangesTest(LoggingTestCase):
         "        if changelog := changes_from_changelog_file(GitHubRepository.from_url(url), version):\n"
         "            return changelog\n"
         "    ",
-        "a package whose description holds the changes reports the repository file's instead, at a request extra",
     )
     def test_description_is_read_before_the_repository_root(self, mock_get: Mock):
         """Test that a package whose description holds the changes costs no root listing, and reports those."""
@@ -595,8 +539,6 @@ class GetChangesTest(LoggingTestCase):
         "if changelog := _changelog_from_description(info, package, version):",
         "changelog = _changelog_from_description(info, package, version)\n"
         '    if changelog or _GITHUB_URL_RE.search(info["description"]):',
-        "a package whose description links another project reports no changes, though its repository's root "
-        "holds a changelog file",
     )
     def test_repository_root_is_read_when_the_description_names_another_project(self, mock_get: Mock):
         """Test that a description linking only another project leaves the repository root to supply the changes."""
@@ -613,48 +555,13 @@ class GetChangesTest(LoggingTestCase):
         self.assert_releases_requested(mock_get, "theskumar/python-dotenv")
         self.assert_root_listed(mock_get, "theskumar/python-dotenv")
 
-    @kills.delete(
-        changelog_module,
-        ', "history", "news", "releases"',
-        "a repository naming its changelog file `history`, `news`, or `releases` does not report changes",
-        case="history.txt",
-    )
-    @kills.delete(
-        changelog_module,
-        '"changes", ',
-        "a repository naming its changelog file `changes` does not report changes",
-        case="CHANGES.rst",
-    )
-    @kills.delete(
-        changelog_module,
-        '"history", ',
-        "a repository naming its changelog file `history` does not report changes",
-        case="history.txt",
-    )
-    @kills.delete(
-        changelog_module,
-        '"news", ',
-        "a repository naming its changelog file `news` does not report changes",
-        case="News",
-    )
-    @kills.delete(
-        changelog_module,
-        ', "releases"',
-        "a repository naming its changelog file `releases` does not report changes",
-        case="RELEASES.RST",
-    )
-    @kills.delete(
-        _is_changelog_file,
-        "stem in _CHANGELOG_FILE_NAMES and ",
-        "a repository's README is read as its changelog",
-        case="README.md",
-    )
-    @kills.delete(
-        _is_changelog_file,
-        " and dot + extension in _CHANGELOG_FILE_EXTENSIONS",
-        "a repository's directory of changelog fragments is read as its changelog",
-        case="changelog.d",
-    )
+    @kills.delete(changelog_module, ', "history", "news", "releases"', case="history.txt")
+    @kills.delete(changelog_module, '"changes", ', case="CHANGES.rst")
+    @kills.delete(changelog_module, '"history", ', case="history.txt")
+    @kills.delete(changelog_module, '"news", ', case="News")
+    @kills.delete(changelog_module, ', "releases"', case="RELEASES.RST")
+    @kills.delete(_is_changelog_file, "stem in _CHANGELOG_FILE_NAMES and ", case="README.md")
+    @kills.delete(_is_changelog_file, " and dot + extension in _CHANGELOG_FILE_EXTENSIONS", case="changelog.d")
     def test_which_root_entries_count_as_the_changelog(self, mock_get: Mock):
         """Test which names a root entry is read as the changelog under, compared without regard for case."""
         changelog = "1.1\n===\n\n- Fixed foo\n"
@@ -685,12 +592,7 @@ class GetChangesTest(LoggingTestCase):
         self.assert_root_listed(mock_get, "pypa/packaging")
         self.assert_could_not_fetch_logged(root_url)
 
-    @kills.append(
-        _changes_from_files,
-        "(changes := _changes_from_changelog_url(url, version))",
-        " is not None",
-        "a root whose first changelog file has no version does not report changes, though another file names it",
-    )
+    @kills.append(_changes_from_files, "(changes := _changes_from_changelog_url(url, version))", " is not None")
     def test_changelog_file_naming_no_version_is_passed_over(self, mock_get: Mock):
         """Test that a root holding a changelog file naming no version is searched on for one that names it."""
         files = {"CHANGELOG.md": "Changelog\n\n## 0.9\n\n- Fixed bar\n", "CHANGES.rst": "1.1\n===\n\n- Fixed foo\n"}
@@ -704,11 +606,7 @@ class GetChangesTest(LoggingTestCase):
         self.assert_releases_requested(mock_get)
         self.assert_could_not_fetch_logged(status=HTTPStatus.NOT_FOUND)
 
-    @kills.delete_statement(
-        _changelog_from_url,
-        "_LOG.unserved_changelog(changelog_response)",
-        "a changelog URL the source does not serve goes unreported",
-    )
+    @kills.delete_statement(_changelog_from_url, "_LOG.unserved_changelog(changelog_response)")
     def test_changelog_url_not_served(self, mock_get: Mock):
         """Test that a changelog URL the source does not serve yields no changes, and is reported at debug level."""
         mock_get.return_value = error_response(
@@ -729,7 +627,6 @@ class GetChangesTest(LoggingTestCase):
     @kills.delete(
         _changelog_from_url,
         "if changelog_response is None:\n        return NO_CHANGES\n    ",
-        "a changelog URL whose request fails ends the run with a traceback",
         raises="AttributeError: 'NoneType' object has no attribute 'ok'",
     )
     def test_changelog_url_times_out(self, mock_get: Mock):
@@ -806,7 +703,6 @@ class ArchivalTest(LoggingTestCase):
         _archival,
         'project_status = metadata.get("project-status") or {}',
         'project_status = metadata.get("project-status", {})',
-        "a project status PyPI serves as null ends the run with a traceback rather than reading as active",
         raises="AttributeError: 'NoneType' object has no attribute 'get'",
         case="project-status-served-as-null",
     )
@@ -814,22 +710,15 @@ class ArchivalTest(LoggingTestCase):
         _archival,
         'return Archival(archived=archived, reason=project_status.get("reason") or "")',
         'return Archival(archived=archived, reason=project_status.get("reason", ""))',
-        "a reason PyPI serves as null is carried as None in the field that holds the words to quote",
         case="archived-project-with-a-null-reason",
     )
     @kills.replace(
         _archival,
         'project_status.get("status") == _ARCHIVED_STATUS',
         'project_status.get("status") is not None',
-        "a project PyPI declares active reads as archived",
         case="active-project",
     )
-    @kills.delete(
-        _archival,
-        'project_status.get("reason") or ',
-        "the reason PyPI publishes beside the archived status is left out of the warning",
-        case="archived-project-with-a-reason",
-    )
+    @kills.delete(_archival, 'project_status.get("reason") or ', case="archived-project-with-a-reason")
     @patch_get()
     def test_project_status(self, mock_get: Mock):
         """Test that a project reads as archived exactly when the Index API declares that status for it.
@@ -893,7 +782,7 @@ class GetLatestVersionTest(LoggingTestCase):
                 mock_get.side_effect = responses
                 self.assertEqual(get_latest_version(package, "1.0").version, "1.0")
 
-    @kills.force_false(_eligible_release, "_yank(files).yanked", "the update adopts a release the index marks yanked")
+    @kills.force_false(_eligible_release, "_yank(files).yanked")
     def test_a_release_the_index_marks_yanked_is_skipped(self, mock_get: Mock):
         """Test that a release the Index API marks yanked is skipped."""
         yanked = {**yanked_file("package-1.1.tar.gz"), "upload-time": PYPI_OLD_UPLOAD}

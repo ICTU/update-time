@@ -178,26 +178,10 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
         self.assert_no_warnings_logged()
 
     @kills.replace(
-        pre_commit_config,
-        """(?P<quote>['"]?)(?P<repo>[^\\s'"]+)(?P=quote)""",
-        """(?P<repo>\\S+)""",
-        "a quoted repository URL keeps its quotes, so it does not name a GitHub repository and its hook stays",
-        case="'",
+        pre_commit_config, """(?P<quote>['"]?)(?P<repo>[^\\s'"]+)(?P=quote)""", """(?P<repo>\\S+)""", case="'"
     )
-    @kills.replace(
-        pre_commit_config,
-        """(?P<quote>['"]?)(?P<repo>""",
-        """(?P<quote>[']?)(?P<repo>""",
-        "a repository URL in double quotes keeps its quotes, so its hook stays",
-        case='"',
-    )
-    @kills.replace(
-        pre_commit_config,
-        """(?P<quote>['"]?)(?P<repo>""",
-        """(?P<quote>["]?)(?P<repo>""",
-        "a repository URL in single quotes keeps its quotes, so its hook stays",
-        case="'",
-    )
+    @kills.replace(pre_commit_config, """(?P<quote>['"]?)(?P<repo>""", """(?P<quote>[']?)(?P<repo>""", case='"')
+    @kills.replace(pre_commit_config, """(?P<quote>['"]?)(?P<repo>""", """(?P<quote>["]?)(?P<repo>""", case="'")
     def test_quoted_repo_is_updated(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that a hook repository whose URL the config quotes is updated, whichever quote it uses."""
         for quote in ("'", '"'):
@@ -217,27 +201,11 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
         mock_get_latest_version.assert_not_called()  # A branch names no version to resolve an update for.
         self.assert_stale_dependency_logged(self.HOOK, "4.5.0", Location(config_file, 3))
 
-    @kills.append(
-        digest,
-        'SHORT_COMMIT_SHA: Final[str] = rf"',
-        "(?=[0-9]*[a-f])",
-        "a short commit SHA of digits alone is resolved as a version and never pinned",
-        case="1234567 → full SHA",
-    )
+    @kills.append(digest, 'SHORT_COMMIT_SHA: Final[str] = rf"', "(?=[0-9]*[a-f])", case="1234567 → full SHA")
     @kills.replace(
-        PinUpdater._unversioned_pin,
-        'return replace(pin, version="")',
-        "return pin",
-        "a short commit SHA pinned to its full SHA gets a frozen comment naming the short SHA",
-        case="1234567 → full SHA",
+        PinUpdater._unversioned_pin, 'return replace(pin, version="")', "return pin", case="1234567 → full SHA"
     )
-    @kills.replace(
-        _named_commit,
-        "tag_name=tagged.tag_name",
-        "tag_name=tagged.version_string",
-        "a branch frozen at a version tag gets a frozen comment naming the version rather than the tag",
-        case="main → v6.0.0",
-    )
+    @kills.replace(_named_commit, "tag_name=tagged.tag_name", "tag_name=tagged.version_string", case="main → v6.0.0")
     def test_branch_or_short_sha_rev_is_frozen_to_its_commit(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that a short SHA is frozen as its full SHA, and a branch as the version tag at its commit."""
         cases = {
@@ -275,11 +243,7 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
         self.get_project.assert_called_once_with(self.HOOK)
         self.assert_no_warnings_logged()
 
-    @kills.force_false(
-        PinUpdater._reference_named_by_its_version_tag,
-        "bool(rest) and not opens_with_a_marker(rest)",
-        "a commit SHA commented by hand is named by its version tag and updated",
-    )
+    @kills.force_false(PinUpdater._reference_named_by_its_version_tag, "bool(rest) and not opens_with_a_marker(rest)")
     @patch_github(releases=[], tags=[github_tag_json("v4.5.0", COMMIT_SHA1)])
     def test_bare_sha_with_a_comment_of_its_own_is_left_alone(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that a rev pinned to a commit SHA and commented by hand is not rewritten, though a tag names it."""
@@ -287,11 +251,7 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
         _scanned_config(mock_glob, config(f"rev: {COMMIT_SHA1}  # pinned by hand\n")).write_text.assert_not_called()
         mock_get_latest_version.assert_not_called()
 
-    @kills.delete(
-        PinUpdater._reference_named_by_its_version_tag,
-        " or reference.marker.ignores(Scope.UPDATE)",
-        "the source resolves a held-back bare commit SHA as its tagged version",
-    )
+    @kills.delete(PinUpdater._reference_named_by_its_version_tag, " or reference.marker.ignores(Scope.UPDATE)")
     @patch_github(
         releases=[github_release_json("v4.5.0", published_at=PAST_COOLDOWN_DATE)],
         tags=[github_tag_json("v4.5.0", COMMIT_SHA1)],
@@ -433,11 +393,7 @@ def config(rev_block: str) -> str:
 class UpdatePreCommitConfigsThroughTheSourceTest(LoggingTestCase):
     """Unit tests for the pre-commit config updater, resolving versions through the GitHub source itself."""
 
-    @kills.delete(
-        PinUpdater._report_redundant_directives,
-        "self.source.reports_vulnerabilities(reference.pinned) and ",
-        "a `set[vulnerability-level=none]` on a pre-commit hook naming a branch is reported twice",
-    )
+    @kills.delete(PinUpdater._report_redundant_directives, "self.source.reports_vulnerabilities(reference.pinned) and ")
     @patch_github(releases=[github_release_json("v1.1")], tags=[], commit=github_commits_json(COMMIT_SHA2))
     def test_vulnerability_level_none_marker_on_a_branch_is_reported_as_redundant_once(self, mock_glob: Mock):
         """Test that `set[vulnerability-level=none]` on a pre-commit hook naming a branch is reported once."""

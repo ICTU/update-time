@@ -69,11 +69,7 @@ class NewestTimestampTest(unittest.TestCase):
 class UTCDateAndTimeTest(unittest.TestCase):
     """Unit tests for the utc_date_and_time helper."""
 
-    @kills.delete(
-        timestamp_module.utc_date_and_time,
-        ".astimezone(UTC)",
-        "a timestamp in another timezone is logged at its own clock time, labelled UTC",
-    )
+    @kills.delete(timestamp_module.utc_date_and_time, ".astimezone(UTC)")
     def test_utc_date_and_time_converts_to_utc_and_says_so(self):
         """Test that a timestamp in another timezone renders as its date and time in UTC, labelled UTC."""
         timestamp = datetime(2026, 10, 17, 17, 42, 30, tzinfo=timezone(timedelta(hours=2)))

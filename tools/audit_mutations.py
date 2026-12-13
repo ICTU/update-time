@@ -29,10 +29,10 @@ _TESTS, _TOP_LEVEL = "tests", "."
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Finding:
-    """What the audit finds: a registration, its regression, and the other tests of its module killing its mutation."""
+    """What the audit finds: a registration, the change it describes, and the other tests of its module that kill it."""
 
     registered: str
-    regression: str
+    change: str
     killers: list[str]
 
 
@@ -91,7 +91,7 @@ def _finding(test: str, mutation: Mutation, run: _SuiteRun, passes_unmutated: Ca
         for candidate in run.candidates(mutation.path, mutation.lines, test)
         if passes_unmutated(candidate) and unnamed.check(candidate).outcome is Outcome.KILLED
     )
-    return _Finding(registered=test, regression=mutation.regression, killers=killers)
+    return _Finding(registered=test, change=mutation.change, killers=killers)
 
 
 def _passes_unmutated(test: str) -> bool:
@@ -157,7 +157,7 @@ def main() -> int:
     )
     findings = _audit(registrations, run)
     for finding in findings:
-        sys.stdout.write(f"{finding.registered}: {finding.regression}; also killed by {', '.join(finding.killers)}\n")
+        sys.stdout.write(f"{finding.registered}: {finding.change}; also killed by {', '.join(finding.killers)}\n")
     sys.stdout.write(f"registrations other tests kill as well: {len(findings)}\n")
     return 1 if findings else 0
 

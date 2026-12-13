@@ -81,7 +81,6 @@ class NewestReleaseTest(LoggingTestCase):
     @kills.delete(
         TaggedVersion.version_string,
         " if self.has_valid_version else self.tag_name",
-        "a release tagged with something that is no version ends the run with a traceback",
         raises="packaging.version.InvalidVersion: Invalid version: 'nightly'",
     )
     @patch_github(releases=[github_release_json("nightly", published_at=FRESH_DATE)], tags=[])
@@ -124,12 +123,7 @@ class ArchivalTest(LoggingTestCase):
                     self.assert_no_warnings_logged()
         self.assertEqual(requested_urls(mock_get), [repository_url(f"owner/{name}") for name in cases])
 
-    @kills.replace(
-        archival,
-        "body=_GitHubRepositoryJSON",
-        "body=dict",
-        "an archived flag GitHub answers as a string is read as archived",
-    )
+    @kills.replace(archival, "body=_GitHubRepositoryJSON", "body=dict")
     @patch_get_response({"archived": "yes"}, url=repository_url("owner/repo"))
     def test_an_archived_flag_that_is_not_a_boolean_is_warned_about_and_leaves_the_archival_unknown(self):
         """Test that an endpoint answering with an archived flag that is not a boolean is warned about."""
@@ -137,13 +131,7 @@ class ArchivalTest(LoggingTestCase):
         reason = 'the response holds a value of the wrong type at ["archived"]'
         self.assert_invalid_response_logged(repository_url("owner/repo"), reason)
 
-    @kills.append(
-        _GitHubRepositoryJSON,
-        "(TypedDict",
-        ", total=False",
-        "a repository GitHub answers about without the archived flag ends the run with a traceback",
-        raises="KeyError: 'archived'",
-    )
+    @kills.append(_GitHubRepositoryJSON, "(TypedDict", ", total=False", raises="KeyError: 'archived'")
     @patch_get_response({}, url=repository_url("owner/repo"))
     def test_a_missing_archived_flag_is_warned_about_and_leaves_the_archival_unknown(self):
         """Test that an endpoint answering without the archived flag is warned about, its archival unknown."""

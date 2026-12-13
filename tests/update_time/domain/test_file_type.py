@@ -16,7 +16,6 @@ class FileTypesTest(unittest.TestCase):
         file_type_module,
         'GITLAB_CI_CONFIG: Final[FileType] = FileType(".gitlab-ci.yml", (".gitlab-ci.yml",), recursive=False)',
         'GITLAB_CI_CONFIG: Final[FileType] = FileType(".gitlab-ci.yml", (), recursive=False)',
-        "a file type that names no glob pattern goes unnoticed, and none of its files is ever scanned",
     )
     def test_every_file_type_names_a_pattern(self):
         """Test that every declared file type names at least one glob pattern."""

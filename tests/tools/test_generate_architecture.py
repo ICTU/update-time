@@ -55,12 +55,7 @@ class DiagramTest(unittest.TestCase):
         ]
         self.assertEqual(_package_diagram(edges, (), "sources/github"), "flowchart TD\n  refs --> api\n")
 
-    @kills.replace(
-        _diagram,
-        "dict.fromkeys(",
-        "list(",
-        "a module importing two modules of one package gets two arrows to it, drawn on top of each other",
-    )
+    @kills.replace(_diagram, "dict.fromkeys(", "list(")
     def test_imports_into_two_modules_of_one_package_draw_one_arrow(self):
         """Test that a module importing two modules of a package below the layer gets one arrow to that package."""
         edges = [
@@ -69,11 +64,7 @@ class DiagramTest(unittest.TestCase):
         ]
         self.assertEqual(_package_diagram(edges, (), "sources"), "flowchart TD\n  maven_central --> github\n")
 
-    @kills.delete(
-        _package_diagram,
-        ' and name != "__init__"',
-        "a package's own `__init__.py` is drawn as one of its modules",
-    )
+    @kills.delete(_package_diagram, ' and name != "__init__"')
     def test_a_module_no_import_inside_the_package_touches_is_drawn_as_a_node(self):
         """Test that a module of the package without an arrow is drawn on its own, and an `__init__.py` is not."""
         edges = [_edge("lock_files/bun_lock.py", "lock_files/locked_versions.py")]
@@ -107,7 +98,6 @@ class MainTest(unittest.TestCase):
         _packages,
         "(parts := PurePosixPath(label).parts)[0] == _PACKAGE and len(parts)",
         "len(parts := PurePosixPath(label).parts)",
-        "a folder outside the package of the layers gets a section, as if it were a layer",
     )
     @patch("tools.generate_architecture.write_or_check")
     def test_the_document_draws_every_layer_and_package_below_the_layers(

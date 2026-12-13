@@ -38,13 +38,8 @@ class HeadingsTest(unittest.TestCase):
 class SectionsTest(unittest.TestCase):
     """Unit tests for the text under each heading of a level."""
 
-    @kills.replace(
-        sections,
-        "and marked[0] <= level:",
-        "and marked[0] == level:",
-        "a heading above the level runs on into the section before it",
-    )
-    @kills.replace(sections, "and marked[0] <= level:", ":", "a deeper heading ends the section it sits in")
+    @kills.replace(sections, "and marked[0] <= level:", "and marked[0] == level:")
+    @kills.replace(sections, "and marked[0] <= level:", ":")
     def test_a_section_holds_the_text_up_to_the_next_heading_of_its_level_or_above(self):
         """Test that a section keeps a deeper heading, and ends at the next heading of its level or above."""
         markdown = (
@@ -53,9 +48,7 @@ class SectionsTest(unittest.TestCase):
         expected = {"One": "\nFirst.\n\n### Deeper\n\nInside.\n\n", "Two": "\nSecond.\n\n"}
         self.assertEqual(sections(markdown, 2), expected)
 
-    @kills.replace(
-        sections, "heading(outside_code)", "heading(line)", "a `#` line in a code sample ends the section it sits in"
-    )
+    @kills.replace(sections, "heading(outside_code)", "heading(line)")
     def test_a_heading_in_a_code_block_stays_in_the_section_around_it(self):
         """Test that a heading inside a fenced code block neither starts nor ends a section, and stays in its text."""
         markdown = "## One\n\n```text\n# Sample\n## Sample\n```\n\n## Two\n"
@@ -75,26 +68,15 @@ class AnchorTest(unittest.TestCase):
     """Unit tests for the anchor GitHub gives a heading."""
 
     @kills.replace(
-        _combining_mark,
-        'unicodedata.category(match[0]).startswith("M")',
-        r'match[0] == "\ufe0f"',
-        "only the U+FE0F after an emoji is kept, so another combining mark is dropped where GitHub keeps it",
-        case="Cafe\u0301",
+        _combining_mark, 'unicodedata.category(match[0]).startswith("M")', r'match[0] == "\ufe0f"', case="Cafe\u0301"
     )
     @kills.replace(
         _combining_mark,
         'unicodedata.category(match[0]).startswith("M")',
         "unicodedata.combining(match[0])",
-        "only a mark with a combining class is kept, so the U+FE0F after an emoji such as ⚠️ is dropped",
         case="\u26a0\ufe0f Warnings",
     )
-    @kills.replace(
-        markdown,
-        r"[^\w\s-]",
-        r"[^\w\s.-]",
-        "a dot is kept, so the anchor of a heading quoting a file name does not match GitHub's",
-        case="`pyproject.toml` dependencies",
-    )
+    @kills.replace(markdown, r"[^\w\s-]", r"[^\w\s.-]", case="`pyproject.toml` dependencies")
     def test_github_anchor_rules(self):
         """Test that the anchor is lower-cased, drops punctuation and emoji, keeps marks, and hyphenates spaces."""
         cases = {
@@ -129,7 +111,7 @@ class LinesWithoutCodeBlocksTest(unittest.TestCase):
         expected = [(1, "Intro"), (2, ""), (3, ""), (4, ""), (5, ""), (6, ""), (7, "Outro")]
         self.assertEqual(list(lines_without_code_blocks(markdown)), expected)
 
-    @kills.delete(lines_without_code_blocks, ".lstrip()", "a code block indented under a list item is read as prose")
+    @kills.delete(lines_without_code_blocks, ".lstrip()")
     def test_code_block_indented_under_a_list_item_comes_back_empty(self):
         """Test that a fence indented under a list item opens and closes a code block."""
         markdown = "1. Item:\n\n   ```console\n   $ update-time\n   ```\n\n2. Next\n"

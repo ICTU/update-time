@@ -72,21 +72,13 @@ class RawTextTest(unittest.TestCase):
 class BoundRedundancyTest(unittest.TestCase):
     """Unit tests for how the marker's bound is redundant at the current version."""
 
-    @kills.force_none(
-        Marker.bound_redundancy_at,
-        "self.version_bound.redundancy(current_version)",
-        "a bound that decides nothing is never reported as redundant",
-    )
+    @kills.force_none(Marker.bound_redundancy_at, "self.version_bound.redundancy(current_version)")
     def test_a_bound_deciding_nothing_is_redundant(self):
         """Test that a bound that blocks every update at version 3.12 is redundant there."""
         marker = Marker(version_bound=bound(Verb.IGNORE, "update>=0"))
         self.assertEqual(marker.bound_redundancy_at("3.12"), BoundRedundancy.BLOCKS_ALL)
 
-    @kills.delete(
-        Marker.bound_redundancy_at,
-        "None if self.version_bound == NO_BOUND else ",
-        "every reference without a bound is warned about a bound it does not carry",
-    )
+    @kills.delete(Marker.bound_redundancy_at, "None if self.version_bound == NO_BOUND else ")
     def test_a_marker_without_a_bound_is_not_redundant(self):
         """Test that the unmarked default is not redundant at version 3.12."""
         self.assertIsNone(Marker().bound_redundancy_at("3.12"))
@@ -99,7 +91,6 @@ class BoundInForceTest(unittest.TestCase):
         Marker.bound_at,
         "if self.version_bound == NO_BOUND:\n            return by_level",
         "if self.version_bound == NO_BOUND:\n            return NO_BOUND",
-        "a level without a version bound beside it holds nothing back",
     )
     def test_the_level_holds_back_the_updates_above_it(self):
         """Test that the level `minor` keeps a minor update and drops a major one."""
@@ -111,14 +102,8 @@ class BoundInForceTest(unittest.TestCase):
         Marker.bound_at,
         "return self.version_bound if by_level == NO_BOUND else joint_bound(by_level, self.version_bound)",
         "return self.version_bound",
-        "a version bound beside an update level lets the updates above the level through",
     )
-    @kills.replace(
-        Marker.bound_at,
-        "joint_bound(by_level, self.version_bound)",
-        "by_level",
-        "an update level lets the versions a version bound beside it drops through",
-    )
+    @kills.replace(Marker.bound_at, "joint_bound(by_level, self.version_bound)", "by_level")
     def test_the_level_and_a_version_bound_each_hold_back_what_they_drop(self):
         """Test that the level `minor` drops `4.0`, and `ignore[update==3.6]` beside it drops `3.6`."""
         bound_in_force = parse_directives("ignore[update==3.6]").bound_at(UpdateLevel.MINOR)

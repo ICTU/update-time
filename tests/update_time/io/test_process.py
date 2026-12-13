@@ -109,11 +109,7 @@ class RunTests(LoggingTestCase):
         self.assertFalse(result.ok)
         self.assert_error_logged(Logger.command_not_run, command=Command("npm", "outdated"), reason="is npm installed?")
 
-    @kills.delete(
-        _report_unrunnable,
-        " and error.filename == command.executable",
-        "a missing working directory is reported as a tool that may not be installed",
-    )
+    @kills.delete(_report_unrunnable, " and error.filename == command.executable")
     def test_a_missing_directory_is_reported_by_the_error_naming_it(self, mock_run: Mock):
         """Test that a missing working directory is reported by the error naming it, not as a missing executable."""
         missing_directory = FileNotFoundError(2, "No such file or directory", str(_PROJECT))
@@ -129,17 +125,9 @@ class RunReportingOnStdoutTests(LoggingTestCase):
     """Unit tests for running a command whose tool reports its errors on stdout."""
 
     @kills.delete_statement(
-        run_reporting_on_stdout,
-        "_LOG.command_failed(command, result.stdout)",
-        "a tool that reports its error on stdout fails without a word",
-        case="something on stdout",
+        run_reporting_on_stdout, "_LOG.command_failed(command, result.stdout)", case="something on stdout"
     )
-    @kills.delete(
-        run_reporting_on_stdout,
-        " and result.stdout",
-        "a tool that fails without printing to stdout is reported as failed, with nothing to show",
-        case="nothing on stdout",
-    )
+    @kills.delete(run_reporting_on_stdout, " and result.stdout", case="nothing on stdout")
     def test_a_failure_is_reported_by_its_stdout_where_it_printed_one(self, mock_run: Mock):
         """Test that a failing command is reported with what it printed on stdout, and not where it printed nothing."""
         command = Command("mvn", "versions:use-latest-releases")
@@ -157,11 +145,7 @@ class RunReportingOnStdoutTests(LoggingTestCase):
 class ToolVersionTests(LoggingTestCase):
     """Unit tests for asking a tool for its version."""
 
-    @kills.delete(
-        tool_version,
-        '_report_unrunnable(Command(executable, "--version"), outcome)\n        ',
-        "Update-time passes over a tool the system cannot run without a word",
-    )
+    @kills.delete(tool_version, '_report_unrunnable(Command(executable, "--version"), outcome)\n        ')
     def test_a_tool_the_system_cannot_run_is_reported(self, mock_run: Mock):
         """Test that a tool the system cannot run has no version, and is reported with its version query."""
         mock_run.side_effect = FileNotFoundError(2, "No such file or directory", "yarn")
@@ -175,23 +159,11 @@ class ToolVersionTests(LoggingTestCase):
 class ResultOrFailureTests(unittest.TestCase):
     """Unit tests for running a command and returning its result or why it failed."""
 
-    @kills.replace(
-        result_or_failure,
-        "outcome.error",
-        "outcome.stderr.strip()",
-        "the reason of a failure holds every line the tool printed, such as npm's path to its log",
-        case="several lines printed",
-    )
-    @kills.delete(
-        result_or_failure,
-        ' or f"{command.executable} failed without saying why"',
-        "the reason of a failure that printed nothing is empty",
-        case="nothing printed",
-    )
+    @kills.replace(result_or_failure, "outcome.error", "outcome.stderr.strip()", case="several lines printed")
+    @kills.delete(result_or_failure, ' or f"{command.executable} failed without saying why"', case="nothing printed")
     @kills.force_false(
         result_or_failure,
         "isinstance(outcome, OSError)",
-        "an executable missing from the path ends the run with a traceback",
         raises="AttributeError: 'FileNotFoundError' object has no attribute 'succeeded'",
         case="a missing executable",
     )
@@ -227,12 +199,7 @@ class DebugLogTests(LoggingTestCase):
         self.addCleanup(root.setLevel, root.level)
         root.setLevel(DEBUG)
 
-    @kills.replace(
-        Logger.command_run,
-        '" ".join((*variables, *command))',
-        '" ".join(command)',
-        "the debug log leaves out the variables a command adds to its environment, such as yarn's cooldown",
-    )
+    @kills.replace(Logger.command_run, '" ".join((*variables, *command))', '" ".join(command)')
     def test_the_command_is_logged_with_its_arguments_and_the_directory_it_runs_in(self, mock_run: Mock):
         """Test that a command is logged with its arguments, the variables it adds, and the directory it runs in."""
         command = Command("npm", "update", "--save", "--min-release-age=7")
@@ -244,11 +211,7 @@ class DebugLogTests(LoggingTestCase):
             directory=Location(_PROJECT),
         )
 
-    @kills.delete_statement(
-        result_or_failure,
-        "_log_command(command, cwd, {})",
-        "the debug log leaves out the commands that read a tool's settings",
-    )
+    @kills.delete_statement(result_or_failure, "_log_command(command, cwd, {})")
     def test_a_command_run_for_its_result_or_failure_is_logged_with_the_version_of_its_tool(self, mock_run: Mock):
         """Test that a command run for its result or failure is logged, with its tool's version, as a run is."""
         mock_run.return_value = Mock(stdout="11.20.0\n", stderr="")
@@ -302,7 +265,7 @@ class DebugLogTests(LoggingTestCase):
         """Return each command the stub for subprocess.run received, with the directory it ran in."""
         return [(each.args[0], each.kwargs["cwd"]) for each in mock_run.call_args_list]
 
-    @kills.uncache(_tool_version, "a run at DEBUG asks a tool for the version that a caller asked it for already")
+    @kills.uncache(_tool_version)
     def test_a_version_asked_for_before_a_run_is_not_asked_for_again(self, mock_run: Mock):
         """Test that a run logging the version that a caller asked for already does not ask for it a second time."""
         mock_run.return_value = Mock(stdout="4.18.1\n", stderr="")
@@ -381,7 +344,6 @@ class ProcessesTest(unittest.TestCase):
         Processes._start,
         "if self.stop_signal is not None:\n            return None",
         "if False:\n            return None",
-        "a process starts after the run stopped, and outlives the run",
     )
     @patch("os.killpg")
     def test_a_stopped_run_starts_no_further_process(self, _mock_killpg: Mock, mock_popen: Mock):
@@ -391,12 +353,7 @@ class ProcessesTest(unittest.TestCase):
         self.assertEqual(processes.run(Command("tool")), [-signal.SIGTERM])
         mock_popen.assert_not_called()
 
-    @kills.replace(
-        Processes._start,
-        "if self.stop_signal is not None:  #",
-        "if False:  #",
-        "a signal that lands while a process starts leaves that process running",
-    )
+    @kills.replace(Processes._start, "if self.stop_signal is not None:  #", "if False:  #")
     @patch("os.killpg")
     def test_a_signal_landing_while_a_process_starts_stops_it(self, mock_killpg: Mock, mock_popen: Mock):
         """Test that a signal landing while a process starts, before the run tracks it, stops that process too."""

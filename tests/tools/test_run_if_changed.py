@@ -175,18 +175,8 @@ class MainTest(unittest.TestCase):
             self.assertEqual(main(), _SKIPPED)
         self.assertEqual(_commands_run(run), [])
 
-    @kills.delete(
-        main,
-        "not status and ",
-        "a failing run leaves its fingerprint, so the next run skips the command although it still fails",
-        case="another status",
-    )
-    @kills.delete(
-        main,
-        "1 if status == arguments.skipped_status else ",
-        "a command exiting with the skip status reads as skipped, so its failure passes unseen",
-        case="the skip status",
-    )
+    @kills.delete(main, "not status and ", case="another status")
+    @kills.delete(main, "1 if status == arguments.skipped_status else ", case="the skip status")
     def test_a_command_that_fails_leaves_no_fingerprint_and_gives_a_failing_exit_status(self):
         """Test that a failing command does not leave a fingerprint, and gives its status, or 1 for the skip status."""
         for case, command_exit_status, exit_status in (("another status", 2, 2), ("the skip status", _SKIPPED, 1)):
@@ -197,26 +187,9 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(_commands_run(run), [_COMMAND])
                 self.assertNotIn(_RECORD_FILE, files)
 
-    @kills.delete_statement(
-        _fingerprint,
-        "node.body = node.body[1:] or [ast.Pass()]",
-        "an edit to a docstring alone reads as a change to the code, so the tests run all the same",
-        case="its docstrings",
-    )
-    @kills.append(
-        _fingerprint,
-        "ast.dump(tree",
-        ", include_attributes=True",
-        "code that moves to another line reads as changed, so a comment above it runs the tests all the same",
-        case="a comment",
-    )
-    @kills.replace(
-        _fingerprint,
-        '"pragma" in token.string]',
-        '"never" in token.string]',
-        "a coverage pragma removed alone reads as unchanged, so the coverage gate never sees the line it exposed",
-        case="a coverage pragma",
-    )
+    @kills.delete_statement(_fingerprint, "node.body = node.body[1:] or [ast.Pass()]", case="its docstrings")
+    @kills.append(_fingerprint, "ast.dump(tree", ", include_attributes=True", case="a comment")
+    @kills.replace(_fingerprint, '"pragma" in token.string]', '"never" in token.string]', case="a coverage pragma")
     def test_an_edit_to_docstrings_or_comments_alone_skips_the_command(self):
         """Test that editing docstrings or comments alone skips the command, and editing a coverage pragma does not."""
         # An edit to the code runs the command, so a fingerprint that never changes fails the test
@@ -237,7 +210,6 @@ class MainTest(unittest.TestCase):
         _source,
         "FileNotFoundError",
         "ValueError",
-        "a file removed but not yet committed ends the run with a traceback, which reads as unchanged code",
         raises="FileNotFoundError: [Errno 2] No such file or directory: 'src/other.py'",
     )
     def test_a_python_file_removed_since_the_fingerprint_is_a_code_change(self):
@@ -250,13 +222,7 @@ class MainTest(unittest.TestCase):
             del files[_OTHER]
             self.assertEqual(main(), 0)
 
-    @kills.replace(
-        _fingerprints,
-        "SyntaxError",
-        "ValueError",
-        "a file that does not parse ends the run with a traceback rather than running the tests",
-        raises="SyntaxError: invalid syntax",
-    )
+    @kills.replace(_fingerprints, "SyntaxError", "ValueError", raises="SyntaxError: invalid syntax")
     def test_a_python_file_that_does_not_parse_is_a_code_change_and_says_so(self):
         """Test that a file that does not parse is reported as a code change, and that stderr names it."""
         files = FakeFiles({_ANSWER: "def answer(:\n"})
@@ -269,7 +235,6 @@ class MainTest(unittest.TestCase):
         _recorded,
         "json.JSONDecodeError",
         "KeyError",
-        "a fingerprint left half written ends every run with a traceback until someone removes it",
         raises="json.decoder.JSONDecodeError: "
         "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
     )
@@ -280,17 +245,11 @@ class MainTest(unittest.TestCase):
             self.assertEqual(main(), 0)
         self.assertIn(str(_RECORD_FILE), stderr.getvalue())
 
-    @kills.force_false(
-        _paths,
-        "result.returncode",
-        "a git that exits with an error lists nothing, which reads as an unchanged tree",
-        case="git exits with an error",
-    )
+    @kills.force_false(_paths, "result.returncode", case="git exits with an error")
     @kills.replace(
         _paths,
         "OSError",
         "ValueError",
-        "a missing git ends the run with a traceback rather than running the tests",
         raises="FileNotFoundError: [Errno 2] No such file or directory: 'git'",
         case="git is not installed",
     )

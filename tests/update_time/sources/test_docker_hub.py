@@ -76,7 +76,6 @@ class ApiHeadersTest(LoggingTestCase):
         docker_hub._api_headers,
         'answer.get("access_token")',
         'answer["access_token"]',
-        "a Docker Hub token response carrying no token ends the run with a traceback",
         raises="KeyError: 'access_token'",
     )
     @patch_post_response({})
@@ -89,25 +88,9 @@ class DockerHubHeadersTest(LoggingTestCase):
     """Unit tests for the headers the Docker Hub API requests carry."""
 
     @patch_environ(_CREDENTIALS)
-    @kills.replace(
-        last_pushed,
-        "headers=_api_headers())",
-        "params=_api_headers())",
-        "a push-date request spends Docker Hub's anonymous rate limit although credentials are set",
-        case="push date",
-    )
-    @kills.delete(
-        _listing_page,
-        "headers=_api_headers(), ",
-        "a listing request spends Docker Hub's anonymous rate limit although credentials are set",
-        case="listing",
-    )
-    @kills.delete(
-        archival,
-        "headers=_api_headers(),",
-        "an archival request spends Docker Hub's anonymous rate limit although credentials are set",
-        case="archival",
-    )
+    @kills.replace(last_pushed, "headers=_api_headers())", "params=_api_headers())", case="push date")
+    @kills.delete(_listing_page, "headers=_api_headers(), ", case="listing")
+    @kills.delete(archival, "headers=_api_headers(),", case="archival")
     @patch_post_response({"access_token": "token"})  # nosec
     @patch_get()
     def test_a_request_carries_the_bearer_token_the_credentials_are_exchanged_for(self, mock_get: Mock):
@@ -147,17 +130,11 @@ class LastPushedTest(LoggingTestCase):
 class ArchivalTest(LoggingTestCase):
     """Unit tests for the archival state Docker Hub declares for a repository."""
 
-    @kills.delete(
-        archival,
-        "HTTPStatus.NOT_FOUND,",
-        "a repository Docker Hub does not serve is warned about as a failed request",
-        case="unserved",
-    )
+    @kills.delete(archival, "HTTPStatus.NOT_FOUND,", case="unserved")
     @kills.replace(
         archival,
         "statuses_meaning_absent=(HTTPStatus.NOT_FOUND,)",
         "statuses_meaning_absent=tuple(HTTPStatus)",
-        "a request Docker Hub fails reads as a repository it does not serve, without a warning",
         case="unreachable",
     )
     @patch_get()
@@ -185,12 +162,7 @@ class ArchivalTest(LoggingTestCase):
 class TagListingTest(LoggingTestCase):
     """Unit tests for reading a Docker Hub repository's tag listing."""
 
-    @kills.replace(
-        _listing_page,
-        "if found.absent:",
-        "if found.value is None:",
-        "a listing request that fails in transport reads as a repository Docker Hub does not serve",
-    )
+    @kills.replace(_listing_page, "if found.absent:", "if found.value is None:")
     @patch_get(Mock(side_effect=requests.exceptions.Timeout))
     def test_a_listing_request_that_fails_takes_the_repository_as_served(self):
         """Test that a listing request failing in transport leaves the listing empty and the repository served."""
