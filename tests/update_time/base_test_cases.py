@@ -30,7 +30,6 @@ from update_time.domain.dependency import (
 )
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.reference import DriftedPin, RefKind
-from update_time.domain.vulnerability import VULNERABILITY_LEVEL, Vulnerability
 from update_time.io.console import CHANGES, NOTE
 from update_time.io.log import (
     _WARNINGS,
@@ -42,7 +41,6 @@ from update_time.io.log import (
     _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
     _finding,
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
-    _risk_level_reason,
     _unnamed_ref_reason,
     _unsupported_manager_reason,
 )
@@ -51,6 +49,7 @@ from update_time.primitives.location import Location
 from update_time.primitives.timestamp import utc_date_and_time
 lazy from update_time.domain.redundancy import Reason
 lazy from update_time.domain.source import NotLookedUp
+lazy from update_time.domain.vulnerability import Vulnerability
 lazy from update_time.domain.yank import Yank
 lazy from update_time.primitives.command import Command
 
@@ -516,36 +515,11 @@ class LoggingTestCase(CacheClearingTestCase):
             reason=reason,
         )
 
-    def assert_redundant_vulnerable_level_logged(  # noqa: PLR0913 — the fields of the warning
-        self,
-        dependency: str,
-        version: str,
-        level: str,
-        location: Location,
-        directive: str = ANY,
-        *,
-        run_level: str | None = None,
-    ) -> None:
-        """Assert that a risk level judging the vulnerabilities as the run's does was warned about, among others."""
-        reason = _risk_level_reason(level, run_level or VULNERABILITY_LEVEL.default, version)
-        self.assert_redundant_directive_logged(reason, dependency, location, directive, among_others=True)
-
     def assert_no_redundant_suppression_logged(self) -> None:
         """Assert that no vulnerability suppression was reported as silencing nothing, whatever else was logged."""
-        self.assertEqual(
-            self._redundant_directives_naming("vulnerab"), [], "A vulnerability suppression was reported as redundant"
-        )
-
-    def _redundant_directives_naming(self, word: str) -> list[_Call]:
-        """Return the records reporting a directive as redundant whose directive names the word."""
         records = self.records_of(Logger.redundant_directive)
-        return [record for record in records if word in str(record.args[1]["directive"])]
-
-    def assert_no_redundant_vulnerable_level_logged(self) -> None:
-        """Assert that no risk level was warned about as redundant."""
-        self.assertEqual(
-            self._redundant_directives_naming("vulnerability-level"), [], "A risk level was reported as redundant"
-        )
+        redundant = [record for record in records if "vulnerab" in str(record.args[1]["directive"])]
+        self.assertEqual(redundant, [], "A vulnerability suppression was reported as redundant")
 
     def assert_no_redundant_directive_logged(self) -> None:
         """Assert that no directive was reported as redundant, whatever else was logged."""
@@ -633,24 +607,6 @@ class LoggingTestCase(CacheClearingTestCase):
         """Assert that the dependency at the location was not warned about as stale."""
         self.assert_none_logged(Logger.stale_dependency, "staleness warning", dependency=dependency, location=location)
 
-    def assert_no_ignored_staleness_logged(self) -> None:
-        """Assert that no staleness warning was reported as silenced, whatever else was logged at that level."""
-        self.assert_none_logged(Logger.silenced_warning, "staleness warning silenced by a marker", warning="staleness")
-
-    def assert_no_ignored_vulnerability_logged(self) -> None:
-        """Assert that no vulnerability warning was reported as silenced, whatever else was logged at that level."""
-        silenced = self._silenced_vulnerabilities("update-time:")
-        self.assertEqual(silenced, [], "Expected that a marker did not silence a vulnerability warning")
-
-    def _silenced_vulnerabilities(self, cause: str) -> list[_Call]:
-        """Return the records reporting a silenced vulnerability warning, whose cause starts with the given text."""
-        silenced = self.records_of(Logger.silenced_warning)
-        return [
-            record
-            for record in silenced
-            if record.args[1]["warning"].endswith(" vulnerability") and record.args[1]["cause"].startswith(cause)
-        ]
-
     def assert_ignored_vulnerability_logged(
         self, dependency: str, location: Location, advisory: str, directive: str
     ) -> None:
@@ -665,7 +621,12 @@ class LoggingTestCase(CacheClearingTestCase):
 
     def assert_no_globally_ignored_vulnerability_logged(self) -> None:
         """Assert that no vulnerability warning was reported as silenced run-wide, whatever else was logged."""
-        silenced = self._silenced_vulnerabilities("--ignore-vulnerability")
+        silenced = [
+            record
+            for record in self.records_of(Logger.silenced_warning)
+            if record.args[1]["warning"].endswith(" vulnerability")
+            and record.args[1]["cause"].startswith("--ignore-vulnerability")
+        ]
         self.assertEqual(silenced, [], "Expected that the option did not silence a vulnerability warning")
 
     def assert_globally_ignored_vulnerability_logged(

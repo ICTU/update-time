@@ -18,13 +18,11 @@ from requests.exceptions import Timeout
 from rich.console import Console
 lazy from requests import Response
 
-from update_time.domain.bound import MAX_UPDATE_LEVEL, BoundRedundancy, UpdateLevel
+from update_time.domain.bound import MAX_UPDATE_LEVEL, BoundRedundancy
 from update_time.domain.cooldown import COOLDOWN, cooldown_end
 from update_time.domain.dependency import DependencyVersion, FloatingPin, Unserved, tag_of
-from update_time.domain.marker import Marker, Scope, Threshold
+from update_time.domain.marker import Marker, Scope
 from update_time.domain.reference import DriftedPin, DriftKind, Reference, RefKind, ResolvedReference
-from update_time.domain.staleness import STALE_AFTER
-from update_time.domain.vulnerability import VULNERABILITY_LEVEL, Vulnerability
 from update_time.primitives.environment import EnvVar
 from update_time.primitives.location import Location
 from update_time.primitives.text import prose_list
@@ -34,6 +32,7 @@ lazy from update_time.domain.redundancy import Reason
 lazy from update_time.domain.release import Release
 lazy from update_time.domain.source import NotLookedUp
 lazy from update_time.domain.version import VersionString
+lazy from update_time.domain.vulnerability import Vulnerability
 lazy from update_time.domain.yank import Yank
 lazy from update_time.primitives.command import Command
 
@@ -578,21 +577,6 @@ class Logger:
             reference, version=newest.version, days=days_since(newest.published), threshold=threshold
         )
 
-    def redundant_stale_threshold(
-        self, reference: Reference, threshold: Threshold[int], newest: Release, run_threshold: int
-    ) -> None:
-        """Warn that the marker's staleness threshold judges the newest release as the run's threshold does."""
-        reason = _stale_threshold_reason(newest.version, days_since(newest.published), threshold.value, run_threshold)
-        self.redundant_directive(reference, threshold.directive, reason)
-
-    @_warning(
-        "Redundant update-time directive %(directive)s for %(dependency)s in %(location)s: %(reason)s",
-        "redundant-directive",
-    )
-    def redundant_directive(self, reference: Reference, directive: str, reason: Reason | str) -> _Fields:
-        """Warn that a directive the marker carries decides nothing."""
-        return self._reference_fields(reference, directive=directive, reason=reason)
-
     def ignored_warning(self, reference: Reference, scope: Scope, directive: str, *, advisory: str = "") -> None:
         """Log that the marker silenced the warning that the scope steers, about the advisory for a vulnerability."""
         self.silenced_warning(reference, _WARNINGS[scope].format(advisory=advisory), f"update-time: {directive}")
@@ -616,6 +600,14 @@ class Logger:
     def redundant_ignore(self, reference: Reference, scope: Scope, directive: str, judged: str) -> None:
         """Warn that the marker's `ignore` of the scope silences nothing for what it judged (see `_finding`)."""
         self.redundant_directive(reference, directive, _finding(scope, judged))
+
+    @_warning(
+        "Redundant update-time directive %(directive)s for %(dependency)s in %(location)s: %(reason)s",
+        "redundant-directive",
+    )
+    def redundant_directive(self, reference: Reference, directive: str, reason: Reason | str) -> _Fields:
+        """Warn that a directive the marker carries decides nothing."""
+        return self._reference_fields(reference, directive=directive, reason=reason)
 
     @_warning(
         "Archived dependency %(dependency)s in %(location)s: the %(subject)s was archived%(reason)s",
@@ -672,20 +664,6 @@ class Logger:
         """
         warning = _WARNINGS[Scope.VULNERABLE].format(advisory=vulnerability.advisory)
         self.silenced_warning(reference, warning, f"--ignore-vulnerability {','.join(sorted(passed))}")
-
-    def redundant_vulnerable_level(self, reference: Reference, run_level: str) -> None:
-        """Warn that the marker's risk level reports the same vulnerabilities as the run's level does.
-
-        The directive is the level's alone, since the `ignore[vulnerable=…]` items beside it may silence plenty.
-        """
-        level = reference.marker.vulnerable
-        reason = _risk_level_reason(level.value, run_level, reference.current_version)
-        self.redundant_directive(reference, level.directive, reason)
-
-    def redundant_update_level(self, reference: Reference, run_level: UpdateLevel) -> None:
-        """Warn that the marker's level keeps the same updates as the run's level does."""
-        level = reference.marker.max_update_level
-        self.redundant_directive(reference, level.directive, _update_level_reason(level.value, run_level))
 
     @_error(
         "Could not fetch the commit of the release %(dependency)s@%(version)s, so a reference cannot be pinned to it "
@@ -1217,35 +1195,9 @@ def _unnamed_ref_reason(comment: str) -> str:
     return f"its comment {comment} does not name a branch or tag of the repository"
 
 
-def _stale_threshold_reason(version: str, days: int, threshold: int | None, run_threshold: int) -> str:
-    """Return why a staleness threshold is redundant: it judges the newest release as the run's threshold does."""
-    run_setting = _run_setting(STALE_AFTER, run_threshold, "--stale-after", "the default of {} days")
-    return (
-        f"newest release {version} was published {days} days ago, which the threshold of {threshold} days and "
-        f"{run_setting} judge alike"
-    )
-
-
-def _run_setting[T](setting: EnvVar[T], value: T, option: str, default: str) -> str:
-    """Return how a message names the run's value: in the default's wording, or as the option that set it."""
-    return default.format(value) if value == setting.default else f"{option} {value}"
-
-
 def _finding(scope: Scope, judged: str) -> str:
     """Return what an `ignore` of the scope finds at what it judged: a version, or the subject a source archives."""
     return _FINDINGS[scope].format(judged)
-
-
-def _risk_level_reason(level: str | None, run_level: str, version: str) -> str:
-    """Return why a risk level is redundant: it reports the vulnerabilities in the version the run's level does."""
-    run_setting = _run_setting(VULNERABILITY_LEVEL, run_level, "--vulnerability-level", "the default level {}")
-    return f"the risk level {level} and {run_setting} report the same vulnerabilities in version {version}"
-
-
-def _update_level_reason(level: UpdateLevel | None, run_level: UpdateLevel) -> str:
-    """Return why a level is redundant: it keeps the same updates as the run's level does."""
-    run_setting = _run_setting(MAX_UPDATE_LEVEL, run_level, "--max-update-level", "the default level {}")
-    return f"the level {level} and {run_setting} keep the same updates"
 
 
 def _bound_reason(redundancy: BoundRedundancy, version: str) -> str:

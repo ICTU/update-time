@@ -17,7 +17,7 @@ from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, Write
 from update_time.io.process import is_installed, run
 from update_time.lock_files import compiled_requirements_txt
 from update_time.manifests.requirements_txt_source import declarations
-from update_time.markers.report import warn_if_the_bound_or_level_is_redundant
+from update_time.markers.report import warn_if_the_bound_is_redundant
 from update_time.primitives.command import Command
 from update_time.primitives.text import line_ending
 lazy from update_time.domain.dependency import PinnedDependency
@@ -129,18 +129,18 @@ class RequirementsCompiler(ABC):
                 self.log.pinned_version_unreadable(self.compiled.path, pin.name, pin.version)
                 continue
             for declaration in declarations.get(normalized_python_name(pin.name), ()):
-                self._warn_if_the_bound_or_level_is_redundant(declaration, pin)
+                self._warn_if_the_bound_is_redundant(declaration, pin)
             if upgrade := _upgrade(pin, _marker_of(pin, declarations)):
                 upgrades.extend(("--upgrade-package", upgrade))
         return upgrades
 
-    def _warn_if_the_bound_or_level_is_redundant(self, declaration: Reference, pin: PinnedDependency) -> None:
-        """Warn where the bound or level of a requirement without an exact pin decides nothing at the version pinned.
+    def _warn_if_the_bound_is_redundant(self, declaration: Reference, pin: PinnedDependency) -> None:
+        """Warn where the bound of a requirement without an exact pin decides nothing at the version pinned.
 
-        The bound and the level of an exact pin are judged where Update-time updates the pin.
+        The bound of an exact pin is judged where Update-time updates the pin.
         """
         if not declaration.current_version:
-            warn_if_the_bound_or_level_is_redundant(replace(declaration, current_version=pin.version), self.log)
+            warn_if_the_bound_is_redundant(replace(declaration, current_version=pin.version), self.log)
 
     def _write_compiled(self, text: str) -> bool:
         """Write the text the tool printed to the compiled file, and return whether the write succeeded."""

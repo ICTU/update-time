@@ -7,13 +7,13 @@ from unittest.mock import patch
 
 import update_time
 from mutation_time.mutation import kills
+from update_time.domain.marker import Scope
 from update_time.domain.reference import Reference
 from update_time.io.log import Logger
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
 from update_time.sources import osv, pypi
 
 from .base_test_cases import CacheClearingTestCase, LoggingTestCase, all_loggers
-from .fixtures import VULNERABILITY_LEVEL_NONE
 from .io.log_fields import create_location
 
 
@@ -119,6 +119,6 @@ class AssertNoRedundantSuppressionLoggedTest(unittest.TestCase):
         case = LoggingTestCase()
         case.setUp()
         self.addCleanup(case.doCleanups)
-        pin = Reference("django", "3.2.0", create_location("requirements.txt", 1), marker=VULNERABILITY_LEVEL_NONE)
-        Logger("test").redundant_vulnerable_level(pin, "low")
+        pin = Reference("django", "3.2.0", create_location("requirements.txt", 1))
+        Logger("test").redundant_ignore(pin, Scope.VULNERABLE, "ignore[vulnerable=GHSA-2gwj-7jmv-h26r]", "3.2.0")
         self.assertRaises(AssertionError, case.assert_no_redundant_suppression_logged)

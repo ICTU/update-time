@@ -510,7 +510,7 @@ class RecompileTest(UvSettingsTestCase):
                     reason, "flask", Location(SOURCE_FILE, 1), directive, among_others=True
                 )
 
-    @kills.force_true(RequirementsCompiler._warn_if_the_bound_or_level_is_redundant, "not declaration.current_version")
+    @kills.force_true(RequirementsCompiler._warn_if_the_bound_is_redundant, "not declaration.current_version")
     def test_a_bound_on_an_exact_pin_in_the_source_is_not_judged_by_the_recompile(self):
         """Test that the recompile does not warn about a bound on an exact pin, which the update judges."""
         self.recompile(compiled_from("flask==1.0  # update-time: allow[update>=0.1]\n"))

@@ -427,8 +427,7 @@ zizmor-if-changed: install-py-dependencies
 [private]
 test-and-check: test-if-changed fixit-if-changed bandit-if-changed pip-audit-if-changed uv-audit-if-changed zizmor-if-changed unconditional-checks
 
-# Format the code, then run the checks, with fixit, the audits, and the tests where their inputs changed: what a TDD step
-# ends with.
+# Format the code, then run the checks, with fixit, the audits, and the tests where their inputs changed: what a TDD step ends with.
 verify: format test-and-check
 
 # === Fix issues ===

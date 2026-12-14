@@ -313,12 +313,10 @@ Maven Central lists a publication date for a version that Update-time cannot rea
 A directive in a reference's marker decides nothing for that reference, and the line says why. Remove the directive to silence this warning. See [Redundant markers](../README.md#redundant-markers). The reasons include:
 
 - The reference is never checked or updated the way the directive steers, such as an `ignore[yanked]` on a source that does not record a yank.
-- A bound never has an effect at the reference's version, or blocks every update. Write `ignore[update]` where you mean to hold every update back. See [A bound](../README.md#a-bound).
+- A bound never has an effect at the reference's version, or blocks every update. Write `ignore[update]` where you mean to hold every update back. See [A bound or a level](../README.md#a-bound-or-a-level).
 - The version was not yanked, so an `ignore[yanked]` finds nothing to silence. The directive may have outlived what it was written for. See [The warning scopes](../README.md#the-warning-scopes).
 - The source does not archive the dependency, so an `ignore[archived]` finds nothing to silence. The directive may have outlived what it was written for.
 - The version does not have a vulnerability that answers to the advisory an `ignore[vulnerable=…]` names. An update fixed the vulnerability, or the identifier is mistyped. See [The vulnerable scope](../README.md#the-vulnerable-scope).
-- A `set[stale-after=…]` warns about the newest release exactly when the run's threshold does. The line names the run's threshold as the default, or as the `--stale-after` that set it.
-- A `set[vulnerability-level=…]` reports the same vulnerabilities as the run's level does. The line names the run's level as the default, or as the `--vulnerability-level` that set it.
 
 @@request-failed@@
 

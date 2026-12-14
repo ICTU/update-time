@@ -10,7 +10,7 @@ from update_time.manifests.pom_xml import Declaration, is_resolved
 from update_time.markers.report import (
     report_marker,
     warn_about_redundant_update_directives,
-    warn_if_the_bound_or_level_is_redundant,
+    warn_if_the_bound_is_redundant,
 )
 from update_time.sources import maven_central
 
@@ -72,7 +72,7 @@ def _not_on_maven_central(declaration: Declaration) -> bool:
 def _report_redundant_directives(declaration: Declaration, *, steers_the_update: bool) -> None:
     """Report a bound that decides nothing at the declaration's version, and the `yanked` scope, as redundant."""
     if steers_the_update:
-        warn_if_the_bound_or_level_is_redundant(declaration, _LOG)
+        warn_if_the_bound_is_redundant(declaration, _LOG)
     if yanked := declaration.marker.directive_for(Scope.YANKED):
         _LOG.redundant_directive(declaration, yanked, Cause.NO_YANK_CONCEPT)
 

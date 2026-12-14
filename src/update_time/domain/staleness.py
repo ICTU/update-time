@@ -35,11 +35,3 @@ def staleness_is_checked(threshold: int) -> bool:
     # The threshold to ask for to hear about no stale dependency at all, which switches the check off rather than
     # setting a day count. It is no number of days, so nothing is ever older than it.
     return threshold != 0
-
-
-def release_judged_alike(project: Project, threshold: int, run_threshold: int) -> Release | None:
-    """Return the project's newest release when both thresholds judge its staleness alike, or None otherwise."""
-    newest = project.newest
-    if newest is None or _is_stale(newest.published, threshold) != _is_stale(newest.published, run_threshold):
-        return None
-    return newest
