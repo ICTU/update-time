@@ -25,23 +25,12 @@ _REACT_REMOTE: Final[str] = _remote("origin", "https://github.com/react/react.gi
 class RemoteRepositoriesTest(CacheClearingTestCase):
     """Unit tests for the GitHub repositories the remotes name."""
 
-    @kills.replace(
-        remote_repositories,
-        "line.split()[1]",
-        "line.split()[0]",
-        "the remote's name is read as its URL, so the repository its URL names is not found",
-    )
-    @kills.append(
-        remote_repositories,
-        "for line in lines",
-        "[:1]",
-        "the first remote alone names the scanned repository, so a fork's upstream is pinned",
-    )
+    @kills.replace(remote_repositories, "line.split()[1]", "line.split()[0]")
+    @kills.append(remote_repositories, "for line in lines", "[:1]")
     @kills.replace(
         remote_repositories,
         "filter(None, (GitHubRepository.from_url(line.split()[1]) for line in lines))",
         "(GitHubRepository.from_url(line.split()[1]) for line in lines)",
-        "a remote off GitHub is read as a repository of None",
     )
     def test_each_remote_on_github_names_its_repository(self) -> None:
         """Test that every remote on GitHub names its repository, and that a remote elsewhere names none."""
@@ -56,7 +45,7 @@ class RemoteRepositoriesTest(CacheClearingTestCase):
         )
         mock_run.assert_called_once_with(Command("git", "remote", "-v"))
 
-    @kills.uncache(remote_repositories, "git is run again for every reference that asks for the remotes")
+    @kills.uncache(remote_repositories)
     def test_remotes_are_read_once(self) -> None:
         """Test that git is run once, however many references ask which repositories the remotes name."""
         with _git_printing(_REACT_REMOTE) as mock_run:
@@ -64,11 +53,7 @@ class RemoteRepositoriesTest(CacheClearingTestCase):
             remote_repositories()
         mock_run.assert_called_once()
 
-    @kills.force_false(
-        remote_repositories,
-        "not inside_git_repository()",
-        "git is run outside a git repository, which it reports as a warning",
-    )
+    @kills.force_false(remote_repositories, "not inside_git_repository()")
     def test_scan_root_outside_a_git_repository_has_no_remotes(self) -> None:
         """Test that a scan root outside a git repository has empty remotes, and that git is not run."""
         with (

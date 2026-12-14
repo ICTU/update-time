@@ -26,29 +26,13 @@ class ParseTest(unittest.TestCase):
         """Test that empty YAML text is parsed as an empty document."""
         self.assertEqual(yaml.parse(""), yaml.Document())
 
-    @kills.delete(
-        yaml._documents,
-        ", ValueError",
-        "a YAML file holding a date that does not exist stops the run",
-        raises="ValueError: month must be in 1..12, not 13",
-    )
+    @kills.delete(yaml._documents, ", ValueError", raises="ValueError: month must be in 1..12, not 13")
     def test_a_date_that_does_not_exist_makes_the_yaml_invalid(self):
         """Test that a YAML file holding a date that does not exist is not valid YAML."""
         self.assertIsNone(yaml.parse("released: 2023-13-45\n"))
 
-    @kills.replace(
-        yaml._value_under_unknown_tag,
-        "(True, False)",
-        "(False, False)",
-        "a plain scalar under an unknown tag reads as a string, so `!reset null` reads as the text null",
-        case="a scalar",
-    )
-    @kills.delete(
-        yaml,
-        '_Loader.add_multi_constructor("!", _value_under_unknown_tag)\n',
-        "an unknown tag reaches no constructor, so a Compose override file reads as unparsable",
-        case="a mapping",
-    )
+    @kills.replace(yaml._value_under_unknown_tag, "(True, False)", "(False, False)", case="a scalar")
+    @kills.delete(yaml, '_Loader.add_multi_constructor("!", _value_under_unknown_tag)\n', case="a mapping")
     def test_unknown_tag(self):
         """Test that a value under a tag the parser does not know is read as if the tag were not there."""
         for case, contents, expected in (
@@ -58,11 +42,7 @@ class ParseTest(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertEqual(yaml.parse(contents), yaml.Document(expected))
 
-    @kills.force_empty_string(
-        yaml,
-        '"!"',
-        "every tag reaches the constructor, so a tag naming a Python object is applied rather than refused",
-    )
+    @kills.force_empty_string(yaml, '"!"')
     def test_python_object_tag(self):
         """Test that a tag naming a Python object is refused, so that parsing does not construct the object."""
         self.assertIsNone(yaml.parse("!!python/object/apply:os.system ['echo']\n"))
@@ -78,11 +58,7 @@ class DocumentTest(unittest.TestCase):
     # More nodes than any document below has, so a walk that does not end fails rather than hangs.
     MAX_NODES = 100
 
-    @kills.force_false(
-        yaml.Document.nodes,
-        "id(value) in returned_ids",
-        "a mapping an alias names again is walked again, so a self-referencing anchor is walked without end",
-    )
+    @kills.force_false(yaml.Document.nodes, "id(value) in returned_ids")
     def test_nodes_of_a_self_referencing_anchor(self):
         """Test that a node an alias refers back to is returned once, rather than walked without end."""
         self.assertEqual(
@@ -93,16 +69,8 @@ class DocumentTest(unittest.TestCase):
         """Return the nodes of the YAML document the contents parse into, at most `MAX_NODES` of them."""
         return list(itertools.islice(cast("yaml.Document", yaml.parse(contents)).nodes(), self.MAX_NODES))
 
-    @kills.delete(
-        yaml._children,
-        "list(value) if isinstance(value, list) else ",
-        "the items of a sequence are not walked, so a machine-executor image in a list is looked up on a registry",
-    )
-    @kills.delete(
-        yaml.Document.nodes,
-        "if isinstance(value, dict | list):\n                ",
-        "the walk returns a repeated scalar, such as an interned string, only once",
-    )
+    @kills.delete(yaml._children, "list(value) if isinstance(value, list) else ")
+    @kills.delete(yaml.Document.nodes, "if isinstance(value, dict | list):\n                ")
     def test_nodes_of_a_sequence(self):
         """Test that the items of a sequence are returned, a repeated scalar as often as the sequence holds it."""
         nodes = self.nodes_of("- a\n- a\n- [b]\n")
@@ -119,7 +87,6 @@ class DocumentTest(unittest.TestCase):
         yaml.Document.keyed_values,
         "if isinstance(self._value, _Mapping) else []",
         "if self._value is not None else []",
-        "the keyed values of a sequence are read as those of a mapping, which stops the run",
         raises="AttributeError: 'list' object has no attribute 'keyed_values'",
     )
     def test_a_sequence_has_no_keyed_values(self):

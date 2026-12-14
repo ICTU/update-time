@@ -25,33 +25,10 @@ class OnDockerHubTest(unittest.TestCase):
 class RepositoryTest(unittest.TestCase):
     """Unit tests for the repository an image name gives on its registry."""
 
-    @kills.replace(
-        Image.of,
-        'path = f"library/{path}"',
-        "path = path",
-        "a Docker Hub image without a namespace is looked up outside the `library/` namespace it lives in",
-        case="node",
-    )
-    @kills.replace(
-        Image.of,
-        "if _is_docker_hub(host) and",
-        "if host is None and",
-        "an image named with an explicit `docker.io` host is looked up outside the `library/` namespace",
-        case="docker.io/redis",
-    )
-    @kills.delete(
-        Image.of,
-        ' and "/" not in path',
-        "an image that names its namespace is looked up under `library/` as well",
-        case="docker.io/library/redis",
-    )
-    @kills.replace(
-        Image.of,
-        "host, path = first, remainder",
-        "host, path = first, name",
-        "the registry host is kept in the repository path, which a strict registry answers with a 404",
-        case="ghcr.io/owner/repo",
-    )
+    @kills.replace(Image.of, 'path = f"library/{path}"', "path = path", case="node")
+    @kills.replace(Image.of, "if _is_docker_hub(host) and", "if host is None and", case="docker.io/redis")
+    @kills.delete(Image.of, ' and "/" not in path', case="docker.io/library/redis")
+    @kills.replace(Image.of, "host, path = first, remainder", "host, path = first, name", case="ghcr.io/owner/repo")
     def test_the_repository_drops_the_host_and_adds_docker_hubs_namespace(self):
         """Test that the repository drops the host, and puts a Docker Hub name without a namespace in `library/`."""
         cases = {

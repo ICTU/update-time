@@ -128,23 +128,13 @@ class CatalogsTest(unittest.TestCase):
                 self.assertEqual(list(read.catalogs().entries), [CatalogEntry(name, "left-pad")])
                 self.assertEqual([declaration.dependency for declaration in read.declarations()], ["left-pad"])
 
-    @kills.replace(
-        PackageJson.catalogs,
-        "isinstance(spec, str)",
-        "spec",
-        "a catalog entry declaring a number is read as an entry whose range is that number",
-    )
+    @kills.replace(PackageJson.catalogs, "isinstance(spec, str)", "spec")
     def test_an_entry_whose_range_is_not_a_string_is_skipped(self):
         """Test that a catalog entry declaring a number instead of a range is skipped, and the one beside it is read."""
         path = mock_path(json.dumps({"catalog": {"semver": 7, "left-pad": "1.3.0"}}))
         self.assertEqual(list(PackageJson.read(path).catalogs().entries), [CatalogEntry("", "left-pad")])
 
-    @kills.replace(
-        PackageJson._catalogs,
-        "(catalog_name(name)",
-        "(str(name)",
-        "a version bun moved for a `catalog:` dependency is reported at the member, not at the default catalog",
-    )
+    @kills.replace(PackageJson._catalogs, "(catalog_name(name)", "(str(name)")
     def test_the_named_catalog_default_is_the_unnamed_one(self):
         """Test that the entries of a named catalog called default are located as the unnamed catalog's."""
         path = mock_path(json.dumps({"catalogs": {"default": {"left-pad": "1.3.0"}}}, indent=2))
@@ -241,7 +231,6 @@ class DeclarationsTest(unittest.TestCase):
         _catalog,
         "return catalog_name(spec.removeprefix(_CATALOG_PROTOCOL))",
         "return spec.removeprefix(_CATALOG_PROTOCOL)",
-        "a `catalog:default` dependency is reported at the member rather than at the unnamed catalog",
     )
     def test_the_default_catalog_is_the_unnamed_one(self):
         """Test that a dependency declared as `catalog:default` takes its version from the unnamed catalog."""

@@ -37,7 +37,6 @@ from update_time.io.log import (
     FileContent,
     Logger,
     ToolFailure,
-    ToolTask,
     WriteFailureConsequence,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
@@ -57,6 +56,7 @@ lazy from update_time.primitives.command import Command
 
 from .domain_objects import reference
 from .fixtures import FRESH_DATE
+from .io.log_fields import dependencies_not_updated
 from .io.log_messages import adopted_drift_report, drift_warning, logged_extra, message_of
 
 
@@ -725,11 +725,7 @@ class LoggingTestCase(CacheClearingTestCase):
     def assert_tool_not_on_path_logged(self, path: Path, executable: str) -> None:
         """Assert that an executable missing from the path was logged at error, for the update of the file."""
         self.assert_error_logged(
-            Logger.tool_failed,
-            task=ToolTask.UPDATE,
-            location=Location(path),
-            tool=executable,
-            failure=ToolFailure.NOT_ON_PATH,
+            Logger.tool_failed, **dependencies_not_updated(path, executable, ToolFailure.NOT_ON_PATH)
         )
 
     def assert_could_not_fetch_logged(self, *urls: str, status: int = ANY, reason: str = ANY) -> None:
@@ -753,13 +749,7 @@ class LoggingTestCase(CacheClearingTestCase):
 
     def assert_dependencies_not_updated_logged(self, path: Path, tool: str) -> None:
         """Assert that the file's dependencies were reported as not updated, because the tool updating them failed."""
-        self.assert_error_logged(
-            Logger.tool_failed,
-            location=Location(path),
-            task=ToolTask.UPDATE,
-            tool=tool,
-            failure=ToolFailure.FAILED,
-        )
+        self.assert_error_logged(Logger.tool_failed, **dependencies_not_updated(path, tool))
 
     def assert_no_info_logged(self) -> None:
         """Assert that nothing was logged at INFO."""

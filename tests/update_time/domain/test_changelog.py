@@ -55,35 +55,16 @@ class VersionAnchorTest(unittest.TestCase):
                 self.assertEqual(get_version_changes_from_changelog(text, "1.0.0"), v1_change)
 
     @kills.force_false(
-        _underlines_the_line_above,
-        "index > 0 and _heading_level(lines, index - 1) == lines[index][:1]",
-        "a changelog underlining its headings with backticks or tildes reports no changes at all, its file read "
-        "as one fenced code block",
-        case="`",
+        _underlines_the_line_above, "index > 0 and _heading_level(lines, index - 1) == lines[index][:1]", case="`"
     )
-    @kills.replace(
-        _find_version_index,
-        "if _heading_level(lines, index):",
-        'if line.startswith("#"):',
-        "a version named in a newer entry's prose anchors the changes reported for it",
-        case="=",
-    )
-    @kills.replace(
-        restructured_text,
-        "string.punctuation",
-        '"=-~"',
-        "a changelog underlining its headings with a character reStructuredText allows but does not recommend "
-        "reports the changes from where a newer entry's prose names the version",
-        case="!",
-    )
+    @kills.replace(_find_version_index, "if _heading_level(lines, index):", 'if line.startswith("#"):', case="=")
+    @kills.replace(restructured_text, "string.punctuation", '"=-~"', case="!")
     @kills.each(
         _SPEC_ADORNMENT_CHARACTERS,
         lambda adornment: kills.append(
             restructured_text,
             "_ADORNMENT_CHARACTERS: Final[frozenset[str]] = frozenset(string.punctuation)",
             f" - {{{adornment!r}}}",
-            f"a changelog underlining its headings with {adornment} reports the changes from where a newer entry's "
-            "prose names the version, though reStructuredText allows that underline",
             case=adornment,
         ),
     )
@@ -102,11 +83,7 @@ class VersionAnchorTest(unittest.TestCase):
         text = "Upgrade to 1.0.0 is recommended.\nThe 1.0.0 release fixes things."
         self.assertEqual(get_version_changes_from_changelog(text, "1.0.0"), text)
 
-    @kills.delete(
-        _names_version,
-        "{_VERSION_START}",
-        "a changelog naming a longer version that ends with this one reports the longer version's changes",
-    )
+    @kills.delete(_names_version, "{_VERSION_START}")
     def test_longer_version_does_not_anchor_parsing(self):
         """Test that a version spelled at the end of a longer version doesn't anchor parsing at the longer one."""
         v2_change = "## 11.0\n\n- Fixed the packaging."
@@ -118,7 +95,6 @@ class VersionAnchorTest(unittest.TestCase):
         _find_anchor,
         'version.endswith(".0") and version.count(".") > 1:\n        short_version = version.removesuffix(".0")',
         'version.count(".") > 1:\n        short_version = version.rsplit(".", 1)[0]',
-        "a version that is no `.0` release reports the changes of the release one component shorter",
     )
     def test_only_a_dot_zero_version_is_found_under_a_shorter_heading(self):
         """Test that only a version ending in `.0` is looked up under a heading naming one component fewer."""
@@ -133,35 +109,21 @@ class VersionAnchorTest(unittest.TestCase):
         text = f"Changes\n\n{v1_change}\n\nVersion 1.10 released 2026-03-08\n\n- Fixed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.11.0"), v1_change)
 
-    @kills.force_false(
-        _find_anchor,
-        "start is not None and _heading_level(lines, start)",
-        "a changelog heading both a version and the release one component shorter reports the shorter one's changes",
-    )
+    @kills.force_false(_find_anchor, "start is not None and _heading_level(lines, start)")
     def test_heading_naming_the_version_wins_over_a_shorter_heading(self):
         """Test that a heading naming the version anchors parsing rather than one naming a component fewer."""
         v1_change = "### 1.11.0\n\n- Fixed ...\n- Changed ..."
         text = f"# Changelog\n\n## 1.11\n\nThe 1.11 series.\n\n{v1_change}\n\n## 1.10\n\n- Fixed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.11.0"), v1_change)
 
-    @kills.delete(
-        _find_anchor,
-        " and _heading_level(lines, start)",
-        "a changelog heading a release one component shorter than the version, and naming the version in its prose, "
-        "reports the prose line alone",
-    )
+    @kills.delete(_find_anchor, " and _heading_level(lines, start)")
     def test_shorter_heading_anchors_parsing_rather_than_prose_naming_the_dot_zero_version(self):
         """Test that a heading naming one component fewer anchors parsing rather than prose naming the version."""
         v1_change = "## Example 1.11\n\nWe released example 1.11.0.\n\n### New feature\n\n- Added ..."
         text = f"# Changelog\n\n{v1_change}\n\n## Example 1.10\n\n- Fixed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.11.0"), v1_change)
 
-    @kills.delete(
-        _find_anchor,
-        " and (start is None or _heading_level(lines, short_start))",
-        "a changelog without heading markup reports a `.0` version from wherever the version one component shorter "
-        "is first named",
-    )
+    @kills.delete(_find_anchor, " and (start is None or _heading_level(lines, short_start))")
     def test_dot_zero_version_line_anchors_parsing_rather_than_prose_naming_a_shorter_version(self):
         """Test that without headings, a `.0` version's line anchors parsing, not a line naming a component fewer."""
         v1_change = "Version 1.11.0 released 2026-04-22\n\n- Fixed ...\n- Changed ..."
@@ -169,22 +131,14 @@ class VersionAnchorTest(unittest.TestCase):
         text = f"Changes\n\n{v2_change}\n\n{v1_change}\n\nVersion 1.10.0 released 2026-03-08\n\n- Fixed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.11.0"), v1_change)
 
-    @kills.delete(
-        _find_anchor,
-        ' and version.count(".") > 1',
-        "a changelog naming a two-component version nowhere reports the entry a stray digit sits in",
-    )
+    @kills.delete(_find_anchor, ' and version.count(".") > 1')
     def test_two_component_version_is_not_found_under_a_bare_component(self):
         """Test that a version of two components is not looked up under a bare component, which a stray digit names."""
         text = "# Changelog\n\n## 2.0\n\n- Fixed 1 bug.\n\n## 0.9\n\n- Changed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "2.0"), "## 2.0\n\n- Fixed 1 bug.")
         self.assertEqual(get_version_changes_from_changelog(text, "1.0"), "")
 
-    @kills.delete(
-        _find_version_index,
-        "index not in fenced and ",
-        "a version heading inside a fenced code block anchors the changes reported for that version",
-    )
+    @kills.delete(_find_version_index, "index not in fenced and ")
     def test_heading_inside_a_fenced_code_block_does_not_anchor_parsing(self):
         """Test that a version heading inside a fenced code block, being code, does not anchor parsing there."""
         v2_change = "## 2.0\n\n- Entries are now written as:\n\n```markdown\n## 1.0\n\n- Fixed ...\n```"
@@ -211,8 +165,6 @@ class VersionAnchorTest(unittest.TestCase):
         _names_version,
         "without_restructured_text_link_targets(without_markdown_link_targets(line))",
         "without_markdown_link_targets(line)",
-        "a reStructuredText changelog linking each release heading to a comparison with the release before it "
-        "reports the newer release's changes first",
     )
     def test_version_in_underlined_heading_link_target_does_not_anchor_parsing(self):
         """Test that a newer version's underlined heading, whose link targets the version, doesn't anchor parsing."""
@@ -247,22 +199,14 @@ class SectionEndTest(unittest.TestCase):
                 text = f"# Changelog\n\n{v1_change}\n\n{level} 0.9\n\n- Changed ...\n"
                 self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
-    @kills.delete(
-        _next_version_index,
-        "or _heads_a_longer_version(heading_level, line, version)",
-        "a changelog heading a longer version inside a version's section reports that longer version's entry as well",
-    )
+    @kills.delete(_next_version_index, "or _heads_a_longer_version(heading_level, line, version)")
     def test_deeper_heading_naming_a_longer_version_ends_the_section(self):
         """Test that a section reached through a shorter heading ends at a subsection naming a longer version."""
         v1_change = "## 1.11\n\n- Fixed ..."
         text = f"# Changelog\n\n{v1_change}\n\n### 1.11.1\n\n- Fixed a regression.\n\n## 1.10\n\n- Changed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.11.0"), v1_change)
 
-    @kills.delete(
-        markdown,
-        ' "~~~"',
-        "a changelog fencing a code block with tildes reports the fence as the end of the version's changes",
-    )
+    @kills.delete(markdown, ' "~~~"')
     def test_heading_inside_a_fenced_code_block_does_not_end_the_section(self):
         """Test that a heading marker inside a code block fenced with tildes is code, so it does not end the section."""
         code_block = "~~~sh\n# install the parser\npip install parser\n~~~"
@@ -270,18 +214,8 @@ class SectionEndTest(unittest.TestCase):
         text = f"# Changelog\n\n{v1_change}\n\n## 0.9\n\n- Changed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
-    @kills.force_false(
-        restructured_text.is_label,
-        "_LABEL.fullmatch(line) is not None",
-        "a reStructuredText changelog's changes end with the label of the next version's section",
-        case="reStructuredText label",
-    )
-    @kills.force_false(
-        is_anchor,
-        "_ANCHOR.fullmatch(line) is not None",
-        "a towncrier changelog's changes end with the HTML anchor of the next version's section",
-        case="HTML anchor",
-    )
+    @kills.force_false(restructured_text.is_label, "_LABEL.fullmatch(line) is not None", case="reStructuredText label")
+    @kills.force_false(is_anchor, "_ANCHOR.fullmatch(line) is not None", case="HTML anchor")
     def test_changes_end_before_the_anchor_of_the_next_section(self):
         """Test that the changes leave out the anchor a changelog puts above the next version's heading."""
         cases = {
@@ -293,25 +227,9 @@ class SectionEndTest(unittest.TestCase):
                 text = f"Changelog\n\n{v1_change}\n\n{next_section}"
                 self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
-    @kills.force_false(
-        get_version_changes_from_changelog,
-        "not entries",
-        "a version whose section holds its heading alone is reported with the heading as its changes",
-        case="Markdown heading",
-    )
-    @kills.replace(
-        _heading_length,
-        "return 1 if heading",
-        "return 0 if heading",
-        "a version whose section holds its Markdown heading alone is reported with the heading as its changes",
-        case="Markdown heading",
-    )
-    @kills.delete(
-        _heading_length,
-        " if heading(lines[index]) else 2",
-        "a version whose section holds its underlined heading alone is reported with the underline as its changes",
-        case="underlined heading",
-    )
+    @kills.force_false(get_version_changes_from_changelog, "not entries", case="Markdown heading")
+    @kills.replace(_heading_length, "return 1 if heading", "return 0 if heading", case="Markdown heading")
+    @kills.delete(_heading_length, " if heading(lines[index]) else 2", case="underlined heading")
     def test_section_holding_only_its_heading_has_no_changes(self):
         """Test that a section holding nothing but its heading has no changes, whether Markdown or underlined."""
         cases = {"Markdown heading": "## 1.0\n\n## 0.9\n", "underlined heading": "1.0\n===\n\n0.9\n===\n"}
@@ -320,46 +238,28 @@ class SectionEndTest(unittest.TestCase):
                 text = f"Changelog\n\n{sections}\n- Changed ...\n"
                 self.assertEqual(get_version_changes_from_changelog(text, "1.0"), "")
 
-    @kills.replace(
-        _heading_length,
-        "return 0",
-        "return 1",
-        "a changelog naming the version in a line of prose alone reports its changes as empty",
-    )
+    @kills.replace(_heading_length, "return 0", "return 1")
     def test_prose_line_naming_the_version_alone_is_the_changes(self):
         """Test that a line of prose naming the version is its changes when the next heading follows it."""
         v1_change = "Version 1.0 fixes the crash on startup."
         text = f"Changes\n\n{v1_change}\n\n## 0.9\n\n- Fixed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
-    @kills.delete(
-        heading_underline,
-        "title.strip()\n        and ",
-        "a run of punctuation that underlines nothing cuts the entry short where it stands",
-    )
+    @kills.delete(heading_underline, "title.strip()\n        and ")
     def test_punctuation_run_underlining_nothing_does_not_end_the_section(self):
         """Test that a run of punctuation with a blank line above it, underlining nothing, does not end the section."""
         v1_change = "1.0\n===\n\n- Fixed ...\n\n===\n\n- Changed ..."
         text = f"Changelog\n\n{v1_change}\n\n0.9\n===\n\n- Fixed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
-    @kills.replace(
-        heading_underline,
-        "rstrip",
-        "strip",
-        "a run of punctuation indented inside a literal block cuts the entry short above it",
-    )
+    @kills.replace(heading_underline, "rstrip", "strip")
     def test_indented_punctuation_run_does_not_end_the_section(self):
         """Test that a run of punctuation indented out of column 1, as a literal block holds, does not end it."""
         v1_change = "1.0\n===\n\nExample::\n\n    text\n    ====\n\n- Fixed ..."
         text = f"Changelog\n\n{v1_change}\n\n0.9\n===\n\n- Fixed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
-    @kills.delete(
-        _version_line_prefix,
-        "None if _heading_level(lines, index) else ",
-        "a heading-anchored entry ends where it names another version in prose",
-    )
+    @kills.delete(_version_line_prefix, "None if _heading_level(lines, index) else ")
     def test_version_line_does_not_end_a_heading_anchored_section(self):
         """Test that a line naming a longer version in prose does not end a section a heading introduced."""
         v1_change = "1.0\n===\n\n- Fixed ...\n1.0.1 was never released.\n- Changed ..."
@@ -370,7 +270,6 @@ class SectionEndTest(unittest.TestCase):
         _heads_another_version,
         "if not line.startswith(prefix):\n        return False\n    other_version = _VERSION.match(line, len(prefix))",
         "other_version = _VERSION.search(line)",
-        "an entry naming a version in prose ends there, reporting the version's own line alone",
     )
     def test_prose_naming_a_version_does_not_end_the_section(self):
         """Test that an entry line naming a version in prose does not end a section without heading markup."""
@@ -387,12 +286,7 @@ class SectionEndTest(unittest.TestCase):
                 text = f"Changelog\n\n{v1_change}\n\n{v0_line}\n\n- Fixed ...\n"
                 self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
-    @kills.replace(
-        changelog,
-        "_MAX_LENGTH: Final[int] = 30",
-        "_MAX_LENGTH: Final[int] = 20",
-        "a long changelog entry is cut at 20 lines rather than at the 30 the module sets",
-    )
+    @kills.replace(changelog, "_MAX_LENGTH: Final[int] = 30", "_MAX_LENGTH: Final[int] = 20")
     def test_maximum_length(self):
         """Test that a changelog naming one version only is cut at the maximum length, with a `...` indicator."""
         section = ["1.0", "", *_MANY_ENTRIES]
@@ -405,22 +299,14 @@ class SectionEndTest(unittest.TestCase):
         text = f"Changelog\n\n{v1_change}\n\n## Version 0.9\n\n- Fixed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
-    @kills.delete(
-        _next_version_index,
-        "or _names_version(line, version)",
-        "a changelog naming a version in two headings reports the first of them's entry alone",
-    )
+    @kills.delete(_next_version_index, "or _names_version(line, version)")
     def test_second_heading_naming_the_version_does_not_end_the_section(self):
         """Test that a later heading naming the version itself, rather than another version, does not end it."""
         v1_change = "## 1.0\n\n- Fixed ...\n\n## 1.0 (yanked)\n\n- Yanked for a broken wheel."
         text = f"# Changelog\n\n{v1_change}\n\n## 0.9\n\n- Changed ...\n"
         self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)
 
-    @kills.delete(
-        _names_version,
-        r"?\w",
-        "a changelog heading a release candidate below its release reports the candidate's entry with the release's",
-    )
+    @kills.delete(_names_version, r"?\w")
     def test_heading_of_longer_version_ends_the_section(self):
         """Test that a section ends at a heading naming a longer version, such as a release candidate's."""
         v1_change = "## 1.0.0\n\n- Fixed ...\n- Changed ..."

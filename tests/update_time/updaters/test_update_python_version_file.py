@@ -64,11 +64,7 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         """Write a pyproject.toml with this `requires-python` into the root directory."""
         self.files[PYPROJECT_TOML] = f'[project]\nrequires-python = "{requires_python}"\n'
 
-    @kills.delete(
-        Reference.is_held_back_by,
-        " and not self.marker.ignores(Scope.UPDATE)",
-        "an entry its marker holds back is logged as held back by the `requires-python` as well",
-    )
+    @kills.delete(Reference.is_held_back_by, " and not self.marker.ignores(Scope.UPDATE)")
     def test_a_requires_python_that_holds_nothing_back_is_not_logged(self):
         """Test that a `requires-python` is not logged as holding back an entry whose marker holds the update back."""
         self.write_pyproject_toml(">=3.10,<3.12")
@@ -98,12 +94,7 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
                 f'[project]\nrequires-python = "{requires_python}"\n'
             )
 
-    @kills.replace(
-        workspace_pyproject_tomls,
-        "root = workspace_root(pyproject_toml)",
-        "root = pyproject_toml",
-        "a member's own `.python-version` is bounded by that member alone, though uv checks the whole workspace",
-    )
+    @kills.replace(workspace_pyproject_tomls, "root = workspace_root(pyproject_toml)", "root = pyproject_toml")
     def test_a_workspace_member_bounds_the_entry_of_another_member(self):
         """Test that the `requires-python` of one workspace member bounds the `.python-version` of another."""
         self.write_workspace({"a": ">=3.10,<3.13", "b": ">=3.10,<3.12"})
@@ -112,21 +103,13 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         )
         version_file.write_text.assert_called_once_with("3.11.9\n")
 
-    @kills.delete(
-        workspace_pyproject_tomls,
-        " and _workspace_includes(root_dir, workspace, member)",
-        "the excluded members of a workspace bound the entry, though uv leaves them out",
-    )
+    @kills.delete(workspace_pyproject_tomls, " and _workspace_includes(root_dir, workspace, member)")
     def test_an_excluded_workspace_member_does_not_bound_the_entry(self):
         """Test that the `requires-python` of a member the workspace excludes does not bound the entry."""
         self.write_workspace({"old": "<3.11"}, exclude="old")
         self.update_file("3.10\n", latest=("3.10.14", "3.15.1")).write_text.assert_called_once_with("3.15.1\n")
 
-    @kills.delete(
-        workspace_pyproject_tomls,
-        '(member / "pyproject.toml").exists() and ',
-        "a directory without a pyproject.toml counts as a member, so a warning names a file that is not there",
-    )
+    @kills.delete(workspace_pyproject_tomls, '(member / "pyproject.toml").exists() and ')
     def test_a_member_glob_matching_a_directory_without_a_pyproject_toml_passes_it_over(self):
         """Test that a member glob passes over a directory that does not hold a `pyproject.toml`."""
         self.write_workspace({"b": ">=3.10,<3.12"})
@@ -151,11 +134,7 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         version_file = self.update_file("3.10\n", latest=("3.11.9", "3.15.1"), directory=SCAN_ROOT / "src/lib")
         version_file.write_text.assert_called_once_with("3.15.1\n")
 
-    @kills.force_false(
-        _report_requires_python,
-        "not bound.keeps(Version(version), version)",
-        "the run does not warn about an entry outside the `requires-python`, though uv refuses to run with it",
-    )
+    @kills.force_false(_report_requires_python, "not bound.keeps(Version(version), version)")
     def test_an_entry_outside_the_requires_python_is_warned_about(self):
         """Test that an entry the `requires-python` excludes, and the run leaves there, is warned about."""
         self.write_pyproject_toml(">=3.10,<3.12")
@@ -179,21 +158,18 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
     @kills.delete(
         _requires_python,
         "OSError, ",
-        "a `pyproject.toml` that cannot be read stops the run for every `.python-version` file",
         raises="PermissionError: [Errno 13] Permission denied: '/pyproject.toml'",
         case="a file it may not read",
     )
     @kills.delete(
         _requires_python,
         "UnicodeDecodeError",
-        "a `pyproject.toml` that is not UTF-8 stops the run for every `.python-version` file",
         raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
         case="a file that is not UTF-8",
     )
     @kills.delete(
         _requires_python,
         "_LOG.unreadable_file(pyproject_toml, error, FileContent.REQUIRES_PYTHON)",
-        "a `pyproject.toml` that cannot be read goes unreported, so its `requires-python` drops out silently",
         case="a file it may not read",
     )
     def test_a_pyproject_toml_that_cannot_be_read_is_warned_about_and_bounds_nothing(self):
@@ -214,10 +190,7 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         self.update_file("3.10\n", latest=("3.11.9", "3.15.1")).write_text.assert_called_once_with("3.15.1\n")
         self.assert_no_warnings_logged()
 
-    @kills.uncache(
-        _requires_python,
-        "every `.python-version` file under a `pyproject.toml` reads it again, and repeats its warning",
-    )
+    @kills.uncache(_requires_python)
     def test_a_pyproject_toml_several_version_files_share_is_warned_about_once(self):
         """Test that a `requires-python` two `.python-version` files share is warned about once, not once per file."""
         self.files[PYPROJECT_TOML] = "[project]\nrequires-python = 3.10\n"

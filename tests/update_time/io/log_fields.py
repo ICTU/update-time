@@ -5,7 +5,13 @@ from pathlib import Path
 
 from update_time.domain.dependency import DependencyVersion
 from update_time.io.console import delimit_dependency, delimit_location
-from update_time.io.log import NotRunCause, _not_run_reason
+from update_time.io.log import (
+    NotRunCause,
+    ToolFailure,
+    ToolTask,
+    _Fields,  # simplint: ignore[private-import-path] # annotates with it
+    _not_run_reason,
+)
 from update_time.primitives.location import Location
 from update_time.primitives.lookup import LookedUp
 
@@ -18,6 +24,11 @@ def create_location(filename: str, line_number: int | None) -> Location:
 def not_run(manager: str, cause: NotRunCause, file: Path | None = None) -> dict[str, str]:
     """Return the fields of the line saying the package manager does not run for a file, for the cause."""
     return {"manager": manager, "reason": _not_run_reason(cause, manager, file)}
+
+
+def dependencies_not_updated(path: Path, tool: str, failure: ToolFailure = ToolFailure.FAILED) -> _Fields:
+    """Return the fields of the error saying the file's dependencies were not updated, for the tool's failure."""
+    return {"location": Location(path), "task": ToolTask.UPDATE, "tool": tool, "failure": failure}
 
 
 def dependency(name: str) -> str:

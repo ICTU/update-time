@@ -83,7 +83,6 @@ class StaleDependencyTest(PythonDependencyTomlTestCase):
         parse_document,
         "tomlkit.exceptions.TOMLKitError",
         "tomllib.TOMLDecodeError",
-        "TOML that tomlkit rejects aborts the run instead of leaving the file out",
         raises="tomlkit.exceptions.ParseError: Redefinition of an existing table at line 5 col 0",
     )
     def test_a_script_whose_block_does_not_parse_leaves_the_other_files_checked(self, get: Mock):

@@ -9,46 +9,27 @@ from update_time.domain.version import PEP_440, SEMVER, VersionScheme, _semver_o
 class SemverTest(unittest.TestCase):
     """Unit tests for the semver version scheme."""
 
+    @kills.replace(_semver_order, "int(number) for number", "number for number", case="to a higher release")
     @kills.replace(
-        _semver_order,
-        "int(number) for number",
-        "number for number",
-        "semver compares release numbers as text, so 1.10 orders below 1.2",
-        case="to a higher release",
-    )
-    @kills.replace(
-        _semver_order,
-        "return release, (1,)",
-        "return release, (0,)",
-        "semver orders a release below its own pre-releases",
-        case="from a release to its own pre-release",
+        _semver_order, "return release, (1,)", "return release, (0,)", case="from a release to its own pre-release"
     )
     @kills.replace(
         _semver_order,
         '(0, int(part), "") if part.isdigit()',
         "(1, 0, part) if part.isdigit()",
-        "semver compares numeric pre-release identifiers as text, so beta.11 orders below beta.2",
         case="to a pre-release with a lower number",
     )
-    @kills.append(
-        _semver_order,
-        "else (",
-        "-",
-        "semver orders an alphanumeric pre-release identifier below a numeric one",
-        case="to a numeric identifier from an alphanumeric one",
-    )
+    @kills.append(_semver_order, "else (", "-", case="to a numeric identifier from an alphanumeric one")
     @kills.replace(
         _semver_order,
         "is None:\n        return None",
         "is None:\n        return (999,), (1,)",
-        "semver orders a version it cannot read above every other version",
         case="from a version that is not semver",
     )
     @kills.replace(
         _semver_order,
         "is None:\n        return None",
         "is None:\n        return (), (1,)",
-        "semver orders a version it cannot read below every other version",
         case="to a version that is not semver",
     )
     def test_a_downgrade_is_a_move_to_a_version_semver_orders_lower(self):
@@ -69,23 +50,12 @@ class SemverTest(unittest.TestCase):
 class LowestTest(unittest.TestCase):
     """Unit tests for the lowest of several versions."""
 
-    @kills.force_false(
-        VersionScheme.lowest,
-        "self.is_downgrade(lowest, version)",
-        "the lowest of several versions is the one listed first",
-        case="the lowest listed later",
-    )
-    @kills.force_true(
-        VersionScheme.lowest,
-        "self.is_downgrade(lowest, version)",
-        "the lowest of several versions is the one listed last",
-        case="the lowest listed first",
-    )
+    @kills.force_false(VersionScheme.lowest, "self.is_downgrade(lowest, version)", case="the lowest listed later")
+    @kills.force_true(VersionScheme.lowest, "self.is_downgrade(lowest, version)", case="the lowest listed first")
     @kills.replace(
         VersionScheme.lowest,
         "self.is_downgrade(lowest, version)",
         "not self.is_downgrade(version, lowest)",
-        "the scheme skips a version it cannot read when it picks the lowest",
         case="versions the scheme does not order",
     )
     def test_the_lowest_is_the_version_the_scheme_orders_below_the_others(self):

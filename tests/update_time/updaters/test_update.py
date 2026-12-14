@@ -47,11 +47,7 @@ _STARTED_WHEN_SIGNALLED: Final[int] = 3
 class RegistrationTest(unittest.TestCase):
     """Unit tests for the agreement between the registered updater scripts and the dependency types."""
 
-    @kills.delete(
-        update,
-        'DEPENDENCY_TYPES.jsdelivr_npm_urls: (_Script(name="jsdelivr"),),\n',
-        "an updater script is left out of the registry, so it never runs",
-    )
+    @kills.delete(update, 'DEPENDENCY_TYPES.jsdelivr_npm_urls: (_Script(name="jsdelivr"),),\n')
     def test_the_registration_agrees_with_the_scripts_on_disk(self):
         """Test that the registry names every dependency type and every `update_*.py` script beside it."""
         on_disk = {path.stem.removeprefix("update_") for path in _SRC.glob("update_*.py")}
@@ -109,12 +105,7 @@ class ScriptTest(unittest.TestCase):
 class ScriptsTest(unittest.TestCase):
     """Unit tests for running every updater script."""
 
-    @kills.replace(
-        update,
-        '_Script(name="requirements_txt", parallel=False)',
-        '_Script(name="requirements_txt")',
-        "a compiled file is recompiled while uv rewrites the pyproject.toml it was compiled from",
-    )
+    @kills.replace(update, '_Script(name="requirements_txt", parallel=False)', '_Script(name="requirements_txt")')
     def test_all_scripts_are_run(self, mock_popen: Mock):
         """Test that every updater script is run, and that the sequential ones run after the parallel ones."""
         mock_popen.return_value.wait.return_value = 0
@@ -130,12 +121,7 @@ class ScriptsTest(unittest.TestCase):
         mock_popen.return_value.wait.return_value = 1
         self.assertEqual(_SCRIPTS.run(Processes(), Mock()), 1)
 
-    @kills.replace(
-        update._Scripts.run,
-        "return 1",
-        "return exit_code",
-        "a signal ends an updater, and the run still exits as a success",
-    )
+    @kills.replace(update._Scripts.run, "return 1", "return exit_code")
     def test_an_update_a_signal_stopped_fails_the_run_and_is_reported(self, mock_popen: Mock):
         """Test that an updater a signal stopped makes the run exit with 1, and names its dependency type and signal."""
         mock_popen.side_effect = lambda command, **_kwargs: Mock(
@@ -205,21 +191,9 @@ class UpdateMainTest(unittest.TestCase):
             except SystemExit as system_exit:
                 return cast(int, system_exit.code), dict(os.environ)
 
-    @kills.delete(
-        update._pass_settings_down,
-        "MAX_UPDATE_LEVEL.set(UPDATE_LEVELS[args.max_update_level])",
-        "the updaters run on the default update level, whatever --max-update-level says",
-    )
-    @kills.delete(
-        update._pass_settings_down,
-        "STALE_AFTER.set(args.stale_after)",
-        "the updaters run on the default staleness threshold, whatever --stale-after says",
-    )
-    @kills.delete(
-        update._pass_settings_down,
-        "VULNERABILITY_LEVEL.set(args.vulnerability_level)",
-        "the updaters run on the default risk level, whatever --vulnerability-level says",
-    )
+    @kills.delete(update._pass_settings_down, "MAX_UPDATE_LEVEL.set(UPDATE_LEVELS[args.max_update_level])")
+    @kills.delete(update._pass_settings_down, "STALE_AFTER.set(args.stale_after)")
+    @kills.delete(update._pass_settings_down, "VULNERABILITY_LEVEL.set(args.vulnerability_level)")
     def test_main_passes_every_setting_to_subprocesses(self, mock_popen: Mock):
         """Test that main exports each setting the package holds, a setting added later included."""
         settings = setting_names(update_time)
@@ -228,12 +202,7 @@ class UpdateMainTest(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(settings - environment.keys(), set())
 
-    @kills.replace(
-        update._pass_settings_down,
-        "UPDATE_LEVELS[args.max_update_level]",
-        "MAX_UPDATE_LEVEL.default",
-        "the updaters run on every level of update, whatever level --max-update-level names",
-    )
+    @kills.replace(update._pass_settings_down, "UPDATE_LEVELS[args.max_update_level]", "MAX_UPDATE_LEVEL.default")
     def test_main_passes_the_update_level_to_subprocesses(self, mock_popen: Mock):
         """Test that main exports the level --max-update-level names, so the updater subprocesses hold back the rest."""
         exit_code, environment = self.run_main(mock_popen, "--max-update-level", "minor")
@@ -281,12 +250,7 @@ class UpdateMainTest(unittest.TestCase):
         mock_popen.assert_called()
         mock_logger.forced_outside_git_repository.assert_called_once_with(Path.cwd())
 
-    @kills.replace(
-        update._report_context,
-        "bool(os.environ.get(name))",
-        "name in os.environ",
-        "a credential variable set to the empty string is logged as set, though the run goes without it",
-    )
+    @kills.replace(update._report_context, "bool(os.environ.get(name))", "name in os.environ")
     def test_main_first_logs_the_context_of_the_run(self, mock_popen: Mock):
         """Test that main first logs the version, the OS and Python, the arguments, the credentials, and the network.
 
@@ -338,11 +302,7 @@ class UpdateMainTest(unittest.TestCase):
                 self.assertEqual(exit_code, 128 + signal_number)
                 mock_logger.stopped.assert_called_once_with(signal_number)
 
-    @kills.delete(
-        update._Scripts.run,
-        " or processes.stop_signal is not None",
-        "the run logs a stopped update for every updater it stopped itself",
-    )
+    @kills.delete(update._Scripts.run, " or processes.stop_signal is not None")
     def test_a_stopped_run_stops_the_updaters_still_running(self, mock_popen: Mock):
         """Test that the run stops every updater it started on a signal, rather than waiting for them."""
         updaters = _Updaters()

@@ -33,7 +33,6 @@ class ConfigureCooldownTest(UvSettingsTestCase):
         uv.configure_cooldown,
         'remove this comment to set exclude-newer yourself"',
         'remove this comment to prevent Update-time from changing it"',
-        "the managed-by comment does not name the setting it hands over",
     )
     def test_writes_when_absent(self):
         """Test that the cooldown is written, with the managed-by comment, when the project configures none."""
@@ -62,21 +61,13 @@ class ConfigureCooldownTest(UvSettingsTestCase):
         self.assertIn(exclude_newer, written)
         self.assertIn(f'exclude-newer = "{COOLDOWN.default} days"', written)
 
-    @kills.delete_statement(
-        uv.configure_cooldown,
-        "_LOG.uv_cooldown_not_set(pyproject_toml)",
-        "a pyproject.toml that cannot hold the cooldown is passed over without a word",
-    )
+    @kills.delete_statement(uv.configure_cooldown, "_LOG.uv_cooldown_not_set(pyproject_toml)")
     def test_warns_about_a_file_whose_tool_tables_cannot_hold_the_cooldown(self):
         """Test that a pyproject.toml whose `tool` is not a table is warned about, and neither written nor logged."""
         self.configure(f'tool = "x"\n{pyproject("a==1.0")}').write_text.assert_not_called()
         self.assert_logged(Logger.uv_cooldown_not_set, location=ANY)
 
-    @kills.force_false(
-        _user_sets_exclude_newer,
-        '"update-time" not in existing.comment.lower()',
-        "the project's own exclude-newer is overwritten with the run's cooldown",
-    )
+    @kills.force_false(_user_sets_exclude_newer, '"update-time" not in existing.comment.lower()')
     def test_leaves_a_user_value_untouched(self):
         """Test that an exclude-newer without the managed-by comment is left alone, and logged as the cooldown."""
         pyproject_toml = self.configure(f'{pyproject("a==1.0")}\n[tool.uv]\nexclude-newer = "2024-01-01"\n')
@@ -84,11 +75,7 @@ class ConfigureCooldownTest(UvSettingsTestCase):
         self.assert_no_info_logged()
         self.assert_project_cooldown_logged(pyproject_toml, "uv exclude-newer")
 
-    @kills.delete(
-        settings_hold_exclude_newer,
-        " or file.parent",
-        "uv reads the settings of the directory Update-time runs in rather than those of the project",
-    )
+    @kills.delete(settings_hold_exclude_newer, " or file.parent")
     def test_leaves_an_exclude_newer_that_uvs_settings_hold_elsewhere(self):
         """Test that nothing is written where uv's settings, in the file's directory, hold an `exclude-newer`."""
         self.configured_exclude_newer = CONFIGURED_EXCLUDE_NEWER
@@ -110,11 +97,7 @@ class ConfigureCooldownTest(UvSettingsTestCase):
                     (Logger.settings_unreadable, {"location": ANY, **unreadable_settings_fields(reason)})
                 )
 
-    @kills.force_false(
-        uv.configure_cooldown,
-        'not is_installed("uv")',
-        "Update-time writes a cooldown for a missing uv, which nothing reads",
-    )
+    @kills.force_false(uv.configure_cooldown, 'not is_installed("uv")')
     def test_writes_nothing_where_uv_is_not_on_the_path(self):
         """Test that Update-time neither asks a missing uv for its settings nor writes a cooldown for it."""
         self.leave_off_the_path("uv")
@@ -132,11 +115,7 @@ class ConfigureCooldownTest(UvSettingsTestCase):
         pyproject_toml = self.configure(pyproject("a==1.0") + _managed("7 days"))
         self.assertIn('exclude-newer = "14 days"', pyproject_toml.write_text.call_args.args[0])
 
-    @kills.delete(
-        uv.configure_cooldown,
-        '_LOG.project_cooldown(pyproject_toml, "UV_EXCLUDE_NEWER")',
-        "the log does not say that UV_EXCLUDE_NEWER overrides the run's cooldown",
-    )
+    @kills.delete(uv.configure_cooldown, '_LOG.project_cooldown(pyproject_toml, "UV_EXCLUDE_NEWER")')
     @patch_environ({"UV_EXCLUDE_NEWER": "2024-01-01"})
     def test_environment_override_writes_nothing(self):
         """Test that nothing is written, nor uv asked for its settings, when UV_EXCLUDE_NEWER is set."""

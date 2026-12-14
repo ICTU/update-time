@@ -46,11 +46,7 @@ class RunShardTest(unittest.TestCase):
         self.assertTrue(result.report.startswith("=" * 70), "the report writes a progress line before the failures")
 
     @kills.replace(
-        _run_shard,
-        "Exception",
-        "ImportError",
-        "a module raising an error other than an ImportError while it loads aborts the whole run",
-        raises="AttributeError: type object 'X' has no attribute 'y'",
+        _run_shard, "Exception", "ImportError", raises="AttributeError: type object 'X' has no attribute 'y'"
     )
     def test_a_module_that_raises_while_it_loads_is_reported_as_an_error_of_its_shard(self):
         """Test that a module raising an error other than an ImportError while it loads counts as its shard's error."""

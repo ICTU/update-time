@@ -49,7 +49,6 @@ class RewriteDeclarationsTest(unittest.TestCase):
         _rewritten_spec,
         'return re.sub(rf"(==\\s*){re.escape(current)}", lambda match: match[1] + new_version, spec, count=1)',
         'return f"{declaration.dependency}=={new_version}"',
-        "a rewrite replaces the whole declaration, dropping the extra, environment marker, and spaces around the pin",
     )
     def test_bumps_the_version_and_keeps_the_extra_marker_and_spaces(self):
         """Test that only the version is rewritten, so the extra, environment marker, and spaces are kept."""
@@ -75,12 +74,7 @@ class RewriteDeclarationsTest(unittest.TestCase):
         outside = 'keywords = ["pkg==1.0"]\n[tool.uv]\nconstraint-dependencies = ["pkg==1.0"]\n'
         self.assertEqual(self.rewrite(pyproject("pkg==1.0") + outside, {1: "1.1"}), pyproject("pkg==1.1") + outside)
 
-    @kills.replace(
-        PythonDependencyToml._replaced_specs,
-        "string(new_spec, quoted_as=spec)",
-        "new_spec",
-        "a rewritten spec is quoted the way tomlkit quotes a plain string, so the file's own quoting is lost",
-    )
+    @kills.replace(PythonDependencyToml._replaced_specs, "string(new_spec, quoted_as=spec)", "new_spec")
     def test_preserves_the_formatting_around_a_rewritten_pin(self):
         """Test that the quoting, comment, and indentation of a rewritten declaration come back as the file had them."""
         declaration = "    'pkg=={0}',  # keep\n"
@@ -152,7 +146,6 @@ class DeclarationsTest(unittest.TestCase):
         _pinned_version,
         'if len(specifiers) == 1 and specifiers[0].operator == "==" and is_valid(specifiers[0].version):',
         'if (exact := [s for s in specifiers if s.operator == "=="]) and is_valid(exact[0].version):',
-        "a declaration combining an equals with another specifier is read as a pin on the version the equals names",
     )
     def test_a_declaration_pinning_no_single_version_is_read_without_one(self):
         """Test that a wildcard, an arbitrary equality, and a combined specifier are read without a version."""
@@ -211,16 +204,10 @@ class DeclarationsTest(unittest.TestCase):
         PythonDependencyToml.declarations,
         "normalized_python_name(requirement.name)",
         "requirement.name",
-        "a dependency spelled another way than its `sources` key reads as one PyPI serves, so PyPI is asked "
-        "about a name it has no release for",
         case="a dependency with an underscore",
     )
     @kills.delete(
-        _UvTable.from_mapping,
-        "normalized_python_name(name) for name in ",
-        "a `sources` key spelled another way than the dependency it names covers it not, so PyPI is asked about "
-        "a name it has no release for",
-        case="a source key with an underscore",
+        _UvTable.from_mapping, "normalized_python_name(name) for name in ", case="a source key with an underscore"
     )
     def test_a_uv_source_spelled_another_way_is_read(self):
         """Test that a `sources` entry naming the dependency another way is matched, as uv matches it."""
@@ -319,7 +306,6 @@ class PinnedDeclarationsTest(unittest.TestCase):
         PythonDependencyToml.declarations,
         "requirement.name,\n",
         'requirement.name + "".join(f"[{extra}]" for extra in requirement.extras),\n',
-        "a pin's name carries the extra its declaration spells, so it names no package the source knows",
     )
     def test_reads_a_pin_with_an_extra_an_environment_marker_or_spaces(self):
         """Test that the version is read through whatever else a PEP 508 declaration spells around the pin."""
@@ -340,10 +326,7 @@ class PinnedDeclarationsTest(unittest.TestCase):
         )
 
     @kills.replace(
-        _pinned_version,
-        "is_valid(specifiers[0].version):",
-        're.fullmatch("[0-9.]+", specifiers[0].version):',
-        "a version is judged by its shape rather than by parsing it, so a local version and an epoch pin nothing",
+        _pinned_version, "is_valid(specifiers[0].version):", 're.fullmatch("[0-9.]+", specifiers[0].version):'
     )
     def test_reads_a_pin_only_when_it_names_one_version(self):
         """Test that a local version and an epoch are read as pins, where a wildcard and arbitrary equality are not."""

@@ -10,6 +10,7 @@ lazy from update_time.domain.file_type import FileType
 
 from tests.file_mocks import mock_path
 from tests.update_time.fixtures import SCAN_ROOT
+from tests.update_time.sources.osv_answers import no_vulnerabilities
 
 # The pyproject.toml at the root of the scan.
 PYPROJECT_TOML: Final[Path] = SCAN_ROOT / "pyproject.toml"
@@ -18,14 +19,15 @@ PACKAGE_JSON: Final[Path] = SCAN_ROOT / "package.json"
 
 
 class ScanTestCase(unittest.TestCase):
-    """Base for the tests of an updater, with the walk of the scan from the working directory patched."""
+    """Base for the tests of an updater, with the walk of the scan from the working directory, and OSV, patched."""
 
     working_directory: ClassVar[Path] = SCAN_ROOT
 
     @override
     def setUp(self) -> None:
-        """Start each test with the working directory and the walk of the scan patched, keeping the walk to set up."""
+        """Start each test with the working directory, the scan's walk, and OSV patched, keeping the walk to set up."""
         super().setUp()
+        self.enterContext(no_vulnerabilities())
         self.enterContext(patch("pathlib.Path.cwd", Mock(return_value=self.working_directory)))
         self.mock_glob = self.enterContext(patch("pathlib.Path.rglob", self.walk()))
 

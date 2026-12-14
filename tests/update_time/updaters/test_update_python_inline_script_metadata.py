@@ -19,14 +19,11 @@ from update_time.updaters.update_python_inline_script_metadata import _scripts, 
 from tests.file_mocks import FakeFiles
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
-from tests.update_time.io.log_fields import published_version
 from tests.update_time.manifests.manifest_contents import script, uv_path_source
 from tests.update_time.package_managers.uv_settings import CONFIGURED_EXCLUDE_NEWER
-from tests.update_time.sources.osv_answers import no_vulnerabilities
-from tests.update_time.sources.pypi_answers import UPLOAD_TIME_WITHOUT_CHANGELOG
 
 from .scanning import PYPROJECT_TOML
-from .uv_lock import LOCK_FAILS, NO_SOLUTION, UvLockTestCase, locked_package, uv_locks
+from .uv_lock import LOCK_FAILS, NEW_VERSION, NO_SOLUTION, UvLockTestCase, locked_package, uv_locks
 
 # The script at the root of the scan, and the lock uv writes beside it.
 _SCRIPT: Final[Path] = SCAN_ROOT / "tool.py"
@@ -52,12 +49,7 @@ class _ScriptLockTestCase(UvLockTestCase):
 class ScriptLockTest(_ScriptLockTestCase):
     """Unit tests for the exact pins of a script, which take the versions uv locks for the script."""
 
-    @kills.replace(
-        _with_cutoff,
-        "cooldown_cutoff(COOLDOWN.get())",
-        "cooldown_cutoff(0)",
-        "uv locks a script, or a workspace without a lock, without the cooldown `--cooldown` sets",
-    )
+    @kills.replace(_with_cutoff, "cooldown_cutoff(COOLDOWN.get())", "cooldown_cutoff(0)")
     def test_a_script_without_a_lock_takes_the_locked_versions_and_is_left_without_a_lock(self):
         """Test that an exact pin moves to the version uv locks, with the cooldown passed to uv, and the lock goes."""
         with patch("update_time.package_managers.uv.lock.cooldown_cutoff", Mock(return_value="cutoff")) as cutoff:
@@ -74,8 +66,7 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertEqual(["--upgrade" in command for command in (as_written, upgrade)], [False, True])
         cutoffs = [command[command.index("--exclude-newer") + 1] for command in (as_written, upgrade)]
         self.assertEqual(cutoffs, ["cutoff", "cutoff"])
-        published = published_version("1.1", UPLOAD_TIME_WITHOUT_CHANGELOG)
-        self.assert_new_version_logged("package", published, Location(_SCRIPT, 4))
+        self.assert_new_version_logged("package", NEW_VERSION, Location(_SCRIPT, 4))
         self.assert_no_warnings_logged()
 
     def test_a_script_with_a_lock_keeps_it_locked_again_on_the_new_pins_without_the_cooldown(self):
@@ -87,21 +78,16 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assert_path_logged(_SCRIPT_LOCK)
         *_, (_, files_at_the_last_lock) = self.locks
         self.assertEqual(files_at_the_last_lock[_SCRIPT], script("package==1.1"))
-        self.assertEqual(["--upgrade" in command for command in uv_locks(self.mock_run)], [False, True, False])
-        self.assertEqual(["--exclude-newer" in command for command in uv_locks(self.mock_run)], [True, True, False])
+        self.assertEqual(self.flag_passed_per_lock("--upgrade"), [False, True, False])
+        self.assertEqual(self.flag_passed_per_lock("--exclude-newer"), [True, True, False])
 
-    @kills.replace(
-        _with_cutoff,
-        "settings_hold_exclude_newer(target.command,",
-        "settings_hold_exclude_newer(_UV_LOCK,",
-        "Update-time asks uv's settings for the directory, leaving out the script's own exclude-newer",
-    )
+    @kills.replace(_with_cutoff, "settings_hold_exclude_newer(target.command,", "settings_hold_exclude_newer(_UV_LOCK,")
     def test_a_script_locks_without_a_cutoff_where_uvs_settings_for_the_script_hold_an_exclude_newer(self):
         """Test that uv locks the script with the exclude-newer its settings hold, rather than with a cutoff."""
         self.configured_exclude_newer = CONFIGURED_EXCLUDE_NEWER
         left = self.files_after_update({_SCRIPT: script("package==1.0")}, _script_lock("1.1"))
         self.assertEqual(left[_SCRIPT], script("package==1.1"))
-        self.assertEqual(["--exclude-newer" in command for command in uv_locks(self.mock_run)], [False, False])
+        self.assertEqual(self.flag_passed_per_lock("--exclude-newer"), [False, False])
         self.assertIn(
             Command("uv", "lock", "--script", str(_SCRIPT), "--show-settings"), executed_commands(self.mock_run)
         )
@@ -116,34 +102,23 @@ class ScriptLockTest(_ScriptLockTestCase):
             with self.subTest(case):
                 left = self.files_after_update({_SCRIPT: script("package==1.0")}, _script_lock(*versions))
                 self.assertEqual(left[_SCRIPT], script("package==1.1"))
-                published = published_version("1.1", UPLOAD_TIME_WITHOUT_CHANGELOG)
-                self.assert_new_version_logged("package", published, Location(_SCRIPT, 4))
+                self.assert_new_version_logged("package", NEW_VERSION, Location(_SCRIPT, 4))
 
     def test_the_version_an_earlier_lock_moves_for_a_dependency_without_an_exact_pin_is_reported(self):
         """Test that where a script had a lock, the version it moves for a dependency without a pin is reported."""
         files = {_SCRIPT: script("package>=1.0"), _SCRIPT_LOCK: _script_lock("1.0")}
         self.assertEqual(self.files_after_update(files, _script_lock("1.1"))[_SCRIPT], script("package>=1.0"))
-        published = published_version("1.1", UPLOAD_TIME_WITHOUT_CHANGELOG)
-        self.assert_new_version_logged("package", published, Location(_SCRIPT, 4))
+        self.assert_new_version_logged("package", NEW_VERSION, Location(_SCRIPT, 4))
 
-    @kills.force_false(
-        _sourcing_files,
-        "not isinstance(file, PyprojectToml)",
-        "a script takes on the sources of a workspace root above it, which `uv lock --script` ignores",
-    )
+    @kills.force_false(_sourcing_files, "not isinstance(file, PyprojectToml)")
     def test_a_pin_the_workspace_root_beside_the_script_sources_is_reported(self):
         """Test that a pin moves and is reported, though a workspace root beside the script sources its package."""
         root = f"[tool.uv.workspace]\nmembers = []\n{uv_path_source('package')}"
         files = {_SCRIPT: script("package==1.0"), PYPROJECT_TOML: root}
         self.assertEqual(self.files_after_update(files, _script_lock("1.1"))[_SCRIPT], script("package==1.1"))
-        published = published_version("1.1", UPLOAD_TIME_WITHOUT_CHANGELOG)
-        self.assert_new_version_logged("package", published, Location(_SCRIPT, 4))
+        self.assert_new_version_logged("package", NEW_VERSION, Location(_SCRIPT, 4))
 
-    @kills.delete(
-        _LockUpdate._restore_lock,
-        "log.lock_not_removed if target.uv_lock_text is None else ",
-        "the run reports a lock it cannot remove as one it cannot give back the text it held before the run",
-    )
+    @kills.delete(_LockUpdate._restore_lock, "log.lock_not_removed if target.uv_lock_text is None else ")
     def test_a_lock_the_run_cannot_remove_is_reported(self):
         """Test that a lock the run created and cannot remove is reported, and the script keeps its new pins."""
         files = FakeFiles({_SCRIPT: script("package==1.0")})
@@ -166,12 +141,7 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertEqual({command[3] for command in uv_locks(self.mock_run)}, {str(_SCRIPT)})
         self.assert_errors_logged((Logger.lock_not_read, {"location": Location(other_lock), "error": str(error)}))
 
-    @kills.replace(
-        _scripts,
-        "FileContent.INLINE_SCRIPT_METADATA",
-        "FileContent.DEPENDENCIES",
-        "the warning about an unreadable .py file names another content than the inline script metadata",
-    )
+    @kills.replace(_scripts, "FileContent.INLINE_SCRIPT_METADATA", "FileContent.DEPENDENCIES")
     def test_a_py_file_that_cannot_be_read_is_reported_and_skipped(self):
         """Test that a .py file the run cannot read is reported, and that uv locks the other scripts alone."""
         other = SCAN_ROOT / "other.py"
@@ -191,12 +161,12 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()
 
-    @kills.delete(_scripts, "_LOG.path(path)", "a script is not logged as checked before the lines about it")
+    @kills.delete(_scripts, "_LOG.path(path)")
     def test_a_failed_uv_lock_of_the_script_as_written_is_reported_at_error_and_nothing_locks_after_it(self):
         """Test that a script's failed first lock is reported after its checked line, and nothing locks after it."""
         contents = script("package==1.0", marker="ignore[update]")
         left = self.updated_with_failing_lock(contents)
-        self.assertEqual(["--upgrade" in command for command in uv_locks(self.mock_run)], [False])
+        self.assertEqual(self.flag_passed_per_lock("--upgrade"), [False])
         self.assertEqual(left[_SCRIPT], contents)
         self.mock_get.assert_not_called()
         self.assert_command_stderr_logged(stderr=NO_SOLUTION)
@@ -204,11 +174,7 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assert_path_logged_first(_SCRIPT)
         self.assert_recognised_marker_logged("package", Location(_SCRIPT, 4), Marker(ignored_scopes=Scope.UPDATE))
 
-    @kills.delete(
-        _scripts,
-        " and has_block(text)",
-        "every .py file is logged as checked, whether or not it carries a script block",
-    )
+    @kills.delete(_scripts, " and has_block(text)")
     def test_skip_py_file_without_script_block(self):
         """Test that a .py file without a `# /// script` block is left untouched and not logged as checked."""
         contents = "import os\n\nprint(os.getcwd())\n"
@@ -230,7 +196,6 @@ def _script_lock(*versions: str, package: str = "package") -> str:
     return f"version = 1\n\n{requirements}\n{packages}"
 
 
-@no_vulnerabilities()
 class ScriptRedundantDirectiveTest(_ScriptLockTestCase):
     """Unit tests for the directives a run reports as redundant in a script that uv locks."""
 
@@ -256,21 +221,18 @@ class ScriptRedundantDirectiveTest(_ScriptLockTestCase):
     @kills.delete(
         _unkept_lock_bound_redundancy,
         "if declaration.pins_a_version else bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION)",
-        "a bound on a range in a script without a lock goes unreported, though the run removes its lock",
         case="specifier bound",
     )
     @kills.replace(
         _Member.bounded_declarations,
         "if self.policy.bound_redundancy(declaration) is None]",
         "if is_narrowable(declaration)]",
-        "a bound on a range narrows the lock the run removes, and is judged at the version that lock records",
         case="specifier bound",
     )
     @kills.replace(
         _bound_redundancy,
         "Cause.URL_RATHER_THAN_VERSION",
         "Cause.MANAGER_RESOLVES_THE_VERSION",
-        "a bound on a direct URL in a script is reported as if uv resolved the version",
         case="bound on a direct URL",
     )
     def test_a_bound_on_a_dependency_without_an_exact_pin_narrows_nothing_and_is_reported_where_the_script_had_no_lock(

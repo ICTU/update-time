@@ -204,11 +204,7 @@ class LatestVersionTest(MockLoggerTestCase):
         """Return the reference the decision is run for, steered by the marker, as the logger is handed it."""
         return Reference(dependency, "3.14", self.path, marker=marker)
 
-    @kills.force_empty_string(
-        resolve.latest_version,
-        "reference.current_version",
-        "a source without a getter drops the version the reference names",
-    )
+    @kills.force_empty_string(resolve.latest_version, "reference.current_version")
     def test_a_source_without_a_getter_offers_no_update(self):
         """Test that a source without a getter leaves the reference on the version it names."""
         self.assertEqual(latest_version(self.reference(), Source(), self.logger), DependencyVersion(version="3.14"))
@@ -283,7 +279,6 @@ class LatestVersionTest(MockLoggerTestCase):
         _warn_if_stale,
         "stale_release(resolved.project, resolved.stale_after)",
         "stale_release(resolved.project, STALE_AFTER.get())",
-        "the marker's threshold is ignored, so the run's threshold decides the staleness warning",
     )
     def test_the_markers_threshold_is_used_for_the_staleness_warning(self):
         """Test that a reference carrying its own staleness threshold is judged by that one, not the global one."""
@@ -369,20 +364,13 @@ class LatestVersionTest(MockLoggerTestCase):
         _reported_project,
         "return _archival_alone(source.project, reference.dependency)",
         "return NO_PROJECT",
-        "an image on a tag Docker Hub does not serve is not checked for archival",
         case="a version not served",
     )
-    @kills.delete(
-        _reported_project,
-        " or latest.unserved is Unserved.REPOSITORY",
-        "an image whose repository Docker Hub does not serve is checked for staleness and archival all the same",
-        case="a repository not served",
-    )
+    @kills.delete(_reported_project, " or latest.unserved is Unserved.REPOSITORY", case="a repository not served")
     @kills.replace(
         _reported_project,
         "if latest.unserved is Unserved.VERSION:",
         "if latest.unserved is not None:",
-        "a repository that does not tag a release is not checked for staleness",
         case="a repository that does not tag a release",
     )
     def test_the_project_reported_depends_on_what_the_source_serves(self):
@@ -410,17 +398,9 @@ class LatestVersionTest(MockLoggerTestCase):
                 self.assertEqual([name for name, *_ in self.logger.method_calls if name in project_reports], expected)
 
     @kills.force_false(
-        _reported_project,
-        "not _project_is_checked(source.project, reference)",
-        "a run with the check off asks the source about a project it does not check",
-        case="no threshold of its own",
+        _reported_project, "not _project_is_checked(source.project, reference)", case="no threshold of its own"
     )
-    @kills.delete(
-        _project_is_checked,
-        "reference.marker.stale.value is not None or ",
-        "a marker's threshold goes unchecked in a run with the check off",
-        case="a threshold of its own",
-    )
+    @kills.delete(_project_is_checked, "reference.marker.stale.value is not None or ", case="a threshold of its own")
     def test_a_source_declaring_no_archival_is_asked_only_if_a_marker_sets_a_threshold(self):
         """Test that with the check off, the source is asked about the project only where a marker sets a threshold.
 
@@ -463,26 +443,11 @@ class ReportProjectChecksTest(MockLoggerTestCase):
         """Return the reference without an exact pin the checks are run for, steered by the marker."""
         return Reference("humanize", "", self.path, marker=marker)
 
-    @kills.force_false(
-        _report_archival,
-        "archival.archived and directive",
-        "an ignore[archived] no longer silences the archival warning",
-        case="archival silenced",
-    )
+    @kills.force_false(_report_archival, "archival.archived and directive", case="archival silenced")
     @kills.replace(
-        _report_archival,
-        "elif directive:",
-        "elif False:",
-        "an ignore[archived] that silences nothing goes unreported, so it outlives the archival it was written for",
-        case="ignore[archived] on a project not archived",
+        _report_archival, "elif directive:", "elif False:", case="ignore[archived] on a project not archived"
     )
-    @kills.replace(
-        _report_archival,
-        "elif directive:",
-        "else:",
-        "an unmarked project that its source keeps active gets a redundancy warning for a directive it does not carry",
-        case="not archived",
-    )
+    @kills.replace(_report_archival, "elif directive:", "else:", case="not archived")
     def test_reports_the_archival_marker_or_nothing(self):
         """Test that a silenced archival is reported as silenced, and that a marker silencing nothing is redundant."""
         for name, case in _ARCHIVAL_CASES.items():
@@ -507,26 +472,9 @@ class ReportProjectChecksTest(MockLoggerTestCase):
 class ReportYankTest(unittest.TestCase):
     """Unit tests for reporting the yank of the version the run leaves a reference on."""
 
-    @kills.force_false(
-        resolve.report_yank,
-        "yank.yanked and directive",
-        "an ignore[yanked] no longer silences the yank warning",
-        case="yank silenced",
-    )
-    @kills.replace(
-        resolve.report_yank,
-        "elif directive:",
-        "elif False:",
-        "an ignore[yanked] that silences nothing goes unreported, so it outlives the yank it was written for",
-        case="ignore[yanked] on a version not yanked",
-    )
-    @kills.replace(
-        resolve.report_yank,
-        "elif directive:",
-        "else:",
-        "an unmarked version that its source kept gets a redundancy warning for a directive it does not carry",
-        case="not yanked",
-    )
+    @kills.force_false(resolve.report_yank, "yank.yanked and directive", case="yank silenced")
+    @kills.replace(resolve.report_yank, "elif directive:", "elif False:", case="ignore[yanked] on a version not yanked")
+    @kills.replace(resolve.report_yank, "elif directive:", "else:", case="not yanked")
     def test_reports_the_marker_or_nothing(self):
         """Test that a silenced yank is reported as silenced, and that a marker silencing nothing is redundant."""
         for name, case in _YANK_CASES.items():

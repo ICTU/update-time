@@ -65,11 +65,7 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
         self.assert_new_version_logged("node", docker_hub_version("19"), Location(mock_package_json, 6))
         self.assert_no_warnings_logged()
 
-    @kills.delete(
-        _reference_match,
-        ", declared.location.column",
-        "the named line is read from its start, so the entry declared before the engine is taken for it",
-    )
+    @kills.delete(_reference_match, ", declared.location.column")
     def test_the_engine_is_updated_where_another_node_entry_shares_its_line(self):
         """Test that the engine is the entry updated where another section declares a node version on its line."""
         mock_package_json = self.update_file(_compact_package_json())
@@ -81,14 +77,12 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
         PackageJson.declares_a_node_engine,
         "return is_object(engines)",
         "return engines is not None",
-        "a section that is a string is read as one naming the engine, so the file is opened for it",
         case="an engines section that is a string",
     )
     @kills.replace(
         PackageJson.declares_a_node_engine,
         "self.contents.get(_ENGINES)",
         "self.contents[_ENGINES]",
-        "a package.json without an engines section stops the run",
         raises="KeyError: 'engines'",
         case="no engines section",
     )
@@ -112,7 +106,6 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
         "        _LOG.no_entry(NODE_ENGINE, package_json.path)\n"
         "        return\n"
         "    ",
-        "the run passes over an engine it cannot find the entry of, in silence",
     )
     def test_an_engine_whose_entry_cannot_be_found(self):
         """Test that an engine the file declares but whose entry cannot be found is warned about, not passed over."""
@@ -182,11 +175,7 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
         mock_package_json.write_text.assert_called_once_with(_package_json("19", directives="ignore[updaet]"))
         self.assert_invalid_bracket_item_logged("node", Location(mock_package_json, 3), "updaet")
 
-    @kills.delete(
-        _field_spelling,
-        ", ensure_ascii=False",
-        "the field is quoted with its non-ASCII text escaped rather than as the file writes it",
-    )
+    @kills.delete(_field_spelling, ", ensure_ascii=False")
     def test_the_engines_marker_is_recognised_as_the_field_the_file_holds(self):
         """Test that the engine's marker is recognised, quoted as the JSON of its field with its text as written."""
         marker = '{"engines": {"node": "ignore[update] (wait für 23)"}}'
@@ -194,24 +183,13 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
         self.assert_recognised_marker_spelled(marker)
 
     @kills.replace(
-        _marker,
-        "name)),), spelling=_field_spelling(contents))",
-        "name)),))",
-        "no Recognised line names a field of the wrong shape",
-        case="a section that is not an object",
+        _marker, "name)),), spelling=_field_spelling(contents))", "name)),))", case="a section that is not an object"
     )
-    @kills.replace(
-        report_marker,
-        "if str(marker):",
-        "if marker.raw:",
-        "no Recognised line names a marker spelled without directive text",
-        case="a field that is not an object",
-    )
+    @kills.replace(report_marker, "if str(marker):", "if marker.raw:", case="a field that is not an object")
     @kills.replace(
         _object_at,
         "level.get(key, {}) if is_object(level) else None",
         "level.get(key, {})",
-        "an `update-time` field that is not an object stops the run",
         raises="AttributeError: 'str' object has no attribute 'get'",
         case="a field that is not an object",
     )
@@ -219,7 +197,6 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
         _object_at,
         "return level if is_object(level) else None",
         "return level",
-        "a section of the `update-time` field that is not an object stops the run",
         raises="AttributeError: 'str' object has no attribute 'get'",
         case="a section that is not an object",
     )
@@ -227,7 +204,6 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
         _marker,
         "if not isinstance(directives, str):",
         "if directives is None:",
-        "an engine's marker that is not a string stops the run",
         raises="TypeError: expected string or bytes-like object, got 'list'",
         case="directives that are not a string",
     )

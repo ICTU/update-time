@@ -33,29 +33,11 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
         """Update the Node version of the `.nvmrc` files."""
         _update_nvmrcs()
 
-    @kills.delete(
-        nvmrc, "v?", "an `.nvmrc` naming a version prefixed with v is left as it is", case="a version prefixed with v"
-    )
-    @kills.replace(
-        nvmrc, "{0,2}", "{1,2}", "an `.nvmrc` naming a major version is left as it is", case="a major version"
-    )
-    @kills.replace(
-        nvmrc,
-        r"(?:\.\d+){0,2}",
-        r"(?:\.\d+\.\d+)?",
-        "an `.nvmrc` naming a major and a minor version is left as it is",
-        case="a minor version",
-    )
-    @kills.replace(
-        nvmrc, r"^\s*", "^", "an `.nvmrc` indenting its version is left as it is", case="an indented version"
-    )
-    @kills.replace(
-        nvmrc,
-        r"\s*(?:\#.*)?$",
-        r"(?:\s+\#.*)?$",
-        "an `.nvmrc` with whitespace or a carriage return after its version is left as it is",
-        case="a version followed by whitespace",
-    )
+    @kills.delete(nvmrc, "v?", case="a version prefixed with v")
+    @kills.replace(nvmrc, "{0,2}", "{1,2}", case="a major version")
+    @kills.replace(nvmrc, r"(?:\.\d+){0,2}", r"(?:\.\d+\.\d+)?", case="a minor version")
+    @kills.replace(nvmrc, r"^\s*", "^", case="an indented version")
+    @kills.replace(nvmrc, r"\s*(?:\#.*)?$", r"(?:\s+\#.*)?$", case="a version followed by whitespace")
     def test_update(self):
         """Test that the version is updated to the full latest `node` release on Docker Hub, keeping a `v` before it."""
         for case, contents, expected in (
@@ -71,7 +53,7 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
                 self.assert_new_version_logged("node", docker_hub_version("26.7.0"), Location(version_file, 1))
                 self.assert_no_warnings_logged()
 
-    @kills.replace(_latest_tag, "cooldown_days)", "0)", "an `.nvmrc` is updated to a release younger than the cooldown")
+    @kills.replace(_latest_tag, "cooldown_days)", "0)")
     def test_a_release_inside_the_cooldown_is_held_back(self):
         """Test that the version stays where it is while the newer `node` release is younger than the cooldown."""
         version_file = self.update_file("24.22.1\n", pushed=FRESH_DATE)
@@ -79,7 +61,7 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
         self.assert_held_back_by_cooldown_logged("node", "26.7.0", Location(version_file, 1))
         self.assert_no_new_version_logged()
 
-    @kills.delete(nvmrc, r"^\s*", "a number ending a comment line is updated as if it were the version")
+    @kills.delete(nvmrc, r"^\s*")
     def test_a_comment_ending_in_a_number_is_left_untouched(self):
         """Test that a comment line ending in a number is left untouched, and the version below it is updated."""
         version_file = self.update_file("# CI runs Node 24\n24.22.1\n")
@@ -87,7 +69,7 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
         self.assert_new_version_logged("node", docker_hub_version("26.7.0"), Location(version_file, 2))
         self.assert_no_warnings_logged()
 
-    @kills.replace(nvmrc, r"\d+(?:\.\d+){0,2})", r"\S+)", "an `.nvmrc` naming an alias asks the registry for it")
+    @kills.replace(nvmrc, r"\d+(?:\.\d+){0,2})", r"\S+)")
     def test_an_alias_is_left_untouched(self):
         """Test that an `.nvmrc` naming an alias rather than a version is left untouched, without asking a registry."""
         version_file = self.update_file("lts/*\n")
@@ -95,14 +77,9 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
         self.assert_file_left_as_it_is(version_file)
 
     @kills.delete_statement(
-        parse_marker,
-        "marker = marker.merge(_parse_marker_contents(line.previous_text))",
-        "a marker on the line above the version is not read",
-        case="above the version",
+        parse_marker, "marker = marker.merge(_parse_marker_contents(line.previous_text))", case="above the version"
     )
-    @kills.delete(
-        nvmrc, r"\s*(?:\#.*)?", "a version followed by an inline marker is not read", case="on the version's own line"
-    )
+    @kills.delete(nvmrc, r"\s*(?:\#.*)?", case="on the version's own line")
     def test_marker_ignore_holds_the_version_back(self):
         """Test that an `# update-time: ignore[update]` marker holds the version back, above it or on its own line."""
         for case, (contents, line) in {
@@ -116,18 +93,14 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
                 self.assert_no_new_version_logged()
                 self.assert_no_warnings_logged()
 
-    @kills.force_false(_is_stale, "days_since(published) > threshold", "a stale `node` release is not warned about")
+    @kills.force_false(_is_stale, "days_since(published) > threshold")
     def test_stale_warned(self):
         """Test that a stale `node` release (newest tag pushed long ago) is warned about."""
         version_file = self.update_file("26.7.0\n", pushed=STALE_DATE)
         version_file.write_text.assert_not_called()
         self.assert_stale_dependency_logged("node", "26.7.0", Location(version_file, 1))
 
-    @kills.delete_statement(
-        _report_node_engine,
-        "_LOG.held_back_by_node_engine(reference, node_engine)",
-        "what the Node engine range holds back goes unlogged",
-    )
+    @kills.delete_statement(_report_node_engine, "_LOG.held_back_by_node_engine(reference, node_engine)")
     def test_the_node_engine_range_bounds_the_update(self):
         """Test that the Node engine range of the `package.json` beside the `.nvmrc` bounds its update, and says so."""
         self.files[PACKAGE_JSON] = '{"engines": {"node": ">=20 <25"}}'
@@ -148,28 +121,18 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
         self.update_file("24.22.1\n", latest=("24.22.3", "26.7.0")).write_text.assert_called_once_with("26.7.0\n")
         self.assert_logged(Logger.invalid_node_engine, location=Location(PACKAGE_JSON, 1))
 
-    @kills.prepend(
-        PackageJson.node_engine_range,
-        "if not isinstance(engine, str)",
-        "engine = str(engine)\n        ",
-        "a `package.json` that does not declare a Node engine is warned about as one npm cannot read",
-    )
+    @kills.prepend(PackageJson.node_engine_range, "if not isinstance(engine, str)", "engine = str(engine)\n        ")
     def test_a_package_json_without_a_node_engine_does_not_bound_the_update(self):
         """Test that a `package.json` that does not declare a Node engine leaves the `.nvmrc` update unbounded."""
         self.files[PACKAGE_JSON] = '{"engines": {"npm": ">=10 <11"}}'
         self.update_file("24.22.1\n", latest=("24.22.3", "26.7.0")).write_text.assert_called_once_with("26.7.0\n")
         self.assert_no_warnings_logged()
 
-    @kills.delete(
-        _package_json_node_engine,
-        ", partial(_LOG.unreadable_file, content=FileContent.NODE_ENGINE)",
-        "a `package.json` that cannot be read goes unreported, so its Node engine drops out silently",
-    )
+    @kills.delete(_package_json_node_engine, ", partial(_LOG.unreadable_file, content=FileContent.NODE_ENGINE)")
     @kills.replace(
         _package_json_node_engine,
         "PackageJson.readable(path, partial(_LOG.unreadable_file, content=FileContent.NODE_ENGINE))",
         "PackageJson.read(path)",
-        "a `package.json` that cannot be read stops the update of every `.nvmrc`",
         raises=f"json.decoder.JSONDecodeError: {UNPARSABLE_JSON}",
     )
     def test_a_package_json_that_does_not_parse_is_warned_about_and_bounds_nothing(self):
@@ -178,11 +141,7 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
         self.update_file("24.22.1\n", latest=("24.22.3", "26.7.0")).write_text.assert_called_once_with("26.7.0\n")
         self.assert_unreadable_file_logged(PACKAGE_JSON, FileContent.NODE_ENGINE, UNPARSABLE_JSON)
 
-    @kills.force_false(
-        PackageJson.node_engine_range,
-        "re.fullmatch(_ENGINE_VERSION, engine)",
-        "a Node engine naming a version holds the `.nvmrc` on it while the Node engine updater moves the engine",
-    )
+    @kills.force_false(PackageJson.node_engine_range, "re.fullmatch(_ENGINE_VERSION, engine)")
     def test_a_node_engine_naming_a_version_does_not_bound_the_update(self):
         """Test that a Node engine naming a version rather than a range leaves the `.nvmrc` update unbounded."""
         self.files[PACKAGE_JSON] = '{"engines": {"node": "24.22.1"}}'
@@ -195,22 +154,14 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
         version_file = self.update_file("24.22.1\n", latest=("24.22.3", "26.7.0"), directory=SCAN_ROOT / "src/app")
         version_file.write_text.assert_called_once_with("24.22.3\n")
 
-    @kills.force_true(
-        Reference.is_held_back_by,
-        "bound.redundancy(self.current_version) is None",
-        "a Node engine range that holds nothing back is logged as holding the `.nvmrc` back",
-    )
+    @kills.force_true(Reference.is_held_back_by, "bound.redundancy(self.current_version) is None")
     def test_a_node_engine_range_that_holds_nothing_back_is_not_logged(self):
         """Test that a Node engine range admitting every newer version is not logged as holding the `.nvmrc` back."""
         self.files[PACKAGE_JSON] = '{"engines": {"node": ">=18"}}'
         self.update_file("24.22.1\n", latest=("24.22.3", "26.7.0")).write_text.assert_called_once_with("26.7.0\n")
         self.assert_none_logged(Logger.held_back_by_node_engine, "hold-back by the Node engine range")
 
-    @kills.delete(
-        Reference.is_held_back_by,
-        " and not self.marker.ignores(Scope.UPDATE)",
-        "an `.nvmrc` its marker holds back is logged as held back by the Node engine range as well",
-    )
+    @kills.delete(Reference.is_held_back_by, " and not self.marker.ignores(Scope.UPDATE)")
     def test_a_node_engine_range_is_not_logged_where_the_marker_holds_the_update_back(self):
         """Test that a Node engine range is not logged as holding back an `.nvmrc` whose marker holds it back."""
         self.files[PACKAGE_JSON] = '{"engines": {"node": ">=20 <25"}}'
@@ -218,11 +169,7 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
         self.update_file(contents, latest=("24.22.3", "26.7.0")).write_text.assert_not_called()
         self.assert_none_logged(Logger.held_back_by_node_engine, "hold-back by the Node engine range")
 
-    @kills.delete_statement(
-        _report_node_engine,
-        "_LOG.node_version_outside_node_engine(reference, node_engine)",
-        "an `.nvmrc` left outside the Node engine range goes unwarned",
-    )
+    @kills.delete_statement(_report_node_engine, "_LOG.node_version_outside_node_engine(reference, node_engine)")
     def test_an_nvmrc_left_outside_the_node_engine_range_is_warned_about(self):
         """Test that an `.nvmrc` naming a version the Node engine range excludes is warned about, and left as it is."""
         self.files[PACKAGE_JSON] = '{"engines": {"node": ">=20 <25"}}'
@@ -237,12 +184,7 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
             package_json=Location(PACKAGE_JSON, 1),
         )
 
-    @kills.replace(
-        bounded_tag_getter,
-        "joint_bound(version_bound, bound)",
-        "bound",
-        "an `.nvmrc` under a Node engine range updates past its marker's bound",
-    )
+    @kills.replace(bounded_tag_getter, "joint_bound(version_bound, bound)", "bound")
     def test_the_node_engine_range_and_the_marker_bound_both_bound_the_update(self):
         """Test that a marker bound tighter than the Node engine range holds the `.nvmrc` below the marker's bound."""
         self.files[PACKAGE_JSON] = '{"engines": {"node": ">=20 <26"}}'
@@ -250,21 +192,14 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
         version_file = self.update_file(contents, latest=("24.22.3", "25.1.0", "26.7.0"))
         version_file.write_text.assert_called_once_with("24.22.3  # update-time: allow[update<25]\n")
 
-    @kills.uncache(
-        _package_json_node_engine,
-        "every `.nvmrc` under a `package.json` reads it again, and repeats its warning",
-    )
+    @kills.uncache(_package_json_node_engine)
     def test_a_package_json_several_nvmrc_files_share_is_warned_about_once(self):
         """Test that a Node engine two `.nvmrc` files share is warned about once, not once per file."""
         self.files[PACKAGE_JSON] = '{"engines": {"node": "lts"}}'
         self.update_files(*(mock_path("24.22.1\n", parent=SCAN_ROOT / name) for name in ("a", "b")))
         self.assert_logged(Logger.invalid_node_engine, location=Location(PACKAGE_JSON, 1))
 
-    @kills.delete(
-        PackageJson.node_engine_range,
-        " and not self.node_engine().marker.ignores(Scope.UPDATE)",
-        "an `.nvmrc` updates past a Node engine whose marker holds it on a version",
-    )
+    @kills.delete(PackageJson.node_engine_range, " and not self.node_engine().marker.ignores(Scope.UPDATE)")
     def test_a_node_engine_naming_a_version_its_marker_holds_back_bounds_the_update(self):
         """Test that a Node engine naming a version its marker holds back bounds the `.nvmrc` to that version."""
         self.files[PACKAGE_JSON] = (

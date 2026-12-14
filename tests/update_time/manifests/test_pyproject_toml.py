@@ -69,11 +69,7 @@ class SetToolKeyTest(unittest.TestCase):
         written = self.written(f"[tool.uv]\n{other_key}\n{_NEXT_TABLE}")
         self.assertEqual(written, f'[tool.uv]\n{other_key}exclude-newer = "7 days"\n\n{_NEXT_TABLE}')
 
-    @kills.delete_statement(
-        _add_table,
-        "table.add(tomlkit.nl())",
-        "an inserted table runs into a next table the file wrote without a blank line",
-    )
+    @kills.delete_statement(_add_table, "table.add(tomlkit.nl())")
     def test_separates_an_inserted_table_from_a_next_table_written_without_blank_line(self):
         """Test that a blank line separates the inserted `[tool.uv]` from a next table the file wrote without one."""
         written = self.written(f"[tool.ruff]\nx = 1\n{_NEXT_TABLE}")
@@ -88,7 +84,6 @@ class SetToolKeyTest(unittest.TestCase):
         _add_table,
         'cast("tomlkit.items.Table", document.body[index][1])',
         "document[super_table]",
-        "a table inserted between split tool tables goes through tomlkit's proxy, which does not have a body",
         raises="AttributeError: 'dict' object has no attribute 'body'",
     )
     def test_separates_a_table_inserted_between_out_of_order_tool_tables_from_the_next_table(self):
@@ -96,19 +91,8 @@ class SetToolKeyTest(unittest.TestCase):
         written = self.written(f"[tool.ruff]\nx = 1\n\n{_NEXT_TABLE}\n[tool.black]\ny = 2\n")
         self.assertEqual(written, f"[tool.ruff]\nx = 1\n\n{_UV_TABLE}\n{_NEXT_TABLE}\n[tool.black]\ny = 2\n")
 
-    @kills.replace(
-        _last_table,
-        "table = last",
-        "return last",
-        "a comment above the next table ends up above a table inserted after a nested tool table",
-        case="[tool.ruff.lint]",
-    )
-    @kills.delete_statement(
-        _last_table,
-        "last = last.body[-1]",
-        "a comment above the next table ends up above a table inserted after an array of tool tables",
-        case="[[tool.foo]]",
-    )
+    @kills.replace(_last_table, "table = last", "return last", case="[tool.ruff.lint]")
+    @kills.delete_statement(_last_table, "last = last.body[-1]", case="[[tool.foo]]")
     def test_keeps_a_comment_above_the_next_table(self):
         """Test that a comment above the table after the tool tables stays above that table."""
         for header in ("[tool.ruff.lint]", "[[tool.foo]]"):
@@ -116,23 +100,12 @@ class SetToolKeyTest(unittest.TestCase):
                 written = self.written(f"{header}\nx = 1\n\n# groups\n{_NEXT_TABLE}")
                 self.assertEqual(written, f"{header}\nx = 1\n\n{_UV_TABLE}\n# groups\n{_NEXT_TABLE}")
 
-    @kills.delete_statement(
-        _remove_root_key,
-        "return",
-        "removing an inline tool table drops the blank line between the root keys before it and the first table",
-        case="inline tool after a root key",
-    )
-    @kills.delete(
-        _expand_inline_tables,
-        ", expanding=table",
-        "an inline uv table inside an inline tool table stays inline",
-        case="inline uv in inline tool",
-    )
+    @kills.delete_statement(_remove_root_key, "return", case="inline tool after a root key")
+    @kills.delete(_expand_inline_tables, ", expanding=table", case="inline uv in inline tool")
     @kills.replace(
         _expand_inline_tables,
         "del parent[table]\n        _add_table(document, super_table, table, _table_from(child))",
         "parent[table] = _table_from(child)",
-        "an inline uv table turned into a table runs into the table after it",
         case="inline uv under tool",
     )
     def test_turns_inline_tool_tables_into_tables(self):

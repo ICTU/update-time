@@ -82,7 +82,6 @@ Check each requirement that pins no exact version.
 Converting is what the bands, which are floats, compare against; an unset score would band as no level.
 Coverage stays at 100%, and `just test` enforces it, so you need no separate coverage command.
 Drop a test from the list only once every test on it passes, or when I tell you to drop it.
-Each case declares the same package with a specifier that pins no exact version: another of the PEP 440 operators, or a `==` naming a range.
 Each case: the directive list, the marker it expresses, and the verbatim text the marker keeps.
 Each directive a source may be unable to apply, keyed by the text the warning names it with.
 Each request is answered by the URL it names, so a test needs no expectation about the order they are made in.
@@ -204,14 +203,12 @@ Test that a registry reporting no timestamp yields None rather than raising.
 Test that a repo whose newest release is tagged with no version is reported by that tag.
 Test that a repo whose releases cover its newest version needs no commits fetch for the newest release.
 Test that a request carries no authorization header when GITHUB_TOKEN is not set.
-Test that a requirement declaring no version at all is warned about when its newest release is old.
 Test that a requirement pinning no exact version is warned about when PyPI declares its project archived.
 Test that a requirement whose package the index lists no version for is not warned about.
 Test that a root holding a changelog file naming no version is searched on for one that names it.
 Test that a root listing that can't be fetched yields no changes, and is reported as unreachable.
 Test that a run updating away from a yanked pin reports no yank, since the pin no longer sits on one.
 Test that a scope GitHub can never apply is reported for a branch reference, which resolves no update.
-Test that a scope whose check needs a version reports that the requirement pins no version.
 Test that a second identifier behind a comma is reported as an invalid item, naming no advisory.
 Test that a section in the details chapter naming no declared dependency type is reported.
 Test that a snapshot tag the registry serves no manifest for keeps its tag, with no digest to pin it.
@@ -369,53 +366,16 @@ Yield each line with its number, empty where the line is a code fence or sits in
 `allow` naming one would keep that warning and drop the warning about every other advisory, which is a rule the language does not offer, so `allow[vulnerable=ID]` names no advisory.
 `marker` steers every dependency the file declares, since they share the array's line (see `pyproject`).
 `update` is the one scope with no row: every source resolves a version, so there is no capability a source could lack for it.
-a Docker Hub token response carrying no token ends the run with a traceback.
-a JSON key naming no version is read as a feature reference without a tag.
 a `<5` bound on a v4 pin is live, so no redundancy warning.
-a changelog underlining its headings with backticks or tildes reports no changes at all, its file read as one fenced code block.
-a decorated test reports under the wrapper's name, so a failing run names no test.
-a decorated test the checked test reaches stands aside too, so its mutations go unchecked.
-a dependency type that declares no file goes unnoticed, and the help stops naming its files.
-a directory the contents endpoint answers with a file ends the run with a traceback.
-a file a dependency type declares that the README's Files table leaves out goes unreported.
-a file the codemod cannot parse still writes the renames already made to the other files.
-a file type that names no glob pattern goes unnoticed, and none of its files is ever scanned.
-a file type the dependency types declare goes unnamed in the help.
 a fixture the test being checked reads.
-a lower-case `from` introduces no base image, so its line is left as it is.
-a machine-executor image naming no tag is not collected, so it is looked up on a registry.
-a mutation the test did not kill is reported without naming which mutation it was.
-a mutation the test module cannot import escapes the check rather than being reported as broken.
-a mutation the test module cannot import is reported as broken without naming the error.
-a package whose description links another project above its own repository reports no changes.
-a package whose description links another project reports no changes, though its repository's root holds a changelog file.
-a package whose repository spells its name with another separator, or in another case, reports no changes.
 a pin nothing updates costs no request for its changelog.
-a pin's name carries the extra its declaration spells, so it names no package the source knows.
-a reading of another length than its own pairs up all the same, taking the whole run down with it.
-a reference naming no repository is read as one, ending the run over that single line.
-a release tagged with something that is no version ends the run with a traceback.
 a section declaring no such name.
-a section of the details chapter that documents no dependency type goes unreported.
-a service declared with no body is read as a mapping, ending the run.
-a tag naming neither a version nor a channel is dated by no release, whatever the registry serves.
-a tag the registry serves no manifest for is dated by the image's newest release.
 a traceback the probe passes over.
-a version a space and a comma follow still ends its specifier, so a requirement combining two of them is rewritten into one no version satisfies.
-a version that is no `.0` release reports the changes of the release one component shorter.
-a version the registry dates nowhere in its time map ends the run with a traceback.
-an unknown tag reaches no constructor, so a Compose override file reads as unparsable.
-every mutation the test did not kill is reported with the first one's regression.
 noqa: FBT003 # `isfinal` is positional: pyexpat takes no keyword.
 on disk but registered for no dependency type.
-only the first of the mutations a registration holds is checked.
 standard input holds no line separating the snippet from its replacement.
-the Markdown parser traces every block rule it tries, burying the run's own debug output.
-the changelog file of a package a monorepo builds from a directory is looked for in the root.
-the content type a changelog URL is served with is passed over, so its Markdown is shown raw.
 the document dates no version, so newest_release returns None.
 the line below declares nothing, so this steers no declaration.
-the repository reports no archival, so a switched-off staleness check skips the pom it reads.
 the updater script '' is on disk but registered for no dependency type.
 the updater script 'stray' is on disk but registered for no dependency type.
 uv then rejects the script, and Update-time reads no dependency from that block.

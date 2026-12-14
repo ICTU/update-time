@@ -40,18 +40,8 @@ class UpdateYamlFilesTest(unittest.TestCase):
     # A reference the regexp matches, so skipping is what leaves it alone, followed by an unclosed flow sequence.
     UNPARSABLE = "image: python:3.14\nbroken: [\n"
 
-    @kills.replace(
-        file.update_yaml_files,
-        "else:\n",
-        "if True:\n",
-        "a file that does not parse is rewritten anyway, having been reported",
-    )
-    @kills.append(
-        file.update_yaml_files,
-        "logger.invalid_file(path, FORMAT)",
-        "; return",
-        "a file that does not parse ends the walk, so the files after it are never updated",
-    )
+    @kills.replace(file.update_yaml_files, "else:\n", "if True:\n")
+    @kills.append(file.update_yaml_files, "logger.invalid_file(path, FORMAT)", "; return")
     def test_file_that_does_not_parse_is_reported_and_skipped(self, mock_glob: Mock):
         """Test that a file whose YAML does not parse is reported and left as it is, and the walk goes on."""
         unparsable_file = mock_path(self.UNPARSABLE)
@@ -78,13 +68,11 @@ class UpdateYamlFilesTest(unittest.TestCase):
         file.update_yaml_files,
         "FileContent.DEPENDENCIES)) is None:\n            continue",
         "FileContent.DEPENDENCIES)) is None:\n            return",
-        "a file that cannot be read ends the walk, so the files after it are never updated",
     )
     @kills.replace(
         file.update_yaml_files,
         "(text := readable_text(path, logger, FileContent.DEPENDENCIES))",
         '(text := path.read_text(newline=""))',
-        "a file that cannot be read stops the updater that walks the files",
         raises="PermissionError: [Errno 13] Permission denied: 'docker-compose.yml'",
     )
     def test_file_that_cannot_be_read_is_reported_and_skipped(self, mock_glob: Mock):
@@ -112,7 +100,6 @@ class ImagesNotPulledTest(unittest.TestCase):
         _ImagesNotPulled.__call__,
         'f"{pinned.name}{tag_of(pinned.version)}" in self._without_digests',
         'pinned.name in {i.partition(":")[0] for i in self._without_digests}',
-        "a reference is matched on its name alone, so every tag of an image not pulled is left alone",
     )
     def test_a_reference_not_pulled_gets_the_reason_where_another_gets_none(self):
         """Test that a reference not pulled gets the reason, and one pulled, or naming another tag, gets none."""
@@ -128,11 +115,7 @@ class ImagesNotPulledTest(unittest.TestCase):
         """Test that an entry listed without a tag matches the reference that names none."""
         self.assertEqual(self.why_not_looked_up("default", ""), self.REASON)
 
-    @kills.delete(
-        _ImagesNotPulled,
-        'image.partition("@")[0] for image in ',
-        "an entry's digest survives into the match, so the image is looked up",
-    )
+    @kills.delete(_ImagesNotPulled, 'image.partition("@")[0] for image in ')
     def test_an_entry_naming_a_digest_matches_the_reference_by_its_tag(self):
         """Test that an entry listed with a digest beside its tag matches the reference naming that tag."""
         self.assertEqual(self.why_not_looked_up("acme/api", "1.2.3"), self.REASON)

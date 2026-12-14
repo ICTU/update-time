@@ -13,24 +13,14 @@ _SAMPLE: Final[str] = "INFO New version available for humanize in docs/requireme
 class LogIndexTest(unittest.TestCase):
     """Unit tests for filling in the template of the index."""
 
-    @kills.replace(
-        _entry,
-        '\\n\\n```console\\n{sample}\\n```"',
-        '\\n\\n{sample}"',
-        "a sample is shown as prose rather than as console output, so Markdown reflows it",
-    )
+    @kills.replace(_entry, '\\n\\n```console\\n{sample}\\n```"', '\\n\\n{sample}"')
     def test_a_placeholder_becomes_the_heading_and_the_sample_of_its_message(self):
         """Test that a message's placeholder becomes a heading naming the message, and a console block of its sample."""
         expected = f"### new-version\n\n```console\n{_SAMPLE}\n```\n\nUpdate-time found a newer version.\n"
         template = "@@new-version@@\n\nUpdate-time found a newer version.\n"
         self.assertEqual(_log_index(template, {"new-version": _SAMPLE}, ["new-version"]), expected)
 
-    @kills.replace(
-        _stop_unless_complete,
-        "names - placed.keys(),",
-        "set() - placed.keys(),",
-        "the index leaves out a log message without saying so",
-    )
+    @kills.replace(_stop_unless_complete, "names - placed.keys(),", "set() - placed.keys(),")
     def test_a_message_without_a_placeholder_stops_the_generator(self):
         """Test that the generator stops, naming each log message the template has no placeholder for."""
         self.assert_stops(
@@ -45,12 +35,7 @@ class LogIndexTest(unittest.TestCase):
             _log_index(template, {"new-version": _SAMPLE}, names)
         self.assertEqual(str(raised.exception), reason)
 
-    @kills.replace(
-        _stop_unless_complete,
-        "count > 1",
-        "count > 99",
-        "a message gets two entries in the index, and the console links to the first alone",
-    )
+    @kills.replace(_stop_unless_complete, "count > 1", "count > 99")
     def test_a_placeholder_appearing_twice_stops_the_generator(self):
         """Test that the generator stops, naming each message the template has more than one placeholder for."""
         self.assert_stops(

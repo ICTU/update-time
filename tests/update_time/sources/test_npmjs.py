@@ -67,7 +67,6 @@ class NpmjsPublicationDatetimeTest(LoggingTestCase):
         npmjs.get_publication_datetime,
         '.get("time", {}).get(version))',
         '.get("time", {})[version])',
-        "a version the registry dates nowhere in its time map ends the run with a traceback",
         raises="KeyError: '9.9'",
     )
     @patch_get_response({"time": {}})
@@ -110,7 +109,6 @@ class NpmjsNewestReleaseTest(LoggingTestCase):
         _package_metadata,
         "body=_PackageJSON",
         "body=dict",
-        "a package document dating a version with a number ends the run with a traceback",
         raises="TypeError: fromisoformat() argument must be str, not int",
     )
     @patch_get_response({"time": {"1.0.0": 5}}, url=_package_url("package"))
@@ -133,17 +131,10 @@ class NpmjsDeprecationTest(LoggingTestCase):
         deprecation,
         'listed.get("deprecated")',
         'listed["deprecated"]',
-        "a version without a deprecation ends the run with a traceback",
         raises="KeyError: 'deprecated'",
         case="no deprecation",
     )
-    @kills.replace(
-        _VersionJSON,
-        "NotRequired[str | bool]",
-        "NotRequired[str]",
-        "a package document that spells a deprecation as false is thrown away whole",
-        case="a deprecation of false",
-    )
+    @kills.replace(_VersionJSON, "NotRequired[str | bool]", "NotRequired[str]", case="a deprecation of false")
     @patch_get()
     def test_undeprecated_version(self, mock_get: Mock):
         """Test that a version without a deprecation message is not flagged."""
@@ -199,7 +190,6 @@ class GetChangesRepositoryTest(LoggingTestCase):
         _RepositoryJSON,
         "url: NotRequired[str",
         " | int",
-        "a package document whose repository URL is a number ends the run with a traceback",
         raises="TypeError: expected string or bytes-like object, got 'int'",
     )
     @patch_get_response({"versions": {"1.0": {"repository": {"url": 42}}}}, url=_package_url("package"))
@@ -278,11 +268,7 @@ class GetChangesFallbackTest(LoggingTestCase):
         self.assertEqual(_get_changes("package", "1.0"), "Release notes")
         self.assertNotIn(contents_url(_REPOSITORY), requested_urls(mock_get))
 
-    @kills.force_empty_string(
-        npmjs._get_changes,
-        "package_repository.directory",
-        "the changelog file of a package a monorepo builds from a directory is looked for in the root",
-    )
+    @kills.force_empty_string(npmjs._get_changes, "package_repository.directory")
     @patch_get()
     def test_changelog_file_in_the_directory_the_registry_names(self, mock_get: Mock):
         """Test that the directory the registry names is where the package's changelog file is looked for."""

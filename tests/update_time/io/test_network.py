@@ -13,48 +13,18 @@ from tests.environment import patch_environ
 class ReportNetworkSettingsTest(unittest.TestCase):
     """Unit tests for logging the network settings."""
 
-    @kills.replace(
-        _redacted_url,
-        "_REDACTED",
-        "part",
-        "a proxy's user and password are written to the log",
-        case="user and password",
-    )
-    @kills.replace(
-        _redacted_url,
-        "if part is not None",
-        "if parts.password is not None",
-        "a proxy's user without a password is written to the log",
-        case="user only",
-    )
-    @kills.replace(
-        _redacted_url,
-        "{parts.scheme}",
-        "http",
-        "a SOCKS proxy is logged as an HTTP one",
-        case="another scheme",
-    )
-    @kills.delete(
-        _redacted_url,
-        ' if "://" in url else f"http://{url}"',
-        "a proxy written without a scheme is logged with its host as the scheme",
-        case="no scheme",
-    )
+    @kills.replace(_redacted_url, "_REDACTED", "part", case="user and password")
+    @kills.replace(_redacted_url, "if part is not None", "if parts.password is not None", case="user only")
+    @kills.replace(_redacted_url, "{parts.scheme}", "http", case="another scheme")
+    @kills.delete(_redacted_url, ' if "://" in url else f"http://{url}"', case="no scheme")
     @kills.replace(
         _redacted_url,
         'address = parts.netloc.rpartition("@")[2]',
         'address = f"{parts.hostname}:{parts.port}"',
-        "a proxy whose port is not a number ends the run",
         raises="ValueError: Port could not be cast to integer value as 'abc'",
         case="port that is not a number",
     )
-    @kills.replace(
-        _redacted_url,
-        "return _UNREADABLE",
-        "return url",
-        "a proxy URL that does not split is logged as it is, its password included",
-        case="URL that does not split",
-    )
+    @kills.replace(_redacted_url, "return _UNREADABLE", "return url", case="URL that does not split")
     def test_a_proxy_is_logged_with_its_user_and_password_redacted(self):
         """Test that a proxy is logged as its URL with a user and a password each redacted, or as unreadable."""
         for case, url, logged in (
@@ -74,19 +44,9 @@ class ReportNetworkSettingsTest(unittest.TestCase):
                 report_network_settings(logger)
                 logger.network_settings.assert_called_once_with({"https": logged}, "", "")
 
-    @kills.delete(
-        network.report_network_settings,
-        ' os.environ.get("CURL_CA_BUNDLE") or',
-        "a CA bundle CURL_CA_BUNDLE names is logged as the default one, though requests uses it",
-        case="curl only",
-    )
+    @kills.delete(network.report_network_settings, ' os.environ.get("CURL_CA_BUNDLE") or', case="curl only")
     @kills.swap(
-        network.report_network_settings,
-        "REQUESTS_CA_BUNDLE",
-        '") or os.environ.get("',
-        "CURL_CA_BUNDLE",
-        "the CA bundle CURL_CA_BUNDLE names is logged, though requests uses the one REQUESTS_CA_BUNDLE names",
-        case="both",
+        network.report_network_settings, "REQUESTS_CA_BUNDLE", '") or os.environ.get("', "CURL_CA_BUNDLE", case="both"
     )
     def test_the_ca_bundle_is_read_from_requests_ca_bundle_first_and_curl_ca_bundle_second(self):
         """Test that REQUESTS_CA_BUNDLE wins over CURL_CA_BUNDLE, and that CURL_CA_BUNDLE is read without it."""

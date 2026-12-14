@@ -1,0 +1,246 @@
+"""Unit tests for the package.json updater running pnpm."""
+
+import json
+from typing import Final
+from unittest.mock import Mock
+lazy from pathlib import Path
+
+from mutation_time.mutation import kills
+from update_time.domain.cooldown import COOLDOWN
+from update_time.io.log import Logger, NotRunCause
+from update_time.manifests.catalogs_yaml import CatalogsYaml
+from update_time.package_managers.node.pnpm import _pnpm_projects
+from update_time.package_managers.node.pnpm_workspace import update_pnpm_workspace
+from update_time.package_managers.node.project_update import log_updates
+from update_time.primitives.command import Command
+from update_time.primitives.location import Location
+from update_time.primitives.timestamp import MINUTES_PER_DAY
+from update_time.updaters.update_package_json import _update_package_jsons
+
+from tests.http_mocks import patch_get
+from tests.update_time.fixtures import SCAN_ROOT
+from tests.update_time.io.log_fields import not_run
+from tests.update_time.updaters.scanning import PACKAGE_JSON
+
+from .package_json_test_cases import (
+    GIT_DEPENDENCY,
+    MINIMATCH_REWRITE,
+    PACKAGE_RANGE,
+    PACKAGE_REWRITE,
+    PUBLISHED_1_1,
+    UpdatedPackageJsonTestCase,
+    assert_manager_called,
+    listed_update,
+    package_lookup_responses,
+    pnpm_runs,
+    pnpm_unmoved,
+)
+
+# The cooldown option Update-time passes pnpm by default.
+_PNPM_COOLDOWN_OPTION: Final[str] = f"--config.minimumReleaseAge={COOLDOWN.default * MINUTES_PER_DAY}"
+_PNPM_LIST: Final[Command] = Command("pnpm", "list", "--json", "--depth=0", "--lockfile-only")
+
+
+class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
+    """Unit tests for updating a pnpm-managed package.json (detected via the corepack `packageManager` field)."""
+
+    lock_file_name = "pnpm-lock.yaml"
+
+    @patch_get(package_lookup_responses())
+    def test_update(self):
+        """Test that a dev dependency the update moved in the lock file is logged, using pnpm's list JSON shape."""
+        package_json = self.create_package_json()
+        self.mock_run.side_effect = pnpm_runs(
+            *listed_update(_pnpm_lock("devDependencies", package="1.0"), _pnpm_lock("devDependencies", package="1.1"))
+        )
+        _update_package_jsons()
+        self.assert_pnpm_called()
+        self.assert_path_logged(package_json)
+        self.assert_new_version_logged("package", PUBLISHED_1_1, Location(package_json), changes="Changelog")
+        self.assert_no_warnings_logged()
+
+    def create_package_json(
+        self, contents: str = json.dumps({"packageManager": "pnpm@9.15.0", **GIT_DEPENDENCY})
+    ) -> Path:
+        """Create a package.json in the root directory, declaring pnpm as its package manager."""
+        return self.write_package_json(contents)
+
+    def assert_pnpm_called(self, *, cooldown: bool = True, directory: Path = SCAN_ROOT) -> None:
+        """Assert pnpm list, update, and list were called in the directory (with the cooldown option when expected)."""
+        cooldown_option = [_PNPM_COOLDOWN_OPTION] if cooldown else []
+        assert_manager_called(
+            self.mock_run,
+            _PNPM_LIST,
+            Command("pnpm", "update", "-r", *cooldown_option),
+            directory,
+        )
+
+    @kills.delete_statement(_pnpm_projects, "raise ValueError(not_objects)")
+    def test_a_listing_with_a_project_that_is_not_an_object_is_warned_about_and_reports_no_version(self):
+        """Test that a pnpm list output holding a project that is not an object is warned about, and pnpm updates."""
+        self.create_package_json()
+        after = _pnpm_lock("devDependencies", package="1.1")
+        self.mock_run.side_effect = pnpm_runs(*listed_update(Mock(stdout="[1]"), after))
+        _update_package_jsons()
+        self.assert_logged(Logger.command_output_unreadable, command=_PNPM_LIST, error="its projects are not objects")
+        self.assert_pnpm_called()
+        self.assert_no_new_version_logged()
+
+    @patch_get(package_lookup_responses())
+    def test_a_workspace_root_without_dependencies_updates_its_members(self):
+        """Test that pnpm runs at a root holding a pnpm-workspace.yaml, though its package.json declares nothing."""
+        member = self.write_pnpm_workspace(PACKAGE_RANGE)
+        before = _pnpm_workspace_listing("1.0")
+        self.mock_run.side_effect = pnpm_runs(*listed_update(before, _pnpm_workspace_listing("1.1")))
+        _update_package_jsons()
+        self.assert_pnpm_called()
+        self.assert_new_version_logged("package", PUBLISHED_1_1, Location(member, 3), changes="Changelog")
+
+    def write_pnpm_workspace(self, member: str, catalogs: str = "", root: str | None = '{"name": "root"}') -> Path:
+        """Write a locked workspace for the scan to find, and return the path of its member's package.json."""
+        workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
+        self.files.replace_all(
+            {workspace_file: f"packages:\n  - a\n{catalogs}", SCAN_ROOT / "pnpm-lock.yaml": "lockfileVersion: '9.0'\n"}
+        )
+        package_jsons = [] if root is None else [self.write_package_json(root)]
+        package_jsons.append(path := self.write_package_json(member, SCAN_ROOT / "a"))
+        scanned = {"package.json": package_jsons, "pnpm-workspace.yaml": [workspace_file]}
+        self.mock_glob.side_effect = lambda pattern, **_kwargs: scanned.get(pattern, [])
+        return path
+
+    @kills.force_none(update_pnpm_workspace, "workspace.update(None)")
+    @patch_get(package_lookup_responses())
+    def test_a_workspace_root_without_a_package_json_updates_its_members(self):
+        """Test that pnpm runs at a workspace root that does not hold a package.json, and updates the members."""
+        member = self.write_pnpm_workspace(PACKAGE_RANGE, root=None)
+        self.mock_run.side_effect = pnpm_runs(
+            *listed_update(_pnpm_workspace_listing("1.0"), _pnpm_workspace_listing("1.1"))
+        )
+        _update_package_jsons()
+        self.assert_pnpm_called()
+        self.assert_new_version_logged("package", PUBLISHED_1_1, Location(member, 3), changes="Changelog")
+        self.assert_updated_by_the_workspace_root_logged(member, "pnpm", SCAN_ROOT / "pnpm-workspace.yaml")
+
+    @kills.force_true(update_pnpm_workspace, "is_installed(PNPM.update.executable)")
+    def test_a_missing_pnpm_is_reported_once_at_a_member_of_a_root_without_a_package_json(self):
+        """Test that pnpm, not on the path, is reported at the member alone, and not run at the root."""
+        self.leave_off_the_path("pnpm")
+        self.mock_run.side_effect = FileNotFoundError
+        member = self.write_pnpm_workspace(PACKAGE_RANGE, root=None)
+        _update_package_jsons()
+        self.mock_run.assert_not_called()
+        self.assert_tool_not_on_path_logged(member, "pnpm")
+
+    @kills.replace(log_updates, "update.log_moved_versions(manager, ", 'update.log_moved_versions("npm", ')
+    @patch_get(package_lookup_responses())
+    def test_version_moved_back_is_logged_naming_pnpm(self):
+        """Test that a locked version pnpm moved back is logged as moved back by pnpm."""
+        package_json = self.create_package_json()
+        self.mock_run.side_effect = pnpm_runs(*listed_update(_pnpm_lock(package="1.1"), _pnpm_lock(package="1.0")))
+        _update_package_jsons()
+        self.assert_moved_back_logged("pnpm", "package", "1.1", "1.0", Location(package_json))
+
+    def test_unmoved_version_not_logged(self):
+        """Test that a package is not logged when pnpm update did not move its locked version."""
+        package_json = self.create_package_json()
+        # The lock file does not record a version of "untracked":
+        untracked = Mock(
+            stdout='[{"name": "root", "dependencies": {"held": {"version": "1.0"}}, '
+            '"devDependencies": {"untracked": {"from": "untracked"}}}]'
+        )
+        self.mock_run.side_effect = pnpm_unmoved(untracked)
+        _update_package_jsons()
+        self.assert_pnpm_called()
+        self.assert_path_logged(package_json)
+        self.assert_no_new_version_logged()
+        self.assert_no_warnings_logged()
+
+    def test_range_pnpm_rewrote_is_logged_where_the_lock_file_did_not_move(self):
+        """Test that a range pnpm rewrote is logged at its line, naming pnpm, where the lock file did not move."""
+        original = '{\n  "packageManager": "pnpm@9.15.0",\n  "dependencies": {\n    "minimatch": "^3.1.2"\n  }\n}\n'
+        package_json = self.create_package_json(original)
+        locked = _pnpm_lock(minimatch="3.1.5")
+        saved = original.replace("^3.1.2", "^3.1.5")
+        self.mock_run.side_effect = self.update_stub(package_json, saved, pnpm_unmoved(locked))
+        _update_package_jsons()
+        self.assert_range_rewrite_logged(manager="pnpm", location=Location(package_json, 4), **MINIMATCH_REWRITE)
+
+    def test_pnpm_detected_via_lockfile(self):
+        """Test that a package.json with a sibling pnpm-lock.yaml (and no packageManager field) uses pnpm."""
+        # No packageManager field; detection falls to the lockfile:
+        self.create_package_json(json.dumps(GIT_DEPENDENCY))
+        self.mock_run.side_effect = pnpm_runs(*listed_update(Mock(stdout="{}"), Mock(stdout="[]")))
+        _update_package_jsons()
+        self.assert_pnpm_called()
+        self.assert_no_new_version_logged()
+        self.assert_no_warnings_logged()
+
+    def test_pnpm_detected_above_a_workspace_member(self):
+        """Test that a package.json without a signal of its own uses pnpm when a directory above signals pnpm."""
+        # No case holds a lock file at the workspace root, so the line saying why pnpm does not run names the manager:
+        cases = {
+            "a pnpm-workspace.yaml": ({SCAN_ROOT / "pnpm-workspace.yaml": "packages:\n  - a\n"}, SCAN_ROOT),
+            "a pnpm-lock.yaml": ({SCAN_ROOT / "pnpm-lock.yaml": "lockfileVersion: '9.0'\n"}, SCAN_ROOT / "a"),
+            "a packageManager field": (
+                {PACKAGE_JSON: '{"packageManager": "pnpm@9.15.0"}'},
+                SCAN_ROOT / "a",
+            ),
+        }
+        contents = json.dumps(GIT_DEPENDENCY)
+        for case, (files, lock_root) in cases.items():
+            with self.subTest(case):
+                self.files.replace_all(files)
+                member = self.write_package_json(contents, SCAN_ROOT / "a")
+                _update_package_jsons()
+                self.mock_run.assert_not_called()
+                self.assert_debug_logged_after_path(
+                    member,
+                    Logger.manager_not_run,
+                    **not_run("pnpm", NotRunCause.NO_LOCK_FILE, lock_root / "pnpm-lock.yaml"),
+                )
+
+    @kills.replace(CatalogsYaml.catalogs, "CatalogEntry(name, entry.key)", 'CatalogEntry("", entry.key)')
+    @patch_get(package_lookup_responses())
+    def test_new_version_of_a_catalog_dependency_is_logged_at_the_catalog(self):
+        """Test that the version pnpm moved for a `catalog:testing` dependency is logged at the catalog's line."""
+        workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
+        catalogs = "catalogs:\n  testing:\n    package: ^1.0.0\n"
+        self.write_pnpm_workspace('{"dependencies": {"package": "catalog:testing"}}', catalogs)
+        self.mock_run.side_effect = pnpm_runs(
+            *listed_update(_pnpm_workspace_listing("1.0"), _pnpm_workspace_listing("1.1"))
+        )
+        _update_package_jsons()
+        self.assert_new_version_logged("package", PUBLISHED_1_1, Location(workspace_file, 5), changes="Changelog")
+
+    def test_range_pnpm_rewrote_in_a_catalog_is_logged_at_the_catalog(self):
+        """Test that a catalog's range pnpm rewrote, with the version the member locks unmoved, is logged there."""
+        workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
+        self.write_pnpm_workspace('{"dependencies": {"package": "catalog:"}}', "catalog:\n  package: ^1.0.0\n")
+        original = self.files[workspace_file]
+        locked = pnpm_unmoved(_pnpm_workspace_listing("1.1"))
+        self.mock_run.side_effect = self.update_stub(workspace_file, original.replace("^1.0.0", "^1.1.0"), locked)
+        _update_package_jsons()
+        self.assert_range_rewrite_logged(manager="pnpm", location=Location(workspace_file, 4), **PACKAGE_REWRITE)
+
+    def test_project_cooldown_respected_and_named(self):
+        """Test that no cooldown option is added where the project's pnpm config sets one, and the setting is named."""
+        package_json = self.create_package_json()
+        # The cooldown probe returns a value, so Update-time adds no cooldown of its own:
+        self.mock_run.side_effect = [Mock(stdout="4320\n"), *listed_update(Mock(stdout="{}"), Mock(stdout="[]"))]
+        _update_package_jsons()
+        self.assert_pnpm_called(cooldown=False)
+        self.assert_project_cooldown_logged(package_json, "pnpm minimumReleaseAge")
+        self.assert_no_new_version_logged()
+        self.assert_no_warnings_logged()
+
+
+def _pnpm_lock(section: str = "dependencies", **versions: str) -> Mock:
+    """Return what `pnpm list` prints for a lock file holding the versions in the section."""
+    project = {"name": "root", section: {name: {"version": version} for name, version in versions.items()}}
+    return Mock(stdout=json.dumps([project]))
+
+
+def _pnpm_workspace_listing(version: str) -> Mock:
+    """Return what `pnpm list` prints at the root of a workspace whose member `a` locks `package` at the version."""
+    member = {"name": "a", "path": str(SCAN_ROOT / "a"), "dependencies": {"package": {"version": version}}}
+    return Mock(stdout=json.dumps([member]))

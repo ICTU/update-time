@@ -87,7 +87,7 @@ class GitHubRateLimitTest(LoggingTestCase):
             advice=advice,
         )
 
-    @kills.uncache(_log_used_up_rate_limit, "a used-up rate limit is reported once for every request GitHub refuses")
+    @kills.uncache(_log_used_up_rate_limit)
     @patch_environ()
     @patch_get()
     def test_a_used_up_rate_limit_is_reported_once(self, mock_get: Mock):
@@ -99,10 +99,7 @@ class GitHubRateLimitTest(LoggingTestCase):
         self.assert_used_up_rate_limit_logged()
 
     @kills.replace(
-        _report_used_up_rate_limit,
-        'if response.headers.get("X-RateLimit-Remaining") != "0":',
-        "if response.ok:",
-        "every request GitHub refuses is reported as a used-up rate limit, whatever the reason",
+        _report_used_up_rate_limit, 'if response.headers.get("X-RateLimit-Remaining") != "0":', "if response.ok:"
     )
     @patch_environ()
     @patch_get()
@@ -131,12 +128,7 @@ class GitHubRateLimitTest(LoggingTestCase):
 class ListingTest(LoggingTestCase):
     """Unit tests for the listings the GitHub API serves."""
 
-    @kills.replace(
-        listing,
-        "body=body",
-        "body=list",
-        "a listing leaves its items unchecked, so a source reading an item of another shape ends the run",
-    )
+    @kills.replace(listing, "body=body", "body=list")
     @patch_get_response([{"name": "v1"}, {}], url=f"{GITHUB_API}/owner/repo/tags")
     def test_a_listing_with_an_item_of_another_shape_is_warned_about_and_lists_nothing(self):
         """Test that a listing holding an item of another shape than the item type is warned about, listing nothing."""

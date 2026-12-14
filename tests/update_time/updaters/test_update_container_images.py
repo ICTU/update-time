@@ -53,11 +53,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()
 
-    @kills.delete(
-        _update_container_images,
-        "glob_for(GITLAB_CI_CONFIG), ",
-        "the GitLab CI config is not walked, so its images are never updated",
-    )
+    @kills.delete(_update_container_images, "glob_for(GITLAB_CI_CONFIG), ")
     def test_gitlab_ci_config_is_updated(self):
         """Test that an image in the GitLab CI config is updated."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
@@ -124,12 +120,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
                 mock_file = self.updated_file_of(file_type, line.format(f"{image}:{tag}"))
                 self.assert_left_alone_unqueried(mock_file, image, tag, 1, NotLookedUp.THROUGH_A_VARIABLE)
 
-    @kills.append(
-        machine_images,
-        '(image := node["machine"]["image"].string()) is not None',
-        ' and ":" in image',
-        "a machine-executor image naming no tag is not collected, so it is looked up on a registry",
-    )
+    @kills.append(machine_images, '(image := node["machine"]["image"].string()) is not None', ' and ":" in image')
     def test_machine_image_without_a_tag_is_skipped(self):
         """Test that a machine-executor image naming no tag is left unchanged and looked up nowhere."""
         self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
@@ -138,12 +129,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         self.requests.assert_not_called()
         self.assert_no_warnings_logged()
 
-    @kills.replace(
-        _update_container_images,
-        "MACHINE_EXECUTOR_IMAGE",
-        "BUILT_IMAGE",
-        "a machine-executor image is reported as one a Compose file builds",
-    )
+    @kills.replace(_update_container_images, "MACHINE_EXECUTOR_IMAGE", "BUILT_IMAGE")
     def test_machine_image_skipped(self):
         """Test that a machine-executor image is left unchanged, not looked up on Docker Hub, and reported."""
         config = "jobs:\n  build:\n    machine:\n      image: ubuntu-2204:2024.01.1\n"
@@ -172,12 +158,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         """Return an `image:` line for the image."""
         return f"image: {image}\n"
 
-    @kills.append(
-        built_images,
-        'for service in document["services"].values()',
-        "[:1]",
-        "only the first service is read, so an image a later service builds is looked up on a registry",
-    )
+    @kills.append(built_images, 'for service in document["services"].values()', "[:1]")
     def test_every_reference_to_a_built_image_is_left_alone(self):
         """Test that a built image is left as it is, looked up nowhere, and reported, in each service naming it."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.3.0", DIGEST))
@@ -208,7 +189,6 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         built_images,
         '(image := service["image"].string()) is not None\n',
         '((image := service["image"].string()) or True)\n',
-        "a service that builds an image without tagging one aborts the run",
         raises="AttributeError: 'NoneType' object has no attribute 'partition'",
     )
     def test_image_the_file_does_not_build_is_updated(self):
@@ -219,21 +199,18 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
     @kills.delete(
         yaml.Document.__contains__,
         "isinstance(self._value, dict) and ",
-        "a service declared with no body is read as a mapping, ending the run",
         raises="TypeError: argument of type 'NoneType' is not a container or iterable",
         case="a service has no body",
     )
     @kills.delete(
         yaml.Document.__getitem__,
         " if isinstance(self._value, dict) else Document()",
-        "a Compose file that is a list rather than a mapping ends the run",
         raises="AttributeError: 'list' object has no attribute 'get'",
         case="the document is a list",
     )
     @kills.delete(
         yaml.Document.values,
         " if isinstance(self._value, dict) else []",
-        "a Compose file listing its services rather than mapping them ends the run",
         raises="AttributeError: 'list' object has no attribute 'values'",
         case="the services are a list",
     )
@@ -259,12 +236,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
             "3.0.0", compose.format("2.0.0"), compose.format(f"3.0.0@{DIGEST}"), image="acme/api", line=6
         )
 
-    @kills.append(
-        update_yaml_files,
-        "tag_source = ",
-        'tag_source = tag_source if "tag_source" in dir() else ',
-        "the source built for one file judges the files after it, so what one file builds reaches them all",
-    )
+    @kills.append(update_yaml_files, "tag_source = ", 'tag_source = tag_source if "tag_source" in dir() else ')
     def test_a_file_builds_an_image_for_itself_only(self):
         """Test that an image one Compose file builds is updated in another Compose file that pulls it."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.3.0", DIGEST))
@@ -281,7 +253,6 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         "if not_looked_up is not None:\n"
         "        return CauseAndConsequence(not_looked_up, Consequence.NEVER_PINNED)\n"
         "    ",
-        "the warning names a pin that does not float, where it should name the image the file does not pull",
     )
     def test_a_floating_pin_opt_in_on_a_built_image_names_why_the_image_is_not_pulled(self):
         """Test that `allow[floating-pin]` on an image the Compose file builds is reported as redundant, naming why."""
@@ -310,11 +281,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
             among_others=True,
         )
 
-    @kills.delete(
-        _warn_about_redundant_update_directives,
-        "else:\n        ",
-        "a bound on an image never looked up is reported twice, once as never having an effect",
-    )
+    @kills.delete(_warn_about_redundant_update_directives, "else:\n        ")
     def test_a_bound_on_a_built_image_is_redundant_once_because_of_the_build(self):
         """Test that a bound on a built image is reported once, naming the build, rather than judged at its version."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.3.0", DIGEST))
@@ -332,7 +299,6 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         _warn_about_redundant_update_directives,
         "marker.scope_directive(Scope.UPDATE), *marker.narrowing_directives)",
         "marker.scope_directive(Scope.UPDATE), marker.version_bound_directive)",
-        "a level on an image never looked up is not reported, though it holds nothing back",
     )
     def test_a_level_on_a_built_image_is_redundant_because_of_the_build(self):
         """Test that a level on a built image is reported, naming the build."""
@@ -392,7 +358,6 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         r"""re.compile(rf'"{IMAGE_REFERENCE}":\s*{{')""",
         r"""re.compile(r'"(?P<dependency>[\w./-]+)(?::(?=[\w.-]))?(?P<version>[\w.-]*)"""
         r"""(?:@(?P<sha>sha256:[0-9a-f]{64}))?":\s*{')""",
-        "a JSON key naming no version is read as a feature reference without a tag",
     )
     def test_json_key_naming_no_version_is_not_read_as_a_feature(self):
         """Test that a JSON key naming no version is left alone, a feature reference always naming one."""

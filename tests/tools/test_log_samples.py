@@ -50,12 +50,7 @@ class CaptureTest(unittest.TestCase):
             handler.emit(log_record(message, logging.WARNING))
         return handler
 
-    @kills.replace(
-        _Capture.emit,
-        "self.samples.setdefault(name, line)",
-        "self.samples[name] = line",
-        "the index shows the last sample logged for a name rather than the first",
-    )
+    @kills.replace(_Capture.emit, "self.samples.setdefault(name, line)", "self.samples[name] = line")
     def test_the_first_line_collected_for_a_name_is_its_sample(self):
         """Test that the handler keeps the first line it collected for each name, and none for a record without one."""
         handler = _Capture()

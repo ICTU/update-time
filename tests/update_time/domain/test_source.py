@@ -13,13 +13,11 @@ class ReleaseTest(unittest.TestCase):
     @kills.delete(
         Source.dependency_version,
         "NO_CHANGES if self.changes is None else ",
-        "a source without a changes getter is asked for changes all the same",
         raises="TypeError: 'NoneType' object is not callable",
     )
     @kills.delete(
         Source.dependency_version,
         "None if self.publication_date is None else ",
-        "a source without a publication getter is asked for a date all the same",
         raises="TypeError: 'NoneType' object is not callable",
     )
     def test_a_source_without_changes_or_dates_releases_the_version_alone(self):

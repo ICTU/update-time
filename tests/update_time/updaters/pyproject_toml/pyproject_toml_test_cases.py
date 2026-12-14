@@ -1,0 +1,126 @@
+"""The base test cases, fixtures, and helpers the tests of the pyproject.toml updater share."""
+
+from typing import Final, override
+from unittest.mock import Mock, patch
+lazy from contextlib import AbstractContextManager
+lazy from pathlib import Path
+
+from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
+
+from tests.update_time.fixtures import SCAN_ROOT
+from tests.update_time.manifests.manifest_contents import pyproject
+from tests.update_time.updaters.scanning import PYPROJECT_TOML
+from tests.update_time.updaters.uv_lock import UvLockTestCase, locked_package
+lazy from tests.file_mocks import FakeFiles
+
+# An empty `[tool.uv]` table, which marks a pyproject.toml without a uv.lock beside it as a uv project.
+UV_TABLE: Final[str] = "[tool.uv]\n"
+
+# A `[tool.pdm]` table, which pdm-backend reads its settings from.
+PDM_TABLE: Final[str] = "[tool.pdm]\ndistribution = true\n"
+
+# The lock files of uv and Poetry beside the pyproject.toml at the root of the scan.
+UV_LOCK: Final[Path] = SCAN_ROOT / "uv.lock"
+POETRY_LOCK: Final[Path] = SCAN_ROOT / "poetry.lock"
+
+# A workspace root at the root of the scan includes `member`, which declares its dependencies in this pyproject.toml.
+MEMBER: Final[Path] = SCAN_ROOT / "member/pyproject.toml"
+
+# A workspace root that includes `member` and `other`, and sources `other` from the workspace.
+ROOT_SOURCING_OTHER: Final[str] = (
+    '[tool.uv.workspace]\nmembers = ["member", "other"]\n\n[tool.uv.sources]\nother = { workspace = true }\n'
+)
+
+
+def locked_project(contents: str) -> dict[Path, str]:
+    """Return a pyproject.toml holding the contents, beside a uv.lock that locks `package` at 1.0."""
+    return {PYPROJECT_TOML: contents, UV_LOCK: uv_lock_contents("1.0")}
+
+
+def uv_lock_contents(
+    version: str, package: str = "package", project_source: str = ".", group: tuple[str, str] | None = None
+) -> str:
+    """Return a uv.lock that locks the package at the version, for the project at the source the lock names.
+
+    The project's entry lists the package among its dependencies, or under the table and the group given.
+    """
+    project = f'[[package]]\nname = "project"\nversion = "0"\nsource = {{ virtual = "{project_source}" }}\n'
+    dependency = f'[{{ name = "{package}" }}]'
+    listed = f"dependencies = {dependency}" if group is None else f"[package.{group[0]}]\n{group[1]} = {dependency}"
+    return f"version = 1\n\n{project}{listed}\n\n{locked_package(package, version)}"
+
+
+def forked_uv_lock(below_python_3_12: str, from_python_3_12: str) -> str:
+    """Return a uv.lock that locks `package` for the project at one version below Python 3.12, and at another from it.
+
+    It also locks `package` at 1.0 for `other`, a dependency of the project that needs that version.
+    """
+    project = '[[package]]\nname = "project"\nversion = "0"\nsource = { virtual = "." }\ndependencies = [\n'
+    project += '    { name = "other" },\n'
+    forks = ((below_python_3_12, "python_full_version < '3.12'"), (from_python_3_12, "python_full_version >= '3.12'"))
+    for version, marker in forks:
+        project += f'    {{ name = "package", version = "{version}", marker = "{marker}" }},\n'
+    packages = "\n".join(locked_package("package", version) for version in ("1.0", below_python_3_12, from_python_3_12))
+    other = '[[package]]\nname = "other"\nversion = "1"\ndependencies = [{ name = "package", version = "1.0" }]\n'
+    return f"version = 1\n\n{project}]\n\n{other}\n{packages}"
+
+
+def workspace_above_the_scan(member: str) -> dict[Path, str]:
+    """Return the pyproject.toml of `member`, and of a workspace root that includes it and declares a dependency."""
+    return {PYPROJECT_TOML: root_declaring("other==1.0"), MEMBER: member}
+
+
+def root_declaring(spec: str) -> str:
+    """Return a workspace root that includes `member` and declares the dependency."""
+    return f'[project]\nname = "root"\ndependencies = ["{spec}"]\n[tool.uv.workspace]\nmembers = ["member"]\n'
+
+
+def scan_from_the_member() -> AbstractContextManager[Mock]:
+    """Return a patch that makes the directory of `member` the scan root, which leaves the workspace root out."""
+    return patch("pathlib.Path.cwd", return_value=MEMBER.parent)
+
+
+class PyprojectTomlTestCase(UvLockTestCase):
+    """Base for the tests that run the pyproject.toml updater with uv lock faked."""
+
+    manifest = PYPROJECT_TOML
+    lock_file = UV_LOCK
+
+    @override
+    def setUp(self) -> None:
+        """Start each test with `configure_cooldown` stubbed out: the uv package manager's tests pin what it writes."""
+        super().setUp()
+        self.enterContext(patch("update_time.package_managers.uv.lock.configure_cooldown", Mock()))
+
+    @override
+    def walk(self) -> Mock:
+        """Return a walk that finds the paths its return value holds, each where the pattern it walks for matches."""
+        walk = Mock(return_value=[])
+        walk.side_effect = lambda pattern, **_kwargs: [path for path in walk.return_value if path.match(pattern)]
+        return walk
+
+    @override
+    def update(self) -> None:
+        """Run the pyproject.toml updater."""
+        _update_pyproject_tomls()
+
+    def assert_left_alone(self, mock_file: Mock) -> None:
+        """Assert that the run neither ran a command nor asked a source, and did not write the file."""
+        self.mock_run.assert_not_called()
+        self.mock_get.assert_not_called()
+        mock_file.write_text.assert_not_called()
+
+
+class UpdatedPyprojectTomlTestCase(PyprojectTomlTestCase):
+    """Base for the tests of the pins a run moves, with the checks over the settled pins stubbed out."""
+
+    @override
+    def setUp(self) -> None:
+        """Start each test with the checks over the settled pins stubbed out, since `test_uv_pins.py` pins them."""
+        super().setUp()
+        self.enterContext(patch("update_time.updaters.update_pyproject_toml.warn_about_pins", Mock()))
+
+    def updated_pin(self, *, package: str = "package", marker: str = "", latest: str = "1.1") -> FakeFiles:
+        """Update a pyproject.toml whose only dependency pins the package on 1.0, which uv lock moves to the latest."""
+        files = {PYPROJECT_TOML: pyproject(f"{package}==1.0", marker=marker), UV_LOCK: uv_lock_contents("1.0", package)}
+        return self.files_after_update(files, uv_lock_contents(latest, package))

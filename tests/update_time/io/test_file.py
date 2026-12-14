@@ -32,28 +32,16 @@ class ReadableFileTest(LoggingTestCase):
         File.readable,
         "(OSError, ValueError)",
         "ValueError",
-        "a file without read permission stops the updater that reads it",
         raises="PermissionError: [Errno 13] Permission denied: 'pom.xml'",
         case="a read error",
     )
     @kills.replace(
-        File.readable,
-        "(OSError, ValueError)",
-        "OSError",
-        "a file that does not parse stops the updater that reads it",
-        raises="ValueError: not valid XML",
-        case="a parse error",
+        File.readable, "(OSError, ValueError)", "OSError", raises="ValueError: not valid XML", case="a parse error"
     )
-    @kills.delete_statement(
-        File.readable,
-        "report(path, error)",
-        "a file that cannot be read is passed over without the report its reader asked for",
-        case="a read error",
-    )
+    @kills.delete_statement(File.readable, "report(path, error)", case="a read error")
     @kills.force_true(
         File.readable,
         "report is not None",
-        "the run ends at a file it cannot read, where the reader does not ask for a report",
         raises="TypeError: 'NoneType' object is not callable",
         case="no report asked for",
     )
@@ -101,7 +89,6 @@ class RewriteFileTest(LoggingTestCase):
         readable_text,
         "(OSError, UnicodeDecodeError)",
         "OSError",
-        "a file that is not UTF-8 stops the updater that reads it",
         raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
         case="a file that is not UTF-8",
     )
@@ -109,21 +96,14 @@ class RewriteFileTest(LoggingTestCase):
         readable_text,
         "(OSError, UnicodeDecodeError)",
         "UnicodeDecodeError",
-        "a file without read permission stops the updater that reads it",
         raises="PermissionError: [Errno 13] Permission denied: 'Dockerfile'",
         case="a file without read permission",
     )
-    @kills.delete(
-        readable_text,
-        "logger.unreadable_file(path, error, content)",
-        "the updater skips an unreadable file without a word",
-        case="a file without read permission",
-    )
+    @kills.delete(readable_text, "logger.unreadable_file(path, error, content)", case="a file without read permission")
     @kills.replace(
         rewrite_file,
         "if (text := readable_text(path, logger, FileContent.DEPENDENCIES)) is None:\n        return []",
         "text = readable_text(path, logger, FileContent.DEPENDENCIES)",
-        "the rewrite goes on with a file it cannot read",
         raises="AttributeError: 'NoneType' object has no attribute 'splitlines'",
         case="a file without read permission",
     )
@@ -145,20 +125,15 @@ class RewriteFileTest(LoggingTestCase):
         rewrite_file,
         "return located_lines(path, old_lines)",
         "return located_lines(path, new_lines)",
-        "a failed rewrite has the yank and vulnerability checks judge versions the file does not hold",
         case="a write that fails partway, as on a full disk",
     )
     @kills.force_true(
-        _write_back,
-        "not _holds(path, old_text)",
-        "a file that a write failed to change is written back, and reported as not restored where that fails too",
-        case="a write that fails at once, as on a read-only file",
+        _write_back, "not _holds(path, old_text)", case="a write that fails at once, as on a read-only file"
     )
     @kills.replace(
         _holds,
         "return read_text(path) == text",
         "return path.read_text() == text",
-        "a file with CRLF line endings that a write failed to change reads as changed, and is reported as not restored",
         case="a write that fails at once, on a file with CRLF line endings",
     )
     def test_a_file_whose_write_fails_keeps_its_text_and_is_reported(self):
@@ -181,18 +156,8 @@ class RewriteFileTest(LoggingTestCase):
                 self.assertEqual([line.text for line in lines], text.splitlines(keepends=True))
                 self.assert_file_not_written_logged(_DOCKERFILE, error, WriteFailureConsequence.REFERENCES)
 
-    @kills.replace(
-        rewrite_file,
-        "old_lines)\n    return []",
-        "old_lines)\n    return located_lines(path, old_lines)",
-        "a file whose write-back fails has the yank and vulnerability checks judge versions it no longer holds",
-    )
-    @kills.replace(
-        _write_back,
-        "return WriteResult.NOT_RESTORED",
-        "return WriteResult.NOT_WRITTEN",
-        "a failed write-back reads as a failed write that left the file as it was",
-    )
+    @kills.replace(rewrite_file, "old_lines)\n    return []", "old_lines)\n    return located_lines(path, old_lines)")
+    @kills.replace(_write_back, "return WriteResult.NOT_RESTORED", "return WriteResult.NOT_WRITTEN")
     def test_a_file_whose_write_back_fails_as_well_is_reported_as_not_restored(self):
         """Test that a file whose rewrite and write-back both fail is reported as not restored, and has no lines."""
         with FakeFiles({_DOCKERFILE: "first\nsecond\n"}, failing_writes=[FULL_DISK, FULL_DISK]).patched():
@@ -227,7 +192,6 @@ class OverwriteTest(LoggingTestCase):
     @kills.delete(
         _holds,
         ", UnicodeDecodeError",
-        "a write that cuts a character in two stops the updater instead of writing the old text back",
         raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc3 in position 0: unexpected end of data",
     )
     def test_a_file_that_no_longer_reads_as_text_after_a_failed_write_gets_its_old_text_back(self):

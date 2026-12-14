@@ -13,8 +13,9 @@ from tests.file_mocks import FakeFiles
 from tests.http_mocks import patch_get
 from tests.process_mocks import RunStub, executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
+from tests.update_time.io.log_fields import published_version
 from tests.update_time.package_managers.uv_settings import UNSET_EXCLUDE_NEWER, uv_settings_answer
-from tests.update_time.sources.pypi_answers import pypi_answer
+from tests.update_time.sources.pypi_answers import UPLOAD_TIME_WITHOUT_CHANGELOG, pypi_answer
 
 from .scanning import ScanTestCase
 
@@ -25,24 +26,13 @@ LOCK_FAILS: Final[None] = None
 # What uv lock writes to stderr where the pins contradict each other.
 NO_SOLUTION: Final[str] = "error: No solution found when resolving dependencies"
 
+# What the log renders for version 1.1, whose changelog PyPI does not name in `files_after_update`.
+NEW_VERSION: Final[str] = published_version("1.1", UPLOAD_TIME_WITHOUT_CHANGELOG)
+
 
 def locked_package(package: str, version: str) -> str:
     """Return the entry of a lock that locks the package at the version."""
     return f'[[package]]\nname = "{package}"\nversion = "{version}"\n'
-
-
-def uv_locks(run: Mock) -> list[Command]:
-    """Return the uv lock commands the mock of `subprocess.run` received, in the order of the calls."""
-    return [
-        command
-        for command in executed_commands(run)
-        if command[:2] == ("uv", "lock") and not _asks_for_settings(command)
-    ]
-
-
-def _asks_for_settings(command: Command) -> bool:
-    """Return whether the command asks uv for its settings rather than to lock."""
-    return "--show-settings" in command
 
 
 class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
@@ -59,6 +49,10 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
         super().setUp()
         self.mock_get = self.enterContext(patch_get())
         self.mock_run = self.enterContext(patch("subprocess.run"))
+
+    def flag_passed_per_lock(self, flag: str) -> list[bool]:
+        """Return, for each uv lock the run started, in order, whether it passed the flag."""
+        return [flag in command for command in uv_locks(self.mock_run)]
 
     def files_after_update(
         self,
@@ -126,6 +120,20 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
         return next(files[self.manifest] for command, files in self.locks if "--upgrade" in command)
 
 
+def uv_locks(run: Mock) -> list[Command]:
+    """Return the uv lock commands the mock of `subprocess.run` received, in the order of the calls."""
+    return [
+        command
+        for command in executed_commands(run)
+        if command[:2] == ("uv", "lock") and not _asks_for_settings(command)
+    ]
+
+
 def failing_uv_lock(*_arguments: object, **_options: object) -> NoReturn:
     """Fail `uv lock` with the error uv gives for pins that contradict each other."""
     raise subprocess.CalledProcessError(cmd="", returncode=1, output="", stderr=NO_SOLUTION)
+
+
+def _asks_for_settings(command: Command) -> bool:
+    """Return whether the command asks uv for its settings rather than to lock."""
+    return "--show-settings" in command

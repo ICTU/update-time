@@ -101,20 +101,8 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         """Return the directive as a marker on a line of its own, the placement every format accepts."""
         return f"# update-time: {directive}\n"
 
-    @kills.replace(
-        oci,
-        "declares_archival=_on_docker_hub",
-        "declares_archival=bool",
-        "an `ignore[archived]` on an image off Docker Hub decides nothing without being reported",
-        case="ignore[archived]",
-    )
-    @kills.replace(
-        redundancy,
-        "Cause.NO_STALENESS_DATES,",
-        "Cause.NO_COOLDOWN_DATES,",
-        "a staleness threshold on an image off Docker Hub is reported as a cooldown that has no dates",
-        case="set[stale-after=90]",
-    )
+    @kills.replace(oci, "declares_archival=_on_docker_hub", "declares_archival=bool", case="ignore[archived]")
+    @kills.replace(redundancy, "Cause.NO_STALENESS_DATES,", "Cause.NO_COOLDOWN_DATES,", case="set[stale-after=90]")
     def test_marker_outside_docker_hub_is_reported_as_redundant(self) -> None:
         """Test that a staleness threshold or `ignore[archived]` on an image off Docker Hub is redundant."""
         cases = {"set[stale-after=90]": Cause.NO_STALENESS_DATES, "ignore[archived]": Cause.NO_ARCHIVAL_SIGNAL}
@@ -146,12 +134,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         mock_file.write_text.assert_not_called()
         self.assert_stale_dependency_logged("python", "3.15", Location(mock_file, 2))
 
-    @kills.replace(
-        _project_is_checked,
-        "declares_archival(reference.dependency)",
-        'declares_archival("ghcr.io/")',
-        "with the staleness check switched off, the archival of an image is never checked",
-    )
+    @kills.replace(_project_is_checked, "declares_archival(reference.dependency)", 'declares_archival("ghcr.io/")')
     @staleness_disabled()
     def test_archived_image_warned_with_the_staleness_check_switched_off(self) -> None:
         """Test that an image whose Docker Hub repository is archived is warned about and updated, staleness off."""
@@ -163,12 +146,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         mock_file.write_text.assert_called_once_with(self.reference(f"{image}:1.31@{DIGEST2}"))
         self.assert_archived_repository_logged(image, Location(mock_file, 1))
 
-    @kills.replace(
-        oci,
-        "@partial(ProjectGetter, declares_archival=_on_docker_hub)",
-        "@ProjectGetter",
-        "an `ignore[archived]` on an active image is also reported as lacking an archival signal",
-    )
+    @kills.replace(oci, "@partial(ProjectGetter, declares_archival=_on_docker_hub)", "@ProjectGetter")
     def test_ignore_archived_on_an_active_repository_is_reported_as_redundant(self) -> None:
         """Test that an `ignore[archived]` on an image whose repository is active is reported as redundant."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST2))
@@ -212,11 +190,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         """Return the drifted pin of the image and tag at the line, re-pointed from `DIGEST1` to `DIGEST2`."""
         return DriftedPin(image, tag, Location(mock_file, line), DIGEST1, kind=DriftKind.DIGEST, new_sha=DIGEST2)
 
-    @kills.delete(
-        oci._resolved_tag,
-        ", publication=tag.pushed",
-        "a tag naming neither a version nor a channel adopts a digest re-pushed inside the cooldown",
-    )
+    @kills.delete(oci._resolved_tag, ", publication=tag.pushed")
     def test_drift_inside_the_cooldown_is_held_back_silently(self) -> None:
         """Test that a tag naming neither a version nor a channel, re-pushed inside the cooldown, is left unreported."""
         self.requests.side_effect = mock_docker_registry(docker_tag("dev-2024", DIGEST2, tag_last_pushed=FRESH_DATE))
@@ -354,42 +328,25 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         self.assert_unpinned_floating_tag_logged("acme/api", "dev", Location(mock_file, 1), FloatingPin.NOT_LISTED)
         self.assert_no_warnings_logged()
 
-    @kills.delete(
-        _listing_page,
-        "HTTPStatus.NOT_FOUND,",
-        "a repository Docker Hub does not serve is warned about, and its floating tag reported as not listed",
-        case="[Docker Hub] (tag='latest')",
-    )
-    @kills.force_false(
-        oci._walked_floating_tag,
-        "names.absent",
-        "a floating tag of a repository another registry does not serve is warned about as missing a manifest",
-        case="[another registry] (tag='latest')",
-    )
+    @kills.delete(_listing_page, "HTTPStatus.NOT_FOUND,", case="[Docker Hub] (tag='latest')")
+    @kills.force_false(oci._walked_floating_tag, "names.absent", case="[another registry] (tag='latest')")
     @kills.force_false(
         _Rewriter._report_why_the_source_left_it,
         "latest.unserved is Unserved.REPOSITORY",
-        "leaves a version tag of a repository the registry does not serve as it is without saying why",
         case="[an anonymous registry] (tag='3.5.1')",
     )
     @kills.append(
-        oci._resolved_tag,
-        "if names.absent",
-        " and current.version is not None",
-        "warns about the manifest of a dev-2024 tag of a repository the registry does not serve",
-        case="[Docker Hub] (tag='dev-2024')",
+        oci._resolved_tag, "if names.absent", " and current.version is not None", case="[Docker Hub] (tag='dev-2024')"
     )
     @kills.append(
         oci._resolved_tag,
         "if names.absent",
         " and current.version is None",
-        "looks for newer versions of a version tag of a repository the registry does not serve",
         case="[an anonymous registry] (tag='3.5.1')",
     )
     @kills.force_false(
         oci._refuses_the_repository,
         "response.status_code == HTTPStatus.NOT_FOUND",
-        "the check takes the 404 of a registry without a challenge for a repository the registry serves",
         case="[an anonymous registry] (tag='3.5.1')",
     )
     def test_tag_whose_repository_the_registry_does_not_serve(self) -> None:
@@ -509,39 +466,15 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         _warn_about_redundant_update_directives,
         "(marker.scope_directive(Scope.UPDATE), *marker.narrowing_directives)",
         "(*marker.narrowing_directives,)",
-        "an `ignore[update]` on an image never looked up is not reported, though it holds nothing back",
         case="ignore[update]",
     )
+    @kills.delete(latest_version, " and never_updated is None", case="ignore[update]")
+    @kills.delete(redundancy, "consequence=Consequence.ARCHIVAL_NEVER_CHECKED,", case="ignore[archived]")
+    @kills.delete(Source.reports_archival, "and self.why_not_looked_up(pinned) is None", case="ignore[archived]")
     @kills.delete(
-        latest_version,
-        " and never_updated is None",
-        "an `ignore[update]` on an image never looked up hides why the image is left as it is",
-        case="ignore[update]",
+        redundancy, "consequence=Consequence.VULNERABILITIES_NEVER_CHECKED,", case="set[vulnerability-level=none]"
     )
-    @kills.delete(
-        redundancy,
-        "consequence=Consequence.ARCHIVAL_NEVER_CHECKED,",
-        "an `ignore[archived]` on an image never looked up is blamed on its source rather than on the variable",
-        case="ignore[archived]",
-    )
-    @kills.delete(
-        Source.reports_archival,
-        "and self.why_not_looked_up(pinned) is None",
-        "an `ignore[archived]` on an image never looked up decides nothing without being reported",
-        case="ignore[archived]",
-    )
-    @kills.delete(
-        redundancy,
-        "consequence=Consequence.VULNERABILITIES_NEVER_CHECKED,",
-        "a vulnerability level on an image never looked up is blamed on OSV rather than on the variable",
-        case="set[vulnerability-level=none]",
-    )
-    @kills.delete(
-        redundancy,
-        "consequence=Consequence.NEVER_UPDATED,",
-        "a cooldown on an image never looked up is blamed on its source rather than on the variable",
-        case="set[cooldown=30]",
-    )
+    @kills.delete(redundancy, "consequence=Consequence.NEVER_UPDATED,", case="set[cooldown=30]")
     def test_markers_on_a_reference_through_a_variable_are_redundant_because_of_it(self) -> None:
         """Test that an `ignore[archived]`, a vulnerability level, a cooldown, or an `ignore[update]` is redundant.
 

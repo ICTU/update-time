@@ -49,14 +49,12 @@ class WarnAboutDelegatedChecksTest(unittest.TestCase):
     @kills.force_true(
         delegated.warn_about_delegated_checks,
         "source.project is not None",
-        "a source without a project getter is asked about projects all the same",
         raises="TypeError: 'NoneType' object is not callable",
     )
     @kills.replace(
         warn_about_vulnerable_dependencies,
         "if (ecosystem := source.ecosystem) is None:\n        return",
         "ecosystem = source.ecosystem",
-        "a source without an ecosystem is asked about at OSV all the same",
         raises="KeyError: None",
     )
     def test_a_source_without_a_project_getter_is_asked_about_the_pins_alone(self):

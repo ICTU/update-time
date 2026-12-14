@@ -49,7 +49,6 @@ class ParseMarkerScopeTest(unittest.TestCase):
         Marker.merge,
         "default_directives=self.default_directives + other.default_directives,",
         "default_directives=self.default_directives or other.default_directives,",
-        "a marker asking for the default more than once is reported for the first such directive alone",
     )
     def test_every_directive_asking_for_the_default_is_recorded_in_the_order_written(self):
         """Test that the directives asking for the default in a bracket and on the line above are all recorded."""
@@ -148,12 +147,7 @@ class ParseMarkerSetTest(unittest.TestCase):
             with self.subTest(item=item):
                 self.assertEqual(parse_marker(_line(f"humanize==4.15.0  # update-time: set[{item}]")), expected)
 
-    @kills.replace(
-        parser._parse_setting_item,
-        'UPDATE_LEVELS[match.group("level")]',
-        'UPDATE_LEVELS["minor"]',
-        "a `set` item sets the same update level, whichever level it names",
-    )
+    @kills.replace(parser._parse_setting_item, 'UPDATE_LEVELS[match.group("level")]', 'UPDATE_LEVELS["minor"]')
     def test_an_update_level_item_sets_the_level_it_names(self):
         """Test that `set[max-update-level=patch]` sets the patch level."""
         marker = parse_marker(_line("humanize==4.15.0  # update-time: set[max-update-level=patch]"))
@@ -163,47 +157,31 @@ class ParseMarkerSetTest(unittest.TestCase):
         parser,
         r"{_COOLDOWN})=(?P<days>\d+)",
         r"{_COOLDOWN})=?(?P<days>\d*)",
-        "a `set` item without a value ends the run",
         raises="ValueError: invalid literal for int() with base 10: ''",
         case="a key without a value",
     )
-    @kills.replace(
-        parser,
-        "(?P<key>{_STALE_AFTER}|{_COOLDOWN})",
-        r"(?P<key>[\w-]+)",
-        "a `set` item takes any key, so one naming a scope rather than an option sets a value",
-        case="a key naming a scope",
-    )
-    @kills.append(parser, r"=(?P<days>", r"-?", "a `set` item takes a negative day count", case="a negative day count")
+    @kills.replace(parser, "(?P<key>{_STALE_AFTER}|{_COOLDOWN})", r"(?P<key>[\w-]+)", case="a key naming a scope")
+    @kills.append(parser, r"=(?P<days>", r"-?", case="a negative day count")
     @kills.replace(
         parser._parse_setting_item,
         "_SETTING_DAY_COUNT_ITEM.fullmatch(item)",
         "_SETTING_DAY_COUNT_ITEM.match(item)",
-        "a `set` item takes a fractional day count, rounded down to the whole days in front of the point",
         case="a fractional day count",
     )
     @kills.replace(
         parser,
         "(?P<level>{'|'.join([*RISK_LEVELS, NO_RISK_LEVEL])})",
         r"(?P<level>\w+)",
-        "a `set` item takes any word as a risk level",
         case="a misspelled risk level",
     )
     @kills.replace(
         parser,
         "(?P<level>{'|'.join(UPDATE_LEVELS)})",
         r"(?P<level>\w+)",
-        "a `set` item takes any word as an update level, ending the run",
         raises="KeyError: 'mojor'",
         case="a misspelled update level",
     )
-    @kills.replace(
-        parser,
-        "{_COOLDOWN})=(?P<days>",
-        "{_COOLDOWN}).(?P<days>",
-        "a `set` item takes a comparison for its `=`, so `cooldown<30` sets a cooldown of 30 days",
-        case="a comparison",
-    )
+    @kills.replace(parser, "{_COOLDOWN})=(?P<days>", "{_COOLDOWN}).(?P<days>", case="a comparison")
     def test_an_unreadable_item_is_rejected(self):
         """Test that a `set` item Update-time cannot read is reported as an invalid item."""
         cases = {
@@ -304,7 +282,6 @@ class ParseMarkerCommentTest(unittest.TestCase):
         parser._parse_marker_contents,
         "marker = marker.merge(parse_directives(text[prefix.end() :]))",
         "return parse_directives(text[prefix.end() :])",
-        "a comment repeating the prefix drops the directives after the second prefix",
     )
     def test_a_repeated_prefix_combines_the_directives_after_it(self):
         """Test that a comment repeating the `# update-time:` prefix combines the directives after each prefix."""

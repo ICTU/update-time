@@ -96,7 +96,6 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         _tag_names,
         "if response is None:\n            break",
         "if response is None:\n            return LookedUp(None, absent=True)",
-        "a tag names request that fails in transport reads as a repository the registry does not serve",
     )
     def test_tag_names_request_that_fails_takes_the_repository_as_served(self):
         """Test that a tag names request failing in transport leaves the reference on a repository taken as served."""
@@ -105,11 +104,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertEqual(latest.version, "3.14.6")
         self.assertIsNone(latest.unserved)
 
-    @kills.delete(
-        _refuses_the_repository,
-        " and _AUTHORIZATION_REFUSED not in challenge",
-        "an expired or invalid token reads as a repository the registry does not serve, and goes unwarned",
-    )
+    @kills.delete(_refuses_the_repository, " and _AUTHORIZATION_REFUSED not in challenge")
     def test_tag_names_refused_for_an_invalid_token_are_warned_about(self):
         """Test that tag names refused for an invalid token are warned about, on a repository taken as served."""
         challenge = 'Bearer realm="https://auth.docker.io/token",service="registry.docker.io",error="invalid_token"'
@@ -118,7 +113,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertIsNone(_latest("python", "3.14.6").unserved)
         self.assert_could_not_fetch_logged(_PYTHON_TAG_NAMES_URL, status=HTTPStatus.UNAUTHORIZED)
 
-    @kills.uncache(_tag_names, "tag names that are not JSON are warned about again for every reference to the image")
+    @kills.uncache(_tag_names)
     def test_tag_names_that_are_not_json_are_warned_about_once(self):
         """Test that tag names that are not JSON are warned about once, on a repository taken as served."""
         not_json = unparsable_response(ok=True, url=_PYTHON_TAG_NAMES_URL)
@@ -129,12 +124,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertEqual(_latest("python", "3.14.5").version, "3.14.5")
         self.assert_invalid_json_logged(_PYTHON_TAG_NAMES_URL)
 
-    @kills.replace(
-        _tag_names,
-        "in visited:",
-        "in ():",
-        "a registry linking back to a page already read keeps the listing going, answered from the cache forever",
-    )
+    @kills.replace(_tag_names, "in visited:", "in ():")
     def test_tag_names_linking_to_a_page_already_read_end_the_listing_and_are_warned_about(self):
         """Test that a page linking to a page the listing already read ends the listing, keeping the names read."""
         page = mock_response({"tags": ["3.14.6"]}, ok=True, url=_PYTHON_TAG_NAMES_URL)
@@ -499,7 +489,6 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         _unpinned_floating_tag,
         "if reason in (FloatingPin.NOT_LISTED, FloatingPin.NO_MANIFEST",
         ", FloatingPin.NOT_AMONG_EXAMINED",
-        "a listing cut short before reaching the tag leaves the image's newest release off the reference",
     )
     def test_newest_release_when_the_listing_was_cut_short(self):
         """Test that a floating tag the listing may hold below the page cap is dated by the image's newest release."""
@@ -552,16 +541,11 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertEqual(latest.version, "3.14.7")
         self.assertIsNone(latest.unserved)
 
-    @kills.delete(
-        _resolved_tag,
-        "sha=tag.digest, ",
-        "a tag naming neither a version nor a channel is left without the digest that would pin it",
-    )
+    @kills.delete(_resolved_tag, "sha=tag.digest, ")
     @kills.append(
         _resolved_tag,
         "return DependencyVersion(version=current.name, sha=tag.digest, publication=tag.pushed",
         ", unserved=Unserved.VERSION",
-        "a tag naming neither a version nor a channel is dated by no release, whatever the registry serves",
     )
     def test_tag_naming_neither_a_version_nor_a_channel(self):
         """Test that a tag such as `dev-2024` keeps its tag, is pinned to the digest it serves, and is dated."""
@@ -572,11 +556,7 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertIsNone(latest.floating)  # The tag names no channel, so no pin of its floats.
         self.assertIsNone(latest.unserved)
 
-    @kills.delete(
-        _resolved_tag,
-        ", unserved=Unserved.VERSION",
-        "a tag the registry serves no manifest for is dated by the image's newest release",
-    )
+    @kills.delete(_resolved_tag, ", unserved=Unserved.VERSION")
     def test_no_newest_release_when_the_registry_serves_no_manifest(self):
         """Test that a tag such as `dev-2024` the registry serves no manifest for is dated by no release."""
         self.requests.side_effect = mock_docker_registry(docker_tag("4.7.0", DIGEST, tag_last_pushed=STALE_DATE))
@@ -615,7 +595,6 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         _walked_floating_tag,
         "for candidate in ordered",
         "_ = [_manifest_digest(image, tag.name) for tag in ordered[:_MAX_FLOATING_TAG_PROBES]]\n    ",
-        "the walk asks every tag for its manifest rather than stopping at the tag it pins",
     )
     def test_walk_stops_at_the_first_tag_serving_the_digest(self):
         """Test that the walk asks for one manifest per candidate down to the match, and for none below it."""

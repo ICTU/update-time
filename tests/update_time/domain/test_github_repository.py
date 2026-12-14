@@ -28,21 +28,12 @@ class GitHubRepositoryTest(unittest.TestCase):
             with self.subTest(url=url):
                 self.assertEqual(GitHubRepository.from_url(url), expected)
 
-    @kills.delete(
-        GitHubRepository.from_url,
-        " and path_parts[0] != _GITHUB_SPONSORS_PATH",
-        "a GitHub sponsors page is read as the repository `sponsors/<owner>`, which GitHub is then asked about",
-    )
+    @kills.delete(GitHubRepository.from_url, " and path_parts[0] != _GITHUB_SPONSORS_PATH")
     def test_github_sponsors_url(self):
         """Test that a GitHub sponsors URL does not name a repository."""
         self.assertIsNone(GitHubRepository.from_url("https://github.com/sponsors/ICTU"))
 
-    @kills.append(
-        GitHubRepository.of,
-        'dependency.split("/"',
-        ", 1",
-        "an action in a subdirectory is looked up as a repository named after its path, which GitHub does not serve",
-    )
+    @kills.append(GitHubRepository.of, 'dependency.split("/"', ", 1")
     def test_a_dependency_in_a_subdirectory_names_the_repository_holding_it(self):
         """Test that a dependency naming a path below a repository names that repository."""
         self.assertEqual(GitHubRepository.of("actions/checkout/sub-action"), GitHubRepository("actions", "checkout"))

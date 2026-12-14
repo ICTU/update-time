@@ -98,7 +98,6 @@ class StaleMentionsTest(unittest.TestCase):
         _prose,
         "FileNotFoundError",
         "ValueError",
-        "a file removed but not yet committed ends a rename that landed with a traceback",
         raises="FileNotFoundError: [Errno 2] No such file or directory: 'gone.py'",
     )
     def test_a_file_the_working_tree_no_longer_holds(self):
@@ -140,12 +139,7 @@ class RenamedTest(unittest.TestCase):
                 source = f"{imports}\n\n{name}.old()\n"
                 self.assertEqual(_renamed("pkg.m.old", "pkg.m.new", source), source.replace(".old()", ".new()"))
 
-    @kills.replace(
-        _InPlaceRenameCommand.leave_ImportFrom,
-        "if not any(matches):",
-        "if matches != [True]:",
-        "an import of several names loses its trailing comma, since LibCST rebuilds it",
-    )
+    @kills.replace(_InPlaceRenameCommand.leave_ImportFrom, "if not any(matches):", "if matches != [True]:")
     def test_an_import_of_several_names_keeps_its_layout(self):
         """Test that an import of the name among others is renamed in place, its lines and trailing comma kept."""
         source = "from m import (\n    alpha,\n    {0},\n)\n\nalpha()\n{0}()\n"
@@ -154,7 +148,6 @@ class RenamedTest(unittest.TestCase):
     @kills.delete(
         _InPlaceRenameCommand.leave_ImportFrom,
         " or isinstance(names, libcst.ImportStar)",
-        "a star import of the name's module ends the rename with a traceback",
         raises="TypeError: 'ImportStar' object is not iterable",
     )
     def test_a_star_import_of_the_module_is_left_as_it_is(self):
@@ -166,32 +159,15 @@ class RenamedTest(unittest.TestCase):
 class RelativeNamesTest(unittest.TestCase):
     """Unit tests for spelling a name as a relative import from a file reaches it."""
 
-    @kills.delete(
-        _relative_names,
-        " * level",
-        "a relative import from a subpackage is spelled as one from the package itself",
-        case="parent package",
-    )
-    @kills.force_true(
-        _relative_names,
-        "end < len(parts)",
-        "the relative spelling of a name in the package's `__init__.py` gets a dot too many",
-        case="the package itself",
-    )
+    @kills.delete(_relative_names, " * level", case="parent package")
+    @kills.force_true(_relative_names, "end < len(parts)", case="the package itself")
     @kills.replace(
         _relative_names,
         '_is_module(f"{package.as_posix()}/__init__.py", ".".join(parts[:end]))',
         'package.as_posix().replace("/", ".") == ".".join(parts[:end])',
-        "a package under a root such as `src` is not recognised as the package the name's module sits in",
         case="under a root",
     )
-    @kills.replace(
-        _relative_names,
-        "return None",
-        "return old, new",
-        "a file outside the name's packages is given the qualified names as its relative spelling",
-        case="another package",
-    )
+    @kills.replace(_relative_names, "return None", "return old, new", case="another package")
     def test_the_relative_spelling_climbs_to_the_nearest_package_holding_the_module(self):
         """Test that the names climb to the nearest package holding the old name's module."""
         for case, (path, old, expected) in {
@@ -257,31 +233,10 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.rename(_IMPORTS_AND_CALLS, old="m.old", new="new"), 0)
         self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call("from m import new\n\nnew()\n")])
 
-    @kills.delete(
-        _InPlaceRenameCommand.leave_ImportFrom,
-        '"." * len(updated_node.relative) + ',
-        "a relative import of the name loses its dots, so it imports from a module of that name at the top",
-        case="the name",
-    )
-    @kills.delete(
-        _renamed_module_level,
-        ", context",
-        "the relative import cannot be resolved, so the rename of the name it imports stops",
-        case="the name",
-    )
-    @kills.force_none(
-        _renamed_module_level,
-        "_relative_names(path, old, new)",
-        "a name reached by a relative import is left behind, so the rename stops",
-        case="its module",
-    )
-    @kills.prepend(
-        _InPlaceRenameCommand.leave_ImportFrom,
-        'f"{module}.',
-        "not alias.asname and ",
-        "an aliased name is left to `RenameCommand`, which imports the new name from the module without its dots",
-        case="an alias",
-    )
+    @kills.delete(_InPlaceRenameCommand.leave_ImportFrom, '"." * len(updated_node.relative) + ', case="the name")
+    @kills.delete(_renamed_module_level, ", context", case="the name")
+    @kills.force_none(_renamed_module_level, "_relative_names(path, old, new)", case="its module")
+    @kills.prepend(_InPlaceRenameCommand.leave_ImportFrom, 'f"{module}.', "not alias.asname and ", case="an alias")
     def test_a_name_a_relative_import_reaches_is_renamed(self):
         """Test that a name is renamed where a sibling module imports it, aliased or not, or its module, relatively."""
         for case, (uses, renamed) in {
@@ -302,12 +257,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.rename(uses.format("old")), 0)
         self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call(uses.format("new"))])
 
-    @kills.replace(
-        _ImportCounter.key,
-        "return spelling, self._preceding[spelling]",
-        "return spelling, 1",
-        "an eager import of a module turns lazy where a lazy import of the same module follows it",
-    )
+    @kills.replace(_ImportCounter.key, "return spelling, self._preceding[spelling]", "return spelling, 1")
     def test_a_name_imported_lazily_is_renamed_in_place_and_an_eager_import_of_its_module_stays_eager(self):
         """Test that a lazy import of the name is renamed in place, after an eager import of its module."""
         uses = "from m import other\nlazy from m import {0}\n\nother({0})\n"
@@ -330,22 +280,10 @@ class MainTest(unittest.TestCase):
         )
         self.assertEqual(self.paths[module_file].write_text.call_args_list, [call(defines.format("new"))])
 
-    @kills.force_false(
-        _ReferenceFinder._bound_locally,
-        "True",
-        "a parameter or a local of the renamed name reads as the module-level name left behind",
-    )
+    @kills.force_false(_ReferenceFinder._bound_locally, "True")
+    @kills.replace(_ReferenceFinder._bound_locally, "scope = scope.parent", "break")
     @kills.replace(
-        _ReferenceFinder._bound_locally,
-        "scope = scope.parent",
-        "break",
-        "the rename stops where a nested function reads a local of the function around it",
-    )
-    @kills.replace(
-        main,
-        "for line in _surviving_references(name, source)]",
-        "for line in _surviving_occurrences(name, source)]",
-        "a rename stops wherever a file spells the renamed name, whatever that name refers to there",
+        main, "for line in _surviving_references(name, source)]", "for line in _surviving_occurrences(name, source)]"
     )
     def test_a_parameter_and_a_local_of_the_name_do_not_stop_the_rename(self):
         """Test that a module-level name is renamed where a function's parameter and local share its name."""
@@ -356,25 +294,14 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.rename(defines.format("old"), old="file0.old", new="new"), 0)
         self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call(defines.format("new"))])
 
-    @kills.force_true(
-        _ReferenceFinder.visit_Name,
-        "self._read_through_an_import(parent)",
-        "a method of the renamed name on another object reads as the module-level name left behind",
-        case="a parameter",
-    )
+    @kills.force_true(_ReferenceFinder.visit_Name, "self._read_through_an_import(parent)", case="a parameter")
     @kills.replace(
         _ReferenceFinder._read_through_an_import,
         "any(isinstance(assignment, ImportAssignment) for assignment in scope[root.value])",
         "bool(scope[root.value])",
-        "a method of the renamed name on a parameter reads as the module-level name left behind",
         case="a parameter",
     )
-    @kills.force_true(
-        _ReferenceFinder._read_through_an_import,
-        "False",
-        "a method of the renamed name on what a call returns reads as the module-level name left behind",
-        case="a call's result",
-    )
+    @kills.force_true(_ReferenceFinder._read_through_an_import, "False", case="a call's result")
     def test_a_method_of_the_name_on_another_object_does_not_stop_the_rename(self):
         """Test that a module-level name is renamed where a call on another object reads a method of that name."""
         for case, other in {"a parameter": "item", "a call's result": "item()"}.items():
@@ -386,22 +313,10 @@ class MainTest(unittest.TestCase):
     @kills.force_false(
         _ReferenceFinder._read_through_an_import,
         "any(isinstance(assignment, ImportAssignment) for assignment in scope[root.value])",
-        "a reference read through an imported module goes unnoticed, so a rename that missed it is written",
         case="an import",
     )
-    @kills.replace(
-        _ReferenceFinder._read_through_an_import,
-        "root = root.value",
-        "break",
-        "a reference read through an imported package goes unnoticed, so a rename that missed it is written",
-        case="an import",
-    )
-    @kills.delete(
-        _surviving_references,
-        ".visit(_EagerImports())",
-        "a reference read through a lazily imported package goes unnoticed, so a rename that missed it is written",
-        case="a lazy import",
-    )
+    @kills.replace(_ReferenceFinder._read_through_an_import, "root = root.value", "break", case="an import")
+    @kills.delete(_surviving_references, ".visit(_EagerImports())", case="a lazy import")
     def test_a_reference_through_a_package_the_rename_cannot_reach_stops_the_rename(self):
         """Test that a reference reading the old name through a package an import binds, lazily or not, stops it."""
         for case, imports in {"an import": "import pkg", "a lazy import": "lazy import pkg"}.items():
@@ -464,30 +379,10 @@ class MainTest(unittest.TestCase):
                     written, {f"file{i}.py": [call(source.format("new"))] for i, source in enumerate(sources)}
                 )
 
-    @kills.force_true(
-        _AttributeRenamer.visit_ImportFrom,
-        "False",
-        "an attribute rename renames a module of that name that a `from` import names",
-        case="a from import",
-    )
-    @kills.force_true(
-        _AttributeRenamer.visit_Import,
-        "False",
-        "an attribute rename renames a module of that name that an import names",
-        case="an import",
-    )
-    @kills.force_true(
-        _AttributeRenamer.visit_LazyImportFrom,
-        "False",
-        "an attribute rename renames a module of that name that a lazy `from` import names",
-        case="a lazy from import",
-    )
-    @kills.force_true(
-        _AttributeRenamer.visit_LazyImport,
-        "False",
-        "an attribute rename renames a module of that name that a lazy import names",
-        case="a lazy import",
-    )
+    @kills.force_true(_AttributeRenamer.visit_ImportFrom, "False", case="a from import")
+    @kills.force_true(_AttributeRenamer.visit_Import, "False", case="an import")
+    @kills.force_true(_AttributeRenamer.visit_LazyImportFrom, "False", case="a lazy from import")
+    @kills.force_true(_AttributeRenamer.visit_LazyImport, "False", case="a lazy import")
     def test_an_attribute_rename_leaves_the_module_an_import_names_alone(self):
         """Test that an attribute rename leaves the module an import names as it is, though a part of it is the name."""
         defines = "class Point:\n    old: int\n"
@@ -512,7 +407,6 @@ class MainTest(unittest.TestCase):
         main,
         "return _FAILED\n    for path, source in changed.items():",
         "for path, source in changed.items():\n            Path(path).write_text(source)\n        ",
-        "a rename that left the old name behind still writes the files it changed to disk",
     )
     def test_a_rename_that_left_the_name_behind_writes_nothing(self):
         """Test that a file left holding the name leaves every file unwritten, the ones the rename changed too."""
@@ -524,7 +418,6 @@ class MainTest(unittest.TestCase):
         '_report(f"{path} could not be renamed: {described}")\n',
         "            for written, renamed_source in renamed.items():\n"
         "                Path(written).write_text(renamed_source)\n",
-        "a file the codemod cannot parse still writes the renames already made to the other files",
     )
     def test_a_file_the_codemod_cannot_parse(self):
         """Test that a source the codemod cannot parse is reported by name, and writes none of the files."""
@@ -550,12 +443,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.rename("print(1)\n", module="print(2)\n"), 1)
         self.assertIn("nothing was renamed", self.reported.getvalue())
 
-    @kills.replace(
-        _survivors_message,
-        "', '.join(left)",
-        "' '.join(left)",
-        "the surviving occurrences are run together without the comma between them",
-    )
+    @kills.replace(_survivors_message, "', '.join(left)", "' '.join(left)")
     def test_a_bare_name_that_reached_the_definition_alone(self):
         """Test that a bare name renames the definition alone, so the references importing it survive."""
         self.assertEqual(self.rename(_DEFINES, _IMPORTS_AND_CALLS, old="old", new="new"), 1)

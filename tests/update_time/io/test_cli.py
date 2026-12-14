@@ -49,12 +49,7 @@ class CommandLineInterfaceTest(unittest.TestCase):
         """Test that the --help option shows the help text and exits."""
         self.assertIn("usage: update-time", self.stdout_of("--help"))
 
-    @kills.replace(
-        _scanned_file_types,
-        "DEPENDENCY_TYPES",
-        "list(DEPENDENCY_TYPES)[:-1]",
-        "a file type the dependency types declare goes unnamed in the help",
-    )
+    @kills.replace(_scanned_file_types, "DEPENDENCY_TYPES", "list(DEPENDENCY_TYPES)[:-1]")
     def test_help_names_the_file_types_of_every_dependency_type(self):
         """Test that the help names every file type the dependency types declare."""
         file_types = self.declared_file_types()
@@ -83,12 +78,7 @@ class CommandLineInterfaceTest(unittest.TestCase):
             help_text = self.stdout_of("--help")
         return help_text.partition("\n\npositional arguments:")[0].rpartition("\n\n")[2]
 
-    @kills.replace(
-        _scanned_file_types,
-        "unique(names)",
-        "list(names)",
-        "the help names a file type twice when two dependency types declare it",
-    )
+    @kills.replace(_scanned_file_types, "unique(names)", "list(names)")
     def test_help_names_a_file_type_two_dependency_types_declare_once(self):
         """Test that the help names a file type more than one dependency type declares once."""
         declared = Counter(self.declared_file_types())
@@ -97,12 +87,7 @@ class CommandLineInterfaceTest(unittest.TestCase):
         description = self.description_of_help()
         self.assertEqual([file_type for file_type in shared if description.count(file_type) != 1], [])
 
-    @kills.replace(
-        _scanned_file_types,
-        "unique(names)",
-        "sorted(set(names))",
-        "the help names the file types in an order of its own rather than the one they are declared in",
-    )
+    @kills.replace(_scanned_file_types, "unique(names)", "sorted(set(names))")
     def test_help_names_the_file_types_in_declaration_order(self):
         """Test that the help names the file types in the order the dependency types declare them."""
         file_types = list(dict.fromkeys(self.declared_file_types()))

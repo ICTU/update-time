@@ -11,28 +11,18 @@ from update_time.manifests.npm_declaration import _comparators_bound, range_boun
 class RangeBoundTest(unittest.TestCase):
     """Unit tests for the bound an npm range puts on a version."""
 
-    @kills.append(
-        _comparators_bound,
-        "in comparators",
-        "[:1]",
-        "a range of several comparators keeps what its first comparator admits",
-        case=">=20 <25",
-    )
-    @kills.append(
-        range_bound, ".set", "[:1]", "a range keeps only the versions its first alternative admits", case="<21 || >=22"
-    )
+    @kills.append(_comparators_bound, "in comparators", "[:1]", case=">=20 <25")
+    @kills.append(range_bound, ".set", "[:1]", case="<21 || >=22")
     @kills.replace(
         _comparators_bound,
         '("", "=")',
         '("=",)',
-        "an exact version stops the update",
         raises="packaging.specifiers.InvalidSpecifier: Invalid specifier: '24.22.1'",
         case="24.22.1",
     )
     @kills.delete(
         _comparators_bound,
         ', "="',
-        "an exact version written with `=` stops the update",
         raises="packaging.specifiers.InvalidSpecifier: Invalid specifier: '=24.22.1'",
         case="=24.22.1",
     )

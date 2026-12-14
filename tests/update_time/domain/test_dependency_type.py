@@ -14,12 +14,7 @@ from tests.update_time.base_test_cases import module_values
 class DependencyTypesTest(unittest.TestCase):
     """Unit tests for the declared dependency types."""
 
-    @kills.replace(
-        dependency_type_module,
-        "(SPHINX_CONFIG,)",
-        "()",
-        "a dependency type that declares no file goes unnoticed, and the help stops naming its files",
-    )
+    @kills.replace(dependency_type_module, "(SPHINX_CONFIG,)", "()")
     def test_every_dependency_type_declares_a_file(self):
         """Test that every dependency type declares at least one file type."""
         self.assertNotEqual(list(DEPENDENCY_TYPES), [])  # An empty declaration would pass the next assertion vacuously

@@ -18,21 +18,15 @@ class ManagerPolicyTest(unittest.TestCase):
         MarkerPolicy.policy_for_files_left_as_they_are,
         "hold_back_redundancy=lambda _reference: cause",
         "hold_back_redundancy=lambda _reference: None",
-        "an `ignore[update]` in a file left as it is goes unreported",
         case="ignore[update]",
     )
     @kills.replace(
-        MarkerPolicy.policy_for_files_left_as_they_are,
-        "bound_decides_nothing(cause)",
-        "cause",
-        "a bound in a file left as it is is said to leave the dependency as it is",
-        case="bound",
+        MarkerPolicy.policy_for_files_left_as_they_are, "bound_decides_nothing(cause)", "cause", case="bound"
     )
     @kills.replace(
         MarkerPolicy.policy_for_files_left_as_they_are,
         "cooldown_redundancy=lambda _reference: cause",
         "cooldown_redundancy=lambda _reference: None",
-        "a cooldown in a file left as it is goes unreported",
         case="cooldown",
     )
     def test_each_directive_steering_the_update_of_files_left_as_they_are_is_redundant_for_their_reason(self):

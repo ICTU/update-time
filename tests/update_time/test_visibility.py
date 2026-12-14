@@ -31,12 +31,7 @@ class VisibilityTest(unittest.TestCase):
         """Test that a name kept private is imported nowhere else, so its spelling matches its callers."""
         self.assertEqual(privates_imported_elsewhere(python_files()), [])
 
-    @kills.append(
-        privates_imported_elsewhere,
-        "or not node.module",
-        " or node.level",
-        "a relative import is passed over, so a private name a sibling module imports goes unreported",
-    )
+    @kills.append(privates_imported_elsewhere, "or not node.module", " or node.level")
     def test_a_private_name_imported_by_another_module_is_reported(self):
         """Test that a private name another module imports is reported, unless a test reaches into the code it tests."""
         files = {
@@ -102,18 +97,9 @@ class VisibilityTest(unittest.TestCase):
         self.assertEqual(self.reported(module_local_constants, files), ["LOCAL"])
 
     @kills.delete(
-        imported_module_file,
-        "(importer.parents[level - 1] / module_file).as_posix() if level else ",
-        "a relative import is matched by its module's name alone, so another module of that name counts as imported",
-        case="sibling",
+        imported_module_file, "(importer.parents[level - 1] / module_file).as_posix() if level else ", case="sibling"
     )
-    @kills.replace(
-        imported_module_file,
-        "level - 1",
-        "0",
-        "a relative import is resolved from the importer's own package whatever its level",
-        case="subpackage",
-    )
+    @kills.replace(imported_module_file, "level - 1", "0", case="subpackage")
     def test_a_constant_imported_by_a_relative_import_is_not_reported(self):
         """Test that a relative import is matched to the module it names, rather than to another module of its name."""
         for case, importer in {

@@ -43,89 +43,51 @@ class SourceNamesTest(unittest.TestCase):
     """Unit tests for reading the sources a compiled requirements file names."""
 
     @kills.force_false(
-        CompiledRequirementsTxt.read,
-        "not names and command",
-        "Update-time misses the source that the command of an old pip-compile file names",
-        case="a header naming a source, without annotations",
+        CompiledRequirementsTxt.read, "not names and command", case="a header naming a source, without annotations"
     )
     @kills.delete(
         _names_a_source,
         " or is_pyproject_toml(Path(word))",
-        "Update-time misses the pyproject.toml that the command of an old pip-compile file names",
         case="a header naming a pyproject.toml, without annotations",
     )
-    @kills.delete(
-        _annotated_sources,
-        " or pyproject_toml",
-        "Update-time misses the pyproject.toml that an annotation names after the name of its project",
-        case="a line of annotations naming a pyproject.toml",
-    )
+    @kills.delete(_annotated_sources, " or pyproject_toml", case="a line of annotations naming a pyproject.toml")
     @kills.delete(
         compiled_requirements_txt,
         r"|\S+\s+\([^\s()]*pyproject\.toml(?::[^\s()]+)?\)  # a pyproject.toml source on a line below a bare `via`",
-        "Update-time misses the pyproject.toml that a block of annotations lists below its `via`",
         case="a block of annotations naming a pyproject.toml",
     )
     @kills.replace(
         compiled_requirements_txt,
         r"pyproject\.toml)(?::[^\s()]+)?\)",
         r"pyproject\.toml)\)",
-        "Update-time misses the pyproject.toml that an annotation names with a dependency group",
         case="a line of annotations naming a dependency group in a subdirectory",
     )
     @kills.replace(
         compiled_requirements_txt,
         r"\(([^\s()]*pyproject\.toml)",
         r"\((pyproject\.toml)",
-        "Update-time misses the pyproject.toml in a subdirectory that an annotation names",
         case="a line of annotations naming a dependency group in a subdirectory",
     )
     @kills.replace(
         compiled_requirements_txt,
         r"|\S+\s+\([^\s()]*pyproject\.toml(?::[^\s()]+)?\)",
         r"|\S+\s+\([^\s()]*pyproject\.toml\)",
-        "Update-time misses a pyproject.toml and its dependency group that a block of annotations lists",
         case="a block of annotations naming a dependency group in a subdirectory",
     )
     @kills.replace(
         compiled_requirements_txt,
         r"|\S+\s+\([^\s()]*pyproject",
         r"|\S+\s+\(pyproject",
-        "Update-time misses the pyproject.toml in a subdirectory that a block of annotations lists",
         case="a block of annotations naming a dependency group in a subdirectory",
     )
-    @kills.delete(
-        compiled_requirements_txt,
-        "|-r\\s.*",
-        "Update-time leaves out the sources that a block of annotations lists below its `via`",
-        case="a block of annotations",
-    )
-    @kills.replace(
-        compiled_requirements_txt,
-        r"([^\s,]+)",
-        r"(\S+)",
-        "Update-time reads the comma after a source on a line of annotations as part of its name",
-        case="a line of annotations",
-    )
-    @kills.replace(
-        compiled_requirements_txt,
-        r"([^\s,]+)",
-        r"([\w.-]+)",
-        "a source in another directory is read without its path, so it is not found",
-        case="a source in another directory",
-    )
-    @kills.replace(
-        compiled_requirements_txt,
-        r"\#\s*",
-        r"\#.*?",
-        "a comment that mentions `-r` reads as an annotation, so the file it names counts as a source",
-        case="a comment other than an annotation",
-    )
+    @kills.delete(compiled_requirements_txt, "|-r\\s.*", case="a block of annotations")
+    @kills.replace(compiled_requirements_txt, r"([^\s,]+)", r"(\S+)", case="a line of annotations")
+    @kills.replace(compiled_requirements_txt, r"([^\s,]+)", r"([\w.-]+)", case="a source in another directory")
+    @kills.replace(compiled_requirements_txt, r"\#\s*", r"\#.*?", case="a comment other than an annotation")
     @kills.replace(
         CompiledRequirementsTxt.read,
         "names = dict.fromkeys(*_annotated_sources",
         "names = list(*_annotated_sources",
-        "a source that two pins name is listed twice, so it is updated twice",
         case="a source two pins name",
     )
     def test_the_sources_the_file_names(self):
@@ -188,40 +150,17 @@ class OutputNameTest(unittest.TestCase):
     """Unit tests for reading the output path the header of a compiled requirements file records."""
 
     @kills.delete(
-        CompiledRequirementsTxt._output_name,
-        'None if output[1] == "-" else ',
-        "Update-time reads the standard output pip-compile wrote to as a file named -",
-        case="pip-compile's standard output",
+        CompiledRequirementsTxt._output_name, 'None if output[1] == "-" else ', case="pip-compile's standard output"
     )
-    @kills.delete(
-        compiled_requirements_txt,
-        "-o|",
-        "the output uv's short option names goes unread, so the file is recompiled to standard output",
-        case="uv's short option",
-    )
-    @kills.delete(
-        compiled_requirements_txt,
-        "|--output-file",
-        "the output uv's long option names goes unread, so the file is recompiled to standard output",
-        case="uv's long option",
-    )
-    @kills.replace(
-        compiled_requirements_txt,
-        r"(?:=|\s+)",
-        r"\s+",
-        "the output pip-compile's option names after an `=` goes unread, so the file is recompiled beside its source",
-        case="pip-compile's option",
-    )
+    @kills.delete(compiled_requirements_txt, "-o|", case="uv's short option")
+    @kills.delete(compiled_requirements_txt, "|--output-file", case="uv's long option")
+    @kills.replace(compiled_requirements_txt, r"(?:=|\s+)", r"\s+", case="pip-compile's option")
     @kills.force_true(
-        CompiledRequirementsTxt._output_name,
-        "self.compiled_by is CompiledBy.PIP_COMPILE",
-        "a file uv compiled to standard output reads as written beside its source, as pip-compile writes it",
-        case="no output",
+        CompiledRequirementsTxt._output_name, "self.compiled_by is CompiledBy.PIP_COMPILE", case="no output"
     )
     @kills.delete(
         CompiledRequirementsTxt._output_name,
         'source.with_name("requirements.txt") if is_pyproject_toml(source) else ',
-        "a file pip-compile compiled from a pyproject.toml reads as written to pyproject.txt, so it is not recompiled",
         case="pip-compile's default output for a pyproject.toml",
     )
     def test_the_output_the_header_records(self):
@@ -266,30 +205,16 @@ class CommandTest(unittest.TestCase):
                     command, Command("uv", "pip", "compile", "base.in", "-o", "requirements.txt", *expected)
                 )
 
-    @kills.delete(
-        compiled_requirements_txt,
-        r"\r?",
-        "a bare command in a file with CRLF line endings is not read, so the file is not recompiled",
-    )
+    @kills.delete(compiled_requirements_txt, r"\r?")
     def test_a_bare_command_in_a_file_with_crlf_line_endings_is_read(self):
         """Test that a header recording a bare `pip-compile`, in a file with CRLF line endings, records that command."""
         contents = requirements_compiled_by_pip_compile("requirements.in", output=None)
         bare = contents.replace("#    pip-compile requirements.in\n", "#    pip-compile\n").replace("\n", "\r\n")
         self.assertEqual(CompiledRequirementsTxt.read(requirements_file(bare)).command, Command("pip-compile"))
 
+    @kills.replace(compiled_requirements_txt, r"(?:uv\ pip\ compile|pip-compile)", r"\S+", case="a custom command")
     @kills.replace(
-        compiled_requirements_txt,
-        r"(?:uv\ pip\ compile|pip-compile)",
-        r"\S+",
-        "a header running another tool reads as a command Update-time can recompile the file with",
-        case="a custom command",
-    )
-    @kills.replace(
-        _command,
-        "shlex.split(command_line)",
-        "command_line.split()",
-        "a header with an unclosed quote reads as a command, the quote kept in one of its words",
-        case="a command with an unclosed quote",
+        _command, "shlex.split(command_line)", "command_line.split()", case="a command with an unclosed quote"
     )
     def test_a_header_records_no_command_where_it_runs_another_tool_or_does_not_split(self):
         """Test that a header does not record a command where it runs another tool, or holds an unclosed quote."""
@@ -306,12 +231,7 @@ class CommandTest(unittest.TestCase):
 class FirstSourceTest(unittest.TestCase):
     """Unit tests for the source of a compiled requirements file that Update-time writes the managed-by comment into."""
 
-    @kills.replace(
-        CompiledRequirementsTxt.first_source,
-        "if named else 0]",
-        "if named else -1]",
-        "the managed-by comment goes into another source than the one annotated first",
-    )
+    @kills.replace(CompiledRequirementsTxt.first_source, "if named else 0]", "if named else -1]")
     def test_the_source_annotated_first_where_the_command_names_none_of_the_annotated_sources(self):
         """Test that the first source is the one annotated first, where the command names only a source holding `-r`."""
         compiled = CompiledRequirementsTxt(
