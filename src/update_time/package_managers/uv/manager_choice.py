@@ -11,7 +11,7 @@ from update_time.manifests.pyproject_config import PyprojectConfig, read
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.manifests.python_dependency_toml import Declaration
 
-from .marker_policy import MARKER_POLICY, UNMANAGED_FILE_POLICY
+from .marker_policy import LATER_RUN_POLICY, MARKER_POLICY, UNKEPT_LOCK_POLICY, UNMANAGED_FILE_POLICY
 from .workspace import workspace_root
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
@@ -35,13 +35,13 @@ def policy_for_a_project_left_as_it_is(
     names = _manager_names(root, root_config)
     if (managers := names.managers()) and not names.name_uv_alone:
         _warn_about_the_managers(pyproject_toml, root, names)
-        return MARKER_POLICY.policy_for_more_than_one_manager if len(managers) > 1 else UNMANAGED_FILE_POLICY
+        return LATER_RUN_POLICY if "uv" in managers else UNMANAGED_FILE_POLICY
     if not config.declares_a_dependency:
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
         return MARKER_POLICY
     if not is_scanned(root):
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)
-        return MARKER_POLICY.policy_for_a_workspace_root_outside_the_scan
+        return LATER_RUN_POLICY if UvLock.beside(root).path.is_file() else UNKEPT_LOCK_POLICY
     if names.name_uv_alone:
         return None
     if root_config.uv.managed:

@@ -28,17 +28,6 @@ class Cause(StrEnum):
     URL_RATHER_THAN_VERSION = "this requirement names a URL rather than a version"
     ENVIRONMENT_MARKER_PIN = "Update-time leaves a pin with an environment marker as it is"
     UNMANAGED_FILE = "Update-time leaves the dependencies of a file uv does not manage as they are"
-    NO_LOCK_FILE = "Update-time leaves the dependencies of a project without a lock file as they are"
-    BINARY_LOCK = "Update-time leaves the dependencies of a project with a binary lock as they are"
-    YARN_WITHOUT_A_COOLDOWN = (
-        "Update-time leaves the dependencies of a project whose yarn cannot apply a cooldown as they are"
-    )
-    MORE_THAN_ONE_MANAGER = (
-        "Update-time leaves the dependencies of a project whose files name more than one package manager as they are"
-    )
-    WORKSPACE_ROOT_OUTSIDE_THE_SCAN = (
-        "Update-time leaves the dependencies of a workspace whose root lies outside the scan root as they are"
-    )
     UPDATE_HELD_BACK = "this reference's update is held back"
     FOLLOWS_A_BRANCH = "this reference follows a branch or a floating tag rather than a version"
     PINS_A_COMMIT = "this reference pins a commit rather than a version"

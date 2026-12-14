@@ -1,10 +1,10 @@
-"""yarn: its commands, its cooldown, its version, its lock, its catalogs, and the policy for their markers."""
+"""yarn: its commands, its cooldown, its version, its lock, and its catalogs."""
 
 import json
 import re
 from pathlib import Path
 from typing import Final
-lazy from collections.abc import Mapping, Sequence
+lazy from collections.abc import Mapping
 
 from update_time.io.log import Logger, get_logger
 from update_time.io.process import run, run_reporting_on_stdout, tool_version
@@ -12,13 +12,9 @@ from update_time.lock_files.yarn_lock import YARN_LOCK, read_lock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.primitives.command import Command, Result
 from update_time.primitives.timestamp import MINUTES_PER_DAY
-lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.lock_files.locked_versions import LockedVersions
-lazy from update_time.manifests.npm_declaration import Declaration
-lazy from update_time.manifests.package_json import PackageJson
 
-from .marker_policy import MARKER_POLICY, YARN_WITHOUT_A_COOLDOWN_POLICY, CheckedFile
 from .package_manager import (
     CooldownArguments,
     ManagerCooldown,
@@ -112,22 +108,22 @@ def _setting_sources(config: Result) -> dict[str, str]:
     return {setting["key"]: setting["source"] for setting in map(json.loads, config.stdout.splitlines())}
 
 
-def _yarn_version_policy(path: Path, root: Path) -> MarkerPolicy[Declaration] | None:
-    """Return the policy for a package.json that yarn cannot update, warning why, or None where yarn can.
+def _yarn_can_update(path: Path, root: Path) -> bool:
+    """Return whether yarn can update the package.json, warning why where it cannot.
 
     yarn classic hands a run over to the yarn that the `yarnPath` of a .yarnrc.yml names, so the version that runs
     is the one yarn reports at the workspace root. Where yarn does not report a version, yarn does not run.
     """
     if (version := tool_version("yarn", root)) is None:
-        return MARKER_POLICY
+        return False
     numbers = version.split(".")[:2]
     if not all(number.isdigit() for number in numbers):
         _LOG.tool_version_unknown("yarn", root, f"it printed {version}, which is not a version")
-        return MARKER_POLICY
+        return False
     if tuple(map(int, numbers)) >= _FIRST_YARN_WITH_A_COOLDOWN:
-        return None
+        return True
     _LOG.yarn_without_a_cooldown(path, root, version)
-    return YARN_WITHOUT_A_COOLDOWN_POLICY
+    return False
 
 
 YARN: Final[PackageManager] = PackageManager(
@@ -147,11 +143,6 @@ YARN: Final[PackageManager] = PackageManager(
     ),
     catalogs=lambda root: catalogs_of(CatalogsYaml.readable(root / _YARNRC)),
     updated_packages=_every_locked_package,
-    version_policy=_yarn_version_policy,
+    can_update=_yarn_can_update,
     run_command=_run_yarn,
 )
-
-
-def yarnrc_policy(yarnrc: Path, checked: Sequence[CheckedFile[PackageJson]]) -> MarkerPolicy[Declaration]:
-    """Return the policy for the markers of a .yarnrc.yml: the policy of the package.json beside it, if checked."""
-    return next((each.policy for each in checked if each.file.path.parent == yarnrc.parent), MARKER_POLICY)

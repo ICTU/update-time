@@ -12,8 +12,6 @@ from update_time.io.log import Logger
 from update_time.manifests.package_json import PackageJson, _marker
 from update_time.package_managers.node import yarn
 from update_time.package_managers.node.marker_policy import CheckedFile, _unchecked_scopes
-from update_time.package_managers.node.package_manager import _binary_lock_policy
-from update_time.package_managers.node.pnpm_workspace import _catalog_policy
 from update_time.primitives.location import Location
 from update_time.updaters.update_package_json import _report_undeclared_references, _update_package_jsons
 
@@ -23,9 +21,7 @@ from tests.update_time.updaters.scanning import PACKAGE_JSON, discovered_file
 from .package_json_test_cases import (
     NoUpdateTestCase,
     PackageJsonFilesTestCase,
-    find_workspace_files,
     npm_unmoved,
-    pnpm_unmoved,
 )
 
 
@@ -35,67 +31,21 @@ class UpdateMarkerTest(PackageJsonFilesTestCase, NoUpdateTestCase):
     lock_file_name = "package-lock.json"
 
     def test_a_directive_steering_the_update_is_reported_as_deciding_nothing(self):
-        """Test that each directive steering the update is reported as redundant, saying why, with or without a lock."""
-        locked = self.lock_file(SCAN_ROOT)
+        """Test that each directive steering the update is reported as redundant, saying why."""
         cases = {
-            "ignore[update] on a range": (locked, "^2.0.11", "ignore[update]", Cause.MANAGER_RESOLVES_THE_VERSION),
-            "ignore[update] on an exact pin": (locked, "2.0.11", "ignore[update]", Cause.MANAGER_RESOLVES_THE_VERSION),
-            "bound": (locked, "^2.0.11", "allow[update<3]", bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION)),
-            "cooldown": (locked, "^2.0.11", "set[cooldown=30]", Cause.COOLDOWN_PER_RUN),
-            "ignore[update] without a lock file": ({}, "^2.0.11", "ignore[update]", Cause.NO_LOCK_FILE),
+            "ignore[update] on a range": ("^2.0.11", "ignore[update]", Cause.MANAGER_RESOLVES_THE_VERSION),
+            "ignore[update] on an exact pin": ("2.0.11", "ignore[update]", Cause.MANAGER_RESOLVES_THE_VERSION),
+            "bound": ("^2.0.11", "allow[update<3]", bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION)),
+            "cooldown": ("^2.0.11", "set[cooldown=30]", Cause.COOLDOWN_PER_RUN),
         }
-        for case, (files, spec, directive, reason) in cases.items():
+        for case, (spec, directive, reason) in cases.items():
             with self.subTest(case):
-                self.files.replace_all(files)
+                self.files.replace_all(self.lock_file(SCAN_ROOT))
                 package_json = self.write_package_json(self.clipboard_contents(directive, spec))
-                self.mock_run.side_effect = npm_unmoved(Mock(stdout="{}")) if files else []
+                self.mock_run.side_effect = npm_unmoved(Mock(stdout="{}"))
                 self.serve_clipboard()
                 _update_package_jsons()
                 self.assert_redundant_directive_logged(reason, "clipboard", Location(package_json, 4), directive)
-
-    @kills.replace(_catalog_policy, "return NO_LOCK_FILE_POLICY", "return MARKER_POLICY", case="without a lock file")
-    @kills.replace(
-        _catalog_policy,
-        "if (choice := choice_in_directory(directory)) is not None and choice.names_more_than_one_manager():",
-        "if (choice := choice_in_directory(directory)) is None:",
-        case="beside the files of another manager",
-    )
-    def test_a_directive_steering_the_update_of_a_pnpm_catalog_entry_is_reported_as_deciding_nothing(self):
-        """Test that an `ignore[update]` on a pnpm catalog's entry is reported as redundant, saying why."""
-        workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
-        cases: dict[str, tuple[dict[str, str], Cause]] = {
-            "without a lock file": ({}, Cause.NO_LOCK_FILE),
-            "beside the files of another manager": ({"bun.lock": ""}, Cause.MORE_THAN_ONE_MANAGER),
-        }
-        for case, (other_files, reason) in cases.items():
-            with self.subTest(case):
-                files = {workspace_file: "catalog:\n  clipboard: ^2.0.11  # update-time: ignore[update]\n"}
-                self.files.replace_all(files | {SCAN_ROOT / name: text for name, text in other_files.items()})
-                find_workspace_files(self.mock_glob, workspace_file)
-                self.mock_run.side_effect = pnpm_unmoved(Mock(stdout="[]"))
-                self.serve_clipboard()
-                _update_package_jsons()
-                location = Location(workspace_file, 2)
-                self.assert_redundant_directive_logged(reason, "clipboard", location, "ignore[update]")
-
-    @kills.replace(yarn.yarnrc_policy, "each.policy for", "MARKER_POLICY for")
-    def test_a_directive_steering_the_update_of_a_yarn_catalog_entry_is_reported_as_deciding_nothing(self):
-        """Test that an `ignore[update]` on a .yarnrc.yml's catalog entry is reported where yarn does not run."""
-        yarnrc, package_json = SCAN_ROOT / ".yarnrc.yml", PACKAGE_JSON
-        self.files.replace_all(
-            {
-                yarnrc: "catalog:\n  clipboard: ^2.0.11  # update-time: ignore[update]\n",
-                package_json: '{"packageManager": "yarn@4.18.1", "dependencies": {"clipboard": "catalog:"}}',
-            }
-        )
-        find_workspace_files(self.mock_glob, yarnrc, package_json)
-        self.serve_clipboard()
-        _update_package_jsons()
-        self.mock_run.assert_not_called()
-        location = Location(yarnrc, 2)
-        self.assert_redundant_directive_logged(
-            Cause.NO_LOCK_FILE, "clipboard", location, "ignore[update]", among_others=True
-        )
 
     @kills.delete(_unchecked_scopes, " is not None")
     @kills.force_none(yarn, "lambda root: catalogs_of(CatalogsYaml.readable(root / _YARNRC))")
@@ -121,29 +71,6 @@ class UpdateMarkerTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         """Test that an `ignore[yanked]` on a `catalog:typo` dependency is reported, the workspace lacking it."""
         location = Location(self.run_on_catalog_dependency("catalog:typo"), 4)
         self.assert_redundant_directive_logged(Cause.CATALOG_ENTRY_NOT_FOUND, "clipboard", location, "ignore[yanked]")
-
-    @kills.replace(
-        _binary_lock_policy, "return BINARY_LOCK_POLICY", "return NO_LOCK_FILE_POLICY", case="beside a binary lock"
-    )
-    @kills.delete(_update_package_jsons, ".policy_for_more_than_one_manager", case="beside two managers' locks")
-    def test_an_ignore_update_where_no_manager_runs_is_reported_as_deciding_nothing(self):
-        """Test that an `ignore[update]` beside a bun.lockb or two managers' locks is redundant."""
-        cases = {
-            "beside a binary lock": ({SCAN_ROOT / "bun.lockb": ""}, Cause.BINARY_LOCK),
-            "beside two managers' locks": (
-                {SCAN_ROOT / "pnpm-lock.yaml": "", SCAN_ROOT / "bun.lock": ""},
-                Cause.MORE_THAN_ONE_MANAGER,
-            ),
-        }
-        for case, (files, reason) in cases.items():
-            with self.subTest(case):
-                self.files.replace_all(files)
-                package_json = self.run_on_package_json(self.clipboard_contents("ignore[update]"))
-                self.mock_run.assert_not_called()
-                location = Location(package_json, 4)
-                self.assert_redundant_directive_logged(
-                    reason, "clipboard", location, "ignore[update]", among_others=True
-                )
 
 
 class MarkerTest(NoUpdateTestCase):

@@ -241,8 +241,7 @@ class MissingPackageManagerTest(PackageJsonFilesTestCase, NoUpdateTestCase):
 
     @kills.replace(
         PackageManager.update_package_json,
-        "_LOG.tool_failed(path, ToolTask.UPDATE, executable, ToolFailure.NOT_ON_PATH)\n"
-        "            return CheckedFile(package_json, MARKER_POLICY)",
+        "_LOG.tool_failed(path, ToolTask.UPDATE, executable, ToolFailure.NOT_ON_PATH)\n            return package_json",
         "_LOG.tool_failed(path, ToolTask.UPDATE, executable, ToolFailure.NOT_ON_PATH)",
     )
     def test_a_missing_manager_is_reported_once_and_the_checks_still_run(self):

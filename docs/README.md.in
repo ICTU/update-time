@@ -750,7 +750,7 @@ Where the lock files or the tables name pdm, Poetry, or more than one package ma
 
 Update-time leaves every other `pyproject.toml` as it is, such as one that only configures tools, unless it is the source of a compiled file. uv locks a workspace as a whole, in a `uv.lock` beside its root. So Update-time also leaves a member, and a file compiled from it, as they are where the member's workspace root lies outside the scan root, as when the scan starts in that member. Update-time reports such a file at `DEBUG`.
 
-To have Update-time update a project that uses uv but has neither a `uv.lock` nor a `[tool.uv]` table, run `uv lock` once. Update-time still checks the dependencies and the build requirements of a file it leaves as it is, and reports their markers.
+To have Update-time update a project that uses uv but has neither a `uv.lock` nor a `[tool.uv]` table, run `uv lock` once. Update-time still checks the dependencies and the build requirements of a file it leaves as it is, and reports their markers. A later run may update a file whose workspace root lies outside the scan root, or whose lock files or tables name uv beside another package manager. So a marker steering the update of such a file, such as an `ignore[update]`, waits for that run. Update-time reports it as redundant only for a reason of its own, as on a build requirement.
 
 Update-time keeps the lock of a script or of a uv workspace up to date with the new pins.
 

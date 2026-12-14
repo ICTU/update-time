@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 lazy from collections.abc import Callable, Mapping
 
 from .marker import Scope
-from .redundancy import WARNING_DIRECTIVES, Cause, Reason, bound_decides_nothing
+from .redundancy import WARNING_DIRECTIVES, Cause, Reason
 from .reference import Reference
 
 
@@ -34,26 +34,6 @@ class MarkerPolicy[ReferenceT: Reference]:
     )
     versions_checked_elsewhere: Callable[[ReferenceT], bool] = lambda _reference: False
     level_redundancy: Callable[[ReferenceT], Reason | None] | None = None
-
-    @property
-    def policy_for_more_than_one_manager(self) -> MarkerPolicy[ReferenceT]:
-        """Return the policy for a file whose project's lock files or tables name more than one package manager."""
-        return self.policy_for_files_left_as_they_are(Cause.MORE_THAN_ONE_MANAGER)
-
-    def policy_for_files_left_as_they_are(self, cause: Cause) -> MarkerPolicy[ReferenceT]:
-        """Return the policy for a file whose dependencies Update-time leaves as they are, for the cause given."""
-        return replace(
-            self,
-            hold_back_redundancy=lambda _reference: cause,
-            bound_redundancy=lambda _reference: bound_decides_nothing(cause),
-            level_redundancy=None,
-            cooldown_redundancy=lambda _reference: cause,
-        )
-
-    @property
-    def policy_for_a_workspace_root_outside_the_scan(self) -> MarkerPolicy[ReferenceT]:
-        """Return the policy for a file whose workspace root lies outside the scan root."""
-        return self.policy_for_files_left_as_they_are(Cause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN)
 
     def policy_leaving_unchecked(
         self, unchecked: Callable[[ReferenceT], bool], cause: Cause

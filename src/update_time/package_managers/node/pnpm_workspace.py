@@ -1,34 +1,22 @@
-"""Update a pnpm workspace that a pnpm-workspace.yaml roots, and judge the markers of the file's catalogs."""
+"""Update a pnpm workspace that a pnpm-workspace.yaml roots."""
 
 lazy from pathlib import Path
 
 from update_time.io.process import is_installed
-lazy from update_time.domain.marker_policy import MarkerPolicy
-lazy from update_time.manifests.npm_declaration import Declaration
 
 from .manager_choice import choice_in_directory
-from .marker_policy import MARKER_POLICY, NO_LOCK_FILE_POLICY
 from .pnpm import PNPM
 
 
-def update_pnpm_workspace(workspace_file: Path) -> MarkerPolicy[Declaration]:
-    """Update the pnpm workspace the file roots, and return the policy for the markers of the file's catalogs.
+def update_pnpm_workspace(workspace_file: Path) -> None:
+    """Update the pnpm workspace the file roots.
 
-    The run for the package.json at the root updates a workspace whose root holds one. Each member reports a pnpm that
-    is not on the path.
+    pnpm runs only where the directory names it alone and holds a lock. Where a package.json sits at the root, the
+    run for that package.json updates the workspace instead. Each member reports a pnpm that is not on the path.
     """
-    policy = _catalog_policy(workspace_file)
-    workspace = PNPM.workspace_of(workspace_file.parent)
-    if policy is MARKER_POLICY and not workspace.has_a_package_json() and is_installed(PNPM.update.executable):
-        workspace.update(None)
-    return policy
-
-
-def _catalog_policy(workspace_file: Path) -> MarkerPolicy[Declaration]:
-    """Return the policy for the markers of a pnpm-workspace.yaml, by whether pnpm runs for the workspace it roots."""
     directory = workspace_file.parent
     if (choice := choice_in_directory(directory)) is not None and choice.names_more_than_one_manager():
-        return MARKER_POLICY.policy_for_more_than_one_manager
-    if not PNPM.workspace_of(directory).has_a_lock():
-        return NO_LOCK_FILE_POLICY
-    return MARKER_POLICY
+        return
+    workspace = PNPM.workspace_of(directory)
+    if workspace.has_a_lock() and not workspace.has_a_package_json() and is_installed(PNPM.update.executable):
+        workspace.update(None)
