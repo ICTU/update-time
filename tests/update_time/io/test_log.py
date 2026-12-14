@@ -18,7 +18,7 @@ from rich.logging import RichHandler
 
 from mutation_time.mutation import kills
 from update_time.domain.archival import Archival, ArchivedSubject
-from update_time.domain.bound import BoundRedundancy, UpdateLevel, Verb
+from update_time.domain.bound import BoundRedundancy, Verb
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.dependency import (
     DependencyVersion,
@@ -51,9 +51,7 @@ from update_time.io.log import (
     _old_yarn_reason,
     _python_managers_reason,
     _reactor_clauses,
-    _risk_level_reason,
     _unsupported_manager_reason,
-    _update_level_reason,
     get_logger,
     set_log_level,
 )
@@ -65,7 +63,7 @@ from update_time.primitives.timestamp import utc_date_and_time
 from tests.environment import patch_environ
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, reference, resolved_reference, vulnerability
-from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, DIGEST, DIGEST1, DIGEST2, STALE_AFTER_90
+from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, DIGEST, DIGEST1, DIGEST2
 
 from .log_fields import at, create_location, dependency, published_version
 from .log_messages import adopted_drift_report, logged_extra, message_of
@@ -744,59 +742,6 @@ class LoggerTests(LoggingTestCase):
             f"falls outside the requires-python >=3.10,<3.12 of {at('pyproject.toml:2')}, "
             "so uv refuses to run for the project",
         )
-
-    def test_redundant_stale_threshold(self):
-        """Test that the warning names the threshold as written, the run's threshold, and the newest release's age.
-
-        The run's threshold is named as the default where it is one, and by the option otherwise.
-        """
-        newest = Release("4.15.0", datetime.now(UTC) - timedelta(days=30, hours=1))
-        humanize = reference("humanize", create_location("requirements.txt", 9))
-        threshold = STALE_AFTER_90.stale
-        for run_threshold, run_words in {365: "the default of 365 days", 400: "--stale-after 400"}.items():
-            with self.subTest(run_threshold=run_threshold):
-                _new_logger().redundant_stale_threshold(humanize, threshold, newest, run_threshold)
-                self.assert_message(
-                    Logger.redundant_directive,
-                    logging.WARNING,
-                    f"Redundant update-time directive set[stale-after=90] for {dependency('humanize')} in "
-                    f"{at('requirements.txt:9')}: newest release 4.15.0 was published 30 days ago, which the "
-                    f"threshold of 90 days and {run_words} judge alike",
-                )
-
-    @kills.delete(_risk_level_reason, " in version {version}")
-    def test_redundant_vulnerable_level(self):
-        """Test that the warning names the level as written, the run's level, and the version judged."""
-        marker = parse_directives("set[vulnerability-level=high]")
-        _new_logger().redundant_vulnerable_level(
-            Reference("django", "4.2.0", create_location("requirements.txt", 9), marker=marker), "low"
-        )
-        self.assert_message(
-            Logger.redundant_directive,
-            logging.WARNING,
-            f"Redundant update-time directive set[vulnerability-level=high] for {dependency('django')} in "
-            f"{at('requirements.txt:9')}: the risk level high and the default level low report the same "
-            "vulnerabilities in version 4.2.0",
-        )
-
-    @kills.delete(_update_level_reason, " and {run_setting}", case="minor")
-    @kills.replace(_update_level_reason, '"the default level {}"', '"--max-update-level {}"', case="major")
-    def test_redundant_update_level(self):
-        """Test that the warning names the level as written, and the run's level as the default or as the option."""
-        location = create_location("Dockerfile", 2)
-        for level, run_words in {
-            UpdateLevel.MAJOR: "the default level major",
-            UpdateLevel.MINOR: "--max-update-level minor",
-        }.items():
-            with self.subTest(level=str(level)):
-                marker = parse_directives(f"set[max-update-level={level}]")
-                _new_logger().redundant_update_level(Reference("python", "3.12", location, marker=marker), level)
-                self.assert_message(
-                    Logger.redundant_directive,
-                    logging.WARNING,
-                    f"Redundant update-time directive set[max-update-level={level}] for {dependency('python')} in "
-                    f"{at('Dockerfile:2')}: the level {level} and {run_words} keep the same updates",
-                )
 
     def test_yanked_dependency_warning(self):
         """Test that the warning quotes the maintainer's reason, and says so where they gave none."""

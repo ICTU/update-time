@@ -3,11 +3,10 @@
 lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
-from update_time.domain.marker import Scope
 from update_time.domain.vulnerability import IGNORE_VULNERABILITIES, VULNERABILITY_LEVEL
-from update_time.io.log import Logger, _finding
+from update_time.io.log import Logger
 from update_time.primitives.location import Location
-from update_time.references.vulnerability import _report
+from update_time.references.vulnerability import _report, _warn_about_vulnerable_versions
 from update_time.updaters.update_requirements_txt import _update_requirements_txts
 
 from tests.environment import patch_environ
@@ -42,12 +41,14 @@ class VulnerabilityTest(RequirementsTxtTestCase):
         self.mock_get.side_effect = self.pypi("3.2.0")
         return requirements_txt
 
+    @kills.replace(_warn_about_vulnerable_versions, "elif vulnerability.is_reportable(run_wide_level):", "else:")
     def test_vulnerability_below_the_risk_level_in_force(self):
-        """Test that of the advisories affecting a pin, only those at or above the level in force are warned about."""
+        """Test that the advisories below the level in force are neither warned about nor reported as silenced."""
         requirements_txt = self.django_pin()
         with osv(DJANGO_ADVISORY, OTHER_DJANGO_ADVISORY), patch_environ({VULNERABILITY_LEVEL.name: "high"}):
             _update_requirements_txts()
         self.assert_vulnerable_dependency_logged("django", "3.2.0", DJANGO_VULNERABILITY, Location(requirements_txt, 1))
+        self.assert_none_logged(Logger.silenced_warning, "silenced vulnerability warning")
 
     def test_the_markers_risk_level_decides_what_is_warned_about(self):
         """Test that a pin carrying its own risk level is judged by that one, not by the level in force run-wide."""
@@ -60,41 +61,6 @@ class VulnerabilityTest(RequirementsTxtTestCase):
         location = Location(requirements_txt, 1)
         self.assert_vulnerable_dependency_logged("django", "3.3.0", DJANGO_VULNERABILITY, location)
         self.assert_ignored_vulnerability_logged("django", location, OTHER_DJANGO_VULNERABILITY.advisory, directive)
-
-    def test_a_higher_risk_level_reporting_what_the_run_does_is_redundant(self):
-        """Test that a level above the run's is redundant where every vulnerability is at or above both."""
-        directive = "set[vulnerability-level=high]"
-        requirements_txt = self.django_pin(directive)
-        with osv(DJANGO_ADVISORY):
-            _update_requirements_txts()
-        self.assert_redundant_vulnerable_level_logged(
-            "django", "3.2.0", "high", Location(requirements_txt, 1), directive
-        )
-        self.assert_vulnerable_dependency_logged(
-            "django", "3.2.0", DJANGO_VULNERABILITY, Location(requirements_txt, 1), among_others=True
-        )
-
-    def test_a_risk_level_judging_the_vulnerabilities_as_the_run_does_is_redundant(self):
-        """Test that a risk level is redundant where it and the run's level report the same vulnerabilities."""
-        cases = {
-            "the run's own level": ("high", "high", (DJANGO_ADVISORY, OTHER_DJANGO_ADVISORY), True),
-            "none where the run reports nothing either": ("none", "high", (OTHER_DJANGO_ADVISORY,), True),
-            "a lower level reporting what the run does not": ("low", "high", (OTHER_DJANGO_ADVISORY,), False),
-        }
-        for case, (level, run_level, advisories, redundant) in cases.items():
-            with self.subTest(case=case):
-                directive = f"set[vulnerability-level={level}]"
-                requirements_txt = self.django_pin(directive)
-                with osv(*advisories), patch_environ({VULNERABILITY_LEVEL.name: run_level}):
-                    _update_requirements_txts()
-                if redundant:
-                    location = Location(requirements_txt, 1)
-                    self.assert_redundant_vulnerable_level_logged(
-                        "django", "3.2.0", level, location, directive, run_level=run_level
-                    )
-                    self.assert_no_ignored_vulnerability_logged()
-                else:
-                    self.assert_no_redundant_suppression_logged()
 
     def test_clean_pins_cost_one_osv_request(self):
         """Test that the pins of one file are looked up in a single batch, which answers for a clean file on its own."""
@@ -116,18 +82,12 @@ class VulnerabilityTest(RequirementsTxtTestCase):
         self.assert_no_warnings_logged()
 
     def test_no_suppression_is_reported_when_osv_cannot_be_reached(self):
-        """Test that an unreachable OSV leaves every form of suppression unjudged, rather than reported as dead."""
-        for case, directive in {
-            "the scope": "set[vulnerability-level=none]",
-            "a named advisory": f"ignore[vulnerable={DJANGO_VULNERABILITY.advisory}]",
-            "a risk level": "set[vulnerability-level=high]",
-        }.items():
-            with self.subTest(case=case):
-                self.django_pin(directive)
-                with unreachable_osv() as mock_post:
-                    _update_requirements_txts()
-                mock_post.assert_called()  # Without this, a run that never asked OSV would pass the assertion below.
-                self.assert_no_redundant_suppression_logged()
+        """Test that an unreachable OSV leaves a named advisory unjudged, rather than reported as dead."""
+        self.django_pin(f"ignore[vulnerable={DJANGO_VULNERABILITY.advisory}]")
+        with unreachable_osv() as mock_post:
+            _update_requirements_txts()
+        mock_post.assert_called()  # Without this, a run that never asked OSV would pass the assertion below.
+        self.assert_no_redundant_suppression_logged()
 
     def test_vulnerability_level_none_marker_silences_the_warning(self):
         """Test that a `set[vulnerability-level=none]` marker silences the vulnerability warning and nothing else."""
@@ -226,41 +186,12 @@ class VulnerabilityTest(RequirementsTxtTestCase):
         self.assert_ignored_vulnerability_logged("django", location, OTHER_DJANGO_VULNERABILITY.advisory, directive)
 
     def test_a_redundant_advisory_names_its_own_item_alone(self):
-        """Test that a dead advisory item is reported without naming a risk level beside it that is still live."""
+        """Test that a dead advisory item is reported without naming the risk level beside it."""
         advisory = f"ignore[vulnerable={DJANGO_VULNERABILITY.advisory}]"
         requirements_txt = self.django_pin(f"{advisory} set[vulnerability-level=high]")
         with osv(OTHER_DJANGO_ADVISORY):  # A moderate vulnerability the advisory item does not name.
             _update_requirements_txts()
         self.assert_redundant_vulnerable_advisory_logged("django", "3.2.0", Location(requirements_txt, 1), advisory)
-        # The level silences the moderate vulnerability, so it is not reported as silencing nothing itself.
-        self.assert_no_redundant_vulnerable_level_logged()
-
-    def test_every_dead_vulnerable_form_names_itself(self):
-        """Test that a version with no vulnerability at all reports each `vulnerable` form under its own directive."""
-        advisory = f"ignore[vulnerable={DJANGO_VULNERABILITY.advisory}]"
-        requirements_txt = self.django_pin(f"set[vulnerability-level=none] {advisory}")
-        with osv():  # No vulnerability, so both forms silence nothing.
-            _update_requirements_txts()
-        location = Location(requirements_txt, 1)
-        self.assert_redundant_vulnerable_level_logged(
-            "django", "3.2.0", "none", location, "set[vulnerability-level=none]"
-        )
-        self.assert_redundant_vulnerable_advisory_logged("django", "3.2.0", location, advisory)
-        self.assert_no_ignored_vulnerability_logged()
-
-    def test_a_redundant_level_names_its_own_item_alone(self):
-        """Test that a dead risk level is reported without naming an advisory beside it that is still live."""
-        advisory = f"ignore[vulnerable={DJANGO_VULNERABILITY.advisory}]"
-        requirements_txt = self.django_pin(f"{advisory} set[vulnerability-level=high]")
-        with osv(DJANGO_ADVISORY):  # A critical vulnerability, so nothing falls below the level.
-            _update_requirements_txts()
-        self.assert_redundant_vulnerable_level_logged(
-            "django", "3.2.0", "high", Location(requirements_txt, 1), "set[vulnerability-level=high]"
-        )
-        # The advisory silences that vulnerability, so it is not reported as silencing nothing itself.
-        self.assert_none_logged(
-            Logger.redundant_directive, "a redundant advisory", reason=_finding(Scope.VULNERABLE, "3.2.0")
-        )
 
     def test_ignore_vulnerable_advisory_marker_is_redundant_when_no_vulnerability_answers_to_it(self):
         """Test that a marker naming an advisory none of the version's vulnerabilities answers to is redundant."""

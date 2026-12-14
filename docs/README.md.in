@@ -633,21 +633,12 @@ Update-time also reports an `ignore[yanked]` or an `ignore[archived]` as redunda
 
 Update-time does not report such a directive when it cannot reach the dependency's source.
 
-A staleness threshold such as `set[stale-after=90]` is redundant where it and `--stale-after` judge the newest release alike:
-
-```console
-@@REDUNDANT_STALE_THRESHOLD_WARNING@@
-```
-
-Under `--stale-after 0`, `set[stale-after=0]` is always redundant.
-
 #### The `vulnerable` scope
 
-An `ignore[vulnerable=…]` is redundant when none of the advisories it names matches a vulnerability of the version. An update fixed the vulnerability, or the identifier was mistyped. A risk level such as `set[vulnerability-level=high]` is redundant where it and `--vulnerability-level` report the same vulnerabilities:
+An `ignore[vulnerable=…]` is redundant when none of the advisories it names matches a vulnerability of the version. An update fixed the vulnerability, or the identifier was mistyped:
 
 ```console
 @@REDUNDANT_VULNERABLE_ADVISORY_WARNING@@
-@@REDUNDANT_VULNERABLE_LEVEL_WARNING@@
 ```
 
 #### Where a marker does not steer the update
@@ -682,7 +673,7 @@ An `allow[hash-drift]` is redundant on a reference without a hash pin that can d
 @@REDUNDANT_HASH_DRIFT_WARNINGS@@
 ```
 
-#### A bound
+#### A bound or a level
 
 A [bound](#bounding-an-update) can be redundant in two ways:
 
@@ -699,14 +690,6 @@ Update-time also reports a bound or a level as redundant on a reference whose ve
 
 ```console
 @@REDUNDANT_BOUND_WARNINGS@@
-```
-
-#### A level
-
-A level such as `set[max-update-level=minor]` is redundant where `--max-update-level` names the same level:
-
-```console
-@@REDUNDANT_UPDATE_LEVEL_WARNING@@
 ```
 
 #### A directive asking for the default

@@ -777,21 +777,12 @@ WARNING Redundant update-time directive ignore[yanked] for humanize in docs/requ
 
 Update-time does not report such a directive when it cannot reach the dependency's source.
 
-A staleness threshold such as `set[stale-after=90]` is redundant where it and `--stale-after` judge the newest release alike:
-
-```console
-WARNING Redundant update-time directive set[stale-after=90] for humanize in docs/requirements.txt:12: newest release 4.15.0 was published 30 days ago, which the threshold of 90 days and the default of 365 days judge alike (redundant-directive)
-```
-
-Under `--stale-after 0`, `set[stale-after=0]` is always redundant.
-
 #### The `vulnerable` scope
 
-An `ignore[vulnerable=…]` is redundant when none of the advisories it names matches a vulnerability of the version. An update fixed the vulnerability, or the identifier was mistyped. A risk level such as `set[vulnerability-level=high]` is redundant where it and `--vulnerability-level` report the same vulnerabilities:
+An `ignore[vulnerable=…]` is redundant when none of the advisories it names matches a vulnerability of the version. An update fixed the vulnerability, or the identifier was mistyped:
 
 ```console
 WARNING Redundant update-time directive ignore[vulnerable=CVE-2022-28346] for django in docs/requirements.txt:12: version 4.2.0 has no such vulnerability (redundant-directive)
-WARNING Redundant update-time directive set[vulnerability-level=high] for django in docs/requirements.txt:12: the risk level high and the default level low report the same vulnerabilities in version 4.2.0 (redundant-directive)
 ```
 
 #### Where a marker does not steer the update
@@ -830,7 +821,7 @@ WARNING Redundant update-time directive allow[hash-drift] for humanize in docs/r
 WARNING Redundant update-time directive allow[hash-drift] for clipboard in docs/conf.py:4: Update-time never adopts an integrity hash mismatch (redundant-directive)
 ```
 
-#### A bound
+#### A bound or a level
 
 A [bound](#bounding-an-update) can be redundant in two ways:
 
@@ -849,14 +840,6 @@ Update-time also reports a bound or a level as redundant on a reference whose ve
 ```console
 WARNING Redundant update-time directive allow[update<5] for actions/checkout in .github/workflows/ci.yml:17: this reference pins a commit rather than a version, so a bound decides nothing (redundant-directive)
 WARNING Redundant update-time directive allow[update<6] for actions/setup-python in .github/workflows/ci.yml:18: this reference follows a branch or a floating tag rather than a version, so a bound decides nothing (redundant-directive)
-```
-
-#### A level
-
-A level such as `set[max-update-level=minor]` is redundant where `--max-update-level` names the same level:
-
-```console
-WARNING Redundant update-time directive set[max-update-level=minor] for python in Dockerfile:2: the level minor and --max-update-level minor keep the same updates (redundant-directive)
 ```
 
 #### A directive asking for the default

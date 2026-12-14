@@ -1,6 +1,5 @@
 """Unit tests for the staleness, yank, and archival checks the requirements.txt updater runs."""
 
-import contextlib
 from typing import Final
 from unittest.mock import ANY, Mock
 
@@ -9,17 +8,16 @@ from update_time.domain import redundancy
 from update_time.domain.marker import Marker, Scope, Threshold
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.io.log import (
+    _WARNINGS,
     Logger,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _finding,
-    _stale_threshold_reason,
 )
 from update_time.manifests import requirements_txt as requirements_txt_manifest
 from update_time.primitives.location import Location
-from update_time.primitives.timestamp import days_since
+from update_time.references.resolve import _log_if_the_staleness_threshold_silences_a_warning
 from update_time.updaters.update_requirements_txt import _update_requirements_txts
 
-from tests.update_time.fixtures import FRESH_DATE
 from tests.update_time.run_settings import staleness_disabled
 from tests.update_time.sources.pypi_answers import pypi_index, pypi_release, yanked_file
 from tests.update_time.updaters.fixtures import DJANGO_VULNERABILITY, PYPI_PAST_COOLDOWN_UPLOAD, PYPI_RECENT_UPLOAD
@@ -232,6 +230,17 @@ class CheckTest(RequirementsTxtTestCase):
                 self.assert_no_warnings_logged()
                 self.assert_ignored_warning_logged(Scope.STALE, "humanize", Location(requirements_txt, 1), directive)
 
+    @kills.replace(
+        _log_if_the_staleness_threshold_silences_a_warning,
+        "if stale_release(resolved.project, STALE_AFTER.get()) is not None:",
+        "if True:",
+    )
+    def test_a_threshold_on_a_release_the_run_does_not_warn_about_silences_nothing(self):
+        """Test that a threshold is not logged as silencing a warning about a release too recent for the run to warn."""
+        self.updated(_loose("set[stale-after=0]"), self.stale_pypi("4.15.0", upload_time=PYPI_RECENT_UPLOAD))
+        self.assertEqual(self.queried_packages(), ["humanize"])
+        self.assert_none_logged(Logger.silenced_warning, "silenced staleness warning", warning=_WARNINGS[Scope.STALE])
+
     @kills.append(
         redundancy,
         "cause=Cause.NO_ARCHIVAL_SIGNAL,",
@@ -244,24 +253,6 @@ class CheckTest(RequirementsTxtTestCase):
         self.assert_ignored_warning_logged(
             Scope.ARCHIVED, "humanize", Location(requirements_txt, 1), "ignore[archived]"
         )
-
-    def test_a_threshold_judging_a_recent_release_as_the_run_does_is_redundant(self):
-        """Test that a threshold judging a recent release as the run does is redundant, a threshold of 0 included."""
-        runs: dict[str, tuple[contextlib.AbstractContextManager[None], int]] = {
-            "the default run": (contextlib.nullcontext(), 365),
-            "a run switching the check off": (staleness_disabled(), 0),
-        }
-        for threshold in (90, 0):
-            directive = f"set[stale-after={threshold}]"
-            requirements_txt = self.loose_requirement(directive)
-            for case, (run, run_threshold) in runs.items():
-                with self.subTest(threshold=threshold, case=case):
-                    self.mock_get.side_effect = self.stale_pypi("4.15.0", upload_time=PYPI_RECENT_UPLOAD)
-                    with run:
-                        _update_requirements_txts()
-                    reason = _stale_threshold_reason("4.15.0", days_since(FRESH_DATE), threshold, run_threshold)
-                    self.assert_redundant_directive_logged(reason, "humanize", Location(requirements_txt, 1), directive)
-                    self.assert_no_ignored_staleness_logged()
 
     def test_an_invalid_item_on_a_loose_requirement_is_reported(self):
         """Test that an unreadable item on a requirement without an exact pin is reported, and the check still runs."""

@@ -11,7 +11,7 @@ two of them differ, and their full length would wrap the line several times over
 import errno
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from signal import Signals
 from typing import Final
@@ -21,12 +21,12 @@ from requests import Response
 from rich.text import Text
 
 from update_time.domain.archival import Archival, ArchivedSubject
-from update_time.domain.bound import BoundRedundancy, UpdateLevel
+from update_time.domain.bound import BoundRedundancy
 from update_time.domain.dependency import (
     DependencyVersion,
     FloatingPin,
 )
-from update_time.domain.marker import Marker, Scope, Threshold
+from update_time.domain.marker import Marker, Scope
 from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.domain.reference import DriftedPin, DriftKind, RefKind
 from update_time.domain.release import Release
@@ -164,24 +164,7 @@ def _blocks(log: Logger, capture: _Capture) -> dict[str, str]:
 
 
 def _redundant_directives(log: Logger, capture: _Capture) -> None:
-    """Log a sample per warning about a marker directive that holds nothing back, under the block's placeholder.
-
-    A redundancy warning is handed the directive it names, so most samples pass one as text; the one about a risk
-    level reads its own off the marker the reference carries.
-    """
-    suppression = Marker(ignored_advisories=frozenset({"CVE-2022-28346"}))
-    django = reference("django", _REQUIREMENTS, "4.2.0", suppression)
-    log.redundant_ignore(django, Scope.VULNERABLE, suppression.advisory_directives, "4.2.0")
-    capture.block("@@REDUNDANT_VULNERABLE_ADVISORY_WARNING@@")
-
-    level = Marker(vulnerable=Threshold(value="high", directive="set[vulnerability-level=high]"))
-    log.redundant_vulnerable_level(reference("django", _REQUIREMENTS, "4.2.0", level), "low")
-    capture.block("@@REDUNDANT_VULNERABLE_LEVEL_WARNING@@")
-
-    minor = Marker(max_update_level=Threshold(value=UpdateLevel.MINOR, directive="set[max-update-level=minor]"))
-    log.redundant_update_level(reference("python", _DOCKERFILE, "3.12", minor), UpdateLevel.MINOR)
-    capture.block("@@REDUNDANT_UPDATE_LEVEL_WARNING@@")
-
+    """Log a sample per warning about a marker directive that holds nothing back, under the block's placeholder."""
     log.redundant_directive(reference("python", _DOCKERFILE), "ignore[yanked]", Cause.NO_YANK_CONCEPT)
     log.redundant_directive(
         reference("humanize", _REQUIREMENTS), "ignore[yanked]", Cause.NO_VERSION_TO_CHECK_FOR_A_YANK
@@ -268,14 +251,14 @@ def _references_left_alone(log: Logger, capture: _Capture) -> None:
 
 
 def _redundant_suppressions(log: Logger, capture: _Capture) -> None:
-    """Log a sample warning about a yank directive and one about a staleness threshold that decide nothing."""
-    recent = Release("4.15.0", datetime.now(UTC) - timedelta(days=30))
+    """Log a sample warning per suppression that finds nothing to silence."""
     standing = DependencyVersion("4.15.0", yank=Yank())
     log.redundant_ignore(resolved("humanize", _REQUIREMENTS, standing), Scope.YANKED, "ignore[yanked]", "4.15.0")
     capture.block("@@REDUNDANT_YANK_SUPPRESSION_WARNING@@")
-    threshold = Threshold(value=90, directive="set[stale-after=90]")
-    log.redundant_stale_threshold(reference("humanize", _REQUIREMENTS), threshold, recent, STALE_AFTER.get())
-    capture.block("@@REDUNDANT_STALE_THRESHOLD_WARNING@@")
+    suppression = Marker(ignored_advisories=frozenset({"CVE-2022-28346"}))
+    django = reference("django", _REQUIREMENTS, "4.2.0", suppression)
+    log.redundant_ignore(django, Scope.VULNERABLE, suppression.advisory_directives, "4.2.0")
+    capture.block("@@REDUNDANT_VULNERABLE_ADVISORY_WARNING@@")
 
 
 def _redundant_package_json_markers(log: Logger, capture: _Capture) -> None:
@@ -439,11 +422,6 @@ def _index_warning_samples(log: Logger) -> None:
     """Log a sample of each warning the README does not quote."""
     log.forced_outside_git_repository(Path("/home/user/project"))
     log.missing_excluded_path(Path("vendor"))
-    recent = Release("4.15.0", datetime.now(UTC) - timedelta(days=30))
-    threshold = Threshold(value=90, directive="set[stale-after=90]")
-    log.redundant_stale_threshold(reference("humanize", _REQUIREMENTS), threshold, recent, 180)
-    level = Marker(vulnerable=Threshold(value="high", directive="set[vulnerability-level=high]"))
-    log.redundant_vulnerable_level(reference("django", _REQUIREMENTS, "4.2.0", level), "moderate")
     log.malformed_cvss_vector("GHSA-1111-2222-3333", ValueError("unknown metric 'XX'"))
     log.unreadable_affected_versions("GHSA-1111-2222-3333", InvalidVersion("Invalid version: 'unknown'"))
     log.unreadable_publication_date("com.google.guava:guava", "33.5.0-jre", "yesterday")

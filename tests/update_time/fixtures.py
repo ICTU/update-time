@@ -31,6 +31,9 @@ VULNERABILITY_LEVEL_NONE: Final[Marker] = parse_directives("set[vulnerability-le
 # The marker setting a staleness threshold of 90 days.
 STALE_AFTER_90: Final[Marker] = parse_directives("set[stale-after=90]")
 
+# The marker setting a staleness threshold of 0 days, which switches the check off.
+STALE_AFTER_0: Final[Marker] = parse_directives("set[stale-after=0]")
+
 # The marker setting a cooldown of 30 days.
 COOLDOWN_30: Final[Marker] = parse_directives("set[cooldown=30]")
 

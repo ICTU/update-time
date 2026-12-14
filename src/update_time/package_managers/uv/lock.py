@@ -19,7 +19,7 @@ from update_time.manifests.python_dependency_toml import (
     PythonDependencyToml,
     declarations_naming_a_release,
 )
-from update_time.markers.report import warn_if_the_bound_or_level_is_redundant
+from update_time.markers.report import warn_if_the_bound_is_redundant
 from update_time.package_managers.moved_versions import log_moved_versions, log_new_version
 from update_time.primitives.command import Command
 lazy from update_time.domain.marker_policy import MarkerPolicy
@@ -330,7 +330,7 @@ class _Member:
         """Warn about each bound that never has an effect, or blocks every update, at its declaration's version."""
         for declaration in self.bounded_declarations:
             if version := current_version(declaration, self.locked_as_written):
-                warn_if_the_bound_or_level_is_redundant(replace(declaration, current_version=version), log)
+                warn_if_the_bound_is_redundant(replace(declaration, current_version=version), log)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

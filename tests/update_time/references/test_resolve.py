@@ -47,6 +47,7 @@ from tests.update_time.fixtures import (
     COOLDOWN_30,
     DIGEST,
     PAST_COOLDOWN_DATE,
+    STALE_AFTER_0,
     STALE_AFTER_90,
     STALE_DATE,
     STALE_PROJECT,
@@ -400,15 +401,22 @@ class LatestVersionTest(MockLoggerTestCase):
     @kills.force_false(
         _reported_project, "not _project_is_checked(source.project, reference)", case="no threshold of its own"
     )
-    @kills.delete(_project_is_checked, "reference.marker.stale.value is not None or ", case="a threshold of its own")
-    def test_a_source_declaring_no_archival_is_asked_only_if_a_marker_sets_a_threshold(self):
-        """Test that with the check off, the source is asked about the project only where a marker sets a threshold.
+    @kills.delete(_project_is_checked, "staleness_is_checked(reference.stale_after) or ", case="a threshold of its own")
+    @kills.replace(
+        _project_is_checked,
+        "staleness_is_checked(reference.stale_after)",
+        "reference.marker.stale.value is not None",
+        case="a threshold of its own switching the check off",
+    )
+    def test_a_source_declaring_no_archival_is_asked_only_if_the_marker_checks_staleness(self):
+        """Test that with the check off, the source is asked about the project only where a marker switches it on.
 
         The source does not declare archival, which would have it asked whatever the marker says.
         """
         for case, (marker, calls) in {
             "no threshold of its own": (NO_MARKER, []),
             "a threshold of its own": (STALE_AFTER_90, [call("python")]),
+            "a threshold of its own switching the check off": (STALE_AFTER_0, []),
         }.items():
             with self.subTest(case=case):
                 get_project = mock_project_getter()

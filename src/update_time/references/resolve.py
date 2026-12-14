@@ -12,8 +12,8 @@ from update_time.domain.redundancy import (
     hash_drift_redundancy,
 )
 from update_time.domain.reference import Reference, ResolvedReference
-from update_time.domain.staleness import STALE_AFTER, release_judged_alike, stale_release, staleness_is_checked
-from update_time.markers.report import warn_if_the_bound_or_level_is_redundant, warn_if_the_opt_in_is_redundant
+from update_time.domain.staleness import STALE_AFTER, stale_release, staleness_is_checked
+from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.source import NotLookedUp, Source
 lazy from update_time.io.log import Logger
@@ -55,7 +55,7 @@ def _warn_about_redundant_update_directives(
         for directive in filter(None, (marker.scope_directive(Scope.UPDATE), *marker.narrowing_directives)):
             log.redundant_directive(reference, directive, reason)
     else:
-        warn_if_the_bound_or_level_is_redundant(reference, log)
+        warn_if_the_bound_is_redundant(reference, log)
 
 
 def report_directives_the_source_cannot_apply(reference: Reference, source: Source, log: Logger) -> None:
@@ -93,11 +93,12 @@ def _archival_alone(get_project: ProjectGetter, dependency: DependencyName) -> P
 
 
 def _project_is_checked(get_project: ProjectGetter, reference: Reference) -> bool:
-    """Return whether a project check runs: the run's staleness check, the archival check, or the marker's threshold.
+    """Return whether a project check runs: the reference's staleness check, the run's, or the archival check.
 
-    The marker's threshold is judged for redundancy against the newest release, a threshold of 0 days included.
+    The run's staleness check needs the project where the marker switches the reference's check off, to log the
+    warning the marker silences.
     """
-    if reference.marker.stale.value is not None or staleness_is_checked(STALE_AFTER.get()):
+    if staleness_is_checked(reference.stale_after) or staleness_is_checked(STALE_AFTER.get()):
         return True
     return get_project.declares_archival(reference.dependency)
 
@@ -106,7 +107,6 @@ def _report_project(resolved: ResolvedReference, log: Logger) -> None:
     """Report the staleness and the archival of a project a source has already answered for."""
     _warn_if_stale(resolved, log)
     _log_if_the_staleness_threshold_silences_a_warning(resolved, log)
-    _warn_if_the_staleness_threshold_is_redundant(resolved, log)
     _report_archival(resolved, log)
 
 
@@ -123,15 +123,6 @@ def _log_if_the_staleness_threshold_silences_a_warning(resolved: ResolvedReferen
         return
     if stale_release(resolved.project, STALE_AFTER.get()) is not None:
         log.ignored_warning(resolved, Scope.STALE, threshold.directive)
-
-
-def _warn_if_the_staleness_threshold_is_redundant(resolved: ResolvedReference, log: Logger) -> None:
-    """Warn when the marker's staleness threshold judges the newest release as the run's threshold does."""
-    if (threshold := resolved.marker.stale).value is None:
-        return
-    run_threshold = STALE_AFTER.get()
-    if (newest := release_judged_alike(resolved.project, threshold.value, run_threshold)) is not None:
-        log.redundant_stale_threshold(resolved, threshold, newest, run_threshold)
 
 
 def _report_archival(resolved: ResolvedReference, log: Logger) -> None:

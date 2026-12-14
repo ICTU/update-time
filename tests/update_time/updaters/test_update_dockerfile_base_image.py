@@ -349,7 +349,6 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
                 mock_dockerfile.write_text.assert_not_called()
                 self.assert_ignored_logged(image, Location(mock_dockerfile, line))
                 self.assert_no_new_version_logged()
-                self.assert_no_redundant_suppression_logged()
                 self.assert_no_warnings_logged()
 
     def test_hash_drift_scope_on_a_reference_through_a_build_argument_is_reported_as_redundant(self):
