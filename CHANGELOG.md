@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.67 - 2026-12-14
+
 ### Added
 
 - Hold back the updates above a level for every reference in the run with `--max-update-level {major,minor,patch}`, and for one reference with an `# update-time: set[max-update-level=LEVEL]` marker. Closes [#146](https://github.com/ICTU/update-time/issues/146).
