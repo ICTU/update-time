@@ -247,7 +247,7 @@ class RecompileTest(UvSettingsTestCase):
         """Test that a source whose managed-by comment fails to be written keeps its text, and is reported instead."""
         self.assertEqual(self.recompile(compiled_from(), failing_writes=[FULL_DISK])[SOURCE_FILE], "flask==1.0\n")
         self.assert_no_info_logged()
-        self.assert_file_not_written_logged(SOURCE_FILE, FULL_DISK, WriteFailureConsequence.COMPILED_CUTOFF)
+        self.assert_file_not_written_logged(SOURCE_FILE, FULL_DISK, WriteFailureConsequence.COMPILED_COOLDOWN)
 
     @kills.replace(
         RequirementsCompiler._write_managed_by_comment, "is WriteResult.WRITTEN", "is not WriteResult.NOT_WRITTEN"

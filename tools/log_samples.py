@@ -22,15 +22,11 @@ from rich.text import Text
 
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.bound import BoundRedundancy
-from update_time.domain.dependency import (
-    DependencyVersion,
-    FloatingPin,
-)
+from update_time.domain.dependency import DependencyVersion, FloatingPin
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.domain.reference import DriftedPin, DriftKind, RefKind
 from update_time.domain.release import Release
-from update_time.domain.source import NotLookedUp
 from update_time.domain.staleness import STALE_AFTER
 from update_time.domain.yank import Yank
 from update_time.formats.json import FORMAT
@@ -151,9 +147,7 @@ def _blocks(log: Logger, capture: _Capture) -> dict[str, str]:
         _redundant_directives,
         _redundant_update_directives,
         _invalid_items,
-        _unpinned_floating_tags,
         _understood_markers,
-        _references_left_alone,
         _redundant_suppressions,
         _redundant_package_json_markers,
         _bounds_deciding_nothing,
@@ -211,24 +205,9 @@ def _redundant_update_directives(log: Logger, capture: _Capture) -> None:
 
 
 def _invalid_items(log: Logger, capture: _Capture) -> None:
-    """Log a sample per warning about an item Update-time cannot read, under the block's placeholder."""
-    log.invalid_bracket_item(reference("python", _DOCKERFILE), "stlae")
+    """Log a sample warning about an item Update-time cannot read, under its placeholder."""
+    log.invalid_bracket_item(reference("python", _DOCKERFILE), "yankd")
     capture.block("@@UNRECOGNISED_ITEM_WARNING@@")
-    log.invalid_bracket_item(reference("node", Location(Path("package.json"), 3)), "update-time.engines.node")
-    capture.block("@@INVALID_FIELD_WARNING@@")
-
-
-def _unpinned_floating_tags(log: Logger, capture: _Capture) -> None:
-    """Log a floating tag left unpinned without a version tag, and one left unpinned without a manifest."""
-    compose = Location(Path("docker-compose.yml"), 7)
-    log.unpinned_floating_tag(
-        reference("acme/api", compose, "dev"), DependencyVersion("dev"), FloatingPin.NO_VERSION_TAG
-    )
-    ghcr = Location(Path("Dockerfile"), 1)
-    log.unpinned_floating_tag(
-        reference("ghcr.io/acme/api", ghcr, "edge"), DependencyVersion("edge"), FloatingPin.NO_MANIFEST
-    )
-    capture.block("@@UNPINNED_FLOATING_TAG@@")
 
 
 def _understood_markers(log: Logger, capture: _Capture) -> None:
@@ -236,18 +215,6 @@ def _understood_markers(log: Logger, capture: _Capture) -> None:
     marker = Marker(ignored_scopes=Scope.YANKED, raw="ignore[yanked]")
     log.recognised_marker(reference("humanize", _REQUIREMENTS, marker=marker))
     capture.block("@@RECOGNISED_MARKER@@")
-
-
-def _references_left_alone(log: Logger, capture: _Capture) -> None:
-    """Log references whose source Update-time does not ask, under the placeholder of their section."""
-    compose = reference("acme/api", Location(Path("docker-compose.yml"), 4), "1.2.3")
-    log.reference_left_as_is(compose, NotLookedUp.BUILT_IMAGE)
-    variable = reference("redis", Location(Path("docker-compose.yml"), 7), "7.2-${VARIANT}")
-    log.reference_left_as_is(variable, NotLookedUp.THROUGH_A_VARIABLE)
-    capture.block("@@IMAGES_NOT_LOOKED_UP@@")
-    workflow = reference("react/react/.github/workflows/shared.yml", Location(Path(".github/workflows/ci.yml"), 28))
-    log.reference_left_as_is(workflow, NotLookedUp.SCANNED_REPOSITORY)
-    capture.block("@@SCANNED_REPOSITORY_NOT_LOOKED_UP@@")
 
 
 def _redundant_suppressions(log: Logger, capture: _Capture) -> None:
@@ -358,6 +325,10 @@ def _debug_left_as_it_is_samples(log: Logger) -> None:
     log.substituted_reference(reference("python", _DOCKERFILE, "$PY"), "python:3.14")
     guava = reference("com.google.guava:guava", Location(Path("pom.xml"), 12), "33.0.0-jre")
     log.new_version_not_reported(guava, "guava.version", "33.5.0-jre")
+    compose = Location(Path("docker-compose.yml"), 7)
+    log.unpinned_floating_tag(
+        reference("acme/api", compose, "dev"), DependencyVersion("dev"), FloatingPin.NO_VERSION_TAG
+    )
 
 
 def _debug_project_samples(log: Logger) -> None:
@@ -504,7 +475,7 @@ def _error_python_samples(log: Logger) -> None:
     log.tool_failed(compiled, ToolTask.RECOMPILE, "uv", ToolFailure.NOT_ON_PATH)
     full_disk = OSError(errno.ENOSPC, "No space left on device")
     log.file_not_written(compiled, full_disk, WriteFailureConsequence.COMPILED_PINS)
-    log.file_not_written(Path("docs/requirements.in"), full_disk, WriteFailureConsequence.COMPILED_CUTOFF)
+    log.file_not_written(Path("docs/requirements.in"), full_disk, WriteFailureConsequence.COMPILED_COOLDOWN)
     log.file_not_written(Path("Dockerfile"), full_disk, WriteFailureConsequence.REFERENCES)
     log.rolled_back_with_cycle(Path("lib/pyproject.toml"), [Path("app/pyproject.toml")])
 

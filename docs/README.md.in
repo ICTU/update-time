@@ -47,7 +47,7 @@ $ update-time -h
 </details>
 
 > [!WARNING]
-> As long as Update-time is alpha (version `0.0.X`), command-line options are subject to change without deprecation notice or migration support.
+> As long as Update-time is alpha (version `0.0.X`), its command-line options and [markers](#️-controlling-updates-and-warnings-per-reference) are subject to change without deprecation notice or migration support.
 
 ### Log levels
 
@@ -56,8 +56,8 @@ Update-time logs at four levels. `--log-level` sets the lowest one shown, which 
 | | Level | What is logged |
 | :-: | :---- | :------------- |
 | 🔍 | `DEBUG` | what Update-time is doing: its version and command-line arguments, the environment it runs in, which [credentials](#increasing-rate-limits) are set, the files it checks, the commands it runs, the [markers](#️-controlling-updates-and-warnings-per-reference) it recognises, the updates it holds back, the warnings it silences, and more |
-| ℹ️ | `INFO` | what Update-time changed: a version updated, a [hash pinned](#-pinning), a version a package manager moved back to honour the [cooldown](#-cooldown) |
-| ⚠️ | `WARNING` | what needs your attention: a [stale](#️-stale-dependencies), [yanked](#-yanked-dependencies), [vulnerable](#️-vulnerable-dependencies), or [archived](#️-archived-dependencies) dependency, [hash drift](#hash-drift), a [Python or Node version outside the project's `requires-python` or Node engine range](#what-versions-are-updated-4), something Update-time cannot reach or read, and a marker that is [invalid](#invalid-markers) or [redundant](#redundant-markers) |
+| ℹ️ | `INFO` | what Update-time changed, such as a version updated, a [hash pinned](#-pinning), or a version a package manager moved back to honour the [cooldown](#-cooldown), and what it leaves for you to change, such as a pin with an environment marker |
+| ⚠️ | `WARNING` | what needs your attention: a [stale](#️-stale-dependencies), [yanked](#-yanked-dependencies), [vulnerable](#️-vulnerable-dependencies), or [archived](#️-archived-dependencies) dependency, [hash drift](#hash-drift), a [`.python-version` or `.nvmrc` naming a version the project does not support](#what-versions-are-updated-4), something Update-time cannot reach or read, and a marker that is [invalid](#invalid-markers) or [redundant](#redundant-markers) |
 | ❌ | `ERROR` | failures that stop an update, such as a package manager that is not on the path or a [GitHub rate limit](#increasing-rate-limits) that is used up, and a signal such as Ctrl-C that stops the run |
 
 Update-time ends each message it logs in the message's name, such as `(new-version)`. A message of several lines, such as a command's output, carries the name at the end of its first line. The [index of the log messages](https://github.com/ICTU/update-time/blob/main/docs/log-messages.md) explains each message under its name. In a terminal, the name links to the message's entry in the index.
@@ -81,22 +81,16 @@ Stopping a run, for example with Ctrl-C, can leave some updates partly done. Rev
 
 ### Increasing rate limits
 
-To raise API rate limits while updating, set the following environment variables before running Update-time:
+To raise API rate limits, set the following environment variables before running Update-time:
 
-- `GITHUB_TOKEN` — increases the GitHub API rate limit when updating GitHub Actions and pre-commit hooks, and when checking whether a repository is archived. The token only needs to read public data about a repository, its releases, and its commits, so it does not need a specific scope. A classic token with no scopes selected works. So does a fine-grained token with default read-only access to public repositories.
-- `DOCKER_HUB_USERNAME` and `DOCKER_HUB_TOKEN` — authenticate to the Docker Hub API (both must be set) to increase its rate limit when updating Docker images and when checking whether their repository is archived.
-
-Once GitHub's rate limit is used up, Update-time reports it, saying when the limit resets.
-
-Run with `--log-level DEBUG` to see which of these variables are set. The log names each variable but not its value.
+- `GITHUB_TOKEN` — raises the rate limit of every request Update-time makes to the GitHub API. The token only needs to read public data about a repository, its releases, and its commits, so it does not need a specific scope. A classic token with no scopes selected works. So does a fine-grained token with default read-only access to public repositories.
+- `DOCKER_HUB_USERNAME` and `DOCKER_HUB_TOKEN` — together raise the rate limit of every request Update-time makes to the Docker Hub API.
 
 ## 🔄 Updating
 
-Update-time scans your repository for references. A *reference* is one occurrence of a dependency in a file, such as `FROM python:3.12` in a Dockerfile or `humanize==4.15.0` in a `requirements.txt`. Each reference has a *dependency type*, such as Docker images or Python dependencies. The dependency type decides which files Update-time looks in. It also decides the *source* that Update-time asks for versions, such as Docker Hub or PyPI.
+Update-time scans your repository for references. A *reference* is one occurrence of a dependency in a file, such as `FROM python:3.12` in a Dockerfile or `humanize==4.15.0` in a `requirements.txt`. Each reference has a *dependency type*, such as Docker images or Python dependencies. The file the reference sits in tells Update-time its dependency type. The dependency type decides the *source* that Update-time asks for versions, such as Docker Hub or PyPI.
 
-Update-time updates each version pin to the newest version that its source offers. It waits until that version is older than the cooldown, and can hold back the major or minor updates. It also adds a hash pin wherever the reference can hold one.
-
-Where a source does not say when a newer version or a moved commit was published, Update-time leaves the reference as it is and logs why at `ERROR`. It does the same where GitHub does not answer which commit a branch or tag points at. Where a package manager fails, Update-time logs the package manager's error. Where the package manager fails or is not on the path, Update-time reports at `ERROR` which file it did not update.
+Update-time updates each reference to the newest version that its source offers. It waits until that version is older than the cooldown, and can hold back the major or minor updates. It also adds a [hash pin](#-pinning) wherever the reference can hold one.
 
 ### 📦 What is updated
 
@@ -125,30 +119,11 @@ A **version pin** names an exact version, such as `python:3.14` or `humanize==4.
 
 A **hash pin** adds a cryptographic hash of the artefact the version resolves to — an image digest, a commit SHA, or an integrity hash. The difference with a version pin is immutability. A version pin can be re-pointed under you, because a tag can be moved or re-pushed. A hash pin can only match the one thing it was computed from. That is what protects against a supply chain attack, and Update-time adds a hash pin wherever it can.
 
-#### Floating image tags
-
-A floating image tag does not pin a version: what the project pulls is whatever the registry serves under that tag at that moment. Update-time replaces it with the version and digest it serves at the time of the run, which is the image the project pulls today.
-
-A reference without a tag floats the same way: `FROM python` and `image: redis` ask for whatever their registry serves under `latest`. Update-time pins such a reference to the version and digest that the tag resolves to, writing the tag after the image's name, so `FROM python` becomes `FROM python:3.14.7@sha256:4fad23465a06cc5149a541fbec6f87e234a64dc0550f6bfdd2d290d8f03240df`.
-
-Registries may name one image under several tags, so a floating tag shares its digest with the version tags naming the same image. For example, `python:latest` names the same image as `python:3.14.7`, `python:3.14`, and `python:3`. Update-time picks the most precise version tag that keeps the floating tag's own labels, and drops a label naming a channel, such as `latest` or `lts`. So `node:trixie` lands on `26.7.0-trixie`, `node:lts-alpine` on `24.19.0-alpine3.24`, and `node:latest` on `26.7.0`.
-
-A [bound](#bounding-an-update) does not prevent pinning, so `allow[update<3.13]` on `python:latest` still pins to `3.14.7`, the version that tag serves. From the next run on, the reference is a version pin like any other, and Update-time updates, bounds, and checks it as one.
-
-> [!IMPORTANT]
-> Once pinned, a reference no longer follows a channel. Later runs move `node:lts` pinned to `24.19.0` to whatever version is newest, LTS or not. To keep the channel, mark the reference `# update-time: allow[floating-pin]` (see [Keeping a pin floating](#keeping-a-pin-floating)). To keep the pin under 25, set a level or add a bound. From the next run on, `set[max-update-level=minor]` or `allow[update<25]` holds it there (see [Setting an update level](#setting-an-update-level) and [Bounding an update](#bounding-an-update)).
-
-Update-time leaves a floating tag as it is where it does not find a version tag serving the same image, or cannot read the digest the tag serves. It reports why at `DEBUG`:
-
-```console
-@@UNPINNED_FLOATING_TAG@@
-```
-
 #### Version precision
 
-When Update-time updates a version pin, it picks the most precise spelling of the new version that the source offers. So `python:3.12` moves to `python:3.13.0` where both `3.13` and `3.13.0` exist, and a `.python-version` entry of `3.12` becomes `3.13.2`. Where the source offers only `python:3.13`, the pin moves to that.
+When Update-time updates a version, it picks the most precise spelling of the new version that the source offers. So `python:3.12` moves to `python:3.13.0` where both `3.13` and `3.13.0` exist, and a `.python-version` entry of `3.12` becomes `3.13.2`. Where the source offers only `python:3.13`, `python:3.12` moves to that.
 
-A pin that is not updated keeps its spelling, so `python:3.12` stays as it is when the newest matching tag is `3.12.0`.
+A version that is not updated keeps its spelling, so `python:3.12` stays as it is when the newest matching tag is `3.12.0`.
 
 #### Which dependencies get a hash pin
 
@@ -181,39 +156,35 @@ Sometimes a reference already carries a hash pin, and only what it points at cha
 - *Ref drift*: tag drift where GitHub does not say whether the name is a tag or a branch. Update-time treats it as a tag.
 - *Integrity hash mismatch*: jsDelivr serves another hash than the one the URL declares. npm does not allow a version to be republished, so the declared hash is probably wrong. The browser refuses to load the script until the hash matches. Update-time never adopts this form, and leaves correcting the hash to you.
 
-A floating image tag that carries a digest, and a branch pinned to a commit, can drift as well (see [Floating image tags](#floating-image-tags) and [GitHub Actions and pre-commit hooks](#github-actions-and-pre-commit-hooks)).
-
-Update-time warns about a moved tag or a re-pushed image right away, without waiting for the [cooldown](#-cooldown), since a pin exists to catch exactly that. A branch is meant to move, so Update-time warns about it only when a new commit on it is older than the cooldown. To have Update-time adopt drift instead of warning about it, mark the reference `allow[hash-drift]` (see [Adopting hash drift](#adopting-hash-drift)). On a branch, do that only if you trust whoever moves the branch.
+Update-time warns about a moved tag or a re-pushed image right away, without waiting for the [cooldown](#-cooldown), since a pin exists to catch exactly that. A branch is meant to move, so Update-time warns about it only when a new commit on it is older than the cooldown. To have Update-time adopt drift instead of warning about it, mark the reference `allow[hash-drift]` (see [Adopting hash drift](#adopting-hash-drift)).
 
 ### ⏳ Cooldown
 
-To avoid adopting releases that are too fresh to trust, Update-time honours a cooldown period. It does not yet adopt a version published inside that period. The cooldown defaults to **7 days**. Change it with the `--cooldown` option, for example `update-time --cooldown 14`. A marker can set a cooldown of its own for a reference (see [Setting a cooldown period](#setting-a-cooldown-period)). Who applies it depends on the dependency type:
+To avoid adopting releases that are too fresh to trust, Update-time honours a cooldown period. It does not yet adopt a version published inside that period. The cooldown defaults to **7 days**. Change it with the `--cooldown` option, for example `update-time --cooldown 14`. A marker can set the cooldown of a single reference (see [Setting a cooldown period](#setting-a-cooldown-period)). Who applies the cooldown depends on the dependency type:
 
 | Dependency type | Applied by | Measured against |
 | :-------------- | :--------- | :--------------- |
 | [Python dependencies](#python-dependencies) | Update-time for `requirements.txt` and the sources of a compiled one that no package manager manages, pip-compile for a compiled file it recompiles, uv for the rest | the release's publication date on PyPI |
 | [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | npm, pnpm, yarn, and bun | the release's age on the npm registry |
-| [Maven dependencies](#maven-dependencies) | Update-time, for the artefacts Maven Central serves | the version's publication date on Maven Central |
+| [Maven dependencies](#maven-dependencies) | Update-time, for an artefact Maven Central serves. An artefact from another repository gets no cooldown | the version's publication date on Maven Central |
 | [Node engine version](#node-engine-version-node-version-and-python-version) | Update-time | the Node image tag's push date |
 | [Node version](#node-engine-version-node-version-and-python-version) | Update-time | the Node image tag's push date |
 | [Python version](#node-engine-version-node-version-and-python-version) | Update-time | the Python image tag's push date |
-| [Docker images](#docker-images) | Update-time, on Docker Hub only | the image tag's push date |
+| [Docker images](#docker-images) | Update-time, for an image on Docker Hub. An image on another registry gets no cooldown | the image tag's push date |
 | [GitHub Actions](#github-actions-and-pre-commit-hooks) | Update-time | the release's publication date, or the date of the commit a tag or branch points at |
 | [Pre-commit hooks](#github-actions-and-pre-commit-hooks) | Update-time | the release's publication date, or the date of the commit a tag or branch points at |
 | [jsDelivr npm URLs](#jsdelivr-npm-urls) | Update-time | the release's publication date on the npm registry |
 
-Where Update-time applies the cooldown itself, it holds back every version published inside the cooldown. For every dependency type but Maven, it logs the newest version it holds back at `DEBUG`, with the date the cooldown ends for it. Where a marker sets the cooldown, the line names the marker's directive.
+Where a package manager applies the cooldown, Update-time hands it the value. Each package manager takes the value per run rather than per dependency, except uv when it recompiles a requirements file. Update-time does not hand the value over where the package manager's own settings already hold a cooldown.
 
-Where a package manager applies the cooldown, Update-time hands the value to uv, pip-compile, npm, pnpm, yarn, or bun. Each of them takes the value per run rather than per dependency, except uv when it recompiles a requirements file. Update-time does not hand the value over where the package manager's own settings already hold a cooldown. It names the setting that holds the cooldown instead, at `DEBUG`, so the log shows a `--cooldown` that does not reach a project.
-
-A lock file or a compiled requirements file can hold a version younger than the cooldown, for example on the first run that applies one. uv, pip-compile, npm, and yarn then move that version back, and Update-time reports that at `INFO`. [Python dependencies](#cooldown) and [npm, pnpm, yarn, and bun dependencies](#cooldown-1) say what each package manager does.
+A lock file or a compiled requirements file can hold a version younger than the cooldown, for example on the first run that applies one. uv, pip-compile, npm, yarn, and bun then move that version back, and Update-time reports that at `INFO`.
 
 > [!NOTE]
 > The cooldown holds back updates and the adoption of [hash drift](#hash-drift). Pinning does not change what the reference resolves to, so the cooldown does not hold back a [pin](#-pinning).
 
 ### 📶 Update level
 
-By default, Update-time takes every update, whatever its level. Pass `--max-update-level` to hold back the larger ones. `--max-update-level minor` takes the minor and patch updates and holds back the major ones. `--max-update-level patch` takes the patch updates alone. A marker can set a level of its own for a reference (see [Setting an update level](#setting-an-update-level)).
+By default, Update-time takes every update, whatever its level. Pass `--max-update-level` to hold back the larger ones. `--max-update-level minor` takes the minor and patch updates and holds back the major ones. `--max-update-level patch` takes the patch updates alone. A marker can set the level of a single reference (see [Setting an update level](#setting-an-update-level)).
 
 So you can take updates in two rhythms without editing a file. Run `update-time --max-update-level minor` on a schedule for the routine updates. Run `update-time` without the option when you are ready for the major ones.
 
@@ -221,9 +192,9 @@ The levels are positional, not semantic: they refer to a component's position in
 
 The level holds back what lies above the version the reference is on, so it moves along with the reference. Under `--max-update-level patch`, `python:3.12.1` moves to the newest `3.12` release, and from `3.13.0` on to the newest `3.13` release. A missing component counts as zero, so the level `patch` on `node:22` holds back `22.1`. A GitHub Action or pre-commit hook on a tag such as `v4` is on the release the tag points at, so the level `patch` moves `v4` on `4.3.1` to the newest `4.3` release. The level does not affect a version embedded in a suffix, such as the `3.23` in `alpine3.23`.
 
-A [bound](#bounding-an-update) applies on top of the level, so under `--max-update-level minor`, `allow[update<3.5]` on `3.2` moves to the newest `3.4` release. Update-time applies the cooldown and adds the hash pin as usual, within the level. Staleness is still measured against the newest release.
+A [bound](#bounding-an-update) applies on top of the level, so under `--max-update-level minor`, `allow[update<3.5]` on `3.2` moves to the newest `3.4` release.
 
-npm, pnpm, yarn, and bun keep a dependency within the range its `package.json` or catalog declares, so the level does not reach them. uv does not take the level for the dependencies of a dependency either, so a `uv.lock` can move one of them across a major version.
+npm, pnpm, yarn, and bun keep a dependency within the range its `package.json` or catalog declares, so the level does not reach them. uv does not take the level for the dependencies of a dependency either, so a `uv.lock` can move one of them across a major version. To prevent that, give the dependency a constraint such as `urllib3<3` under `constraint-dependencies` in `[tool.uv]`.
 
 ## ⚠️ Warnings
 
@@ -231,7 +202,7 @@ Update-time reports what an update cannot fix: a stale, yanked, vulnerable, or a
 
 ### 🕸️ Stale dependencies
 
-Update-time warns when a dependency's newest release is older than a threshold. That may mean the project was abandoned or superseded. The threshold defaults to **365 days**, and `--stale-after DAYS` sets it. Pass `--stale-after 0` to disable the check. A marker can set a threshold of its own for a reference, or leave the check out (see [Setting a staleness threshold](#setting-a-staleness-threshold)). For example, Update-time reports a pin whose newest release is well over a year old as:
+Update-time warns when a dependency's newest release is older than a threshold. That may mean the project was abandoned or superseded. The threshold defaults to **365 days**, and `--stale-after DAYS` sets it. Pass `--stale-after 0` to disable the check. A marker can set the threshold of a single reference, or leave the check out (see [Setting a staleness threshold](#setting-a-staleness-threshold)). For example, Update-time reports a pin whose newest release is well over a year old as:
 
 ```console
 @@STALE_WARNING@@
@@ -239,7 +210,7 @@ Update-time warns when a dependency's newest release is older than a threshold. 
 
 The date compared against the threshold is the publication date of the dependency's *newest* release. So Update-time never reports a project that just published a release as stale, not even when that release is still within the [cooldown](#-cooldown).
 
-Update-time checks the dependencies it asks a source about for staleness, against the date that source reports:
+Update-time measures staleness against the date the dependency's source reports:
 
 | Dependency type | Measured against |
 | :-------------- | :--------------- |
@@ -264,9 +235,11 @@ A yank means “stop using this”: a release the maintainer withdrew because it
 
 When no reason was given, the message reports `(reason not specified)` instead.
 
-Update-time gives the warning only when the run leaves the reference on the yanked version. To silence the warning itself, mark the reference `# update-time: ignore[yanked]` (see [Controlling updates and warnings per reference](#️-controlling-updates-and-warnings-per-reference)).
+To silence the warning, mark the reference `# update-time: ignore[yanked]` (see [Controlling updates and warnings per reference](#️-controlling-updates-and-warnings-per-reference)).
 
-Which dependencies are checked follows from where a yank can be observed. PyPI reports one as [PEP 592](https://peps.python.org/pep-0592/) yank metadata. On npm there is no yank, but a per-version *deprecation* is the same signal, and Update-time reports it in the same wording as a yank. Where Update-time picks the new version itself, it also skips a withdrawn one:
+Where Update-time picks the new version itself, it skips a withdrawn one.
+
+Which dependencies are checked follows from where a yank can be observed. PyPI reports one as [PEP 592](https://peps.python.org/pep-0592/) yank metadata. On npm there is no yank, but a per-version *deprecation* is the same signal, and Update-time reports it in the same wording as a yank:
 
 | Dependency type | Yank check |
 | :-------------- | :--------- |
@@ -289,11 +262,11 @@ Update-time queries the [OSV](https://osv.dev) database about the pinned version
 @@VULNERABILITY_WARNING@@
 ```
 
-OSV holds an advisory per database that carries a vulnerability, each under an identifier of its own. Update-time warns about each vulnerability once, at the most severe risk level any of those advisories gives it, and names that advisory.
+A vulnerability can have an advisory in several databases, each under an identifier of its own. Update-time warns about the vulnerability once, at the most severe risk level among those advisories, and names that advisory.
 
 The risk level is the one the advisory's reviewers gave it: `low`, `moderate`, `high`, or `critical`. Where they gave none, Update-time derives the level from the advisory's CVSS score. It reports an advisory whose risk level it cannot read as `a vulnerability of unknown severity`.
 
-Update-time checks the version the run leaves the reference on. So it warns about a vulnerability the run updated into, and not about one the run updated away from. It does not check transitive dependencies. Auditing the transitive dependencies in a lock file is what `uv audit`, `pip-audit`, `npm audit`, and `pnpm audit` are for.
+Update-time does not check transitive dependencies. Auditing the transitive dependencies in a lock file is what `uv audit`, `pip-audit`, `npm audit`, and `pnpm audit` are for.
 
 A reference that takes a marker can set a risk level of its own, silence one advisory, or leave the check out altogether (see [Controlling updates and warnings per reference](#️-controlling-updates-and-warnings-per-reference)).
 
@@ -322,7 +295,7 @@ An archived dependency is one its maintainer declared finished: expect no furthe
 @@ARCHIVED_WARNING@@
 ```
 
-The clause after the colon names what the source archived: PyPI archives a project, GitHub and Docker Hub a repository. The warning quotes a reason if the source publishes one.
+The warning quotes a reason if the source publishes one.
 
 An archived dependency is still updated to its newest release, if one is available. To silence the warning for a dependency you decided to keep using, mark it `# update-time: ignore[archived]` (see [Silencing a warning](#silencing-a-warning)).
 
@@ -345,9 +318,6 @@ Which dependencies are checked follows from where an archival declaration can be
 
 Markers of the form `# update-time: <directive>` let you steer what happens to an individual reference. You can hold a reference back with one, or set a value for it, such as its own cooldown. You can also bound how far it may move, or opt it into behaviour that is off by default. A marker is a comment wherever the file can hold one, and a field where it cannot (see [Where to put a marker](#where-to-put-a-marker)).
 
-> [!WARNING]
-> As long as Update-time is alpha (version `0.0.X`), marker syntax and semantics are subject to change without deprecation notice or migration support.
-
 ### The anatomy of a marker
 
 The rest of this chapter names the parts of a marker, so here is one taken apart:
@@ -359,7 +329,7 @@ humanize==4.15.0  # update-time: ignore[yanked, archived] set[stale-after=180] a
                                  └verb┘└─── bracket ────┘ └─┘└─── bracket ───┘ └───┘└bracket─┘
 ```
 
-Directives that use the same verb can be combined: `ignore[yanked, archived]` is equivalent to `ignore[yanked] ignore[archived]`. In a file that can hold no comment, the directives are the value of an `update-time` field instead. Everything below reads the same (see [Where to put a marker](#where-to-put-a-marker)).
+Directives that use the same verb can be combined: `ignore[yanked, archived]` is equivalent to `ignore[yanked] ignore[archived]`.
 
 Zooming in on brackets:
 
@@ -394,7 +364,7 @@ Set a value or a bound once per reference. Setting one twice has an undefined re
 
 `# update-time: ignore[update]` keeps a deliberately pinned reference on its current version: Update-time does not update it. Use it for a known incompatibility or a deferred migration, or to keep something reproducible. The reference's warnings still apply.
 
-An `ignore[update]` wins over any directive beside it that would change the reference: a [bound](#bounding-an-update), an [`allow[hash-drift]`](#adopting-hash-drift), or an [`allow[floating-pin]`](#keeping-a-pin-floating). Update-time leaves the reference untouched.
+An `ignore[update]` wins over any directive beside it that would change the reference: a [bound](#bounding-an-update), an [`allow[hash-drift]`](#adopting-hash-drift), or an [`allow[floating-pin]`](#keeping-a-pin-floating).
 
 ### Silencing a warning
 
@@ -402,7 +372,7 @@ Each warning has a directive that silences it for one reference. The reference k
 
 | Marker | Silences the warning about |
 | :----- | :------------------------- |
-| `# update-time: set[stale-after=0]` | a ⚠️ stale dependency you acknowledged |
+| `# update-time: set[stale-after=0]` | a 🕸️ stale dependency you acknowledged |
 | `# update-time: ignore[yanked]` | a 🚫 yank you decided to live with |
 | `# update-time: set[vulnerability-level=none]` | the 🛡️ vulnerabilities of a dependency you assessed |
 | `# update-time: ignore[archived]` | an 🗄️ archived dependency you decided to keep using |
@@ -421,7 +391,7 @@ A marker can name the vulnerability by any of its identifiers (see [Vulnerable d
 
 To silence a second advisory, add a second item: `# update-time: ignore[vulnerable=GHSA-2gwj-7jmv-h26r, vulnerable=CVE-2021-31542]`. The comma separates the bracket's items, so each identifier needs a `vulnerable=` of its own.
 
-The reference keeps updating, and Update-time still warns about every other advisory affecting the version it lands on. So a vulnerability found after you wrote the marker still reaches you. Run with `--log-level DEBUG` to see what the marker silenced. To silence an advisory wherever it appears, pass `--ignore-vulnerability` (see [Vulnerable dependencies](#️-vulnerable-dependencies)).
+The reference keeps updating, and Update-time still warns about every other advisory affecting the version it lands on. So a vulnerability found after you wrote the marker still reaches you. To silence an advisory wherever it appears, pass `--ignore-vulnerability` (see [Vulnerable dependencies](#️-vulnerable-dependencies)).
 
 ### Overriding a command-line option
 
@@ -434,21 +404,19 @@ A `set` directive overrides a command-line option for the reference carrying it,
 | `vulnerability-level=LEVEL` | the [risk level](#setting-a-risk-level) to warn from | `--vulnerability-level` |
 | `max-update-level=LEVEL` | the [update level](#setting-an-update-level) to update up to | `--max-update-level` |
 
-A marker can set several values in one bracket, as `set[stale-after=90, cooldown=30]` does.
-
 #### Setting a staleness threshold
 
-`# update-time: set[stale-after=90]` warns as soon as the reference's newest release is more than 90 days old, and is a per-reference `--stale-after 90`. Use it for a critical dependency you want to hear about early, or for a low-churn library that shouldn't be flagged for years:
+`# update-time: set[stale-after=90]` warns as soon as the reference's newest release is more than 90 days old. Use it for a critical dependency you want to hear about early, or for a low-churn library that shouldn't be flagged for years:
 
 ```text
 humanize==4.15.0  # update-time: set[stale-after=90] (critical, warn early)
 ```
 
-Under `--stale-after 0`, Update-time still checks a reference with a threshold of its own. `set[stale-after=0]` silences the staleness warning for one reference.
+`set[stale-after=0]` silences the staleness warning for one reference.
 
 #### Setting a cooldown period
 
-The [cooldown](#-cooldown) holds back releases that are too fresh to trust. `# update-time: set[cooldown=30]` drops update candidates published less than 30 days ago, and is a per-reference `--cooldown 30`. Use it for a dependency that burned you before, or one you trust enough to adopt sooner than the rest:
+The [cooldown](#-cooldown) holds back releases that are too fresh to trust. `# update-time: set[cooldown=30]` drops update candidates published less than 30 days ago. Use it for a dependency that burned you before, or one you trust enough to adopt sooner than the rest:
 
 ```text
 some-flaky-lib==2.1.0  # update-time: set[cooldown=30] (burned by 2.0.0)
@@ -460,7 +428,7 @@ The override reaches the dependencies whose cooldown Update-time enforces itself
 
 #### Setting a risk level
 
-`# update-time: set[vulnerability-level=high]` warns about that reference's `high` and `critical` vulnerabilities, and stays quiet about its `low` and `moderate` ones. It is a per-reference `--vulnerability-level high`. Use it for a dependency where you act on `high` and `critical` alone. The level keeps silencing mild advisories published later, so it states a policy rather than a judgement on the advisories the version has today:
+`# update-time: set[vulnerability-level=high]` warns about that reference's `high` and `critical` vulnerabilities, and stays quiet about its `low` and `moderate` ones. Use it for a dependency where you act on `high` and `critical` alone. The level keeps silencing mild advisories published later, so it states a policy rather than a judgement on the advisories the version has today:
 
 ```text
 django==3.2.0  # update-time: set[vulnerability-level=high] (we act on high and worse for this dependency)
@@ -470,26 +438,22 @@ django==3.2.0  # update-time: set[vulnerability-level=high] (we act on high and 
 
 #### Setting an update level
 
-`# update-time: set[max-update-level=patch]` keeps the reference to patch updates, and is a per-reference `--max-update-level patch` (see [Update level](#-update-level)). Use it for a dependency you keep on its line until you migrate:
+`# update-time: set[max-update-level=patch]` keeps the reference to patch updates (see [Update level](#-update-level)). Use it for a dependency you keep on its line until you migrate:
 
 ```dockerfile
 # update-time: set[max-update-level=patch]
 FROM python:3.12.1-bookworm-slim
 ```
 
-`set[max-update-level=major]` lets one reference take every update under `--max-update-level minor`.
-
 ### Adopting hash drift
 
-`# update-time: allow[hash-drift]` opts an already-pinned reference *into* adopting its drift, in this run and in every later one (see [Hash drift](#hash-drift)). Update-time then re-pins the reference to the new digest or commit, instead of only warning about the drift, and logs that at `INFO` like any other change. As with an update, Update-time waits until the new digest or commit is older than the [cooldown](#-cooldown), and holds the drift back without a warning until then. For a branch, it takes the newest commit that is. A registry other than Docker Hub does not date an image, so there it re-pins at once. An `ignore[update]` beside it wins (see [Holding a reference back](#holding-a-reference-back)).
+`# update-time: allow[hash-drift]` opts an already-pinned reference *into* adopting its drift, in this run and in every later one (see [Hash drift](#hash-drift)). Update-time then re-pins the reference to the new digest or commit, instead of only warning about the drift. As with an update, Update-time waits until the new digest or commit is older than the [cooldown](#-cooldown), and holds the drift back without a warning until then. For a branch, it takes the newest commit older than the cooldown. On a registry other than Docker Hub, it re-pins at once.
 
 `ignore[hash-drift]` is the opposite and the default, so a reference carrying it keeps its pin.
 
 ### Keeping a pin floating
 
-`# update-time: allow[floating-pin]` keeps a floating pin as it is: a [floating image tag](#floating-image-tags) such as `python:latest`, a branch such as `actions/checkout@main`, or a tag such as `stable-2024`. Update-time would otherwise pin the image tag to the version and digest it serves, and the branch or tag to the commit it points at (see [GitHub Actions and pre-commit hooks](#github-actions-and-pre-commit-hooks)). Use the marker for a reference you want to follow a channel or a branch, such as an image you rebuild from `latest` on purpose. Run with `--log-level DEBUG` to see what the marker held back, and what dropping the marker would pin the reference to.
-
-Update-time keeps a reference without a tag the same way.
+`# update-time: allow[floating-pin]` keeps a floating pin as it is: a [floating image tag](#floating-image-tags) such as `python:latest`, an image without a tag such as `python`, a branch such as `actions/checkout@main`, or a tag such as `stable-2024`. Update-time would otherwise pin the image tag to the version and digest it serves, and the branch or tag to the commit it points at (see [GitHub Actions and pre-commit hooks](#github-actions-and-pre-commit-hooks)). Use the marker for a reference you want to follow a channel or a branch, such as an image you rebuild from `latest` on purpose.
 
 Update-time still checks a reference kept floating for [hash drift](#hash-drift). It warns about the drift when the image tag now serves another digest than the reference records, or when the branch moved on from the commit the reference records. A reference opted into drift adopts the new digest or commit, while its tag or branch stays as it is.
 
@@ -497,16 +461,14 @@ Update-time still checks a reference kept floating for [hash drift](#hash-drift)
 
 ### Bounding an update
 
-A bound lets a reference keep updating, while it blocks the jump you are not ready for. It names the versions the reference may move to. To hold back the updates above a level instead, set an [update level](#setting-an-update-level). A bound narrows updates and nothing else: staleness is still measured against the project's newest overall release, and a reference still gets the hash pin of the version it lands on, even when the bound excludes the version the reference is on.
-
-To keep the `python:3.12` patch releases, say, and avoid `3.13` until you migrate, add a [PEP 440](https://peps.python.org/pep-0440/) version specifier directly after `update` inside the brackets. `# update-time: allow[update<specifier>]` **keeps only** the updates whose version satisfies the specifier. `# update-time: ignore[update<specifier>]` **drops** the updates whose version satisfies it, and the plain `ignore[update]` is the drop-everything case.
-
-For example, `allow[update<3.13]` keeps a `python` base image on its newest `3.12` release and never crosses into `3.13`:
+A bound lets a reference keep updating, while it blocks the jump you are not ready for. It names the versions the reference may move to. For example, `allow[update<3.13]` keeps a `python` base image on its newest `3.12` release and never crosses into `3.13`:
 
 ```dockerfile
 # update-time: allow[update<3.13]
 FROM python:3.12.1-bookworm-slim
 ```
+
+A bound is a [PEP 440](https://peps.python.org/pep-0440/) version specifier, written directly after `update` inside the brackets. `# update-time: allow[update<specifier>]` **keeps only** the updates whose version satisfies the specifier. `# update-time: ignore[update<specifier>]` **drops** the updates whose version satisfies it, and the plain `ignore[update]` is the drop-everything case.
 
 The same works inline, for image and action references — here `allow[update==7.*]` keeps Redis on its `7.x` line and `ignore[update>=5]` keeps `checkout` below `v5`:
 
@@ -515,19 +477,19 @@ image: redis:7.2  # update-time: allow[update==7.*]
 uses: actions/checkout@v4  # update-time: ignore[update>=5]
 ```
 
-A bounded reference still advances as far as the bound allows. On `3.12.8`, `allow[update<3.13]` still adopts a freshly published `3.12.9`. It just never crosses into `3.13`.
+A bound narrows the update alone. So a reference gets the hash pin of the version it lands on, even when the bound excludes the version the reference is on.
 
 `allow` and `ignore` are complements, which matters for ranges. For a one-sided bound the two are interchangeable — `allow[update<3.13]` and `ignore[update>=3.13]` express the same ceiling. For a *range* they are opposites. With versions `3.13` through `3.16` available, `allow[update>=3.13,<3.15]` keeps the reference *within* `[3.13, 3.15)` and picks `3.14`. `ignore[update>=3.13,<3.15]` *excludes* that range and skips to `3.16`.
 
 Choose the operator deliberately. To keep `3.12` together with its patch releases while blocking `3.13`, use `<3.13`, `==3.12.*`, or `~=3.12.0`. Don't use `<=3.12` if you want to stay on `3.12`. Since `3.12.1 > 3.12` in PEP 440, it also blocks `3.12.1`, which is rarely what “stay on 3.12” means.
 
-A specifier bound names the version it must not reach, so it goes stale. After you migrate to `3.13`, an `allow[update<3.13]` blocks every update until you rewrite the comment. A level moves along with the reference, so `set[max-update-level=patch]` keeps working after the migration.
+A specifier bound names the version it must not reach, so it goes stale. After you migrate to `3.13`, an `allow[update<3.13]` blocks every update until you rewrite the comment. An [update level](#setting-an-update-level) moves along with the reference, so `set[max-update-level=patch]` keeps working after the migration.
 
 ### Writing a marker
 
-Where a marker goes depends on the format of the file it sits in, and a run at `--log-level DEBUG` reports which markers Update-time read.
-
 #### Where to put a marker
+
+A marker is a comment: a `//` comment in a `devcontainer.json`, a `<!-- … -->` comment in a `pom.xml`, and a `#` comment everywhere else. A `package.json` cannot hold a comment, so there a marker is a field.
 
 A marker is written in one of three places, and the file's format decides which:
 
@@ -557,7 +519,7 @@ A marker is written in one of three places, and the file's format decides which:
   <version>33.0.0-jre</version>  <!-- update-time: ignore[update] -->
   ```
 
-- **On the line directly above** the reference. Dockerfiles need this form, since they don't allow inline comments, and a dependency array takes it as well:
+- **On the line directly above** the reference, in every file that takes a comment except a `pom.xml`. Dockerfiles need this form, since they don't allow inline comments:
 
   ```dockerfile
   # update-time: ignore[update]
@@ -579,8 +541,6 @@ A marker is written in one of three places, and the file's format decides which:
 
   npm, pnpm, yarn, and bun keep a field they do not know, so the marker survives an `npm update`, a `pnpm update`, a `yarn up`, and a `bun update`.
 
-A reference in any other file takes its marker in a comment: a `//` comment in a `devcontainer.json`, a `<!-- … -->` comment in a `pom.xml`, and a `#` comment everywhere else. An inline marker steers only a reference on its own line, never on the line below it.
-
 Inside a `# /// script` block, every line of the TOML is already commented out, so the marker needs a `#` of its own:
 
 ```python
@@ -591,9 +551,7 @@ Inside a `# /// script` block, every line of the TOML is already commented out, 
 # ///
 ```
 
-A marker written with the block's own `#` alone uncomments to `update-time: ignore[update]`, which is not TOML. uv then rejects the script, and Update-time reads no dependency from that block.
-
-A dependency array can put several declarations on one line, or each on a line of its own, so two rules decide which declaration a marker steers. An inline marker steers every dependency declared on its line, so a marker beside `dependencies = ["a==1", "b==2"]` steers both. A marker on the line above steers whatever the line below it declares, wherever in the array that declaration sits. So a marker above the `dependencies = [` line steers nothing, since that line declares no dependency.
+A dependency array can put several declarations on one line, or each on a line of its own, so two rules decide which declaration a marker steers. An inline marker steers every dependency its line declares. On the line `dependencies = ["a==1", "b==2"]`, it steers both. It never steers a dependency on the line below it. A marker on the line above steers whatever the line below it declares, wherever in the array that declaration sits. So a marker above the `dependencies = [` line steers nothing, since that line declares no dependency.
 
 A `package.json` dependency takes its marker under the section that declares it, and a catalog entry takes its marker under the path of its catalog (see [npm, pnpm, yarn, and bun dependencies](#markers-1)).
 
@@ -605,13 +563,13 @@ Run with `--log-level DEBUG` to confirm a marker is recognised. Update-time repo
 @@RECOGNISED_MARKER@@
 ```
 
-That line says the marker was read. It quotes the marker as the file writes it, and in a `package.json` it quotes the whole `update-time` field as JSON. A `Recognised` line without an `Invalid` warning beside it says the marker was understood as well. No `Recognised` line at all means the marker was not read. The prefix and the verbs are case-sensitive, and a field marker is read by name. So a typo in any of them leaves the reference updated as usual. A typo inside the brackets does too, and Update-time warns about it at `WARNING` as an invalid item (see [Invalid markers](#invalid-markers)).
+That line says Update-time read the marker, and quotes the marker as the file writes it. Without an `invalid-marker-item` warning beside it, Update-time understood the marker as well.
+
+A typo in the `update-time:` prefix, in a verb, or in the name of a field leaves the marker unread, so the log does not show a `Recognised` line. The prefix and the verbs are case-sensitive. A typo inside the brackets gets an [invalid](#invalid-markers) warning. Either way, the reference updates as usual.
 
 ### Seeing what a marker did
 
-Run with `--log-level DEBUG` to see what a marker held back or silenced. Update-time logs every update held back, every pin kept floating, and every warning silenced, each on a line of its own. Each line names the directive it obeyed.
-
-A line about a warning appears only when the marker actually silenced one, so an `ignore[yanked]` on a version that was never yanked produces none. A line about the update appears whenever the marker holds the update back, whether or not a newer version was available. An item Update-time cannot read does nothing, so it gets an [invalid](#invalid-markers) warning rather than a line. A bound or a level produces a line only on a `pom.xml` dependency or plugin whose version Maven updates. That line names the versions held back, and the directives or the `--max-update-level` holding them back.
+Run with `--log-level DEBUG` to see what a marker held back or silenced. Update-time logs a line for each pin kept floating, each warning silenced, each update an `ignore[update]` holds back, and each version a `set[cooldown=…]` holds back. Each line names the directive it obeyed. A bound or a level gets such a line only on a `pom.xml` dependency or plugin.
 
 ### Redundant markers
 
@@ -619,7 +577,7 @@ A directive is redundant when it decides nothing for the reference it sits on. U
 
 #### The warning scopes
 
-The `stale`, `yanked`, `vulnerable`, and `archived` scopes each silence a warning. Update-time reports such a scope as redundant on a reference it does not check for that warning. A dependency type can go unchecked, as a Docker image does for a yank. So can a single reference, as a `requirements.txt` requirement without an exact pin does for a yank:
+The `stale`, `yanked`, `vulnerable`, and `archived` scopes each silence a warning. Update-time reports such a scope as redundant on a reference it does not check for that warning. For example, Update-time never checks a Docker image for a yank, nor a `requirements.txt` requirement without an exact pin:
 
 ```console
 @@REDUNDANT_YANK_SCOPE_WARNINGS@@
@@ -630,8 +588,6 @@ Update-time also reports an `ignore[yanked]` or an `ignore[archived]` as redunda
 ```console
 @@REDUNDANT_YANK_SUPPRESSION_WARNING@@
 ```
-
-Update-time does not report such a directive when it cannot reach the dependency's source.
 
 #### The `vulnerable` scope
 
@@ -651,7 +607,7 @@ An `ignore[update]`, a bound, a level, and a `set[cooldown=…]` each steer the 
 
 #### The `cooldown` scope
 
-Update-time also reports a `set[cooldown=…]` as redundant where the cooldown holds nothing back. That is the case where a package manager takes one cooldown per run, and where the source does not report a publication date. It is also the case on a commit SHA whose comment does not name a version, tag, or branch, since Update-time never updates such a reference:
+A `set[cooldown=…]` is redundant where the cooldown holds nothing back. That is the case where a package manager takes one cooldown per run, and where the source does not report a publication date:
 
 ```console
 @@REDUNDANT_COOLDOWN_WARNINGS@@
@@ -686,7 +642,7 @@ Update-time reports the two as:
 @@BOUNDS_DECIDING_NOTHING@@
 ```
 
-Update-time also reports a bound or a level as redundant on a reference whose version it cannot narrow. A `package.json` dependency is one, since the package manager moves it within the range the file declares. A GitHub Action or pre-commit hook that Update-time never pins to a version is another, since it does not name a version to bound. Such a reference names a commit SHA whose comment does not name a version, tag, or branch, or a branch or tag that `allow[floating-pin]` keeps floating. Where a version tag points at its commit, Update-time judges the bound at that version instead:
+A bound or a level is also redundant on a reference whose version Update-time cannot narrow. The package manager moves a `package.json` dependency within the range the file declares. A GitHub Action or pre-commit hook can pin a commit whose comment does not name a version, tag, or branch, or follow a branch or tag that `allow[floating-pin]` keeps floating:
 
 ```console
 @@REDUNDANT_BOUND_WARNINGS@@
@@ -702,27 +658,15 @@ Three directives ask for what Update-time does by default: `ignore[hash-drift]`,
 
 ### Invalid markers
 
-A scope Update-time does not recognise — a mistyped `ignore[stlae]`, say — is logged at `WARNING` as an invalid item:
+Update-time logs an item it cannot read at `WARNING` as an invalid item. Such an item can be a mistyped scope, as in `ignore[yankd]`, or a value an option does not take, as in `set[cooldown=1.5]`:
 
 ```console
 @@UNRECOGNISED_ITEM_WARNING@@
 ```
 
-Update-time drops an item it cannot read, rather than guess what the item means. So a reference marked `ignore[stlae]` updates and is checked as usual. An item meant to hold the update back lets the update through when Update-time cannot read it, as an unclosed `ignore[update<4` and a malformed `allow[update<<3.13]` do. So review the diff and the log before you merge (see [Workflow](#workflow)).
+Update-time drops an item it cannot read, rather than guess what the item means. So a reference marked `ignore[yankd]` still gets the yank warning. An item meant to hold the update back lets the update through when Update-time cannot read it, as an unclosed `ignore[update<4` and a malformed `allow[update<<3.13]` do. So review the diff and the log before you merge (see [Workflow](#workflow)).
 
-Every item beside an unreadable one applies as written. So `ignore[yanked, stlae]` still silences the yank warning, and `ignore[update, stlae]` still holds the update back. Each unreadable item gets a warning of its own, so `ignore[stlae, yankd]` gets two.
-
-A `set` item names a key Update-time knows and a value for it. So Update-time reports `set[stale=90]` as invalid, since `stale` is a scope rather than an option. It reports `set[cooldown]` as invalid too, since that item does not set a value.
-
-A day count must be a whole number of days. So Update-time reports `set[stale-after=-5]` and `set[cooldown=1.5]` as invalid.
-
-A risk level must be one of `low`, `moderate`, `high`, `critical`, and `none`, spelled in lower case. So Update-time reports `set[vulnerability-level=hgih]` as invalid. An advisory is named by `ignore` alone, so `allow[vulnerable=GHSA-…]` is invalid as well. So is a second advisory written without a `vulnerable=` of its own, as in `ignore[vulnerable=GHSA-…,CVE-…]`. An update level must be one of `major`, `minor`, and `patch`, spelled in lower case. So Update-time reports `set[max-update-level=Minor]` as invalid.
-
-Update-time reports an `update-time` field it cannot read as an invalid item too. It reads the field whole, so an unreadable field drops every directive it carries. The warning names the field, since a field of the wrong shape does not hold a directive to quote:
-
-```console
-@@INVALID_FIELD_WARNING@@
-```
+Every item beside an unreadable one applies as written. So `ignore[archived, yankd]` still silences the archival warning, and `ignore[update, yankd]` still holds the update back. Each unreadable item gets a warning of its own, so `ignore[yankd, archvd]` gets two.
 
 ## 📖 Details per dependency type
 
@@ -732,51 +676,43 @@ For each dependency type, this chapter answers the same questions: what files, d
 
 #### What files are updated?
 
-Update-time discovers Python files containing requirements by name, case-sensitively. Those are `pyproject.toml`, `requirements.txt`, a name that adds a purpose to `requirements` with a hyphen, an underscore, or a dot, and any `.txt` file in a `requirements/` directory. So `requirements-dev.txt`, `dev-requirements.txt`, `requirements_test.txt`, `test_requirements.txt`, `requirements.prod.txt`, and `prod.requirements.txt` are requirements files. It leaves unrelated files alone, such as `constraints.txt`.
+Update-time looks for requirements in `pyproject.toml`, `requirements.txt`, a file that adds a purpose to that name such as `requirements-dev.txt` or `test_requirements.txt`, and any `.txt` file in a `requirements/` directory.
 
-Update-time also updates any `*.py` file that carries a [PEP 723](https://peps.python.org/pep-0723/) inline script metadata block. That is a `# /// script … # ///` comment block declaring the standalone script's dependencies. A `*.py` file without such a block stays untouched and never invokes uv.
+Update-time also updates any `*.py` file that carries a [PEP 723](https://peps.python.org/pep-0723/) inline script metadata block. That is a `# /// script … # ///` comment block declaring the standalone script's dependencies.
 
-Update-time updates a compiled or hash-pinned requirements file, such as a `requirements.txt` that [pip-tools](https://github.com/jazzband/pip-tools) or `uv pip compile` generated, by recompiling it. Update-time recognises such a file by its contents, an autogenerated header or `--hash=` lines. It also recognises one by a sibling `.in` file.
+Update-time updates a compiled or hash-pinned requirements file, such as a `requirements.txt` that [pip-tools](https://github.com/jazzband/pip-tools) or `uv pip compile` generated, in two steps. First, it updates the exact pins in the file's sources, such as its `requirements.in`, as it updates those in a `requirements.txt`. A source can also be a `pyproject.toml`. Update-time updates the exact pins of a `pyproject.toml` source as well, except where the lock files or the tables of its project name pdm, Poetry, or more than one package manager.
 
-Update-time updates the sources of a compiled file, such as its `requirements.in`. Update-time updates the exact pins in a source as it updates those in a `requirements.txt`. A source can also be a `pyproject.toml`, which the header's command or an annotation such as `# via demo (pyproject.toml)` names. Update-time updates the exact pins of a `pyproject.toml` source as well, except where the lock files or the tables of its project name pdm, Poetry, or more than one package manager.
+Then, it has uv or pip-compile, whichever compiled the file, recompile it with the options the file's header records. The recompile updates the transitive dependencies as well.
 
-Once Update-time has updated the sources, it has uv or pip-compile, whichever compiled the file, recompile it with the options the file's header records. The recompile updates the transitive dependencies as well. Where the recompile fails, or the tool is not on the path, the sources keep their new pins and the compiled file keeps its old ones. Recompile the file yourself once the tool runs.
-
-Update-time recompiles a file only where it reads every source the file names, and the header records a command that writes this file or prints it. Recompile any other compiled file yourself to bring its pins in line with its sources. Update-time skips a compiled file whose source is itself compiled.
-
-Update-time runs uv for a `pyproject.toml` that uv manages and that declares dependencies. The lock file beside the root of the project's uv workspace names the package manager that manages the project: a `uv.lock`, a `pdm.lock`, or a `poetry.lock`. A project outside a workspace is its own root. Where no lock file sits there, the root's `[tool.uv]` table names uv, or else its `[tool.pdm]` or `[tool.poetry]` table names the package manager. A `[tool.uv]` table that sets `managed = false` takes uv's lock file and table out of the decision.
+Update-time runs uv for a `pyproject.toml` that uv manages and that declares dependencies. uv manages a project where the root of its workspace holds a `uv.lock` or a `[tool.uv]` table, unless that table sets `managed = false`. A project outside a workspace is its own root.
 
 Where the lock files or the tables name pdm, Poetry, or more than one package manager, Update-time does not run uv, and warns once per workspace.
 
-Update-time leaves every other `pyproject.toml` as it is, such as one that only configures tools, unless it is the source of a compiled file. uv locks a workspace as a whole, in a `uv.lock` beside its root. So Update-time also leaves a member, and a file compiled from it, as they are where the member's workspace root lies outside the scan root, as when the scan starts in that member. Update-time reports such a file at `DEBUG`.
-
-To have Update-time update a project that uses uv but has neither a `uv.lock` nor a `[tool.uv]` table, run `uv lock` once. Update-time still checks the dependencies and the build requirements of a file it leaves as it is, and reports their markers. A later run may update a file whose workspace root lies outside the scan root, or whose lock files or tables name uv beside another package manager. So a marker steering the update of such a file, such as an `ignore[update]`, waits for that run. Update-time reports it as redundant only for a reason of its own, as on a build requirement.
+Update-time leaves every other `pyproject.toml` as it is, such as one that only configures tools, unless it is the source of a compiled file. To have Update-time update a project that uses uv but has neither a `uv.lock` nor a `[tool.uv]` table, run `uv lock` once.
 
 Update-time keeps the lock of a script or of a uv workspace up to date with the new pins.
-
-Where uv cannot resolve the dependencies of a `pyproject.toml` or a script, Update-time leaves the pins and the lock of its workspace, or of the script, as they were. A registry uv cannot reach is such a case, and so is a pin on a version younger than the [cooldown](#cooldown).
 
 #### What dependencies are updated?
 
 Update-time reads the dependency arrays a `pyproject.toml` declares. Those are the `dependencies` array under `[project]`, one array per extra under `optional-dependencies`, and one per group under `dependency-groups`. It also reads uv's legacy `[tool.uv] dev-dependencies`, and the `requires` array under `[build-system]`. Update-time checks the build requirements under `[build-system]`, but leaves their pins as they are.
 
-Update-time cannot update individual git, VCS, and URL dependencies, in a `requirements.txt` or a `pyproject.toml`. Examples are `git+https://github.com/org/repo.git@v8.0.3.0`, direct URLs, and `-e`/editable installs. Update them manually.
+Update-time leaves git, VCS, and URL dependencies, and editable installs, as they are.
 
-Update-time updates a dependency uv resolves through a `[tool.uv] sources` entry like any dependency in the file. Such an entry names a path, a workspace member, or another index. PyPI does not serve a release for such a dependency, nor for one pointing at a URL or a git repository. So none of the [warnings](#️-warnings) applies to either. Where the lock moves the exact pin of such a dependency, Update-time reports the new version without a changelog.
+Update-time updates a dependency like any other where a `[tool.uv] sources` entry points it at a path, a workspace member, or another index. PyPI does not serve a release for such a dependency, nor for a URL or git dependency, so none of the [warnings](#️-warnings) applies to them.
 
-In a PEP 723 inline script metadata block, Update-time updates only the pins in the `dependencies` array. It leaves the `requires-python` value and any other inline-metadata field untouched.
+In inline script metadata, Update-time updates only the pins in the `dependencies` array.
 
 #### What versions are updated?
 
 Update-time rewrites a dependency's declaration when it pins one exact version with `==`, and keeps an extra as written, so it rewrites `django[argon2]==3.2.0` to the new version. In a `requirements.txt`, it keeps an environment marker as written too, so it rewrites `humanize==4.15.0; python_version < "3.13"` as well.
 
-In a `pyproject.toml` that uv manages, the new version is the newest that installs together with the other dependencies of the project, of the uv workspace the project belongs to, and of the projects it sources by path. In inline script metadata, it is the newest that installs together with the script's other dependencies. uv can lock a package at one version for an older Python and at another for a newer one. The pin then takes the lower version, which installs on every Python the project or script supports. There, Update-time leaves a pin with an environment marker as it is, and reports that at `INFO`. In any other `pyproject.toml` that is the source of a compiled file, the new version is the newest release, as in a `requirements.txt`, and a pin with an environment marker moves as well.
-
-Where one project sources another by path, Update-time moves a pin they share to the same version in both. Where projects source each other by path and uv cannot lock one of them, Update-time leaves all of them as they were.
-
 Update-time leaves every other specifier untouched, so you can pin a maximum version, such as `humanize<5`, to opt a dependency out of automatic updates. A `==` that names a range, such as `humanize==4.15.*`, does not pin an exact version either.
 
-Update-time also reports a new version for a dependency that does not pin an exact version, where its lock or compiled file moves it to a newer release. So Update-time can report a new version of `humanize>=4` while the file still declares `humanize>=4`. It does not report one for a dependency in a lock that PyPI does not serve, such as one uv resolves through a `[tool.uv] sources` entry.
+In a `pyproject.toml` that uv manages, the new version is the newest that installs together with the other dependencies of the project, of the uv workspace the project belongs to, and of the projects it sources by path. In inline script metadata, it is the newest that installs together with the script's other dependencies. In both, Update-time leaves a pin with an environment marker as it is. In any other `pyproject.toml` that is the source of a compiled file, the new version is the newest release, as in a `requirements.txt`, and a pin with an environment marker moves as well.
+
+Where one project sources another by path, Update-time moves a pin they share to the same version in both.
+
+Update-time also reports a new version for a dependency that does not pin an exact version, where its lock or compiled file moves it to a newer release. So Update-time can report a new version of `humanize>=4` while the file still declares `humanize>=4`.
 
 #### Pinning
 
@@ -786,7 +722,7 @@ Update-time adds no hash pin to a Python dependency. The hashes live in the `uv.
 
 For a `requirements.txt` pin, Update-time enforces the cooldown itself, against the release's publication date on PyPI.
 
-For a compiled file Update-time recompiles, the tool that recompiles it applies the cooldown, and records it in the file's header: uv as an `exclude-newer`, pip-compile as an `uploaded-prior-to`. Update-time writes a line at the top of the first source the header names, saying that it manages that cooldown, and logs that at `INFO`.
+For a compiled file Update-time recompiles, the tool that recompiles it applies the cooldown, and records it in the file's header: uv as an `exclude-newer`, pip-compile as an `uploaded-prior-to`. Update-time writes a line at the top of the first source the header names, saying that it manages that cooldown.
 
 For uv, the line reads:
 
@@ -794,25 +730,21 @@ For uv, the line reads:
 # Update-time sets the exclude-newer in the compiled file's header; remove this line to set the exclude-newer yourself
 ```
 
-For pip-compile, the line names the `uploaded-prior-to` instead. In a `pyproject.toml` source, the line is a TOML comment, so the file stays valid TOML. Where uv recompiles a file from a `pyproject.toml` that has a lock, Update-time does not write the line. uv reads the `exclude-newer` that Update-time writes under the `[tool.uv]` of the workspace root, so the recompile applies that cooldown.
+For pip-compile, the line names the `uploaded-prior-to` instead. Where uv recompiles a file from a `pyproject.toml` that has a lock, Update-time does not write the line. uv reads the `exclude-newer` that Update-time writes under the `[tool.uv]` of the workspace root, so the recompile applies that cooldown.
 
 While a source carries that line, Update-time keeps the header's cooldown in step with `--cooldown`. Where the sources lack the line, the header keeps the cooldown it records, since that cooldown is yours. Remove the line to take ownership of the cooldown.
 
-Where the compiled file pins a version younger than the cooldown, uv and pip-compile move that pin back. Update-time reports the version moved back for a package a source declares without an exact pin (see [Cooldown](#-cooldown)).
-
 pip-compile takes a cooldown from pip-tools 7.6.0 on, and needs pip 26.1 or later to apply it. With an older pip-tools or pip, the recompile fails.
 
-Update-time applies no cooldown of its own where uv's or pip's settings hold one already, in a config file or an environment variable. A setting outside the project, such as `UV_EXCLUDE_NEWER` or your own `uv.toml`, does not reach the compiled file's header. So a recompile on another machine, such as in CI, may give a different result. Where Update-time cannot read the tool's settings, it warns and applies the cooldown.
+Where uv's or pip's settings outside the project hold a cooldown, such as `UV_EXCLUDE_NEWER` or your own `uv.toml`, Update-time leaves the cooldown to them. That cooldown does not reach the compiled file's header, so a recompile on another machine, such as in CI, may give a different result.
 
 Where uv recompiles the file, a marker in a source sets the cooldown of its package, such as `set[cooldown=30]`. Update-time drops each package cooldown the header records, so set one you want to keep with a marker. pip-compile takes one cooldown for the whole file. So in its sources, a marker's cooldown reaches only an exact pin, which Update-time updates itself.
 
-For the dependencies of a `pyproject.toml` that has a lock, Update-time applies the cooldown through uv's `exclude-newer` setting. It writes the setting into the workspace root's `pyproject.toml` under `[tool.uv]`, since uv reads the cooldown of a workspace member from the root. It does so whether or not the root declares dependencies of its own. The value is a relative one such as `exclude-newer = "7 days"`, tagged with a `managed by Update-time` comment. The setting then applies to every uv command in the project (`uv lock`, `uv add`, CI), not just to Update-time. Where the `uv.lock` holds a version younger than the cooldown, uv moves that version back. Update-time reports the version moved back for a dependency that does not pin an exact version.
+For the dependencies of a `pyproject.toml` that has a lock, Update-time applies the cooldown through uv's `exclude-newer` setting. It writes the setting into the workspace root's `pyproject.toml` under `[tool.uv]`, since uv reads the cooldown of a workspace member from the root. The value is a relative one such as `exclude-newer = "7 days"`, tagged with a `managed by Update-time` comment. The setting then applies to every uv command in the project (`uv lock`, `uv add`, CI), not just to Update-time.
 
-Update-time keeps its own tagged value in step with `--cooldown`. An `exclude-newer` without the `managed by Update-time` comment stays as it is. Remove the comment to take ownership of the line. As for a compiled file, Update-time does not write an `exclude-newer` where uv's settings hold one already, and warns and writes one where it cannot read those settings.
+Update-time keeps its own tagged value in step with `--cooldown`. An `exclude-newer` without the `managed by Update-time` comment stays as it is. Remove the comment to take ownership of the line.
 
-A TOML inline table cannot hold a comment. So where the `pyproject.toml` writes `[tool]` or `[tool.uv]` as an inline table, Update-time rewrites that table as a normal one. Where `tool` or `tool.uv` is a value other than a table, Update-time leaves the file as it is and warns instead.
-
-For inline script metadata, and for a `pyproject.toml` without a lock, Update-time also applies the cooldown through uv's `exclude-newer`. It passes the cutoff to uv on the command line, so the `# /// script` block, the `pyproject.toml`, and the lock do not record it. As for a compiled file, Update-time does not pass a cutoff where uv's settings hold an `exclude-newer` already. It does not pass one either where the `[tool.uv]` table of the `# /// script` block or of the workspace root holds one.
+For inline script metadata, and for a `pyproject.toml` without a lock, Update-time also applies the cooldown through uv's `exclude-newer`. It passes the cutoff to uv on the command line, so the `# /// script` block, the `pyproject.toml`, and the lock do not record it. Update-time does not pass a cutoff where uv's settings, the `# /// script` block, or the workspace root already hold an `exclude-newer`.
 
 #### Stale dependencies
 
@@ -820,7 +752,7 @@ Update-time checks each pin a Python file declares against the newest release of
 
 #### Yanked dependencies
 
-Update-time checks each exact pin a Python file declares against [PEP 592](https://peps.python.org/pep-0592/)'s yank metadata on PyPI. It skips a yanked release when picking a new version. The version checked is the one the file holds when the run ends.
+Update-time checks each exact pin a Python file declares against [PEP 592](https://peps.python.org/pep-0592/)'s yank metadata on PyPI. It skips a yanked release when picking a new version.
 
 For a requirement without an exact pin in the source of a compiled file, Update-time checks the version the compiled file pins.
 
@@ -834,17 +766,15 @@ PyPI publishes a project status. Update-time reads it for each dependency a Pyth
 
 #### Markers
 
-Write a marker for a pin in a `requirements.txt`, or in the source of a compiled file such as `requirements.in`, inline, on the pin's own line. Write it in the source rather than in the compiled file, since recompiling drops every comment in the compiled file. A `pyproject.toml` dependency and an inline script metadata dependency take one in either placement. See [Controlling updates and warnings per reference](#️-controlling-updates-and-warnings-per-reference) for the directives and where they go.
+A Python dependency takes a marker on its own line or on the line above. Write the marker of a compiled file's pin in its source, such as `requirements.in`, since recompiling drops every comment in the compiled file. See [Controlling updates and warnings per reference](#️-controlling-updates-and-warnings-per-reference) for the directives and where they go.
 
-An `ignore[update]` holds the dependency's update back, so Update-time leaves that pin as the file wrote it and reports no new version for it. On a dependency that does not pin an exact version, in a `pyproject.toml` that uv manages or in inline script metadata, an `ignore[update]` keeps the version uv locks for the file as written. In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, it keeps nothing, since uv resolves the dependency afresh on every run. Update-time rewrites only the line a marker sits on, and leaves the text of the other declarations of that name alone.
+On a dependency that does not pin an exact version, in a `pyproject.toml` that uv manages or in inline script metadata, an `ignore[update]` keeps the version uv locks for the file as written. In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, it keeps nothing, since uv resolves the dependency afresh on every run.
 
-In a `pyproject.toml` that uv manages and in inline script metadata, a bound narrows the versions uv locks, whether or not its dependency pins an exact version. So `humanize>=4  # update-time: allow[update<5]` keeps humanize below 5, and `humanize==4.10.0  # update-time: set[max-update-level=minor]` moves the pin to the newest 4.x. A bound that leaves out the version, such as `allow[update<4]` on `humanize==4.10.0`, keeps the dependency on that version. A level on a dependency without an exact pin holds back what lies above the version uv locks for the file as written. A level holds nothing back on a dependency the lock records at several versions, and Update-time reports it as redundant there.
+In a `pyproject.toml` that uv manages and in inline script metadata, a bound or a level narrows the versions uv locks, whether or not its dependency pins an exact version. So `humanize>=4  # update-time: allow[update<5]` keeps humanize below 5, and `humanize==4.10.0  # update-time: set[max-update-level=minor]` moves the pin to the newest 4.x. A bound that leaves out the version, such as `allow[update<4]` on `humanize==4.10.0`, keeps the dependency on that version. A level on a dependency without an exact pin holds back what lies above the version uv locks for the file as written.
 
 In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, a bound on a dependency without an exact pin holds nothing back, since uv resolves the dependency afresh on every run. uv resolves a name together for the whole workspace or script, so a marker that holds one declaration of a name back holds every declaration of that name. The file does not hold the bound, so a `uv lock --upgrade` you run yourself moves a dependency without an exact pin past it.
 
-A marker holds back the pins of its own workspace alone. Say `app` sources `lib` by path, and a marker in `app` holds back a pin that `lib` shares. Where `lib` moves that pin, uv cannot lock `app`. Update-time then leaves `app` as it was, and reports at `ERROR` that it could not update its dependencies (see [What files are updated?](#what-files-are-updated)).
-
-Update-time checks a requirement that does not pin an exact version for staleness and archival, so such a requirement can carry a marker as well: `humanize>=4  # update-time: set[stale-after=1095]` warns as soon as the package's newest release is more than three years old. In the source of a compiled file, such a requirement is checked for yanks and vulnerabilities as well, at the version the compiled file pins, so the `yanked` and `vulnerable` scopes apply to it too.
+Update-time checks a requirement that does not pin an exact version for staleness and archival, so such a requirement can carry a marker too: `humanize>=4  # update-time: set[stale-after=1095]` warns as soon as the package's newest release is more than three years old.
 
 In the source of a file Update-time recompiles, a marker steers the recompile as well, whether or not its requirement pins an exact version. An `ignore[update]` keeps the tool from upgrading the package. A bound narrows the versions the tool may upgrade the package to, so `humanize>=4  # update-time: allow[update<5]` keeps it below 5. Where uv recompiles, a `set[cooldown=…]` sets the package's [cooldown](#cooldown). Where the sources declare a package more than once, the package moves only as far as each of their markers allows.
 
@@ -854,15 +784,15 @@ Update-time reports every warning scope as redundant on a dependency PyPI does n
 
 #### What files are updated?
 
-Update-time looks for `package.json`, `pnpm-workspace.yaml`, and `.yarnrc.yml` files recursively from the starting path. The accompanying lock file is updated as well: `package-lock.json` or `npm-shrinkwrap.json` for npm, `pnpm-lock.yaml` for pnpm, `yarn.lock` for yarn, and `bun.lock` for bun. Update-time finds the manager in the nearest directory that names one, from the `package.json`'s own upwards. A directory names a manager in the `packageManager` field of its `package.json`, or else in the lock files and the `pnpm-workspace.yaml` it holds.
+Update-time looks for `package.json`, `pnpm-workspace.yaml`, and `.yarnrc.yml` files recursively from the starting path. The accompanying lock file is updated as well: `package-lock.json` or `npm-shrinkwrap.json` for npm, `pnpm-lock.yaml` for pnpm, `yarn.lock` for yarn, and `bun.lock` for bun. Update-time finds the package manager in the nearest directory, from the `package.json`'s own upwards, whose `packageManager` field, lock files, or `pnpm-workspace.yaml` name one.
 
-Update-time runs npm, pnpm, yarn, or bun only for a `package.json` that declares dependencies, under `dependencies`, `devDependencies`, `optionalDependencies`, or `peerDependencies`. It runs npm, yarn, and bun for the root of a workspace as well, whose `workspaces` field names the members. It runs pnpm for the root of a workspace whose `pnpm-workspace.yaml` names the members, whether or not that root holds a `package.json`. The managers would write a lock file beside any other `package.json`, so Update-time does not run them for such a file, and reports it at `DEBUG`.
+Update-time runs the package manager for the root of a workspace, and for a `package.json` outside a workspace that declares dependencies.
 
 Update-time does not run the package manager in the cases below. It still checks the dependencies, and says why it did not run the package manager:
 
 - No lock file sits beside the root of the project's workspace, or beside the `package.json` of a project outside a workspace. The package manager would write one. Run `npm install`, `pnpm install`, `yarn install`, or `bun install` once to have Update-time update the project.
 - The project is locked in a binary `bun.lockb`, which bun wrote before version 1.2 and Update-time cannot read.
-- The project uses a yarn before 4.10, which cannot apply a cooldown, or a yarn that does not report its version.
+- The project uses a yarn before 4.10, which cannot apply a cooldown.
 - The files of a directory name more than one package manager, as a `pnpm-lock.yaml` beside a `bun.lockb` does.
 - The root of the project's workspace lies outside the scan root, as when the scan starts in a member of the workspace. The package manager would write the lock file outside the scan.
 - The package manager is not on the path.
@@ -871,9 +801,9 @@ A workspace can name the versions of its dependencies once, in a catalog at its 
 
 #### What dependencies are updated?
 
-Update-time delegates updating Node dependencies to the package manager that manages the `package.json`. If that is npm, it runs `npm update --save --include=dev`. If it is pnpm, it runs `pnpm update -r`. If it is yarn, it runs `yarn up -R --mode=update-lockfile`, naming each dependency the workspaces declare that resolves to the npm registry, since yarn updates only the packages a run names. If it is bun, it runs `bun update -r`.
+Update-time has the package manager that manages the `package.json` update every dependency of the `package.json` and of the members of its workspace, dev dependencies included. It runs `npm update --save --include=dev`, `pnpm update -r`, `yarn up -R --mode=update-lockfile`, or `bun update -r`. yarn updates only the packages a run names, so Update-time names each dependency that resolves to the npm registry.
 
-pnpm, yarn, and bun update the entries of a workspace's catalogs as well. A member of a workspace declares a dependency as `catalog:` to take its version from the unnamed catalog, and as `catalog:<name>` to take it from a named one. pnpm and bun read `catalog:default`, and a catalog named `default`, as the unnamed catalog. yarn reads `catalog:default` as the catalog named `default`. npm has no catalogs, and refuses a `catalog:` dependency.
+pnpm, yarn, and bun update the entries of a workspace's catalogs as well. A member of a workspace declares a dependency as `catalog:` to take its version from the unnamed catalog, and as `catalog:<name>` to take it from a named one. npm has no catalogs.
 
 An alias, such as `"baz": "npm:react-is@^18.0.0"`, stands for the package it names. Update-time reports a new version of `react-is` at the line declaring `baz`, and checks the alias as `react-is`.
 
@@ -881,9 +811,9 @@ An alias, such as `"baz": "npm:react-is@^18.0.0"`, stands for the package it nam
 
 Because Update-time delegates updating Node dependencies to a package manager, that package manager also chooses the version. npm, pnpm, yarn, and bun update a dependency to the newest version that satisfies the range declared in the `package.json`, or in the catalog that a `catalog:` dependency takes its version from. So a dependency declared as `"react": "^17.0.0"` receives `17.x` updates, but never moves to `18`, and one pinned to an exact version stays where it is. Update-time reports a new version for each dependency whose version in the lock file moved up.
 
-npm, pnpm, and bun also write the version they resolve into the declared range, whether or not the version in the lock file moved. yarn leaves the range as it is. bun rewrites a `^` or a `~` range alone, and leaves a range such as `>=1.0.0` or `1.x` as written. Where the workspace root's `bunfig.toml`, or your global `.bunfig.toml`, sets `exact = true` under `[install]`, bun replaces a `^` or a `~` range with the version it resolves, so `^7.6.0` becomes `7.8.6`. From then on, bun leaves the dependency on that version, as it leaves any exact pin. Where the version in the lock file did not move, Update-time reports the rewritten range at `INFO`.
+npm, pnpm, and bun also write the version they resolve into the declared range, whether or not the version in the lock file moved. yarn leaves the range as it is. bun rewrites a `^` or a `~` range alone, and leaves a range such as `>=1.0.0` or `1.x` as written.
 
-pnpm and bun rewrite the range of a catalog entry as they rewrite the range of a `package.json`. Update-time reports a version moved for a `catalog:` dependency once, however many members take their version from it, and a range rewritten in a catalog as well.
+pnpm and bun rewrite the range of a catalog entry as they rewrite the range of a `package.json`.
 
 npm, pnpm, yarn, and bun move the dependencies of a workspace's members along with those of its root. So Update-time runs them for the root alone, and reports each member's new versions at the member's `package.json`.
 
@@ -895,23 +825,21 @@ Update-time does not add a hash pin to an npm, pnpm, yarn, or bun dependency. Th
 
 #### Cooldown
 
-For npm, Update-time passes the cooldown via npm's `min-release-age` option, also measured in days, which npm added in 11.10.0. Older npm versions ignore the option, so updates still run but without a cooldown. If your project already configures a cooldown in its `.npmrc` (`min-release-age` or `before`), Update-time leaves that in place instead of overriding it.
+For npm, Update-time passes the cooldown via npm's `min-release-age` option, measured in days, which npm added in 11.10.0. Older npm versions ignore the option, so updates still run but without a cooldown. If your project already configures a cooldown in its `.npmrc` (`min-release-age` or `before`), Update-time leaves that in place instead of overriding it.
 
 For pnpm, Update-time passes the cooldown via pnpm's `minimumReleaseAge` setting. If your project already configures `minimumReleaseAge` (in `pnpm-workspace.yaml`), Update-time leaves that in place instead of overriding it.
 
-For bun, Update-time passes the cooldown via bun's `--minimum-release-age` option, measured in seconds. If the `bunfig.toml` of the workspace root, or your global `.bunfig.toml`, sets `minimumReleaseAge` under `[install]`, Update-time leaves that in place instead of overriding it. bun reads the global one in `$XDG_CONFIG_HOME` where that holds an absolute path, and in your home directory otherwise.
+For bun, Update-time passes the cooldown via bun's `--minimum-release-age` option, measured in seconds. If the `bunfig.toml` of the workspace root, or your global `.bunfig.toml`, sets `minimumReleaseAge` under `[install]`, Update-time leaves that in place instead of overriding it.
 
 For yarn, Update-time passes the cooldown via yarn's `npmMinimalAgeGate` setting, in the `YARN_NPM_MINIMAL_AGE_GATE` environment variable, measured in minutes. If a `.yarnrc.yml` of the project or of your home directory sets `npmMinimalAgeGate`, or the environment does, Update-time leaves that in place instead of overriding it.
 
-Where npm, pnpm, or yarn cannot report its settings, Update-time warns and applies the cooldown.
-
-Where the lock file holds a version younger than the cooldown, npm, yarn, and bun move that version back. npm and bun rewrite the range in the `package.json` to it, as they rewrite it for an update. Update-time reports the version moved back (see [Cooldown](#-cooldown)). bun leaves the version as it is where the declared range does not admit an older version. pnpm refuses to update instead, and names each version it rejects.
+Where the lock file holds a version younger than the cooldown, pnpm refuses to update, and names each version it rejects. bun leaves such a version as it is where the declared range does not admit an older version.
 
 #### Stale dependencies
 
 Update-time checks each dependency and each entry of a catalog against its newest release on the npm registry, and reports the stale ones. It checks a `catalog:` dependency at the catalog's entry. It skips a dependency that doesn't resolve to a registry release: one given as a git, file, link, workspace, or GitHub-shorthand reference, and one the lock file links to a member of the workspace.
 
-A package manager can link a dependency to a member of its workspace instead of fetching it from the registry. Say the member `packages/a` is named `a` and has version `0.1.0`. npm and yarn then link `"a": "*"` to that member, while `"a": "^3.0.0"` still fetches `a` from the registry. Update-time reads from the lock file which dependencies the package manager linked, and checks the others. It checks every dependency where the workspace root lies outside the scan.
+A package manager can link a dependency to a member of its workspace instead of fetching it from the registry. Update-time reads from the lock file which dependencies the package manager linked, and checks the others.
 
 #### Yanked dependencies
 
@@ -962,7 +890,7 @@ A marker naming a dependency that its section does not declare decides nothing, 
 @@REDUNDANT_UNDECLARED_DEPENDENCY_WARNING@@
 ```
 
-A `catalog:` dependency takes its version from the catalog, and Update-time checks that version at the catalog's entry. So it reports every warning scope as redundant on the dependency itself. Where Update-time does not find the entry, it does not check the version, and the warning says so. That happens in an npm project, since npm has no catalogs. It happens where the scan starts in a member and leaves out the workspace root that holds the catalog. And it happens where the dependency names a catalog that the workspace does not hold:
+A `catalog:` dependency takes its version from the catalog, and Update-time checks that version at the catalog's entry. So it reports every warning scope as redundant on the dependency itself. Where Update-time does not find the entry, it does not check the version, and the warning says so:
 
 ```console
 @@REDUNDANT_CATALOG_DEPENDENCY_WARNING@@
@@ -978,17 +906,17 @@ Update-time delegates updating Maven dependencies to Maven. Maven runs over each
 
 Where the project does not ship a wrapper and `mvn` is not on the path, Update-time still checks each pom.
 
-Once Maven cannot read a pom of the reactor, Update-time runs Maven over none of the reactor's poms, but still checks them. A module that declares a dependency without its version breaks the reactor, for example, when the BOM managing that version drops the dependency.
+Once Maven cannot read a pom of the reactor, Update-time runs Maven over none of the reactor's poms, but still checks them. An update can break the reactor. For example, a new version of a BOM can drop a dependency that a module declares without a version.
 
-To keep the update, declare the version the module lacks. Otherwise, revert the pom and hold the update back with a [marker](#markers-2).
+To keep the update, declare that version in the module. Otherwise, revert the pom and hold the update back with a [marker](#markers-2).
 
 #### What dependencies are updated?
 
-Update-time reads every `<dependency>` element the pom declares, wherever it sits: under `<dependencies>`, under `<dependencyManagement>`, in a `<profile>`, and in a plugin's own `<dependencies>`. A pom can leave a dependency's `<version>` out, when a parent pom, an imported BOM, or its own `<dependencyManagement>` manages that version. Update-time does not update such a dependency, since the pom does not hold a version to advance.
+Update-time reads every `<dependency>` element the pom declares, wherever it sits: under `<dependencies>`, under `<dependencyManagement>`, in a `<profile>`, and in a plugin's own `<dependencies>`. A pom can leave a dependency's `<version>` out, when a parent pom, an imported BOM, or its own `<dependencyManagement>` manages that version. Update-time does not update such a dependency.
 
 Update-time also reads every `<plugin>` element the pom declares: under `<plugins>`, under `<pluginManagement>`, and in a `<profile>`. It checks each plugin as it checks a dependency.
 
-Maven advances a dependency whose `<version>` element holds a version, and leaves a plugin whose `<version>` element holds a version alone. It advances a dependency or plugin whose `<version>` element names one of the pom's properties by advancing that property. Maven advances such a property only in a pom that both declares and names it, so a property that a parent pom declares for its modules alone stays where it is. Update-time reports the new version of each dependency and plugin that Maven moved.
+Maven advances a dependency whose `<version>` element holds a version, and leaves a plugin whose `<version>` element holds a version alone. It advances a dependency or plugin whose `<version>` element names one of the pom's properties by advancing that property. Maven advances such a property only in a pom that both declares and names it, so a property that a parent pom declares for its modules alone stays where it is.
 
 Update-time tells the versions plugin not to adopt pre-releases, versions of another variant, versions inside the cooldown, or versions a marker holds back.
 
@@ -998,11 +926,11 @@ Where a scanned pom manages a version, Update-time checks that version once, at 
 
 Maven moves each dependency and plugin it advances to the newest release. It does not adopt a snapshot, and Update-time keeps it from adopting a pre-release, such as a release candidate.
 
-Some projects publish a release in several variants, which a suffix after the version tells apart. Byte Buddy publishes `1.18.14-jdk5` beside `1.18.14`, and Spock publishes `2.5-groovy-4.0` beside `2.5-groovy-5.0`. Update-time keeps each dependency and plugin on its variant: `1.18.10` moves to `1.18.14`, and `2.4-groovy-4.0` to `2.5-groovy-4.0`. A suffix marking a release, such as `.Final`, `-GA`, or `.RELEASE`, does not name a variant. Neither does a date, such as the `.v20250814` of Jetty's `9.4.58.v20250814`.
+Some projects publish a release in several variants, which a suffix after the version tells apart. Byte Buddy publishes `1.18.14-jdk5` beside `1.18.14`, and Spock publishes `2.5-groovy-4.0` beside `2.5-groovy-5.0`. Update-time keeps each dependency and plugin on its variant: `1.18.10` moves to `1.18.14`, and `2.4-groovy-4.0` to `2.5-groovy-4.0`.
 
 Maven moves all declarations of an artefact in a pom to the same version: the newest on any of their variants. A pom declaring guava on both `33.0.0-jre` and `33.0.0-android` moves both declarations to a version such as `33.7.2-jre`.
 
-A pom can configure the versions plugin itself, and so can its parent. A setting such as a `rulesUri` or an `ignoredVersions` then wins over what Update-time tells the plugin, so Update-time leaves that decision to the pom. Update-time reports each such setting at `DEBUG`.
+A pom can configure the versions plugin itself, and so can its parent. A setting such as a `rulesUri` or an `ignoredVersions` then wins over what Update-time tells the plugin, so Update-time leaves that decision to the pom.
 
 #### Pinning
 
@@ -1011,8 +939,6 @@ Update-time adds no hash pin to a Maven dependency, since a pom has nowhere to h
 #### Cooldown
 
 Update-time reads each artefact's publication dates from [Maven Central](https://repo1.maven.org/maven2/). It holds back every version published inside the cooldown, for each dependency and plugin whose version Maven updates.
-
-Maven Central does not serve an artefact that a project resolves from a mirror or a private repository, so Update-time holds nothing back for it.
 
 #### Stale dependencies
 
@@ -1026,13 +952,13 @@ Maven Central does not report a withdrawal, so Update-time never warns that a Ma
 
 Update-time checks the pom's dependencies and plugins against OSV's Maven advisories.
 
-For a version the pom leaves to a parent pom, an imported BOM, or Maven, Update-time checks the version the dependency or plugin had before the run. So where the run moves that version, the next run checks the new one.
+For a version the pom leaves to a parent pom, an imported BOM, or Maven, Update-time checks the version the dependency or plugin had before the run.
 
 #### Archived dependencies
 
 Maven Central does not publish an archival signal of its own. So Update-time looks up the repository of each dependency and plugin on GitHub, and warns when GitHub reports that repository as archived.
 
-Update-time finds the repository in the `<scm>` or `<url>` of the newest release's pom on Maven Central, or else of its parent pom. Where those poms name a host other than GitHub, as `org.apache.commons:commons-lang3` names `gitbox.apache.org`, Update-time does not check archival.
+Update-time finds the repository in the pom of the newest release on Maven Central, or else in its parent pom. Where those poms name a host other than GitHub, Update-time does not check archival.
 
 #### Markers
 
@@ -1068,9 +994,7 @@ Update-time reports the `cooldown`, `stale`, and `archived` scopes as redundant 
 @@REDUNDANT_UNSERVED_MAVEN_ARTEFACT_WARNING@@
 ```
 
-Where Maven updates the version, and the pom's versions plugin configuration does not name rules of its own, an `ignore[update]` holds back every version of the artefact.
-
-A bound holds back the versions it drops. Update-time reports those versions at `DEBUG`, as Maven ranges (see [Seeing what a marker did](#seeing-what-a-marker-did)). A bound compares the number of a version alone, so `allow[update<=32.1.3]` keeps guava's `32.1.3-jre`. A bound that names a version other than a release, such as `34.1rc1`, holds back every version. So does a level on a version that does not hold a number, such as `RELEASE`.
+A bound compares the number of a version alone, so `allow[update<=32.1.3]` keeps guava's `32.1.3-jre`. A bound that names a version other than a release, such as `34.1rc1`, holds back every version. So does a level on a version that does not hold a number, such as `RELEASE`.
 
 A pom can declare an artefact more than once, and Maven moves all those declarations to the same version (see [What versions are updated?](#what-versions-are-updated-2)). So a marker on one of those declarations steers all of them. Update-time holds back the versions each declaration's bound drops, and the versions published inside the longest cooldown among the declarations. A declaration whose marker does not set a cooldown has the run's cooldown.
 
@@ -1090,15 +1014,9 @@ In a workflow or action definition, the actions in the `uses:` references.
 
 In a `.pre-commit-config.yaml`, the `rev:` of each hook repository hosted on GitHub.
 
-A `uses:` or a `rev:` can also name a branch, such as `@main` or `rev: main`, a tag such as `stable-2024`, or a short commit SHA. Update-time pins such a reference rather than updating it. A full commit SHA without a comment is updated as the version whose tag points at its commit (see [Pinning](#pinning-3)).
+A `uses:` or a `rev:` can also name a branch, such as `@main` or `rev: main`, a tag such as `stable-2024`, or a short commit SHA. Update-time pins such a reference rather than updating it.
 
-Update-time leaves a `uses:` that names a workflow or action of the scanned repository as it is. In the repository `react/react`, that is a reference such as `uses: react/react/.github/workflows/shared.yml@main`. A workflow or action of the repository itself changes along with the workflows that call it, so Update-time does not pin it. Update-time recognises the scanned repository by the remotes of the git repository the scan root sits in, and reports such a reference at `DEBUG`:
-
-```console
-@@SCANNED_REPOSITORY_NOT_LOOKED_UP@@
-```
-
-Update-time does not ask GitHub or OSV about such a reference, so it gets none of the [warnings](#️-warnings), and Update-time reports each directive of its marker as [redundant](#redundant-markers).
+Update-time leaves a `uses:` that names a workflow or action of the scanned repository as it is. In the repository `react/react`, that is a reference such as `uses: react/react/.github/workflows/shared.yml@main`. A workflow or action of the repository itself changes along with the workflows that call it, so Update-time does not pin it. Update-time does not ask GitHub or OSV about such a reference, so it gets none of the [warnings](#️-warnings), and Update-time reports each directive of its marker as [redundant](#redundant-markers).
 
 #### What versions are updated?
 
@@ -1106,7 +1024,7 @@ Update-time moves a reference given as a version tag to the latest version. Such
 
 The latest version is the newest version that is neither a draft nor a pre-release, whether the repository published it as a GitHub release or only tagged it.
 
-A repository may also tag only drafts and pre-releases, or not tag a release at all. Update-time then leaves the reference as it is, and reports that at `DEBUG`.
+A repository may also tag only drafts and pre-releases, or not tag a release at all. Update-time then leaves the reference as it is.
 
 #### Pinning
 
@@ -1114,17 +1032,15 @@ Update-time pins an action that names a version tag to the commit SHA of the lat
 
 Update-time pins a `rev:` that names a version tag the same way, writing the version's tag in pre-commit's own `# frozen:` comment, so `rev: v4.5.0` becomes `rev: <sha>  # frozen: v4.5.0`.
 
-Where the latest version is newer than the version the tag names, the reference moves to the latest version. Update-time then reports the new version with its changelog, as for any update. Where the tag names the latest version, or points at the latest version's commit as `v4` can, Update-time reports the pin.
-
 Update-time pins an action referenced by a branch to the commit the branch points at. When a version tag points at that commit, the comment names it, so `uses: actions/checkout@main` becomes `uses: actions/checkout@<sha> # v4.3.0`. When several do, the comment names the most precise: `v4.3.0` rather than `v4.3` or `v4`. When no version tag points at the commit, the comment names the branch, so `@main` becomes `@<sha> # main`. Update-time pins a `rev:` that names a branch the same way, in a `# frozen:` comment. It pins a tag such as `stable-2024` the way it pins a branch.
 
 Update-time pins a short commit SHA to the full SHA, so `rev: 3e8a870` becomes `rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c`. When a version tag points at the commit, the comment names that tag, as for a branch: `rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0`.
 
-Update-time reads a full commit SHA without a comment as the version whose tag points at its commit, and names that tag in a comment, so `uses: tsickert/discord-webhook@86dc739f3f165f16dadc5666051c367efa1692f4` becomes `uses: tsickert/discord-webhook@86dc739f3f165f16dadc5666051c367efa1692f4 # v6.0.0`. When several version tags point at the commit, the comment names the most precise, as for a branch. A `rev:` gets a `# frozen:` comment the same way. The reference is then a version pin like any other, so in the same run it moves to the latest version. Where no version tag points at the commit, Update-time leaves the reference as it is, and reports why at `DEBUG`. To keep a commit you pinned by hand, mark the reference `# update-time: ignore[update]`.
+Update-time reads a full commit SHA without a comment as the version whose tag points at its commit, and names that tag in a comment, so `uses: tsickert/discord-webhook@86dc739f3f165f16dadc5666051c367efa1692f4` becomes `uses: tsickert/discord-webhook@86dc739f3f165f16dadc5666051c367efa1692f4 # v6.0.0`. When several version tags point at the commit, the comment names the most precise, as for a branch. A `rev:` gets a `# frozen:` comment the same way. The reference is then a version pin like any other, so in the same run it moves to the latest version. Where no version tag points at the commit, Update-time leaves the reference as it is. To keep a commit you pinned by hand, mark the reference `# update-time: ignore[update]`.
 
 Update-time leaves a full commit SHA whose comment does not name a version, tag, or branch alone, such as `# pinned by hand` or `# ratchet:actions/checkout@v4`.
 
-While the comment names the branch, later runs check the branch for [drift](#hash-drift). Where the branch has not moved on from the pinned commit, counting only commits older than the cooldown, Update-time leaves the pin as it is. `@<sha> # main` becomes `@<sha> # v4.3.1` as soon as a version tag points at the pinned commit, provided the branch has not moved on from that commit. Where Update-time adopts a moved branch's new commit, the comment names the version tag pointing at that commit, or the branch where none does.
+While the comment names the branch, later runs check the branch for [drift](#hash-drift). `@<sha> # main` becomes `@<sha> # v4.3.1` as soon as a version tag points at the pinned commit, provided the branch has not moved on from that commit.
 
 > [!IMPORTANT]
 > Once the comment names a version tag, the reference is a version pin like any other. Later runs move it to newer versions, and no longer follow the branch. To keep following the branch, mark the reference `# update-time: allow[floating-pin]`. Its comment then keeps naming the branch, also when a version tag points at its commit (see [Keeping a pin floating](#keeping-a-pin-floating)).
@@ -1137,7 +1053,7 @@ GitHub does not report when a tag or branch was moved. So Update-time measures t
 
 #### Stale dependencies
 
-Staleness is measured against the repository's newest release, whatever the reference names: a version, a branch, or a commit. Update-time does not check a workflow or action of the scanned repository (see [What dependencies are updated?](#what-dependencies-are-updated-3)). A release whose tag was moved onto a commit made after its publication takes the commit's date, as it does for the cooldown.
+Staleness is measured against the repository's newest release, whatever the reference names: a version, a branch, or a commit. A release whose tag was moved onto a commit made after its publication takes the commit's date, as it does for the cooldown.
 
 #### Yanked dependencies
 
@@ -1145,9 +1061,9 @@ GitHub does not record a yank, so Update-time checks neither an action nor a hoo
 
 #### Vulnerable dependencies
 
-Update-time checks an action against OSV's GitHub Actions advisories. It checks the version that the action is on when the run ends. It reads `v4.1.1` as `4.1.1`, and `v4` as `4.0.0`. So Update-time checks an action left on `v4` against the advisories of `4.0.0`, not of the `4.x` release the tag points at. It looks an action up under its repository, so `github/codeql-action/init` counts as `github/codeql-action`, and a reusable workflow as the repository holding it.
+Update-time checks an action against OSV's GitHub Actions advisories. It reads `v4.1.1` as `4.1.1`, and `v4` as `4.0.0`. So Update-time checks an action left on `v4` against the advisories of `4.0.0`, not of the `4.x` release the tag points at. It looks an action up under its repository, so `github/codeql-action/init` counts as `github/codeql-action`, and a reusable workflow as the repository holding it.
 
-Update-time does not check a workflow or action of the scanned repository, or a reference that names a branch, a tag such as `stable-2024`, or a commit SHA rather than a version. A run that names such a reference by a version tag checks it at that version.
+Update-time does not check a reference that names a branch, a tag such as `stable-2024`, or a commit SHA rather than a version. A run that names such a reference by a version tag checks it at that version.
 
 The check matches the version alone. Take GHSA-mrrh-fwg8-r2c3: an attacker moved the tags of `tj-actions/changed-files`, and the advisory names the versions behind those tags. So a reference pinned to a commit from before the attack gets the warning too. Once you have verified the commit, silence the warning with an `ignore[vulnerable=…]` marker.
 
@@ -1155,11 +1071,11 @@ A hook repository is not an OSV package, so Update-time does not check a pre-com
 
 #### Archived dependencies
 
-Update-time checks both against the `archived` flag GitHub publishes for a repository. Archival is a fact about the repository rather than about one of its versions. So Update-time reads the flag whatever the reference names: a version, a branch, or a commit. Update-time does not check a workflow or action of the scanned repository (see [What dependencies are updated?](#what-dependencies-are-updated-3)). GitHub publishes no reason beside the flag, so the warning gives none.
+Update-time checks both against the `archived` flag GitHub publishes for a repository. Archival is a fact about the repository rather than about one of its versions. So Update-time reads the flag whatever the reference names: a version, a branch, or a commit. GitHub publishes no reason beside the flag, so the warning gives none.
 
 #### Markers
 
-Both take an inline marker on the reference's own line. In a `.pre-commit-config.yaml`, the marker follows the `# frozen:` comment on the `rev:` line when both are present:
+Both take a marker on the reference's own line or on the line above. In a `.pre-commit-config.yaml`, the marker follows the `# frozen:` comment on the `rev:` line when both are present:
 
 ```yaml
 rev: <sha>  # frozen: v4.5.0  # update-time: ignore[update]
@@ -1191,15 +1107,11 @@ Update-time takes the new version from the latest [Node](https://hub.docker.com/
 
 Update-time updates the Node engine version only when it contains a specific version, for example `26.4`. It leaves a range or other non-numeric value untouched.
 
-Update-time keeps an `.nvmrc` within the Node engine range of the nearest `package.json` at or above it. npm warns about a Node version outside that range, and refuses to install under `engine-strict`. So under `"engines": {"node": ">=20 <25"}`, the `.nvmrc` `24.22.1` moves to the newest 24 release at most. A range can leave out versions in between, as `^20 || ^22` leaves out Node 21. An engine naming a version, such as `24.22.1`, bounds the `.nvmrc` only where the engine's marker holds the engine back. Otherwise Update-time moves that engine in the same run. A [bound](#bounding-an-update) in the `.nvmrc`'s marker applies as well. Run with `--log-level DEBUG` to see which `.nvmrc` files the Node engine range holds back.
+Update-time keeps an `.nvmrc` within the Node engine range of the nearest `package.json` at or above it. npm warns about a Node version outside that range, and refuses to install under `engine-strict`. So under `"engines": {"node": ">=20 <25"}`, the `.nvmrc` `24.22.1` moves to the newest 24 release at most. A [bound](#bounding-an-update) in the `.nvmrc`'s marker applies as well.
 
-Update-time never moves an `.nvmrc` to a lower version. So it warns about an `.nvmrc` that the run leaves outside the Node engine range. Where npm cannot read the Node engine as a range, Update-time warns, and updates the `.nvmrc` as if the project did not declare a Node engine.
+Update-time keeps a `.python-version` entry within the `requires-python` of its project, since uv refuses to run for a project whose entry falls outside it. So under `requires-python = ">=3.10,<3.12"`, the entry `3.10` moves to the newest `3.11` release at most. Where that project belongs to a uv workspace, uv checks the entry against the `requires-python` of every member the workspace includes, so Update-time keeps the entry within each of them. A [bound](#bounding-an-update) in the entry's marker applies as well.
 
-Update-time keeps a `.python-version` entry within the `requires-python` of its project, since uv refuses to run for a project whose entry falls outside it. So under `requires-python = ">=3.10,<3.12"`, the entry `3.10` moves to the newest `3.11` release at most. Where that project belongs to a uv workspace, uv checks the entry against the `requires-python` of every member the workspace includes, so Update-time keeps the entry within each of them. A [bound](#bounding-an-update) in the entry's marker applies as well. Run with `--log-level DEBUG` to see which entries the `requires-python` holds back.
-
-Update-time never moves an entry to a lower version. So it warns about an entry that the run leaves outside the `requires-python`.
-
-Where the `requires-python` is not a version specifier, Update-time warns, and updates the entry as if the project did not declare one.
+Update-time never moves an `.nvmrc` or a `.python-version` entry to a lower version. So it warns about one that the run leaves outside the Node engine range or the `requires-python`.
 
 #### Pinning
 
@@ -1273,15 +1185,11 @@ Update-time reads a `Containerfile` as a Dockerfile.
 | Helm charts | Container images (`image:` references) |
 | devcontainer configs | The base image and each feature |
 
-A Dockerfile's `FROM` can name its image or its tag through build arguments, as `FROM $IMAGE_NAME:$IMAGE_VERSION-$IMAGE_EDITION` does. Update-time substitutes the defaults that the `ARG` lines above the first `FROM` declare, as Docker does, and updates the reference that gives. It reports at `DEBUG` which reference that is.
+A Dockerfile's `FROM` can name its image or its tag through build arguments, as `FROM $IMAGE_NAME:$IMAGE_VERSION-$IMAGE_EDITION` does. Update-time substitutes the defaults that the `ARG` lines above the first `FROM` declare, as Docker does, and updates the reference that gives.
 
-Update-time leaves a `FROM` alone where it cannot tell which line the new version goes on, such as where a build argument does not have a default. It leaves every other reference through a variable or a template alone as well, such as `redis:7.2-${VARIANT}` or `{{ .Values.tag }}`. It reports at `DEBUG` why it does not ask a registry about an image:
+Update-time leaves a `FROM` alone where it cannot tell which line the new version goes on, such as where a build argument does not have a default. It leaves every other reference through a variable or a template alone as well, such as `redis:7.2-${VARIANT}` or `{{ .Values.tag }}`.
 
-```console
-@@IMAGES_NOT_LOOKED_UP@@
-```
-
-Update-time leaves a reference alone as well where the registry does not serve the image's repository. That happens for an image the project builds itself, a mistyped image name, and a private image Update-time cannot authenticate to. Update-time cannot tell these apart, so it reports the reference at `DEBUG`, whether its tag floats or not.
+Update-time leaves a reference alone as well where the registry does not serve the image's repository. That happens for an image the project builds itself, a mistyped image name, and a private image Update-time cannot authenticate to.
 
 #### What versions are updated?
 
@@ -1293,13 +1201,28 @@ A floating tag such as `latest` or `trixie`, or a reference without a tag, is pi
 
 Update-time writes a new version where the Dockerfile writes the old one. That is the `ARG` line whose default holds it, quotes kept, or the `FROM` line itself. So `ARG IMAGE_VERSION=2026.3.1` becomes `ARG IMAGE_VERSION=2026.4.1`, and `FROM $IMAGE_NAME:$IMAGE_VERSION-$IMAGE_EDITION` stays as it is.
 
-A dated snapshot, such as `debian:bookworm-20260803` or Alpine's `20260805`, names the day its image was built. A snapshot can spell the date with dashes, as `jupyter/base-notebook:2023-10-20` does, and add the time of the build. Update-time updates a snapshot to the newest snapshot under its labels that spells the date the same way. So `trixie-20260803-slim` moves to `trixie-20261005-slim` rather than to a snapshot without the `slim` label, and `2023-10-19` moves to `2023-10-20` rather than to a snapshot naming a time. A reference on a release keeps following releases, and a reference on a snapshot keeps following snapshots.
+A dated snapshot, such as `debian:bookworm-20260803` or Alpine's `20260805`, names the day its image was built. Update-time updates a snapshot to the newest snapshot under its labels. So `trixie-20260803-slim` moves to `trixie-20261005-slim` rather than to a snapshot without the `slim` label. A reference on a release keeps following releases, and a reference on a snapshot keeps following snapshots.
 
 #### Pinning
 
-Update-time appends the `@sha256:digest` of the (latest) tag to an image referenced by tag only, so the image is reproducible. This covers base images in Dockerfiles (`FROM image:tag`), CircleCI images, GitLab CI images, Docker Compose and Helm manifest images, and devcontainer base images and features. Update-time takes the image's registry from the reference, so it resolves images on Docker Hub and on other OCI registries (`ghcr.io`, `mcr.microsoft.com`, …) alike.
+Update-time appends the `@sha256:digest` of the (latest) tag to an image referenced by tag only, so the image is reproducible. Update-time takes the image's registry from the reference, so it resolves images on Docker Hub and on other OCI registries (`ghcr.io`, `mcr.microsoft.com`, …) alike.
 
 Update-time does not add a digest to a `FROM` that names build arguments. A build can override such a reference with `--build-arg`. Docker pulls a reference that carries a digest by that digest and ignores its tag, so a digest would overrule the override. A floating default, such as `ARG VERSION=latest`, is pinned to the version it serves alone.
+
+##### Floating image tags
+
+A floating image tag does not pin a version: what the project pulls is whatever the registry serves under that tag at that moment. Update-time replaces the tag with the version and digest the tag serves at the time of the run.
+
+A reference without a tag floats the same way: `FROM python` and `image: redis` ask for whatever their registry serves under `latest`. Update-time pins such a reference to the version and digest that `latest` resolves to, writing the tag after the image's name, so `FROM python` becomes `FROM python:3.14.7@sha256:4fad23465a06cc5149a541fbec6f87e234a64dc0550f6bfdd2d290d8f03240df`.
+
+Registries may name one image under several tags, so a floating tag shares its digest with the version tags naming the same image. For example, `python:latest` names the same image as `python:3.14.7`, `python:3.14`, and `python:3`. Update-time picks the most precise version tag that keeps the floating tag's own labels, and drops a label naming a channel, such as `latest` or `lts`. So `node:trixie` lands on `26.7.0-trixie`, `node:lts-alpine` on `24.19.0-alpine3.24`, and `node:latest` on `26.7.0`.
+
+A [bound](#bounding-an-update) does not prevent pinning, so `allow[update<3.13]` on `python:latest` still pins to `3.14.7`, the version that tag serves. From the next run on, the reference is a version pin like any other, and Update-time updates, bounds, and checks it as one.
+
+> [!IMPORTANT]
+> Once pinned, a reference no longer follows a channel. Later runs move `node:lts` pinned to `24.19.0` to whatever version is newest, LTS or not. To keep the channel, mark the reference `# update-time: allow[floating-pin]` (see [Keeping a pin floating](#keeping-a-pin-floating)). To keep the pin under 25, set a level or add a bound: `set[max-update-level=minor]` or `allow[update<25]` holds it there (see [Setting an update level](#setting-an-update-level) and [Bounding an update](#bounding-an-update)).
+
+Update-time leaves a floating tag as it is where it does not find a version tag serving the same image, or cannot read the digest the tag serves.
 
 #### Cooldown
 
@@ -1307,9 +1230,9 @@ Update-time adopts a newer tag, or a re-pushed digest, only when it is older tha
 
 #### Stale dependencies
 
-Staleness is measured against the image's newest release, on Docker Hub only, since other registries do not expose a publication date.
+Staleness is measured against the image's newest release, on Docker Hub only.
 
-Update-time does not check a reference for staleness where the registry does not serve its repository. Where the registry serves the repository but not the tag, as for an image a pipeline builds without pushing it, Update-time checks the reference only when its tag names a version.
+Update-time does not check a reference for staleness where the registry does not serve its repository.
 
 #### Yanked dependencies
 
@@ -1343,9 +1266,9 @@ Update-time updates the npm package version embedded in the URL to the latest ve
 
 #### Pinning
 
-A URL whose attribute dictionary declares no `integrity` entry gains one, so the browser verifies the script the CDN serves before running it. Update-time reports it as a pin.
+A URL whose attribute dictionary declares no `integrity` entry gains one, so the browser verifies the script the CDN serves before running it.
 
-A URL declared as a bare string, without an attribute dictionary, has nowhere to hold an integrity hash, so it stays without one. Update-time logs it at `INFO` and leaves it alone. Declare the URL as a `(url, {"integrity": …})` tuple to have it pinned.
+A URL declared as a bare string, without an attribute dictionary, has nowhere to hold an integrity hash, so it stays without one. Declare the URL as a `(url, {"integrity": …})` tuple to have it pinned.
 
 #### Cooldown
 
@@ -1357,11 +1280,11 @@ Update-time checks the URL's package against its newest release on the npm regis
 
 #### Yanked dependencies
 
-Update-time checks the version in the URL against the npm registry's deprecations. It warns about a URL the run leaves on a deprecated version.
+Update-time checks the version in the URL against the npm registry's deprecations.
 
 #### Vulnerable dependencies
 
-Update-time checks the version in the URL against OSV's npm advisories. It warns about a URL the run leaves on a version an advisory names.
+Update-time checks the version in the URL against OSV's npm advisories.
 
 #### Archived dependencies
 
@@ -1369,7 +1292,7 @@ Update-time does not check a jsDelivr URL, since the npm registry does not publi
 
 #### Markers
 
-A jsDelivr URL takes an inline marker in a `#` comment on its own line in `conf.py`.
+A jsDelivr URL takes a marker in a `#` comment, on its own line or on the line above, in `conf.py`.
 
 ## 📮 Point of contact
 
