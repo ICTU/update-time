@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from mutation_time.mutation import kills
 from update_time.io.filesystem import _EXCLUDE_PATHS
-from update_time.io.log import FileContent, Logger
+from update_time.io.log import FileContent, Logger, _unscanned_source, _unscanned_workspace_root
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
 from update_time.package_managers.requirements_txt_files import _sources
 from update_time.package_managers.uv.manager_choice import unscanned_uv_workspace_root
@@ -185,9 +185,9 @@ class SourceTest(RequirementsTxtTestCase):
                 self.mock_recompile.assert_not_called()
                 self.assertEqual(fake_files.get(source), contents)
                 self.assert_logged(
-                    Logger.source_outside_the_scan,
+                    Logger._source_outside_the_scan,
                     location=Location(COMPILED_FILE),
-                    source=Location(source),
+                    unscanned_file=_unscanned_source(source),
                 )
                 self.assert_no_info_logged()
                 self.assert_no_warnings_logged()
@@ -195,6 +195,11 @@ class SourceTest(RequirementsTxtTestCase):
     @kills.force_none(
         unscanned_uv_workspace_root,
         "root if _manager_names(root, root_config).name_uv_alone and not is_scanned(root) else None",
+    )
+    @kills.replace(
+        _sources,
+        "source_workspace_root_outside_the_scan(compiled.path, source, root)",
+        "source_outside_the_scan(compiled.path, source)",
     )
     def test_a_file_compiled_from_a_member_whose_workspace_root_lies_outside_the_scan_is_left_as_it_is(self):
         """Test that a file compiled from a member uv manages is left as it is where the scan leaves out the root."""
@@ -206,10 +211,9 @@ class SourceTest(RequirementsTxtTestCase):
             self.assert_recompiled()
             self.mock_get.assert_not_called()
             self.assert_logged(
-                Logger.source_workspace_root_outside_the_scan,
+                Logger._source_outside_the_scan,
                 location=Location(compiled_file),
-                source=Location(source),
-                root=Location(PYPROJECT_TOML_SOURCE),
+                unscanned_file=_unscanned_workspace_root(source, PYPROJECT_TOML_SOURCE),
             )
 
     def test_a_compiled_file_without_a_source_is_skipped(self):

@@ -121,7 +121,7 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
         mock_package_json.write_text.assert_not_called()
         self.assert_ignored_logged("node", Location(mock_package_json, 6), "ignore[update]")
         self.assertEqual(
-            len(self.records_of(Logger.held_back, versions="every version")), 1
+            len(self.records_of(Logger._held_back, versions="every version")), 1
         )  # The volta pin is steered by no marker.
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()

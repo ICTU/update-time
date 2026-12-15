@@ -154,12 +154,33 @@ _DRIFT_MOVES: Final[frozendict[DriftKind, _DriftMove]] = frozendict(
 )
 
 
-def _effective_pom_unused(problem: str, cause: str) -> str:
-    """Return a message saying why the effective pom went unused, what the run missed, and what may cause it."""
-    return (
-        f"{problem}, so the cooldown and the checks passed over any group or artifact the pom leaves to its parent, "
-        f"and the vulnerability check passed over any version the pom leaves to another pom or to Maven; {cause}"
-    )
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _EffectivePomProblem:
+    """Why Update-time cannot use the effective pom of a pom, as the warning words it, and what may cause that."""
+
+    problem: str
+    cause: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _VersionRange:
+    """How the log names a range of runtime versions a project declares, and what that range demands."""
+
+    runtime: str
+    setting: str
+    form: str
+    refusal: str
+
+
+_REQUIRES_PYTHON: Final[_VersionRange] = _VersionRange(
+    runtime="Python", setting="requires-python", form="a version specifier", refusal="uv refuses to run for the project"
+)
+_NODE_ENGINE: Final[_VersionRange] = _VersionRange(
+    runtime="Node",
+    setting="Node engine",
+    form="a range npm can read",
+    refusal="npm warns about the engine, and refuses to install under engine-strict",
+)
 
 
 # How the report that a marker silenced a warning names that warning, by the scope that steers it.
@@ -183,10 +204,18 @@ _FINDINGS: Final[frozendict[Scope, str]] = frozendict(
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class _Inquiry:
+    """What Update-time asked a source, and what follows when the source does not answer, as the error words them."""
+
+    question: str
+    consequence: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _Unanswered:
     """What a source did not answer about a newer version, as the error words it."""
 
-    asked: str
+    source: str
     separator: str
     event: str
     in_between: str
@@ -194,13 +223,13 @@ class _Unanswered:
 
 # What each source was asked about a candidate, by the kind of candidate.
 _UNDATED_TAG: Final[_Unanswered] = _Unanswered(
-    asked="determine from Docker Hub when",
+    source="Docker Hub",
     separator=":",
     event=" was pushed",
     in_between="tags",
 )
 _UNDATED_COMMIT: Final[_Unanswered] = _Unanswered(
-    asked="determine from GitHub when",
+    source="GitHub",
     separator=" ",
     event=" was committed",
     in_between="versions",
@@ -344,19 +373,22 @@ class Logger:
         certificates = f"CA bundle {ca_bundle}" if ca_bundle else "the default CA bundle"
         return {"settings": f"{connections}; {certificates}"}
 
+    def stopped(self, signal: Signals) -> None:
+        """Log that a signal stopped the run."""
+        self._stopped(signal, "Update-time")
+
     @_error(
-        "%(signal)s stopped Update-time before it finished, so an update may be partly done; revert the changes and "
-        "run Update-time again",
+        "%(signal)s stopped %(run)s before it finished, so an update may be partly done; revert the changes and run "
+        "Update-time again",
         "run-stopped",
     )
-    def stopped(self, signal: Signals) -> _Fields:
-        """Log that a signal stopped the run."""
-        return {"signal": (f"{signal.name} ({key})" if (key := _KEYS.get(signal)) else signal.name)}
+    def _stopped(self, signal: Signals, run: str) -> _Fields:
+        """Log that a signal stopped the run, or the part of it named."""
+        return {"signal": (f"{signal.name} ({key})" if (key := _KEYS.get(signal)) else signal.name), "run": run}
 
-    @_error("Could not finish updating %(dependency_type)s: %(signal)s stopped it", "update-stopped")
-    def update_stopped(self, dependency_type: str, signal: Signals) -> _Fields:
+    def update_stopped(self, dependency_type: str, signal: Signals) -> None:
         """Log that a signal stopped the update of a dependency type."""
-        return {"dependency_type": dependency_type, "signal": signal.name}
+        self._stopped(signal, f"the update of {dependency_type}")
 
     @_warning(
         "Running outside a git repository (%(path)s) because --force was given; changes are made in place and cannot "
@@ -412,21 +444,14 @@ class Logger:
             reference, manager=manager, version=reference.current_version, new_version=new_version
         )
 
-    @_debug(
-        "Holding back version %(version)s of %(dependency)s in %(location)s: published %(published)s, within the "
-        "cooldown of %(days)d days until %(until)s%(set_by)s",
-        "held-back-by-cooldown",
-    )
-    def held_back_by_cooldown(self, reference: Reference, fresh: Release, days: int, directive: str) -> _Fields:
+    def held_back_by_cooldown(self, reference: Reference, fresh: Release, days: int, directive: str) -> None:
         """Log that the cooldown holds a release back, naming the directive that set the cooldown, if any."""
-        return self._reference_fields(
-            reference,
-            version=fresh.version,
-            published=utc_date_and_time(fresh.published),
-            days=days,
-            until=utc_date_and_time(cooldown_end(fresh.published, days)),
-            set_by=f" (update-time: {directive})" if directive else "",
-        )
+        self._held_back(reference, f"version {fresh.version}", _cooldown_cause(fresh, days, directive))
+
+    @_debug("Holding back %(versions)s of %(dependency)s in %(location)s%(cause)s", "versions-held-back")
+    def _held_back(self, reference: Reference, versions: str, cause: str) -> _Fields:
+        """Log which of the reference's versions are held back, and what holds them back."""
+        return self._reference_fields(reference, versions=versions, cause=cause)
 
     @_info("Pinned %(dependency)s in %(location)s to %(version)s%(hash)s", "pinned")
     def pinned(self, reference: Reference, version: DependencyVersion) -> _Fields:
@@ -434,8 +459,7 @@ class Logger:
         return self._reference_fields(reference, version=version.version, hash=f"@{version.sha}" if version.sha else "")
 
     @_debug(
-        "Keeping the %(pin)s %(dependency)s%(name)s in %(location)s: it resolves to %(resolved)s@%(sha)s "
-        "(update-time: %(directive)s)",
+        "Keeping the %(pin)s %(dependency)s%(name)s in %(location)s: it resolves to %(resolved)s@%(sha)s (%(marker)s)",
         "floating-pin-kept",
     )
     def keeping_floating_pin(
@@ -444,26 +468,25 @@ class Logger:
         """Log that a floating pin was kept floating: a floating image tag, or else a ref of the given kind."""
         pin, separator = ("floating tag", ":") if ref is None else (ref, "@")
         fields = self._reference_fields(reference, pin=pin, name=tag_of(reference.current_version, separator))
-        return {**fields, "resolved": resolved.version, "sha": resolved.sha, "directive": directive}
+        return {**fields, "resolved": resolved.version, "sha": resolved.sha, "marker": _marker(directive)}
 
-    @_error(
-        "Could not fetch the commit of the %(ref)s %(dependency)s@%(name)s in %(location)s, so it was left as it is "
-        "(%(reason)s)",
-        "ref-commit-not-fetched",
-    )
-    def unpinned_ref(self, reference: Reference, reason: str, kind: RefKind) -> _Fields:
+    def unpinned_ref(self, reference: Reference, reason: str, kind: RefKind) -> None:
         """Log that the commit of a ref or a short commit SHA could not be fetched."""
-        return self._reference_fields(reference, ref=kind, name=reference.current_version, reason=reason)
+        self._commit_not_fetched(reason, _ref_commit_inquiry(reference, kind))
 
-    @_error(
-        "Could not check branch drift for %(dependency)s@%(name)s in %(location)s: GitHub did not compare the pinned "
-        "commit with %(new_sha)s, the branch's newest commit older than the cooldown (%(reason)s); the pin was left "
-        "unchanged",
-        "branch-drift-not-checked",
-    )
-    def unchecked_branch_drift(self, reference: Reference, new_sha: str, reason: str) -> _Fields:
+    @_error("Could not %(question)s (%(reason)s), so %(consequence)s", "commit-not-fetched")
+    def _commit_not_fetched(self, reason: str, inquiry: _Inquiry) -> _Fields:
+        """Log that Update-time could not learn a commit from GitHub, what it tried, and what it leaves undone."""
+        return self._inquiry_fields(reason, inquiry)
+
+    @staticmethod
+    def _inquiry_fields(reason: str, inquiry: _Inquiry) -> _Fields:
+        """Return the fields of an error that a source did not answer an inquiry, giving the reason."""
+        return {"reason": reason, **asdict(inquiry)}
+
+    def unchecked_branch_drift(self, reference: Reference, new_sha: str, reason: str) -> None:
         """Log that a branch's drift could not be checked."""
-        return self._reference_fields(reference, name=reference.current_version, new_sha=new_sha, reason=reason)
+        self._commit_not_fetched(reason, _branch_drift_inquiry(reference, new_sha))
 
     def comment_naming_no_ref(self, reference: Reference) -> None:
         """Log that the comment beside a commit SHA does not name a branch or tag."""
@@ -542,7 +565,7 @@ class Logger:
 
     @_info(
         "Adopted %(drift)s drift for %(dependency)s%(tag)s in %(location)s: "
-        "re-pinned from %(current_sha)s to %(new_sha)s (update-time: %(directive)s)",
+        "re-pinned from %(current_sha)s to %(new_sha)s (%(marker)s)",
         "drift-adopted",
     )
     def adopted_drift(self, drifted: DriftedPin, directive: str) -> _Fields:
@@ -552,7 +575,7 @@ class Logger:
     @classmethod
     def _adopted_drift_fields(cls, drifted: DriftedPin, directive: str) -> _Fields:
         """Return the fields of the report that a reference adopted its drift, naming what drifted."""
-        return cls._drift_fields(drifted, directive=directive, drift=drifted.kind.noun)
+        return cls._drift_fields(drifted, marker=_marker(directive), drift=drifted.kind.noun)
 
     @_warning(
         "Integrity hash mismatch for %(dependency)s@%(version)s in %(location)s: declares %(declared_hash)s but "
@@ -579,7 +602,7 @@ class Logger:
 
     def ignored_warning(self, reference: Reference, scope: Scope, directive: str, *, advisory: str = "") -> None:
         """Log that the marker silenced the warning that the scope steers, about the advisory for a vulnerability."""
-        self.silenced_warning(reference, _WARNINGS[scope].format(advisory=advisory), f"update-time: {directive}")
+        self.silenced_warning(reference, _WARNINGS[scope].format(advisory=advisory), _marker(directive))
 
     @_debug("Ignoring the %(warning)s warning for %(dependency)s in %(location)s (%(cause)s)", "warning-ignored")
     def silenced_warning(self, reference: Reference, warning: str, cause: str) -> _Fields:
@@ -665,57 +688,35 @@ class Logger:
         warning = _WARNINGS[Scope.VULNERABLE].format(advisory=vulnerability.advisory)
         self.silenced_warning(reference, warning, f"--ignore-vulnerability {','.join(sorted(passed))}")
 
-    @_error(
-        "Could not fetch the commit of the release %(dependency)s@%(version)s, so a reference cannot be pinned to it "
-        "(%(reason)s): %(url)s",
-        "commit-sha-not-fetched",
-    )
-    def no_commit_sha(self, dependency: str, version: str, reason: str, url: str) -> _Fields:
+    def no_commit_sha(self, dependency: str, version: str, reason: str, url: str) -> None:
         """Log that the commit SHA of a release could not be fetched."""
-        return {"dependency": dependency, "version": version, "reason": reason, "url": url}
+        self._commit_not_fetched(reason, _release_commit_inquiry(dependency, version, url))
 
     def undated_push(self, dependency: str, candidate: str, current: str, reason: str) -> None:
         """Log that Docker Hub could not date an image tag."""
-        self.unknown_version_date(_UNDATED_TAG, dependency, candidate, current, reason)
+        self._unknown_version_date(_UNDATED_TAG, dependency, candidate, current, reason)
+
+    def _unknown_version_date(
+        self, unanswered: _Unanswered, dependency: str, candidate: str, current: str, reason: str
+    ) -> None:
+        """Log that a source did not answer for a candidate, so the reference stays on its version."""
+        self._cooldown_not_verified(reason, _undated_candidate_inquiry(unanswered, dependency, candidate, current))
 
     @_error(
-        "Could not %(asked)s %(dependency)s%(separator)s%(candidate)s%(event)s (%(reason)s), "
-        "so the cooldown can't be verified; "
-        "%(dependency)s stays on %(current)s rather than trying the %(in_between)s in between",
-        "version-date-unknown",
+        "Could not determine from %(question)s (%(reason)s), so the cooldown can't be verified; %(consequence)s",
+        "cooldown-not-verified",
     )
-    def unknown_version_date(
-        self, unanswered: _Unanswered, dependency: str, candidate: str, current: str, reason: str
-    ) -> _Fields:
-        """Log that a source did not answer for a candidate, so the reference stays on its version."""
-        fields = {"dependency": dependency, "candidate": candidate, "current": current, "reason": reason}
-        return {**fields, **asdict(unanswered)}
+    def _cooldown_not_verified(self, reason: str, inquiry: _Inquiry) -> _Fields:
+        """Log that a source did not date what the cooldown has to judge, and what Update-time does instead."""
+        return self._inquiry_fields(reason, inquiry)
 
     def undated_commit(self, dependency: str, candidate: str, current: str, reason: str) -> None:
         """Log that GitHub could not date the commit a version tag points at."""
-        self.unknown_version_date(_UNDATED_COMMIT, dependency, candidate, current, reason)
+        self._unknown_version_date(_UNDATED_COMMIT, dependency, candidate, current, reason)
 
-    @_error(
-        "Could not determine from %(source)s %(before)s%(dependency)s%(tag)s in %(location)s%(after)s (%(reason)s), "
-        "so the cooldown can't be verified; not adopting the drift",
-        "drift-date-unknown",
-    )
-    def undated_drift(self, drifted: DriftedPin, reason: str) -> _Fields:
+    def undated_drift(self, drifted: DriftedPin, reason: str) -> None:
         """Log that the source could not date what a drifted pin now points at, so its drift is not adopted."""
-        return self._undated_drift_fields(drifted, reason)
-
-    @classmethod
-    def _undated_drift_fields(cls, drifted: DriftedPin, reason: str) -> _Fields:
-        """Return the fields of the report that the source could not date what the drifted pin now points at.
-
-        GitHub dates the new commit of a drifted ref, which the report names. Docker Hub dates the push of a drifted
-        digest.
-        """
-        if drifted.kind is DriftKind.DIGEST:
-            source, before, after = "Docker Hub", "when ", " was pushed"
-        else:
-            source, before, after = "GitHub", f"the date of commit {drifted.new_sha} that ", " now points at"
-        return cls._drifted_reference_fields(drifted, reason=reason, source=source, before=before, after=after)
+        self._cooldown_not_verified(reason, _undated_drift_inquiry(drifted))
 
     @_warning(
         "Could not read the publication date '%(date)s' that Maven Central lists for %(dependency)s %(version)s, "
@@ -765,73 +766,73 @@ class Logger:
 
     def holding_back_range(self, reference: Reference, maven_range: str) -> None:
         """Log the range of the reference's versions that is held back, as the package manager reads it."""
-        self.held_back(reference, f"the versions {maven_range}")
+        self._held_back(reference, f"the versions {maven_range}", _hold_back_cause(reference))
 
-    @_debug("Holding back %(versions)s of %(dependency)s in %(location)s (%(cause)s)", "update-held-back")
-    def held_back(self, reference: Reference, versions: str) -> _Fields:
-        """Log which of the reference's versions are held back, and the directives or the option holding them back."""
-        return self._reference_fields(reference, versions=versions, cause=_hold_back_cause(reference))
-
-    @_debug(
-        "Holding back the versions of %(dependency)s in %(location)s that the requires-python %(requires_python)s "
-        "of %(pyproject_toml)s excludes",
-        "versions-held-back-by-requires-python",
-    )
-    def held_back_by_requires_python(self, reference: Reference, requires_python: Reference) -> _Fields:
+    def held_back_by_requires_python(self, reference: Reference, requires_python: Reference) -> None:
         """Log that the project's `requires-python` holds the reference back from the versions it excludes."""
-        return self._reference_fields(
-            reference, requires_python=requires_python.current_version, pyproject_toml=requires_python.location
+        self._held_back(
+            reference,
+            "the versions",
+            _range_cause(requires_python.current_version, requires_python.location, _REQUIRES_PYTHON),
         )
 
-    @_debug(
-        "Holding back the versions of %(dependency)s in %(location)s that the Node engine %(node_engine)s "
-        "of %(package_json)s excludes",
-        "versions-held-back-by-node-engine",
-    )
-    def held_back_by_node_engine(self, reference: Reference, node_engine: Reference) -> _Fields:
+    def held_back_by_node_engine(self, reference: Reference, node_engine: Reference) -> None:
         """Log that the project's Node engine holds the reference back from the versions it excludes."""
-        return self._reference_fields(
-            reference, node_engine=node_engine.current_version, package_json=node_engine.location
+        self._held_back(
+            reference, "the versions", _range_cause(node_engine.current_version, node_engine.location, _NODE_ENGINE)
         )
 
-    @_warning("Ignoring the requires-python of %(location)s: it is not a version specifier", "requires-python-ignored")
-    def invalid_requires_python(self, requires_python: Reference) -> _Fields:
+    def invalid_requires_python(self, requires_python: Reference) -> None:
         """Warn that the project's `requires-python` is not a version specifier, so it does not bound the update."""
-        return {"location": requires_python.location}
+        self._version_range_ignored(requires_python, _REQUIRES_PYTHON)
 
-    @_warning("Ignoring the Node engine of %(location)s: it is not a range npm can read", "node-engine-ignored")
-    def invalid_node_engine(self, node_engine: Reference) -> _Fields:
+    @_warning("Ignoring the %(setting)s of %(location)s: it is not %(form)s", "version-range-ignored")
+    def _version_range_ignored(self, declaration: Reference, version_range: _VersionRange) -> _Fields:
+        """Warn that the project declares a range of versions that cannot be read, so it does not bound the update."""
+        return self._ignored_range_fields(declaration.location, version_range)
+
+    @staticmethod
+    def _ignored_range_fields(location: Location, version_range: _VersionRange) -> _Fields:
+        """Return the fields of the warning that the range of versions declared at the location is ignored."""
+        return {"location": location, "setting": version_range.setting, "form": version_range.form}
+
+    def invalid_node_engine(self, node_engine: Reference) -> None:
         """Warn that the project's Node engine is not a range npm can read, so it does not bound the update."""
-        return {"location": node_engine.location}
+        self._version_range_ignored(node_engine, _NODE_ENGINE)
 
-    @_warning(
-        "Incompatible Python version %(dependency)s in %(location)s: version %(version)s falls outside the "
-        "requires-python %(requires_python)s of %(pyproject_toml)s, so uv refuses to run for the project",
-        "incompatible-python-version",
-    )
-    def python_version_outside_requires_python(self, reference: Reference, requires_python: Reference) -> _Fields:
+    def python_version_outside_requires_python(self, reference: Reference, requires_python: Reference) -> None:
         """Warn that the reference names a Python version the project's `requires-python` excludes."""
-        return self._reference_fields(
-            reference,
-            version=reference.current_version,
-            requires_python=requires_python.current_version,
-            pyproject_toml=requires_python.location,
-        )
+        self._incompatible_runtime_version(reference, requires_python, _REQUIRES_PYTHON)
 
     @_warning(
-        "Incompatible Node version %(dependency)s in %(location)s: version %(version)s falls outside the Node "
-        "engine %(node_engine)s of %(package_json)s, so npm warns about the engine, and refuses to install under "
-        "engine-strict",
-        "incompatible-node-version",
+        "Incompatible %(runtime)s version %(dependency)s in %(location)s: version %(version)s falls outside the "
+        "%(setting)s %(declared_range)s of %(declared_in)s, so %(refusal)s",
+        "incompatible-runtime-version",
     )
-    def node_version_outside_node_engine(self, reference: Reference, node_engine: Reference) -> _Fields:
-        """Warn that the reference names a Node version the project's Node engine range excludes."""
-        return self._reference_fields(
+    def _incompatible_runtime_version(
+        self, reference: Reference, declaration: Reference, version_range: _VersionRange
+    ) -> _Fields:
+        """Warn that the reference names a runtime version that the range the project declares excludes."""
+        return self._incompatible_version_fields(reference, declaration, version_range)
+
+    @classmethod
+    def _incompatible_version_fields(
+        cls, reference: Reference, declaration: Reference, version_range: _VersionRange
+    ) -> _Fields:
+        """Return the fields of the warning that the reference names a version the declared range excludes."""
+        return cls._reference_fields(
             reference,
             version=reference.current_version,
-            node_engine=node_engine.current_version,
-            package_json=node_engine.location,
+            runtime=version_range.runtime,
+            setting=version_range.setting,
+            declared_range=declaration.current_version,
+            declared_in=declaration.location,
+            refusal=version_range.refusal,
         )
+
+    def node_version_outside_node_engine(self, reference: Reference, node_engine: Reference) -> None:
+        """Warn that the reference names a Node version the project's Node engine range excludes."""
+        self._incompatible_runtime_version(reference, node_engine, _NODE_ENGINE)
 
     @_debug("Recognised update-time marker %(directives)s for %(dependency)s in %(location)s", "marker-recognised")
     def recognised_marker(self, reference: Reference) -> _Fields:
@@ -844,7 +845,7 @@ class Logger:
 
     def ignored(self, reference: Reference) -> None:
         """Log that a marker held a reference's update back."""
-        self.held_back(reference, "every version")
+        self._held_back(reference, "every version", _hold_back_cause(reference))
 
     @_debug("Checking if there are updates for %(location)s", "file-checked")
     def path(self, path: Path) -> _Fields:
@@ -886,22 +887,18 @@ class Logger:
         """Log that a compiled requirements file is left as it is, while its sources are updated, and why."""
         return self._file_fields(path, sources=tuple(Location(source) for source in sources), reason=reason)
 
-    @_debug(
-        "Leaving %(location)s and its source %(source)s as they are: the scan leaves %(source)s out",
-        "source-outside-scan",
-    )
-    def source_outside_the_scan(self, path: Path, source: Path) -> _Fields:
-        """Log that the source of a compiled requirements file lies outside the scan, so neither file is updated."""
-        return self._file_fields(path, source=Location(source))
+    def source_outside_the_scan(self, path: Path, source: Path) -> None:
+        """Log that a compiled file is left as it is, since the scan leaves out its source."""
+        self._source_outside_the_scan(path, _unscanned_source(source))
 
-    @_debug(
-        "Leaving %(location)s as it is: the scan leaves out %(root)s, the root of the uv workspace of its source "
-        "%(source)s",
-        "source-workspace-root-outside-scan",
-    )
-    def source_workspace_root_outside_the_scan(self, path: Path, source: Path, root: Path) -> _Fields:
-        """Log that a compiled file is left as it is, since the scan leaves out the workspace root of its source."""
-        return self._file_fields(path, source=Location(source), root=Location(root))
+    @_debug("Leaving %(location)s as it is: the scan leaves out %(unscanned_file)s", "source-outside-scan")
+    def _source_outside_the_scan(self, path: Path, unscanned_file: str) -> _Fields:
+        """Log that a compiled file is left as it is, naming the file the scan leaves out."""
+        return self._file_fields(path, unscanned_file=unscanned_file)
+
+    def source_workspace_root_outside_the_scan(self, path: Path, source: Path, root: Path) -> None:
+        """Log that a compiled file is left as it is, since the scan leaves out the uv workspace root of its source."""
+        self._source_outside_the_scan(path, _unscanned_workspace_root(source, root))
 
     @_warning(
         "Could not find %(source)s, a source %(location)s names; leaving %(location)s as it is", "source-not-found"
@@ -1051,27 +1048,22 @@ class Logger:
         """Report that the pom Maven rewrote cannot be read, so its update failed rather than being skipped."""
         return self._file_fields(path, error=str(error))
 
-    @_warning(
-        _effective_pom_unused(
-            "Could not read the effective pom of %(location)s",
-            "perhaps a --quiet in the project's Maven config hid where Maven wrote it",
-        ),
-        "effective-pom-unreadable",
-    )
-    def effective_pom_unreadable(self, path: Path) -> _Fields:
+    def effective_pom_unreadable(self, path: Path) -> None:
         """Warn that the effective pom cannot be read, so the checks and the cooldown miss what it resolves."""
-        return self._file_fields(path)
+        self._effective_pom_unused(_unreadable_effective_pom(path))
 
     @_warning(
-        _effective_pom_unused(
-            "The effective pom of %(location)s lacks the input locations Update-time reads",
-            "the project's help plugin configuration sets verbose to false",
-        ),
-        "effective-pom-without-input-locations",
+        "%(problem)s, so the cooldown and the checks passed over any group or artifact the pom leaves to its parent, "
+        "and the vulnerability check passed over any version the pom leaves to another pom or to Maven; %(cause)s",
+        "effective-pom-unreadable",
     )
-    def effective_pom_without_input_locations(self, path: Path) -> _Fields:
+    def _effective_pom_unused(self, problem: _EffectivePomProblem) -> _Fields:
+        """Warn that the effective pom of a pom cannot be used, and what may cause that."""
+        return asdict(problem)
+
+    def effective_pom_without_input_locations(self, path: Path) -> None:
         """Warn that the effective pom lacks input locations, so it resolves nothing."""
-        return self._file_fields(path)
+        self._effective_pom_unused(_effective_pom_without_input_locations(path))
 
     @_error(
         "Could not tell what changed in %(location)s: it declared %(before)s dependencies and plugins before the "
@@ -1190,6 +1182,39 @@ def _locked_version(version: VersionString) -> str:
     return "the lock file did not record a version before"
 
 
+def _cooldown_cause(fresh: Release, days: int, directive: str) -> str:
+    """Return the clause saying that the cooldown holds the release back, naming the directive that set it, if any."""
+    until = utc_date_and_time(cooldown_end(fresh.published, days))
+    set_by = f" ({_marker(directive)})" if directive else ""
+    return f": published {utc_date_and_time(fresh.published)}, within the cooldown of {days} days until {until}{set_by}"
+
+
+def _marker(directives: str) -> str:
+    """Return the marker the directives make up, as a log line names what steered the reference."""
+    return f"update-time: {directives}"
+
+
+def _ref_commit_inquiry(reference: Reference, kind: RefKind) -> _Inquiry:
+    """Return what Update-time asked GitHub about the commit a ref points at, and what follows without an answer."""
+    question = f"fetch the commit of the {kind} {_pinned_ref(reference, '@')}"
+    return _Inquiry(question=question, consequence="it was left as it is")
+
+
+def _pinned_ref(reference: Reference, separator: str) -> str:
+    """Return the dependency and the version or tag a reference pins, and where, as a report about it names them."""
+    named = f"{delimit_dependency(reference.dependency)}{tag_of(reference.current_version, separator)}"
+    return f"{named} in {delimit_location(reference.location)}"
+
+
+def _branch_drift_inquiry(reference: Reference, new_sha: str) -> _Inquiry:
+    """Return what Update-time asked GitHub about a pinned branch's commits, and what follows without an answer."""
+    question = (
+        f"compare the pinned commit of {_pinned_ref(reference, '@')} with {new_sha}, the branch's newest commit older "
+        "than the cooldown"
+    )
+    return _Inquiry(question=question, consequence="the pin was left unchanged")
+
+
 def _unnamed_ref_reason(comment: str) -> str:
     """Return why a commit SHA is left as it is: the comment beside it does not name a branch or tag."""
     return f"its comment {comment} does not name a branch or tag of the repository"
@@ -1200,20 +1225,70 @@ def _finding(scope: Scope, judged: str) -> str:
     return _FINDINGS[scope].format(judged)
 
 
+def _release_commit_inquiry(dependency: str, version: str, url: str) -> _Inquiry:
+    """Return what Update-time asked GitHub about the commit of a release, and what follows without an answer."""
+    return _Inquiry(
+        question=f"fetch the commit of the release {delimit_dependency(dependency)}@{version}",
+        consequence=f"a reference cannot be pinned to it: {url}",
+    )
+
+
+def _undated_candidate_inquiry(unanswered: _Unanswered, dependency: str, candidate: str, current: str) -> _Inquiry:
+    """Return what Update-time asked a source about a candidate's date, and what follows without an answer."""
+    named = delimit_dependency(dependency)
+    return _Inquiry(
+        question=f"{unanswered.source} when {named}{unanswered.separator}{candidate}{unanswered.event}",
+        consequence=f"{named} stays on {current} rather than trying the {unanswered.in_between} in between",
+    )
+
+
+def _undated_drift_inquiry(drifted: DriftedPin) -> _Inquiry:
+    """Return what Update-time asked a source about the date of what a drifted pin now points at, and what follows.
+
+    GitHub dates the new commit of a drifted ref, which the report names. Docker Hub dates the push of a drifted digest.
+    """
+    pinned = _pinned_ref(drifted, drifted.kind.separator)
+    if drifted.kind is DriftKind.DIGEST:
+        question = f"{_UNDATED_TAG.source} when {pinned}{_UNDATED_TAG.event}"
+    else:
+        question = f"GitHub the date of commit {drifted.new_sha} that {pinned} now points at"
+    return _Inquiry(question=question, consequence="not adopting the drift")
+
+
 def _bound_reason(redundancy: BoundRedundancy, version: str) -> str:
     """Return why a bound is redundant at the version: it never has an effect there, or blocks every update."""
     return f"this bound {redundancy} at version {version}"
 
 
 def _hold_back_cause(reference: Reference) -> str:
-    """Return what holds the reference's update back: its marker's directives, the run's level, or both."""
+    """Return the clause naming what holds the update back: the marker's directives, the run's level, or both."""
     marker = reference.marker
     if marker.ignores(Scope.UPDATE):
-        return f"update-time: {marker.scope_directive(Scope.UPDATE)}"
-    causes = [f"update-time: {' '.join(directives)}"] if (directives := marker.narrowing_directives) else []
+        return f" ({_marker(marker.scope_directive(Scope.UPDATE))})"
+    causes = [_marker(" ".join(directives))] if (directives := marker.narrowing_directives) else []
     if marker.max_update_level.value is None and (run_level := MAX_UPDATE_LEVEL.get()) != MAX_UPDATE_LEVEL.default:
         causes.append(f"--max-update-level {run_level}")
-    return "; ".join(causes)
+    return f" ({'; '.join(causes)})"
+
+
+def _range_cause(declared_range: str, declared_in: Location, version_range: _VersionRange) -> str:
+    """Return the clause saying that the range the project declares excludes the versions held back."""
+    return f" that the {version_range.setting} {declared_range} of {delimit_location(declared_in)} excludes"
+
+
+def _unscanned_source(source: Path) -> str:
+    """Return how the report that the scan leaves out a compiled file's source names that source."""
+    return f"its source {_delimited(source)}"
+
+
+def _delimited(path: Path) -> str:
+    """Return the path as a reason names it, marked for the highlighter as a location."""
+    return delimit_location(Location(path))
+
+
+def _unscanned_workspace_root(source: Path, root: Path) -> str:
+    """Return how the report that the scan leaves out the uv workspace root of a compiled file's source names it."""
+    return f"{_delimited(root)}, the root of the uv workspace of its source {_delimited(source)}"
 
 
 def _binary_lock_reason(lock: Path, text_lock: Path) -> str:
@@ -1222,11 +1297,6 @@ def _binary_lock_reason(lock: Path, text_lock: Path) -> str:
         f"it locks its dependencies in the binary {_delimited(lock)}, which Update-time cannot read; run bun install "
         f"--save-text-lockfile to convert it to {_delimited(text_lock)}"
     )
-
-
-def _delimited(path: Path) -> str:
-    """Return the path as a reason names it, marked for the highlighter as a location."""
-    return delimit_location(Location(path))
 
 
 def _old_yarn_reason(directory: Path, version: str) -> str:
@@ -1260,6 +1330,22 @@ def _python_managers_reason(lock_files: Iterable[Path], tables: Iterable[str]) -
 def _not_run_reason(cause: NotRunCause, manager: str, file: Path | None) -> str:
     """Return why the package manager does not run for a file, naming the file the cause turns on, if any."""
     return cause % {"manager": manager, "table": "[tool.uv]", "file": _delimited(file) if file else ""}
+
+
+def _unreadable_effective_pom(pom: Path) -> _EffectivePomProblem:
+    """Return the problem that Maven wrote an effective pom for the pom that Update-time cannot read."""
+    return _EffectivePomProblem(
+        problem=f"Could not read the effective pom of {_delimited(pom)}",
+        cause="perhaps a --quiet in the project's Maven config hid where Maven wrote it",
+    )
+
+
+def _effective_pom_without_input_locations(pom: Path) -> _EffectivePomProblem:
+    """Return the problem that the effective pom of the pom lacks the input locations Update-time reads."""
+    return _EffectivePomProblem(
+        problem=f"The effective pom of {_delimited(pom)} lacks the input locations Update-time reads",
+        cause="the project's help plugin configuration sets verbose to false",
+    )
 
 
 def _reactor_clauses(cause: ReactorCause, poms: int, pom: Path | None) -> dict[str, str]:

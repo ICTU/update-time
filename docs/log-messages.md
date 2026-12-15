@@ -84,14 +84,6 @@ DEBUG Could not read GitHub's rate-limit headers: 'X-RateLimit-Reset' (github-ra
 
 GitHub says its rate limit is used up, but its headers do not say what the limit is or when it resets, so Update-time cannot report the used-up limit.
 
-### held-back-by-cooldown
-
-```console
-DEBUG Holding back version 4.38.3 of github/codeql-action/init in .github/workflows/ci.yml:5: published 2026-10-08 13:01 UTC, within the cooldown of 7 days until 2026-10-15 13:01 UTC (held-back-by-cooldown)
-```
-
-The cooldown holds back a newer version that was published too recently. Update-time logs this where it applies the cooldown itself, except for Maven dependencies. The line names the date the cooldown ends for it. Where a reference's `set[cooldown=…]` set the cooldown, the line names that directive. See [Cooldown](../README.md#-cooldown) and [Setting a cooldown period](../README.md#setting-a-cooldown-period).
-
 ### manager-not-run
 
 ```console
@@ -169,18 +161,10 @@ The version of Update-time, and the operating system and Python version it runs 
 ### source-outside-scan
 
 ```console
-DEBUG Leaving docs/requirements.txt and its source vendor/requirements.in as they are: the scan leaves vendor/requirements.in out (source-outside-scan)
+DEBUG Leaving docs/requirements.txt as it is: the scan leaves out its source vendor/requirements.in (source-outside-scan)
 ```
 
-The scan leaves out a source of a compiled requirements file, so Update-time leaves both the compiled file and its source as they are.
-
-### source-workspace-root-outside-scan
-
-```console
-DEBUG Leaving requirements.txt as it is: the scan leaves out ../pyproject.toml, the root of the uv workspace of its source pyproject.toml (source-workspace-root-outside-scan)
-```
-
-The source of a compiled requirements file is a `pyproject.toml` that uv manages, and the scan leaves out the root of its uv workspace. uv locks a workspace as a whole, so Update-time leaves the compiled file as it is.
+The scan leaves out a source of a compiled requirements file, so Update-time leaves both the compiled file and its source as they are. Where the source is a `pyproject.toml` that uv manages, the scan can also leave out the root of its uv workspace. uv locks a workspace as a whole, so Update-time leaves the compiled file as it is.
 
 ### tool-version
 
@@ -189,14 +173,6 @@ DEBUG Version of yarn in .: 4.18.1 (tool-version)
 ```
 
 The version that an executable, such as yarn, reports in a directory.
-
-### update-held-back
-
-```console
-DEBUG Holding back every version of humanize in docs/requirements.txt:12 (update-time: ignore[update]) (update-held-back)
-```
-
-An `ignore[update]` holds back every version of a reference. On a pom, a bound, a level, or `--max-update-level` holds back versions as well, and the line writes them as a Maven range. A bound naming a version other than a release, such as `34.1rc1`, holds back every version there. The line names the directives, the option, or both. See [Holding a reference back](../README.md#holding-a-reference-back), [Seeing what a marker did](../README.md#seeing-what-a-marker-did), and [Maven dependencies › Markers](../README.md#markers-2).
 
 ### updated-by-workspace-root
 
@@ -214,21 +190,17 @@ DEBUG Could not fetch the version listing at https://repo1.maven.org/maven2/nl/e
 
 Maven Central does not serve a version listing for an artefact, as for one a project resolves from a mirror or a private repository. So the cooldown holds nothing back for the artefact, and Update-time does not check it for staleness. See [Maven dependencies › Cooldown](../README.md#cooldown-2).
 
-### versions-held-back-by-node-engine
+### versions-held-back
 
 ```console
-DEBUG Holding back the versions of node in .nvmrc:1 that the Node engine >=20 <25 of package.json:3 excludes (versions-held-back-by-node-engine)
+DEBUG Holding back version 4.38.3 of github/codeql-action/init in .github/workflows/ci.yml:5: published 2026-10-08 13:01 UTC, within the cooldown of 7 days until 2026-10-15 13:01 UTC (versions-held-back)
 ```
 
-The project's Node engine range holds an `.nvmrc` back from the Node versions it excludes. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
+Update-time holds back versions of a reference, and the line says what holds them back:
 
-### versions-held-back-by-requires-python
-
-```console
-DEBUG Holding back the versions of python in .python-version:1 that the requires-python >=3.10,<3.12 of pyproject.toml:2 excludes (versions-held-back-by-requires-python)
-```
-
-The project's `requires-python` holds a `.python-version` entry back from the Python versions it excludes. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
+- The cooldown holds back a newer version that was published too recently. Update-time logs this where it applies the cooldown itself, except for Maven dependencies. The line names the date the cooldown ends for it. Where a reference's `set[cooldown=…]` set the cooldown, the line names that directive. See [Cooldown](../README.md#-cooldown) and [Setting a cooldown period](../README.md#setting-a-cooldown-period).
+- An `ignore[update]` holds back every version of a reference. On a pom, a bound, a level, or `--max-update-level` holds back versions as well, and the line writes them as a Maven range. A bound naming a version other than a release, such as `34.1rc1`, holds back every version there. The line names the directives, the option, or both. See [Holding a reference back](../README.md#holding-a-reference-back), [Seeing what a marker did](../README.md#seeing-what-a-marker-did), and [Maven dependencies › Markers](../README.md#markers-2).
+- The project's `requires-python` holds a `.python-version` entry back from the Python versions it excludes, and its Node engine range holds an `.nvmrc` back from the Node versions it excludes. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
 
 ### versions-plugin-setting-wins
 
@@ -404,15 +376,7 @@ A `package.json` declares a Node engine, but Update-time does not find the line 
 WARNING Could not read the effective pom of pom.xml, so the cooldown and the checks passed over any group or artifact the pom leaves to its parent, and the vulnerability check passed over any version the pom leaves to another pom or to Maven; perhaps a --quiet in the project's Maven config hid where Maven wrote it (effective-pom-unreadable)
 ```
 
-Update-time could not read the effective pom Maven wrote for a pom. So the cooldown and the checks pass over a group or artefact the pom leaves to its parent. The vulnerability check also passes over a version the pom leaves to another pom or to Maven. The line names the likely cause.
-
-### effective-pom-without-input-locations
-
-```console
-WARNING The effective pom of pom.xml lacks the input locations Update-time reads, so the cooldown and the checks passed over any group or artifact the pom leaves to its parent, and the vulnerability check passed over any version the pom leaves to another pom or to Maven; the project's help plugin configuration sets verbose to false (effective-pom-without-input-locations)
-```
-
-The effective pom Maven wrote for a pom lacks the input locations Update-time reads. So the cooldown and the checks pass over a group or artefact the pom leaves to its parent. The vulnerability check also passes over a version the pom leaves to another pom or to Maven. The line names the likely cause.
+Update-time could not read the effective pom Maven wrote for a pom, or the effective pom lacks the input locations Update-time reads. So the cooldown and the checks pass over a group or artefact the pom leaves to its parent. The vulnerability check also passes over a version the pom leaves to another pom or to Maven. The line names the likely cause.
 
 ### excluded-path-not-found
 
@@ -461,21 +425,13 @@ WARNING Digest drift for python:3.14 in Dockerfile:1: pinned to sha256:… but t
 
 A reference's hash pin drifted. Either the image was re-pushed under its tag, so the tag now serves another digest. Or the tag, branch, or ref of a GitHub Action or pre-commit hook now points at another commit. The line opens with the kind of drift. Update-time leaves the pin as it is. Verify the change before you update the pin, or mark the reference `allow[hash-drift]` to adopt drift. See [Hash drift](../README.md#hash-drift).
 
-### incompatible-node-version
+### incompatible-runtime-version
 
 ```console
-WARNING Incompatible Node version node in .nvmrc:1: version 26.7.0 falls outside the Node engine >=20 <25 of package.json:3, so npm warns about the engine, and refuses to install under engine-strict (incompatible-node-version)
+WARNING Incompatible Python version python in .python-version:1: version 3.13.2 falls outside the requires-python >=3.10,<3.12 of pyproject.toml:2, so uv refuses to run for the project (incompatible-runtime-version)
 ```
 
-An `.nvmrc` names a version outside the project's Node engine range, so npm warns about the engine, and refuses to install under `engine-strict`. Update-time never moves an `.nvmrc` to a lower version, so correct the `.nvmrc` or the Node engine yourself. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
-
-### incompatible-python-version
-
-```console
-WARNING Incompatible Python version python in .python-version:1: version 3.13.2 falls outside the requires-python >=3.10,<3.12 of pyproject.toml:2, so uv refuses to run for the project (incompatible-python-version)
-```
-
-A `.python-version` entry names a version outside the project's `requires-python`, so uv refuses to run for the project. Update-time never moves an entry to a lower version, so correct the entry or the `requires-python` yourself. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
+A `.python-version` entry names a version outside the project's `requires-python`, so uv refuses to run for the project. Or an `.nvmrc` names a version outside the project's Node engine range, so npm warns about the engine, and refuses to install under `engine-strict`. Update-time never moves an entry or an `.nvmrc` to a lower version, so correct the version or the range yourself. See [Node engine version, Node version, and Python version › What versions are updated?](../README.md#what-versions-are-updated-4).
 
 ### integrity-hash-mismatch
 
@@ -535,14 +491,6 @@ Update-time cannot run a package manager for a file until you fix what the line 
 - A `pyproject.toml`'s uv workspace names more than one package manager in the lock files beside its root, or else in the root's `[tool.*]` tables. A `uv.lock` beside a `poetry.lock` is an example. Remove the lock file or the table of the package manager the project no longer uses. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
 - A package manager Update-time does not support manages the file, as pdm or Poetry can manage a `pyproject.toml`. So Update-time does not update the file's dependencies. It skips a `package.json` such a manager manages. The line names the ones Update-time supports.
 
-### node-engine-ignored
-
-```console
-WARNING Ignoring the Node engine of package.json:3: it is not a range npm can read (node-engine-ignored)
-```
-
-A project's Node engine is not a range npm can read, so Update-time updates the `.nvmrc` as if the project did not declare a Node engine.
-
 ### pinned-version-unreadable
 
 ```console
@@ -585,14 +533,6 @@ WARNING Could not fetch https://pypi.org/pypi/humanize/json: HTTP 503 Service Un
 
 A request failed, so Update-time goes on without the answer. The line names the URL and why the request failed: the HTTP error the source answered with, a request that timed out, or an error that came before any answer, such as a failed connection.
 
-### requires-python-ignored
-
-```console
-WARNING Ignoring the requires-python of pyproject.toml:2: it is not a version specifier (requires-python-ignored)
-```
-
-A project's `requires-python` is not a version specifier, so Update-time updates the `.python-version` entry as if the project declared none.
-
 ### source-not-found
 
 ```console
@@ -633,6 +573,14 @@ WARNING Could not set uv exclude-newer in pyproject.toml to apply the cooldown: 
 
 In a `pyproject.toml`, `tool` or `tool.uv` holds a value other than a table, so Update-time cannot write uv's `exclude-newer` there to apply the cooldown.
 
+### version-range-ignored
+
+```console
+WARNING Ignoring the requires-python of pyproject.toml:2: it is not a version specifier (version-range-ignored)
+```
+
+A project's `requires-python` is not a version specifier, or its Node engine is not a range npm can read. So Update-time updates the `.python-version` entry or the `.nvmrc` as if the project did not declare that range.
+
 ### vulnerable-dependency
 
 ```console
@@ -650,14 +598,6 @@ WARNING Yanked dependency humanize in docs/requirements.txt:12: version 4.15.0 w
 The maintainer withdrew the version the reference pins, or deprecated it on npm, and the run leaves the reference on it. The line quotes the maintainer's reason where they gave one. To live with the yank, mark the reference `ignore[yanked]`. See [Yanked dependencies](../README.md#-yanked-dependencies).
 
 ## ERROR
-
-### branch-drift-not-checked
-
-```console
-ERROR Could not check branch drift for actions/checkout@main in .github/workflows/ci.yml:17: GitHub did not compare the pinned commit with …, the branch's newest commit older than the cooldown (HTTP 403, API rate limit exceeded); the pin was left unchanged (branch-drift-not-checked)
-```
-
-Update-time could not ask GitHub whether a branch moved on from the commit the reference pins, so it left the pin as it is. The line gives GitHub's reason, such as a used-up rate limit. See [GitHub Actions and pre-commit hooks › Pinning](../README.md#pinning-3).
 
 ### command-failed
 
@@ -680,13 +620,30 @@ ERROR Could not run pnpm update -r: is pnpm installed? (command-not-run)
 
 The operating system could not run a command. Where the command's executable is not on the path, the line asks whether the tool is installed: install it, or put it on the path, and run Update-time again. Otherwise the line names the error the system reported, such as a missing permission or a missing directory.
 
-### commit-sha-not-fetched
+### commit-not-fetched
 
 ```console
-ERROR Could not fetch the commit of the release actions/checkout@v4.3.0, so a reference cannot be pinned to it (HTTP 403, API rate limit exceeded): https://github.com/actions/checkout/releases/tag/v4.3.0 (commit-sha-not-fetched)
+ERROR Could not fetch the commit of the release actions/checkout@v4.3.0 (HTTP 403, API rate limit exceeded), so a reference cannot be pinned to it: https://github.com/actions/checkout/releases/tag/v4.3.0 (commit-not-fetched)
 ```
 
-Update-time could not fetch from GitHub the commit a release's tag points at, so it cannot pin the reference to that release. The line gives the reason and links the release. See [GitHub Actions and pre-commit hooks › Pinning](../README.md#pinning-3).
+Update-time could not learn from GitHub a commit it needs. The line names what Update-time tried, gives the reason, such as a used-up rate limit, and says what Update-time leaves undone:
+
+- Update-time could not fetch the commit a release's tag points at, so it cannot pin the reference to that release. The line links the release.
+- Update-time could not fetch the commit a branch, a tag such as `stable-2024`, or a short commit SHA points at, so it left the reference as it is. For a pinned branch, the reason can also be that the branch's newest commit older than the cooldown lies beyond the commits Update-time examines.
+- Update-time could not ask GitHub whether a branch moved on from the commit the reference pins, so it left the pin as it is.
+
+See [GitHub Actions and pre-commit hooks › Pinning](../README.md#pinning-3).
+
+### cooldown-not-verified
+
+```console
+ERROR Could not determine from GitHub when actions/checkout v4.4.0 was committed (HTTP 403, API rate limit exceeded), so the cooldown can't be verified; actions/checkout stays on 4.3.0 rather than trying the versions in between (cooldown-not-verified)
+```
+
+A source did not say when something was published, so Update-time cannot check the cooldown. The line names the source and what it did not date:
+
+- Docker Hub did not say when a newer image tag was pushed, or GitHub did not say when the commit of a newer version was made. The reference stays on its version rather than moving to a version in between.
+- A reference's hash pin drifted. GitHub did not say when the commit was made that the tag or branch of a GitHub Action or pre-commit hook now points at, or Docker Hub did not say when the digest the image tag now serves was pushed. Update-time does not adopt the drift.
 
 ### declarations-changed
 
@@ -703,17 +660,6 @@ ERROR Could not update the dependencies in lib/pyproject.toml: they move togethe
 ```
 
 The project sources another project by path, or that project sources it, so uv locks them together. uv could not lock another of those projects, so Update-time left this project's pins and lock as they were. The error about that project says why uv could not lock it.
-
-### drift-date-unknown
-
-```console
-ERROR Could not determine from GitHub the date of commit … that actions/checkout@4.1.1 in .github/workflows/ci.yml:17 now points at (HTTP 403, API rate limit exceeded), so the cooldown can't be verified; not adopting the drift (drift-date-unknown)
-```
-
-A reference's hash pin drifted, but its source did not say when what it now points at was made, so Update-time cannot check the cooldown and does not adopt the drift. The line names the source:
-
-- GitHub did not say when the commit was made that the tag or branch of a GitHub Action or pre-commit hook now points at.
-- Docker Hub did not say when the digest the image tag now serves was pushed.
 
 ### file-not-restored
 
@@ -783,21 +729,13 @@ Maven cannot read a reactor, so Update-time does not run Maven over the poms the
 
 See [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).
 
-### ref-commit-not-fetched
-
-```console
-ERROR Could not fetch the commit of the ref actions/checkout@main in .github/workflows/ci.yml:17, so it was left as it is (HTTP 403, API rate limit exceeded) (ref-commit-not-fetched)
-```
-
-Update-time could not fetch the commit a branch, a tag such as `stable-2024`, or a short commit SHA points at, so it left the reference as it is. The line gives the reason, such as a used-up rate limit. For a pinned branch, the reason can also be that the branch's newest commit older than the cooldown lies beyond the commits Update-time examines. See [GitHub Actions and pre-commit hooks › Pinning](../README.md#pinning-3).
-
 ### run-stopped
 
 ```console
 ERROR SIGINT (Ctrl-C) stopped Update-time before it finished, so an update may be partly done; revert the changes and run Update-time again (run-stopped)
 ```
 
-A signal, such as Ctrl-C, stopped the run, so an update may be partly done. Revert the changes and run Update-time again. See [Workflow](../README.md#workflow).
+A signal, such as Ctrl-C, stopped the run, or the update of one dependency type, so an update may be partly done. Revert the changes and run Update-time again. See [Workflow](../README.md#workflow).
 
 ### tool-failed
 
@@ -814,22 +752,3 @@ A tool did not do its task for a file, and the line says how it failed:
 - The tool is not on the path, so Update-time did not run it. Where the tool is a package manager, such as uv, npm, or Maven, Update-time still checks the dependencies. Where it is the tool that compiled a requirements file, uv or pip-compile, Update-time did not recompile the file. Install the tool and run Update-time again.
 
 See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1) and [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).
-
-### update-stopped
-
-```console
-ERROR Could not finish updating Maven dependencies: SIGTERM stopped it (update-stopped)
-```
-
-A signal stopped the updater of one dependency type before it finished, so that type's update may be partly done. Revert the changes and run Update-time again. See [Workflow](../README.md#workflow).
-
-### version-date-unknown
-
-```console
-ERROR Could not determine from GitHub when actions/checkout v4.4.0 was committed (HTTP 403, API rate limit exceeded), so the cooldown can't be verified; actions/checkout stays on 4.3.0 rather than trying the versions in between (version-date-unknown)
-```
-
-A source did not answer for a newer version, so Update-time cannot check it, and the reference stays on its version rather than moving to a version in between. The line names the source and what it did not answer:
-
-- Docker Hub did not say when a newer image tag was pushed, so Update-time cannot check the cooldown.
-- GitHub did not say when the commit of a newer version was made, so Update-time cannot check the cooldown.

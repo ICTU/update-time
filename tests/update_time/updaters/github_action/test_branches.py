@@ -13,6 +13,7 @@ from update_time.domain.dependency import DependencyVersion
 from update_time.domain.reference import DriftKind, RefKind
 from update_time.io.log import (
     Logger,
+    _branch_drift_inquiry,
     _LogMessage,  # simplint: ignore[private-import-path] # annotates with it
 )
 from update_time.primitives.location import Location
@@ -23,8 +24,9 @@ from update_time.sources.github.refs import _looked_up_tag, _newest_on_the_line,
 
 from tests.http_mocks import unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
+from tests.update_time.domain_objects import reference
 from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, COMMIT_SHA3, FRESH_DATE, PAST_COOLDOWN_DATE, STALE_DATE
-from tests.update_time.io.log_messages import message_of
+from tests.update_time.io.log_messages import commit_not_fetched, message_of
 from tests.update_time.sources.github_answers import (
     GITHUB_RATE_LIMITED_REASON,
     github_commit_listing_queries,
@@ -273,14 +275,9 @@ class BranchTest(LoggingTestCase):
         """Test that a pinned branch is left as it is when GitHub can't compare its pin with the commit it moved to."""
         workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # main\n")
         workflow_yml.write_text.assert_not_called()
-        self.assert_error_logged(
-            Logger.unchecked_branch_drift,
-            dependency="actions/checkout",
-            name="main",
-            location=Location(workflow_yml, 1),
-            new_sha=COMMIT_SHA3,
-            reason=GITHUB_RATE_LIMITED_REASON,
-        )
+        inquiry = _branch_drift_inquiry(reference("actions/checkout", Location(workflow_yml, 1), "main"), COMMIT_SHA3)
+        log_method, fields = commit_not_fetched(inquiry, GITHUB_RATE_LIMITED_REASON)
+        self.assert_error_logged(log_method, **fields)
         self.assert_could_not_fetch_logged(status=HTTPStatus.FORBIDDEN)
 
     @kills.delete(refs, ', "diverged"')

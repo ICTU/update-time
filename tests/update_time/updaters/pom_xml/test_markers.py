@@ -73,7 +73,7 @@ class MarkerTest(PomXmlTestCase):
             with self.subTest(case=case):
                 pom = self.updated_pom(pom_marking_guava(directives))
                 self.assert_ignored_logged(GUAVA, Location(pom, 6), directive, among_others=True)
-                self.assertEqual(len(self.records_of(Logger.held_back, versions="every version")), 1)
+                self.assertEqual(len(self.records_of(Logger._held_back, versions="every version")), 1)
                 self.assert_no_redundant_directive_logged()
 
     def test_a_cooldown_or_a_bound_is_not_reported_as_holding_the_update_back(self):
@@ -111,7 +111,7 @@ class MarkerTest(PomXmlTestCase):
         marker = Marker(stale=Threshold(value=0), version_bound=bound(Verb.IGNORE, "update>=34"))
         self.assert_recognised_marker_logged(GUAVA, Location(pom, 3), marker)
         self.assertEqual(len(self.records_of(Logger.recognised_marker)), 1)
-        self.assertEqual(len(self.records_of(Logger.held_back, versions="the versions [34,)")), 1)
+        self.assertEqual(len(self.records_of(Logger._held_back, versions="the versions [34,)")), 1)
 
     @kills.replace(_update_pom_xml, "with_resolved_coordinates(distinct)", "with_resolved_coordinates(resolved)")
     def test_two_declarations_of_one_artefact_sharing_a_line_are_checked_once(self):

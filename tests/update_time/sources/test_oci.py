@@ -19,7 +19,7 @@ from update_time.domain.dependency import (
 )
 from update_time.domain.release import Release
 from update_time.domain.source import NotLookedUp, Source
-from update_time.io.log import _UNDATED_TAG
+from update_time.io.log import _UNDATED_TAG, _undated_candidate_inquiry
 from update_time.sources.docker_hub import _MAX_TAG_LISTING_PAGES, _TAG_LISTING_PAGE_SIZE
 from update_time.sources.oci import (
     _MAX_FLOATING_TAG_PROBES,
@@ -40,7 +40,7 @@ from tests.http_mocks import RequestStub, mock_response, patch_get, patch_post, 
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, days_ago
 from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2, DIGEST3, FRESH_DATE, PAST_COOLDOWN_DATE, STALE_DATE
-from tests.update_time.io.log_messages import unknown_version_date
+from tests.update_time.io.log_messages import cooldown_not_verified
 from tests.update_time.registry import (
     Endpoint,
     RegistryRequestsMixin,
@@ -382,8 +382,8 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         requested = requested_urls(self.requests)
         tags = "https://registry.hub.docker.com/v2/namespaces/library/repositories/push_date_unavailable/tags/"
         self.assertEqual([url for url in requested if url.startswith(tags)], [f"{tags}1.2"])
-        log_method, fields = unknown_version_date(
-            _UNDATED_TAG, dependency="push_date_unavailable", candidate="1.2", current="1.0", reason="HTTP 503"
+        log_method, fields = cooldown_not_verified(
+            _undated_candidate_inquiry(_UNDATED_TAG, "push_date_unavailable", "1.2", "1.0"), "HTTP 503"
         )
         self.assert_error_logged(log_method, **fields)
 

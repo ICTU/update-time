@@ -4,7 +4,6 @@ import contextlib
 import importlib
 import pkgutil
 import unittest
-from datetime import timedelta
 from functools import cache
 from logging import DEBUG, ERROR, INFO, WARNING
 from typing import override
@@ -30,6 +29,7 @@ from update_time.domain.dependency import (
 )
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.reference import DriftedPin, RefKind
+from update_time.domain.release import Release
 from update_time.io.console import CHANGES, NOTE
 from update_time.io.log import (
     _WARNINGS,
@@ -37,16 +37,19 @@ from update_time.io.log import (
     Logger,
     ToolFailure,
     WriteFailureConsequence,
+    _cooldown_cause,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
     _finding,
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
+    _marker,
+    _ref_commit_inquiry,
+    _undated_drift_inquiry,
     _unnamed_ref_reason,
     _unsupported_manager_reason,
 )
 from update_time.primitives.environment import EnvVar
 from update_time.primitives.location import Location
-from update_time.primitives.timestamp import utc_date_and_time
 lazy from update_time.domain.redundancy import Reason
 lazy from update_time.domain.source import NotLookedUp
 lazy from update_time.domain.vulnerability import Vulnerability
@@ -56,7 +59,14 @@ lazy from update_time.primitives.command import Command
 from .domain_objects import reference
 from .fixtures import FRESH_DATE
 from .io.log_fields import dependencies_not_updated
-from .io.log_messages import adopted_drift_report, drift_warning, logged_extra, message_of
+from .io.log_messages import (
+    adopted_drift_report,
+    commit_not_fetched,
+    cooldown_not_verified,
+    drift_warning,
+    logged_extra,
+    message_of,
+)
 
 
 def setting_names(package: ModuleType) -> set[str]:
@@ -309,9 +319,8 @@ class LoggingTestCase(CacheClearingTestCase):
         self, dependency: str, name: str, location: Location, reason: str, *, ref: RefKind = RefKind.BRANCH
     ) -> None:
         """Assert that a ref left unpinned was reported, with the reason, as the run's only error."""
-        self.assert_error_logged(
-            Logger.unpinned_ref, dependency=dependency, ref=ref, name=name, location=location, reason=reason
-        )
+        log_method, fields = commit_not_fetched(_ref_commit_inquiry(reference(dependency, location, name), ref), reason)
+        self.assert_error_logged(log_method, **fields)
 
     def assert_error_logged(self, log_method: _LogMethod[...], **fields: _FieldValue) -> None:
         """Assert the log method's error was logged, and mark it expected so tearDown's strict no-error check passes."""
@@ -365,7 +374,7 @@ class LoggingTestCase(CacheClearingTestCase):
             resolved=release.version,
             sha=release.sha,
             location=location,
-            directive=directive,
+            marker=ANY if directive is ANY else _marker(directive),
         )
 
     def assert_comment_naming_no_ref_logged(self, dependency: str, name: str, location: Location) -> None:
@@ -408,7 +417,8 @@ class LoggingTestCase(CacheClearingTestCase):
 
     def assert_undated_drift_logged(self, drifted: DriftedPin, reason: str) -> None:
         """Assert that what the drifted pin now points at could not be dated, logged as the file's only error."""
-        self.assert_error_logged(Logger.undated_drift, **Logger._undated_drift_fields(drifted, reason))
+        log_method, fields = cooldown_not_verified(_undated_drift_inquiry(drifted), reason)
+        self.assert_error_logged(log_method, **fields)
 
     def assert_hash_mismatch_logged(
         self, dependency: str, version: str, declared_hash: str, served_hash: str, location: Location
@@ -580,13 +590,13 @@ class LoggingTestCase(CacheClearingTestCase):
             "dependency": dependency,
             "location": location,
             "versions": "every version",
-            "cause": ANY if directive is ANY else f"update-time: {directive}",
+            "cause": ANY if directive is ANY else f" ({_marker(directive)})",
         }
-        assert_logged(Logger.held_back, **fields)
+        assert_logged(Logger._held_back, **fields)
 
     def assert_no_ignored_logged(self) -> None:
         """Assert that no update was reported as held back by a marker, whatever else was logged at that level."""
-        self.assert_none_logged(Logger.held_back, "update held back by a marker", versions="every version")
+        self.assert_none_logged(Logger._held_back, "update held back by a marker", versions="every version")
 
     def assert_held_back_by_cooldown_logged(
         self, dependency: str, version: str, location: Location, *, days: int = COOLDOWN.default, directive: str = ""
@@ -595,13 +605,10 @@ class LoggingTestCase(CacheClearingTestCase):
         fields: _Fields = {
             "dependency": dependency,
             "location": location,
-            "version": version,
-            "published": utc_date_and_time(FRESH_DATE),
-            "days": days,
-            "until": utc_date_and_time(FRESH_DATE + timedelta(days=days)),
-            "set_by": f" (update-time: {directive})" if directive else "",
+            "versions": f"version {version}",
+            "cause": _cooldown_cause(Release(version, FRESH_DATE), days, directive),
         }
-        self.assert_logged_among_others(Logger.held_back_by_cooldown, **fields)
+        self.assert_logged_among_others(Logger._held_back, **fields)
 
     def assert_no_staleness_warning_logged(self, dependency: str, location: Location) -> None:
         """Assert that the dependency at the location was not warned about as stale."""
@@ -616,7 +623,7 @@ class LoggingTestCase(CacheClearingTestCase):
             dependency=dependency,
             location=location,
             warning=_WARNINGS[Scope.VULNERABLE].format(advisory=advisory),
-            cause=f"update-time: {directive}",
+            cause=_marker(directive),
         )
 
     def assert_no_globally_ignored_vulnerability_logged(self) -> None:
@@ -648,7 +655,7 @@ class LoggingTestCase(CacheClearingTestCase):
             dependency=dependency,
             location=location,
             warning=_WARNINGS[scope],
-            cause=f"update-time: {directive}",
+            cause=_marker(directive),
         )
 
     def assert_redundant_ignore_archived_logged(self, dependency: str, location: Location) -> None:
