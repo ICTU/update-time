@@ -238,11 +238,11 @@ class VersionsPluginTest(PomXmlTestCase):
                 pom = self.updated_pom(pom_marking_guava("ignore[update>=34]"), effective_pom)
                 self.assert_none_logged(Logger.option_overridden_by_the_pom, "overridden option")
                 self.assert_logged_among_others(
-                    Logger.held_back,
+                    Logger._held_back,
                     dependency=GUAVA,
                     location=Location(pom, 6),
                     versions="the versions [34,)",
-                    cause="update-time: ignore[update>=34]",
+                    cause=" (update-time: ignore[update>=34])",
                 )
 
     def test_a_version_without_a_number_puts_no_variant_in_its_rule(self):
@@ -368,9 +368,7 @@ class VersionsPluginTest(PomXmlTestCase):
     @kills.delete_statement(
         _hold_back_cause, 'causes.append(f"--max-update-level {run_level}")', case="the run's level"
     )
-    @kills.replace(
-        _hold_back_cause, 'return "; ".join(causes)', "return causes[0]", case="a bound under the run's level"
-    )
+    @kills.replace(_hold_back_cause, "'; '.join(causes)", "causes[0]", case="a bound under the run's level")
     def test_what_a_level_holds_back_is_reported_naming_the_level(self):
         """Test that the versions a level holds back are reported, naming the marker, the option, or both."""
         level = "set[max-update-level=minor]"
@@ -390,14 +388,14 @@ class VersionsPluginTest(PomXmlTestCase):
             with self.subTest(case), max_update_level(UpdateLevel.MINOR):
                 pom = self.updated_pom(contents)
                 fields = {"dependency": GUAVA, "location": Location(pom, 6), "versions": versions}
-                self.assert_logged_among_others(Logger.held_back, **fields, cause=cause)
+                self.assert_logged_among_others(Logger._held_back, **fields, cause=f" ({cause})")
 
     def test_a_bound_is_redundant_where_the_pom_names_rules_of_its_own(self):
         """Test that a bound on a pom whose versions plugin names rules of its own holds nothing back."""
         pom = self.find_pom_naming_rules_of_its_own("ignore[update>=34]")
         _update_pom_xmls()
         self.assert_redundant_directive_logged(Cause.RULES_OF_THE_POM, GUAVA, Location(pom, 6), "ignore[update>=34]")
-        self.assert_none_logged(Logger.held_back, "range held back")
+        self.assert_none_logged(Logger._held_back, "range held back")
 
     def find_pom_naming_rules_of_its_own(self, directives: str) -> Mock:
         """Discover a single mock pom.xml marking guava on line 6, whose versions plugin names rules of its own."""

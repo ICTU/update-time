@@ -25,7 +25,7 @@ from update_time.domain.bound import BoundRedundancy
 from update_time.domain.dependency import DependencyVersion, FloatingPin
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.redundancy import Cause, bound_decides_nothing
-from update_time.domain.reference import DriftedPin, DriftKind, RefKind
+from update_time.domain.reference import DriftedPin, DriftKind
 from update_time.domain.release import Release
 from update_time.domain.staleness import STALE_AFTER
 from update_time.domain.yank import Yank
@@ -307,17 +307,6 @@ def _debug_held_back_samples(log: Logger) -> None:
         DependencyVersion("3.14.7", sha=_ELIDED_DIGEST),
         "allow[floating-pin]",
     )
-    requires_python = reference("python", Location(Path("pyproject.toml"), 2), ">=3.10,<3.12")
-    log.held_back_by_requires_python(
-        reference("python", Location(Path(".python-version"), 1), "3.11.9"), requires_python
-    )
-    log.held_back_by_node_engine(
-        reference("node", Location(Path(".nvmrc"), 1), "24.22.3"),
-        reference("node", Location(Path("package.json"), 3), ">=20 <25"),
-    )
-    log.ignored(
-        reference("humanize", Location(Path("docs/requirements.txt"), 12), "4.15.0", parse_directives("ignore[update]"))
-    )
 
 
 def _debug_left_as_it_is_samples(log: Logger) -> None:
@@ -334,9 +323,6 @@ def _debug_left_as_it_is_samples(log: Logger) -> None:
 def _debug_project_samples(log: Logger) -> None:
     """Log a sample of each debug message about a file or a project that Update-time does not run a tool for."""
     log.source_outside_the_scan(Path("docs/requirements.txt"), Path("vendor/requirements.in"))
-    log.source_workspace_root_outside_the_scan(
-        Path("requirements.txt"), Path("pyproject.toml"), Path("../pyproject.toml")
-    )
     log.compiled_file_without_a_source(Path("requirements-lock.txt"))
     log.manager_not_run(Path("pyproject.toml"), "uv", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
     log.manager_not_run(Path("legacy/pyproject.toml"), "uv", NotRunCause.NOT_A_UV_PROJECT, Path("legacy/uv.lock"))
@@ -401,11 +387,6 @@ def _index_warning_samples(log: Logger) -> None:
     requires_python = reference("python", Location(Path("pyproject.toml"), 2), ">=3.10,<3.12")
     log.python_version_outside_requires_python(reference("python", version_file, "3.13.2"), requires_python)
     log.invalid_requires_python(requires_python)
-    log.node_version_outside_node_engine(
-        reference("node", Location(Path(".nvmrc"), 1), "26.7.0"),
-        reference("node", Location(Path("package.json"), 3), ">=20 <25"),
-    )
-    log.invalid_node_engine(reference("node", Location(Path("package.json"), 3)))
     _warning_file_samples(log)
     _warning_project_samples(log)
     _warning_fetch_samples(log)
@@ -419,7 +400,6 @@ def _warning_file_samples(log: Logger) -> None:
     log.no_entry("node", Path("package.json"))
     log.pinned_version_unreadable(Path("docs/requirements.txt"), "humanize", "4.15.0-final")
     log.effective_pom_unreadable(Path("pom.xml"))
-    log.effective_pom_without_input_locations(Path("pom.xml"))
 
 
 def _warning_project_samples(log: Logger) -> None:
@@ -451,7 +431,6 @@ def _warning_fetch_samples(log: Logger) -> None:
 def _index_error_samples(log: Logger) -> None:
     """Log a sample of each error the README does not quote."""
     log.stopped(Signals.SIGINT)
-    log.update_stopped("Maven dependencies", Signals.SIGTERM)
     log.command_not_run(Command("pnpm", "update", "-r"), "is pnpm installed?")
     log.command_not_run(Command("npm", "update"), str(PermissionError(13, "Permission denied", "npm")))
     output = (
@@ -507,11 +486,6 @@ def _error_source_samples(log: Logger) -> None:
     log.undated_commit("actions/checkout", "v4.4.0", "4.3.0", rate_limited)
     url = "https://github.com/actions/checkout/releases/tag/v4.3.0"
     log.no_commit_sha("actions/checkout", "v4.3.0", rate_limited, url)
-    branch = reference("actions/checkout", _WORKFLOW, "main")
-    log.unpinned_ref(branch, rate_limited, RefKind.REF)
-    log.unchecked_branch_drift(branch, _ELIDED, rate_limited)
-    moved = DriftedPin("actions/checkout", "4.1.1", _WORKFLOW, _ELIDED, kind=DriftKind.TAG, new_sha=_ELIDED)
-    log.undated_drift(moved, rate_limited)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

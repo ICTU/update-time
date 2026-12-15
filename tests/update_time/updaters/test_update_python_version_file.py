@@ -5,7 +5,7 @@ from typing import override
 from mutation_time.mutation import kills
 from update_time.domain.redundancy import Cause
 from update_time.domain.reference import Reference
-from update_time.io.log import FileContent, Logger
+from update_time.io.log import _REQUIRES_PYTHON, FileContent, Logger
 from update_time.package_managers.uv.workspace import workspace_pyproject_tomls
 from update_time.primitives.location import Location
 from update_time.updaters.update_python_version_file import (
@@ -15,7 +15,9 @@ from update_time.updaters.update_python_version_file import (
 )
 
 from tests.file_mocks import mock_path
+from tests.update_time.domain_objects import reference
 from tests.update_time.fixtures import SCAN_ROOT, STALE_DATE
+from tests.update_time.io.log_messages import held_back_by_range, incompatible_runtime_version, version_range_ignored
 from tests.update_time.sources.docker_hub_answers import docker_hub_version
 
 from .runtime_version_files import RuntimeVersionFileTestCase
@@ -45,32 +47,17 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
                 self.assert_new_version_logged("python", docker_hub_version("3.13.2"), Location(version_file, 1))
                 self.assert_no_warnings_logged()
 
-    def test_requires_python_bounds_the_update(self):
-        """Test that the `requires-python` of the `pyproject.toml` beside the file bounds the entry's update."""
-        self.write_pyproject_toml(">=3.10,<3.12")
-        version_file = self.update_file("3.10\n", latest=("3.11.9", "3.15.1"))
-        version_file.write_text.assert_called_once_with("3.11.9\n")
-        self.assert_new_version_logged("python", docker_hub_version("3.11.9"), Location(version_file, 1))
-        self.assert_logged_among_others(
-            Logger.held_back_by_requires_python,
-            dependency="python",
-            location=Location(version_file, 1),
-            requires_python=">=3.10,<3.12",
-            pyproject_toml=Location(PYPROJECT_TOML, 2),
-        )
-        self.assert_no_warnings_logged()
-
-    def write_pyproject_toml(self, requires_python: str) -> None:
-        """Write a pyproject.toml with this `requires-python` into the root directory."""
-        self.files[PYPROJECT_TOML] = f'[project]\nrequires-python = "{requires_python}"\n'
-
     @kills.delete(Reference.is_held_back_by, " and not self.marker.ignores(Scope.UPDATE)")
     def test_a_requires_python_that_holds_nothing_back_is_not_logged(self):
         """Test that a `requires-python` is not logged as holding back an entry whose marker holds the update back."""
         self.write_pyproject_toml(">=3.10,<3.12")
         contents = "3.10  # update-time: ignore[update]\n"
         self.update_file(contents, latest=("3.11.9", "3.15.1")).write_text.assert_not_called()
-        self.assert_none_logged(Logger.held_back_by_requires_python, "hold-back by the requires-python")
+        self.assert_none_logged(Logger._held_back, "hold-back by the requires-python", versions="the versions")
+
+    def write_pyproject_toml(self, requires_python: str) -> None:
+        """Write a pyproject.toml with this `requires-python` into the root directory."""
+        self.files[PYPROJECT_TOML] = f'[project]\nrequires-python = "{requires_python}"\n'
 
     def test_requires_python_above_the_file_bounds_the_update(self):
         """Test that the `requires-python` of the nearest `pyproject.toml` above the file bounds the entry's update."""
@@ -119,12 +106,15 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
 
     def test_each_member_that_holds_the_entry_back_is_logged(self):
         """Test that each workspace member whose `requires-python` holds the entry back gets a line of its own."""
-        self.write_workspace({"a": ">=3.10,<3.13", "b": ">=3.10,<3.12"})
+        members = {"a": ">=3.10,<3.13", "b": ">=3.10,<3.12"}
+        self.write_workspace(members)
         self.update_file("3.10\n", latest=("3.11.9", "3.12.5", "3.15.1")).write_text.assert_called_once_with("3.11.9\n")
-        held_back = Logger.held_back_by_requires_python
-        self.assertEqual(len(self.records_of(held_back)), 2)
-        member_files = {member: Location(SCAN_ROOT / f"packages/{member}/pyproject.toml", 2) for member in ("a", "b")}
-        lines = {member: len(self.records_of(held_back, pyproject_toml=file)) for member, file in member_files.items()}
+        self.assertEqual(len(self.records_of(Logger._held_back, versions="the versions")), 2)
+        lines = {}
+        for member, requires_python in members.items():
+            member_file = Location(SCAN_ROOT / f"packages/{member}/pyproject.toml", 2)
+            log_method, fields = held_back_by_range(_REQUIRES_PYTHON, requires_python, member_file)
+            lines[member] = len(self.records_of(log_method, cause=fields["cause"]))
         self.assertEqual(lines, {"a": 1, "b": 1})
 
     def test_the_nearest_pyproject_toml_decides_even_without_requires_python(self):
@@ -140,20 +130,10 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         self.write_pyproject_toml(">=3.10,<3.12")
         version_file = self.update_file("3.13.2\n", latest=("3.11.9", "3.13.2", "3.15.1"))
         version_file.write_text.assert_not_called()
-        self.assert_logged(
-            Logger.python_version_outside_requires_python,
-            dependency="python",
-            location=Location(version_file, 1),
-            version="3.13.2",
-            requires_python=">=3.10,<3.12",
-            pyproject_toml=Location(PYPROJECT_TOML, 2),
-        )
-
-    def test_a_requires_python_that_is_not_a_version_specifier_is_warned_about(self):
-        """Test that a `requires-python` that is not a version specifier is warned about and ignored."""
-        self.files[PYPROJECT_TOML] = "[project]\nrequires-python = 3.10\n"
-        self.update_file("3.10\n", latest=("3.11.9", "3.15.1")).write_text.assert_called_once_with("3.15.1\n")
-        self.assert_logged(Logger.invalid_requires_python, location=Location(PYPROJECT_TOML, 2))
+        entry = reference("python", Location(version_file, 1), "3.13.2")
+        requires_python = reference("python", Location(PYPROJECT_TOML, 2), ">=3.10,<3.12")
+        log_method, fields = incompatible_runtime_version(entry, requires_python, _REQUIRES_PYTHON)
+        self.assert_logged(log_method, **fields)
 
     @kills.delete(
         _requires_python,
@@ -191,11 +171,15 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         self.assert_no_warnings_logged()
 
     @kills.uncache(_requires_python)
-    def test_a_pyproject_toml_several_version_files_share_is_warned_about_once(self):
-        """Test that a `requires-python` two `.python-version` files share is warned about once, not once per file."""
+    def test_a_requires_python_that_is_not_a_version_specifier_is_ignored_and_warned_about_once(self):
+        """Test that an unreadable `requires-python` two version files share is ignored, and warned about once."""
         self.files[PYPROJECT_TOML] = "[project]\nrequires-python = 3.10\n"
-        self.update_files(*(mock_path("3.10\n", parent=SCAN_ROOT / name) for name in ("a", "b")), latest=("3.15.1",))
-        self.assert_logged(Logger.invalid_requires_python, location=Location(PYPROJECT_TOML, 2))
+        version_files = [mock_path("3.10\n", parent=SCAN_ROOT / name) for name in ("a", "b")]
+        self.update_files(*version_files, latest=("3.11.9", "3.15.1"))
+        for version_file in version_files:
+            version_file.write_text.assert_called_once_with("3.15.1\n")
+        log_method, fields = version_range_ignored(_REQUIRES_PYTHON, Location(PYPROJECT_TOML, 2))
+        self.assert_logged(log_method, **fields)
 
     def test_requires_python_and_the_marker_bound_both_bound_the_update(self):
         """Test that a marker bound tighter than the `requires-python` holds the entry below the marker's bound."""

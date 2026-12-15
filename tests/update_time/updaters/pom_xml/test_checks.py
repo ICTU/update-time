@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
 from update_time.domain.redundancy import Cause
-from update_time.io.log import Logger
+from update_time.io.log import Logger, _effective_pom_without_input_locations, _unreadable_effective_pom
 from update_time.manifests.pom_xml import _input_location, _managed_versions, has_input_locations
 from update_time.package_managers.maven.marker_policy import _report_scopes_checked_at_the_managing_declaration
 from update_time.package_managers.maven.reactor import _ReactorModule
@@ -15,6 +15,7 @@ from update_time.sources import maven_central
 from update_time.updaters.update_pom_xml import _update_pom_xml, _update_pom_xmls
 
 from tests.mock_calls import first_arguments
+from tests.update_time.io.log_messages import effective_pom_unused
 from tests.update_time.manifests.manifest_contents import (
     EFFECTIVE_GUAVA,
     GUAVA,
@@ -348,7 +349,8 @@ class CheckTest(PomXmlTestCase):
     def test_an_effective_pom_a_successful_run_left_unreadable_is_warned_about(self):
         """Test that a Maven run that succeeded without writing an effective pom is warned about."""
         pom = self.updated_pom(pom_declaring(guava_element("${guava.version}")), effective_pom="")
-        self.assert_logged(Logger.effective_pom_unreadable, location=Location(pom))
+        log_method, fields = effective_pom_unused(_unreadable_effective_pom(pom))
+        self.assert_logged(log_method, **fields)
 
     @kills.delete_statement(
         _ReactorModule._run_goals_writing_effective_pom, "_LOG.effective_pom_without_input_locations(self.pom_xml)"
@@ -363,7 +365,8 @@ class CheckTest(PomXmlTestCase):
         pom = self.find_pom(declared, effective_pom)
         with osv() as mock_post:
             _update_pom_xmls()
-        self.assert_logged(Logger.effective_pom_without_input_locations, location=Location(pom))
+        log_method, fields = effective_pom_unused(_effective_pom_without_input_locations(pom))
+        self.assert_logged(log_method, **fields)
         assert_osv_asked_about_maven(mock_post, ("junit:junit", "4.13.2"))
 
     @kills.append(

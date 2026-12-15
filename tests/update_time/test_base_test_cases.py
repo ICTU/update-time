@@ -9,7 +9,11 @@ import update_time
 from mutation_time.mutation import kills
 from update_time.domain.marker import Scope
 from update_time.domain.reference import Reference
-from update_time.io.log import Logger
+from update_time.io.log import (
+    Logger,
+    _Fields,  # simplint: ignore[private-import-path] # annotates with it
+    _release_commit_inquiry,
+)
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
 from update_time.sources import osv, pypi
 
@@ -64,6 +68,12 @@ _NO_COMMIT_SHA: Final[frozendict[str, str]] = frozendict(
     }
 )
 
+# The tables below assert the error they log with these fields.
+_NOT_FETCHED: Final[_Fields] = Logger._inquiry_fields(
+    _NO_COMMIT_SHA["reason"],
+    _release_commit_inquiry(_NO_COMMIT_SHA["dependency"], _NO_COMMIT_SHA["version"], _NO_COMMIT_SHA["url"]),
+)
+
 
 class LoggingTestCaseTest(unittest.TestCase):
     """Unit tests for the base test case that fails a test on an error it did not expect."""
@@ -90,7 +100,7 @@ class LoggingTestCaseTest(unittest.TestCase):
         result = unittest.TestResult()
         table("test_table").run(result)
         self.assertEqual(len(result.failures), 1)
-        self.assertIn("Could not fetch the commit of the release", result.failures[0][1])
+        self.assertIn("fetch the commit of the release", result.failures[0][1])
 
     def test_an_error_a_later_case_of_a_table_logs_fails_the_test_although_an_earlier_case_expected_one(self):
         """Test that an error a later case of a table logs fails the test, although an earlier case asserted one."""
@@ -101,7 +111,7 @@ class LoggingTestCaseTest(unittest.TestCase):
             def test_table(self) -> None:
                 """Log an error in both cases, asserting it in the first only."""
                 for case, handle_error in (
-                    ("expects an error", lambda: self.assert_error_logged(Logger.no_commit_sha, **_NO_COMMIT_SHA)),
+                    ("expects an error", lambda: self.assert_error_logged(Logger._commit_not_fetched, **_NOT_FETCHED)),
                     ("logs an error", lambda: None),
                 ):
                     with self.subTest(case):

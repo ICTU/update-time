@@ -43,6 +43,8 @@ from update_time.io.log import (
     ToolTask,
     WriteFailureConsequence,
     _binary_lock_reason,
+    _branch_drift_inquiry,
+    _cooldown_cause,
     _hold_back_cause,
     _locked_version,
     _LogMessage,
@@ -52,6 +54,11 @@ from update_time.io.log import (
     _old_yarn_reason,
     _python_managers_reason,
     _reactor_clauses,
+    _ref_commit_inquiry,
+    _release_commit_inquiry,
+    _undated_drift_inquiry,
+    _unreadable_effective_pom,
+    _unscanned_source,
     _unsupported_manager_reason,
     get_logger,
     set_log_level,
@@ -153,7 +160,7 @@ class LogMessageTests(TestCase):
     def test_no_two_messages_share_a_name(self):
         """Test that no two log messages share a name."""
         names = Counter(message.name for message in Logger.messages())
-        self.assertIn("drift-date-unknown", names)  # The decorated methods' messages are read
+        self.assertIn("cooldown-not-verified", names)  # The decorated methods' messages are read
         self.assertEqual([name for name, count in names.items() if count > 1], [])
 
 
@@ -284,6 +291,39 @@ class LoggerTests(LoggingTestCase):
             f"Could not read {at('pom.xml')} after updating it: {error}",
         )
 
+    @kills.delete(_unreadable_effective_pom, "Could not read the effective pom of ", case="unreadable")
+    @kills.replace(
+        Logger.effective_pom_without_input_locations,
+        "_effective_pom_without_input_locations(path)",
+        "_unreadable_effective_pom(path)",
+        case="without input locations",
+    )
+    def test_an_unused_effective_pom_is_warned_about_with_its_problem_and_likely_cause(self):
+        """Test that an effective pom Update-time cannot use is warned about, naming its problem and likely cause."""
+        pom = at("pom.xml")
+        cases = {
+            "unreadable": (
+                Logger.effective_pom_unreadable,
+                f"Could not read the effective pom of {pom}",
+                "perhaps a --quiet in the project's Maven config hid where Maven wrote it",
+            ),
+            "without input locations": (
+                Logger.effective_pom_without_input_locations,
+                f"The effective pom of {pom} lacks the input locations Update-time reads",
+                "the project's help plugin configuration sets verbose to false",
+            ),
+        }
+        for case, (warn, problem, cause) in cases.items():
+            with self.subTest(case):
+                warn(_new_logger(), Path.cwd() / "pom.xml")
+                self.assert_message(
+                    Logger._effective_pom_unused,
+                    logging.WARNING,
+                    f"{problem}, so the cooldown and the checks passed over any group or artifact the pom leaves to "
+                    "its parent, and the vulnerability check passed over any version the pom leaves to another pom "
+                    f"or to Maven; {cause}",
+                )
+
     def test_an_unwritten_source_of_a_compiled_file_leaves_the_header_cooldown(self):
         """Test that a source of a compiled file that cannot be written leaves the header's cooldown to later runs."""
         error = PermissionError(13, "Permission denied")
@@ -294,6 +334,36 @@ class LoggerTests(LoggingTestCase):
             f"Could not write {at('requirements.in')} ({error}), so later runs leave the cooldown the compiled file's "
             "header records as it is",
         )
+
+    @kills.replace(_unscanned_source, 'f"its source {_delimited(source)}"', "_delimited(source)", case="source")
+    @kills.replace(
+        Logger.source_workspace_root_outside_the_scan,
+        "_unscanned_workspace_root(source, root)",
+        "_unscanned_source(source)",
+        case="workspace root",
+    )
+    def test_a_compiled_file_whose_source_the_scan_leaves_out_names_what_the_scan_leaves_out(self):
+        """Test that a compiled file left as it is names the source, or its workspace root, that the scan leaves out."""
+        compiled, source = Path.cwd() / "requirements.txt", Path.cwd() / "pyproject.toml"
+        root = Path.cwd().parent / "pyproject.toml"
+        cases = {
+            "source": (
+                lambda logger: logger.source_outside_the_scan(compiled, source),
+                f"its source {at('pyproject.toml')}",
+            ),
+            "workspace root": (
+                lambda logger: logger.source_workspace_root_outside_the_scan(compiled, source, root),
+                f"{at('../pyproject.toml')}, the root of the uv workspace of its source {at('pyproject.toml')}",
+            ),
+        }
+        for case, (leave, unscanned_file) in cases.items():
+            with self.subTest(case):
+                leave(_new_logger())
+                self.assert_message(
+                    Logger._source_outside_the_scan,
+                    logging.DEBUG,
+                    f"Leaving {at('requirements.txt')} as it is: the scan leaves out {unscanned_file}",
+                )
 
     def test_pinned(self):
         """Test that pinning a previously unpinned reference to a digest is logged."""
@@ -328,39 +398,50 @@ class LoggerTests(LoggingTestCase):
                     f"it is: {FloatingPin.NO_VERSION_TAG}",
                 )
 
-    @kills.delete(
-        Logger.held_back_by_cooldown, 'f" (update-time: {directive})" if directive else ', case="marker's cooldown"
-    )
-    @kills.delete(Logger.held_back_by_cooldown, ' if directive else ""', case="run's cooldown")
-    def test_held_back_by_cooldown(self):
-        """Test that a version held back by the cooldown is reported, naming the directive that set the cooldown."""
-        fresh = Release("3.15.0", datetime(2026, 10, 8, 13, 1, tzinfo=UTC))
-        location = create_location("Dockerfile", 2)
-        for case, (days, directive, until, set_by) in {
-            "run's cooldown": (7, "", "2026-10-15 13:01 UTC", ""),
-            "marker's cooldown": (30, "set[cooldown=30]", "2026-11-07 13:01 UTC", " (update-time: set[cooldown=30])"),
-        }.items():
+    @kills.replace(_release_commit_inquiry, 'pinned to it: {url}"', 'pinned to it"', case="release")
+    @kills.replace(_ref_commit_inquiry, "of the {kind} {", "of the tag {", case="branch")
+    @kills.replace(_ref_commit_inquiry, "of the {kind} {", "of the branch {", case="tag")
+    @kills.replace(_branch_drift_inquiry, '"the pin was left unchanged"', '""', case="branch drift")
+    def test_a_commit_github_did_not_give_is_reported_with_what_it_leaves_undone(self):
+        """Test that a commit GitHub did not give is reported with what was asked, why it failed, and what follows."""
+        workflow = at(".github/workflows/ci.yml:17")
+        checkout = dependency("actions/checkout")
+        branch = reference("actions/checkout", create_location(".github/workflows/ci.yml", 17), "main")
+        url = "https://github.com/actions/checkout/releases/tag/v4.3.0"
+        cases = {
+            "release": (
+                lambda logger: logger.no_commit_sha("actions/checkout", "v4.3.0", "HTTP 403", url),
+                (
+                    f"Could not fetch the commit of the release {checkout}@v4.3.0 (HTTP 403), so a reference cannot "
+                    f"be pinned to it: {url}"
+                ),
+            ),
+            "branch": (
+                lambda logger: logger.unpinned_ref(branch, "HTTP 404, Not Found", RefKind.BRANCH),
+                (
+                    f"Could not fetch the commit of the branch {checkout}@main in {workflow} (HTTP 404, Not Found), "
+                    "so it was left as it is"
+                ),
+            ),
+            "tag": (
+                lambda logger: logger.unpinned_ref(branch, "HTTP 404, Not Found", RefKind.TAG),
+                (
+                    f"Could not fetch the commit of the tag {checkout}@main in {workflow} (HTTP 404, Not Found), so "
+                    "it was left as it is"
+                ),
+            ),
+            "branch drift": (
+                lambda logger: logger.unchecked_branch_drift(branch, COMMIT_SHA2, "HTTP 403"),
+                (
+                    f"Could not compare the pinned commit of {checkout}@main in {workflow} with {COMMIT_SHA2}, the "
+                    "branch's newest commit older than the cooldown (HTTP 403), so the pin was left unchanged"
+                ),
+            ),
+        }
+        for case, (report, message) in cases.items():
             with self.subTest(case):
-                _new_logger().held_back_by_cooldown(reference("python", location), fresh, days, directive)
-                self.assert_message(
-                    Logger.held_back_by_cooldown,
-                    logging.DEBUG,
-                    f"Holding back version 3.15.0 of {dependency('python')} in {at('Dockerfile:2')}: published "
-                    f"2026-10-08 13:01 UTC, within the cooldown of {days} days until {until}{set_by}",
-                )
-
-    def test_unpinned_ref(self):
-        """Test that a branch or tag left unpinned is reported by its kind, with why its commit could not be fetched."""
-        location = create_location(".github/workflows/ci.yml", 17)
-        for kind, ref in ((RefKind.BRANCH, "branch"), (RefKind.TAG, "tag")):
-            with self.subTest(ref):
-                _new_logger().unpinned_ref(reference("actions/checkout", location, "main"), "HTTP 404, Not Found", kind)
-                self.assert_message(
-                    Logger.unpinned_ref,
-                    logging.ERROR,
-                    f"Could not fetch the commit of the {ref} {dependency('actions/checkout')}@main in "
-                    f"{at('.github/workflows/ci.yml:17')}, so it was left as it is (HTTP 404, Not Found)",
-                )
+                report(_new_logger())
+                self.assert_message(Logger._commit_not_fetched, logging.ERROR, message)
 
     @kills.delete(_reactor_clauses, ", ReactorCause.UNPARSABLE_POM", case="unparsable pom")
     @kills.delete(_reactor_clauses, "ReactorCause.AS_FOUND, ", case="as found")
@@ -496,19 +577,6 @@ class LoggerTests(LoggingTestCase):
                     Logger.tool_failed, logging.ERROR, f"Could not recompile {at('requirements.txt')}: {ending}"
                 )
 
-    def test_unchecked_branch_drift(self):
-        """Test that a branch drift that could not be checked names the check, why it failed, and the pin's fate."""
-        branch = reference("actions/checkout", create_location(".github/workflows/ci.yml", 17), "main")
-        _new_logger().unchecked_branch_drift(branch, COMMIT_SHA2, "HTTP 403, API rate limit exceeded")
-        self.assert_message(
-            Logger.unchecked_branch_drift,
-            logging.ERROR,
-            f"Could not check branch drift for {dependency('actions/checkout')}@main in "
-            f"{at('.github/workflows/ci.yml:17')}: GitHub did not compare the pinned commit with {COMMIT_SHA2}, the "
-            "branch's newest commit older than the cooldown (HTTP 403, API rate limit exceeded); the pin was left "
-            "unchanged",
-        )
-
     @kills.replace(Logger.comment_naming_no_ref, 'replace(reference, current_version="")', "reference")
     def test_comment_naming_no_ref(self):
         """Test that a commit SHA whose comment does not name a ref is reported with the comment and its location."""
@@ -640,57 +708,55 @@ class LoggerTests(LoggingTestCase):
                 _new_logger().drift(_drifted_pin(kind, version))
                 self.assert_message(Logger.drift, logging.WARNING, rendered)
 
-    def test_undated_candidate(self):
-        """Test that a candidate the source does not date names the source, and the version the reference stays on."""
+    @kills.replace(log, 'source="Docker Hub",', 'source="",', case="image tag")
+    @kills.replace(log, 'source="GitHub",', 'source="",', case="tagged commit")
+    @kills.force_true(_undated_drift_inquiry, "drifted.kind is DriftKind.DIGEST", case="moved branch")
+    @kills.force_false(_undated_drift_inquiry, "drifted.kind is DriftKind.DIGEST", case="re-pushed digest")
+    def test_an_unverified_cooldown_names_what_the_source_did_not_date_and_what_follows(self):
+        """Test that an unverified cooldown names what the source did not date, and what Update-time does then."""
         python, checkout = dependency("python"), dependency("actions/checkout")
+        workflow = create_location(".github/workflows/ci.yml", 17)
+        moved_branch = DriftedPin(
+            "actions/checkout", "main", workflow, COMMIT_SHA1, kind=DriftKind.BRANCH, new_sha=COMMIT_SHA2
+        )
+        pushed_digest = DriftedPin(
+            "python", "3.14", create_location("Dockerfile", 1), DIGEST1, kind=DriftKind.DIGEST, new_sha=DIGEST2
+        )
         cases = {
             "image tag": (
-                lambda log: log.undated_push("python", "3.15.0", "3.14.6", "HTTP 429"),
+                lambda logger: logger.undated_push("python", "3.15.0", "3.14.6", "HTTP 429"),
                 (
                     f"Could not determine from Docker Hub when {python}:3.15.0 was pushed (HTTP 429), so the cooldown "
                     f"can't be verified; {python} stays on 3.14.6 rather than trying the tags in between"
                 ),
             ),
             "tagged commit": (
-                lambda log: log.undated_commit("actions/checkout", "v4.4.0", "4.3.0", "HTTP 403"),
+                lambda logger: logger.undated_commit("actions/checkout", "v4.4.0", "4.3.0", "HTTP 403"),
                 (
                     f"Could not determine from GitHub when {checkout} v4.4.0 was committed (HTTP 403), so the cooldown "
                     f"can't be verified; {checkout} stays on 4.3.0 rather than trying the versions in between"
                 ),
             ),
+            "moved branch": (
+                lambda logger: logger.undated_drift(moved_branch, "HTTP 403, API rate limit exceeded"),
+                (
+                    f"Could not determine from GitHub the date of commit {COMMIT_SHA2} that {checkout}@main in "
+                    f"{at('.github/workflows/ci.yml:17')} now points at (HTTP 403, API rate limit exceeded), so the "
+                    "cooldown can't be verified; not adopting the drift"
+                ),
+            ),
+            "re-pushed digest": (
+                lambda logger: logger.undated_drift(pushed_digest, "HTTP 429"),
+                (
+                    f"Could not determine from Docker Hub when {python}:3.14 in {at('Dockerfile:1')} was pushed "
+                    "(HTTP 429), so the cooldown can't be verified; not adopting the drift"
+                ),
+            ),
         }
-        for name, (report, rendered) in cases.items():
-            with self.subTest(name):
+        for case, (report, message) in cases.items():
+            with self.subTest(case):
                 report(_new_logger())
-                self.assert_message(Logger.unknown_version_date, logging.ERROR, rendered)
-
-    def test_undated_commit(self):
-        """Test that the undated commit a moved branch points at is reported with the reference and its location."""
-        location = create_location(".github/workflows/ci.yml", 17)
-        drifted = DriftedPin(
-            "actions/checkout", "main", location, COMMIT_SHA1, kind=DriftKind.BRANCH, new_sha=COMMIT_SHA2
-        )
-        _new_logger().undated_drift(drifted, "HTTP 403, API rate limit exceeded")
-        self.assert_message(
-            Logger.undated_drift,
-            logging.ERROR,
-            f"Could not determine from GitHub the date of commit {COMMIT_SHA2} that "
-            f"{dependency('actions/checkout')}@main in {at('.github/workflows/ci.yml:17')} now points at (HTTP 403, "
-            "API rate limit exceeded), so the cooldown can't be verified; not adopting the drift",
-        )
-
-    def test_undated_push(self):
-        """Test that a re-pushed tag that could not be dated is reported with the reference and its location."""
-        drifted = DriftedPin(
-            "python", "3.14", create_location("Dockerfile", 1), DIGEST1, kind=DriftKind.DIGEST, new_sha=DIGEST2
-        )
-        _new_logger().undated_drift(drifted, "HTTP 429")
-        self.assert_message(
-            Logger.undated_drift,
-            logging.ERROR,
-            f"Could not determine from Docker Hub when {dependency('python')}:3.14 in {at('Dockerfile:1')} was pushed "
-            "(HTTP 429), so the cooldown can't be verified; not adopting the drift",
-        )
+                self.assert_message(Logger._cooldown_not_verified, logging.ERROR, message)
 
     @kills.replace(_locked_version, "if version:", "if True:", case="no locked version")
     @kills.replace(_locked_version, "if version:", "if False:", case="a locked version")
@@ -737,23 +803,57 @@ class LoggerTests(LoggingTestCase):
             "newest release 5.0.0 was published 512 days ago (> 90)",
         )
 
-    @kills.replace(
-        log,
-        '"Incompatible Python version %(dependency)s in %(location)s: version %(version)s falls outside the "',
-        '"%(dependency)s %(version)s in %(location)s falls outside the "',
-    )
-    def test_python_version_outside_requires_python_warning(self):
-        """Test that an entry outside the `requires-python` is warned about with a label, as a dependency is."""
+    @kills.replace(log, 'refusal="uv refuses to run for the project"', 'refusal=""', case="Python")
+    @kills.replace(log, 'runtime="Node",', 'runtime="",', case="Node")
+    def test_a_runtime_version_outside_its_range_is_warned_about(self):
+        """Test that a runtime version outside the project's range is warned about with a label, as a dependency is."""
         entry = reference("python", create_location(".python-version", 1), "3.13.2")
         requires_python = reference("python", create_location("pyproject.toml", 2), ">=3.10,<3.12")
-        _new_logger().python_version_outside_requires_python(entry, requires_python)
-        self.assert_message(
-            Logger.python_version_outside_requires_python,
-            logging.WARNING,
-            f"Incompatible Python version {dependency('python')} in {at('.python-version:1')}: version 3.13.2 "
-            f"falls outside the requires-python >=3.10,<3.12 of {at('pyproject.toml:2')}, "
-            "so uv refuses to run for the project",
-        )
+        nvmrc = reference("node", create_location(".nvmrc", 1), "26.7.0")
+        node_engine = reference("node", create_location("package.json", 3), ">=20 <25")
+        cases = {
+            "Python": (
+                lambda logger: logger.python_version_outside_requires_python(entry, requires_python),
+                (
+                    f"Python version {dependency('python')} in {at('.python-version:1')}: version 3.13.2 falls "
+                    f"outside the requires-python >=3.10,<3.12 of {at('pyproject.toml:2')}, so uv refuses to run for "
+                    "the project"
+                ),
+            ),
+            "Node": (
+                lambda logger: logger.node_version_outside_node_engine(nvmrc, node_engine),
+                (
+                    f"Node version {dependency('node')} in {at('.nvmrc:1')}: version 26.7.0 falls outside the Node "
+                    f"engine >=20 <25 of {at('package.json:3')}, so npm warns about the engine, and refuses to "
+                    "install under engine-strict"
+                ),
+            ),
+        }
+        for case, (warn, ending) in cases.items():
+            with self.subTest(case):
+                warn(_new_logger())
+                self.assert_message(Logger._incompatible_runtime_version, logging.WARNING, f"Incompatible {ending}")
+
+    @kills.replace(log, 'form="a version specifier"', 'form=""', case="requires-python")
+    @kills.replace(log, 'form="a range npm can read"', 'form=""', case="Node engine")
+    def test_an_unreadable_version_range_is_warned_about_as_ignored(self):
+        """Test that a `requires-python` or a Node engine that cannot be read is ignored, saying what it is not."""
+        requires_python = reference("python", create_location("pyproject.toml", 2), ">=3.10,<<3.12")
+        node_engine = reference("node", create_location("package.json", 3), ">=20 <<25")
+        cases = {
+            "requires-python": (
+                lambda logger: logger.invalid_requires_python(requires_python),
+                f"the requires-python of {at('pyproject.toml:2')}: it is not a version specifier",
+            ),
+            "Node engine": (
+                lambda logger: logger.invalid_node_engine(node_engine),
+                f"the Node engine of {at('package.json:3')}: it is not a range npm can read",
+            ),
+        }
+        for case, (warn, ending) in cases.items():
+            with self.subTest(case):
+                warn(_new_logger())
+                self.assert_message(Logger._version_range_ignored, logging.WARNING, f"Ignoring {ending}")
 
     def test_yanked_dependency_warning(self):
         """Test that the warning quotes the maintainer's reason, and says so where they gave none."""
@@ -850,30 +950,71 @@ class LoggerTests(LoggingTestCase):
             f"Recognised update-time marker {raw} for {dependency('python')} in {at('Dockerfile:6')}",
         )
 
-    @kills.force_false(_hold_back_cause, "marker.ignores(Scope.UPDATE)")
-    def test_ignored(self):
-        """Test that a held-back reference names the directive that held it back, not the ones written beside it."""
-        marker = parse_directives("ignore[update] set[stale-after=0] allow[update<3.13, hash-drift]")
-        _new_logger().ignored(Reference("python", "", create_location("Dockerfile", 6), marker=marker))
-        self.assert_message(
-            Logger.held_back,
-            logging.DEBUG,
-            f"Holding back every version of {dependency('python')} in {at('Dockerfile:6')} "
-            "(update-time: ignore[update])",
-        )
-
-    @kills.replace(Logger.holding_back_range, 'f"the versions {maven_range}"', "maven_range")
-    def test_holding_back_range(self):
-        """Test that the versions a bound holds back are named as the range Maven reads, with the directive."""
-        marker = parse_directives("ignore[update>=34]")
-        guava = Reference("com.google.guava:guava", "33.0.0-jre", create_location("pom.xml", 12), marker=marker)
-        _new_logger().holding_back_range(guava, "[34,)")
-        self.assert_message(
-            Logger.held_back,
-            logging.DEBUG,
-            f"Holding back the versions [34,) of {dependency('com.google.guava:guava')} in {at('pom.xml:12')} "
-            "(update-time: ignore[update>=34])",
-        )
+    @kills.delete(_cooldown_cause, 'f" ({_marker(directive)})" if directive else ', case="marker's cooldown")
+    @kills.delete(_cooldown_cause, ' if directive else ""', case="run's cooldown")
+    @kills.force_false(_hold_back_cause, "marker.ignores(Scope.UPDATE)", case="ignore[update]")
+    @kills.replace(Logger.holding_back_range, 'f"the versions {maven_range}"', "maven_range", case="Maven range")
+    @kills.replace(Logger.held_back_by_requires_python, "_REQUIRES_PYTHON", "_NODE_ENGINE", case="requires-python")
+    @kills.replace(Logger.held_back_by_node_engine, '"the versions"', '""', case="Node engine")
+    def test_held_back_versions_are_logged_with_what_holds_them_back(self):
+        """Test that held-back versions are logged with what holds them back: the cooldown, a marker, or a range."""
+        fresh = Release("3.15.0", datetime(2026, 10, 8, 13, 1, tzinfo=UTC))
+        python = reference("python", create_location("Dockerfile", 2))
+        ignoring_marker = parse_directives("ignore[update] set[stale-after=0] allow[update<3.13, hash-drift]")
+        guava_marker = parse_directives("ignore[update>=34]")
+        guava = Reference("com.google.guava:guava", "33.0.0-jre", create_location("pom.xml", 12), marker=guava_marker)
+        entry = reference("python", create_location(".python-version", 1), "3.10")
+        requires_python = reference("python", create_location("pyproject.toml", 2), ">=3.10,<3.12")
+        nvmrc = reference("node", create_location(".nvmrc", 1), "24.22.1")
+        node_engine = reference("node", create_location("package.json", 3), ">=20 <25")
+        line_start = f"Holding back version 3.15.0 of {dependency('python')} in {at('Dockerfile:2')}: published"
+        cases = {
+            "run's cooldown": (
+                lambda logger: logger.held_back_by_cooldown(python, fresh, 7, ""),
+                f"{line_start} 2026-10-08 13:01 UTC, within the cooldown of 7 days until 2026-10-15 13:01 UTC",
+            ),
+            "marker's cooldown": (
+                lambda logger: logger.held_back_by_cooldown(python, fresh, 30, "set[cooldown=30]"),
+                (
+                    f"{line_start} 2026-10-08 13:01 UTC, within the cooldown of 30 days until 2026-11-07 13:01 UTC "
+                    "(update-time: set[cooldown=30])"
+                ),
+            ),
+            "ignore[update]": (
+                lambda logger: logger.ignored(
+                    Reference("python", "", create_location("Dockerfile", 6), marker=ignoring_marker)
+                ),
+                (
+                    f"Holding back every version of {dependency('python')} in {at('Dockerfile:6')} "
+                    "(update-time: ignore[update])"
+                ),
+            ),
+            "Maven range": (
+                lambda logger: logger.holding_back_range(guava, "[34,)"),
+                (
+                    f"Holding back the versions [34,) of {dependency('com.google.guava:guava')} in "
+                    f"{at('pom.xml:12')} (update-time: ignore[update>=34])"
+                ),
+            ),
+            "requires-python": (
+                lambda logger: logger.held_back_by_requires_python(entry, requires_python),
+                (
+                    f"Holding back the versions of {dependency('python')} in {at('.python-version:1')} that the "
+                    f"requires-python >=3.10,<3.12 of {at('pyproject.toml:2')} excludes"
+                ),
+            ),
+            "Node engine": (
+                lambda logger: logger.held_back_by_node_engine(nvmrc, node_engine),
+                (
+                    f"Holding back the versions of {dependency('node')} in {at('.nvmrc:1')} that the Node engine "
+                    f">=20 <25 of {at('package.json:3')} excludes"
+                ),
+            ),
+        }
+        for case, (hold_back, message) in cases.items():
+            with self.subTest(case):
+                hold_back(_new_logger())
+                self.assert_message(Logger._held_back, logging.DEBUG, message)
 
     def test_redundant_ignore(self):
         """Test that an `ignore` silencing nothing reads with what it judged: the version, or the archived subject."""
@@ -1163,29 +1304,27 @@ class LoggerTests(LoggingTestCase):
             "Could not read GitHub's rate-limit headers: invalid literal for int() with base 10: 'soon'",
         )
 
-    def test_update_a_signal_stopped_logged_at_error(self):
-        """Test that an update a signal stopped is logged as an error, naming the dependency type and the signal."""
-        _new_logger().update_stopped("Maven dependencies", signal.SIGKILL)
-        self.assert_message(
-            Logger.update_stopped,
-            logging.ERROR,
-            "Could not finish updating Maven dependencies: SIGKILL stopped it",
-        )
-
+    @kills.delete(log, 'SIGINT: "Ctrl-C", ', case="SIGINT")
+    @kills.delete(log, ', SIGQUIT: "Ctrl-\\\\"', case="SIGQUIT")
+    @kills.replace(Logger.update_stopped, 'f"the update of {dependency_type}"', '"Update-time"', case="update")
     def test_stopped_run_logged_at_error(self):
-        """Test that a run a signal stopped is logged as an error, naming the signal."""
-        for signal_number, name in (
-            (signal.SIGINT, "SIGINT (Ctrl-C)"),
-            (signal.SIGTERM, "SIGTERM"),
-            (signal.SIGHUP, "SIGHUP"),
-            (signal.SIGQUIT, "SIGQUIT (Ctrl-\\)"),
-        ):
-            with self.subTest(name):
-                _new_logger().stopped(signal_number)
+        """Test that a stopped run or update is logged as an error, naming the signal and what it stopped."""
+        cases = {
+            "SIGINT": (lambda logger: logger.stopped(signal.SIGINT), "SIGINT (Ctrl-C)", "Update-time"),
+            "SIGQUIT": (lambda logger: logger.stopped(signal.SIGQUIT), "SIGQUIT (Ctrl-\\)", "Update-time"),
+            "update": (
+                lambda logger: logger.update_stopped("Maven dependencies", signal.SIGKILL),
+                "SIGKILL",
+                "the update of Maven dependencies",
+            ),
+        }
+        for case, (stop, name, run) in cases.items():
+            with self.subTest(case):
+                stop(_new_logger())
                 self.assert_message(
-                    Logger.stopped,
+                    Logger._stopped,
                     logging.ERROR,
-                    f"{name} stopped Update-time before it finished, so an update may be partly done; revert the "
+                    f"{name} stopped {run} before it finished, so an update may be partly done; revert the "
                     "changes and run Update-time again",
                 )
 
