@@ -7,11 +7,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from typing import Final
 from unittest.mock import Mock, call, patch
 
-from tools.mutate import _ENVIRONMENT, _NOT_RUN, _SEPARATOR, _snippets, _verdict, main
-
+from mutation_time import mutate
+from mutation_time.mutate import _ENVIRONMENT, _NOT_RUN, _SEPARATOR, _arguments, _snippets, _verdict, main
 from mutation_time.mutation import CHECKS_OFF, kills
-
-from tests.file_mocks import mock_path
 
 _ORIGINAL: Final[str] = "before\nold\nafter\n"
 _INPUT: Final[str] = f"old\n{_SEPARATOR}\nnew\n"
@@ -28,6 +26,10 @@ class SnippetsTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
     """Unit tests for running a command against a mutated file."""
 
+    @kills.each(
+        ("at module level", "inside a function"),
+        lambda case: kills.replace(mutate, '(sys.executable, "-m", "unittest")', '("just", "test")', case=case),
+    )
     def test_the_file_is_mutated_and_restored(self):
         """Test that the snippet is replaced, inside a function too, the command run, and the file put back."""
         for case, original, mutated in (
@@ -35,11 +37,11 @@ class MainTest(unittest.TestCase):
             ("inside a function", "def one():\n    old\n", "def one():\n    new\n"),
         ):
             with self.subTest(case=case):
-                path = mock_path(original)
+                path = _file(original)
                 self.probe(path)
                 self.assertEqual(path.write_text.call_args_list, [call(mutated), call(original)])
                 self.run_command.assert_called_once_with(
-                    ["just", "test"], check=False, capture_output=True, text=True, env=_ENVIRONMENT
+                    [sys.executable, "-m", "unittest"], check=False, capture_output=True, text=True, env=_ENVIRONMENT
                 )
 
     def probe(
@@ -58,8 +60,8 @@ class MainTest(unittest.TestCase):
         with (
             patch.object(sys, "argv", argv or ["mutate.py", "file.py"]),
             patch("sys.stdin", io.StringIO(text)),
-            patch("tools.mutate.Path", self.path_class),
-            patch("tools.mutate.subprocess.run", run),
+            patch("mutation_time.mutate.Path", self.path_class),
+            patch("mutation_time.mutate.subprocess.run", run),
             redirect_stdout(self.reported),
             redirect_stderr(io.StringIO()),
         ):
@@ -68,26 +70,29 @@ class MainTest(unittest.TestCase):
 
     def test_the_kills_checks_are_skipped(self):
         """Test that the command runs with the mutation checks off, so its kill list names the tests that failed."""
-        self.probe(mock_path(_ORIGINAL))
+        self.probe(_file(_ORIGINAL))
         self.assertEqual(self.run_command.call_args.kwargs.get("env", {}).get(CHECKS_OFF), "1")
 
-    @kills.replace(main, "file_name, _, anchor = sys.argv[1].partition(_ANCHOR)", 'file_name, anchor = sys.argv[1], ""')
+    @kills.replace(
+        main, "file_name, _, anchor = arguments.target.partition(_ANCHOR)", 'file_name, anchor = arguments.target, ""'
+    )
     def test_an_anchor_named_after_the_file(self):
         """Test that a snippet the file holds twice is replaced inside the definition the anchor names."""
         # A file whose two functions end on the same line, so the file holds the snippet twice and each function once.
         anchored = "def one():\n    return 0\n\n\ndef two():\n    return 0\n"
-        path = mock_path(anchored)
+        path = _file(anchored)
         text = f"return 0\n{_SEPARATOR}\nreturn 1\n"
         self.assertEqual(self.probe(path, argv=["mutate.py", "file.py:two"], text=text), 0)
         self.path_class.assert_called_once_with("file.py")
         mutated = "def one():\n    return 0\n\n\ndef two():\n    return 1\n"
         self.assertEqual(path.write_text.call_args_list, [call(mutated), call(anchored)])
 
+    @kills.replace(_arguments, "nargs=argparse.REMAINDER", 'nargs="*"', raises="SystemExit: 2")
     def test_a_command_of_its_own(self):
         """Test that a command given after the file is run instead of the default."""
-        self.probe(mock_path(_ORIGINAL), argv=["mutate.py", "file.py", "just", "check"])
+        self.probe(_file(_ORIGINAL), argv=["mutate.py", "file.py", "python", "-m", "unittest", "-v"])
         self.run_command.assert_called_once_with(
-            ["just", "check"], check=False, capture_output=True, text=True, env=_ENVIRONMENT
+            ["python", "-m", "unittest", "-v"], check=False, capture_output=True, text=True, env=_ENVIRONMENT
         )
 
     def test_the_tests_that_killed_the_mutation_are_named(self):
@@ -100,7 +105,7 @@ class MainTest(unittest.TestCase):
             "Ran 3 tests in 0.1s",
         ]
         output = f"{'\n'.join(reported_lines)}\n"
-        self.probe(mock_path(_ORIGINAL), outputs=(output, output))
+        self.probe(_file(_ORIGINAL), outputs=(output, output))
         reported = self.reported.getvalue()
         self.assertIn("killed by test_scope (tests.io.test_log.LoggerTests.test_scope) (raw='ignore[update] ", reported)
         self.assertIn(
@@ -110,13 +115,17 @@ class MainTest(unittest.TestCase):
 
     def test_a_command_that_errored_without_reporting_a_test_count(self):
         """Test that a run reporting errors but no test count is hedged about, there being nothing to compare."""
-        self.assertEqual(self.probe(mock_path(_ORIGINAL), outputs=("FAILED (errors=16)\n", "")), 3)
+        self.assertEqual(self.probe(_file(_ORIGINAL), outputs=("FAILED (errors=16)\n", "")), 3)
         self.assertIn("The run reported 16 errors", self.reported.getvalue())
 
-    def test_a_stub_that_kept_tests_from_running(self):
-        """Test that a run reporting errors and fewer tests than the restored file runs is reported as broken."""
+    def test_a_stub_that_kept_tests_from_running_by_the_count_the_pattern_reads(self):
+        """Test that a run reporting errors and fewer tests than the restored file runs is reported as broken.
+
+        The pattern reads unittest's count from the failing run, and a count of its own from the clean run.
+        """
         outputs = ("Ran 260 tests\nFAILED (errors=38)\n", "test PASS (935 tests)\n")
-        self.assertEqual(self.probe(mock_path(_ORIGINAL), outputs=outputs), 3)
+        argv = ["mutate.py", "--tests-run", r"(?:^Ran |PASS \()(?P<tests>\d+) tests?\b", "file.py"]
+        self.assertEqual(self.probe(_file(_ORIGINAL), argv=argv, outputs=outputs), 3)
         self.assertIn("The command runs again on the restored file", self.reported.getvalue())
         self.assertIn("675 of 935 tests never ran", self.reported.getvalue())
 
@@ -130,35 +139,36 @@ class MainTest(unittest.TestCase):
         }
         for case, output in cases.items():
             with self.subTest(case):
-                self.assertEqual(self.probe(mock_path(_ORIGINAL), outputs=(output, "Ran 935 tests\n")), 0)
+                self.assertEqual(self.probe(_file(_ORIGINAL), outputs=(output, "Ran 935 tests\n")), 0)
                 self.assertNotIn("never ran", self.reported.getvalue())
 
     def test_a_command_that_only_failed(self):
         """Test that a run reporting failures alone is left to speak for itself, and is killed."""
-        self.assertEqual(self.probe(mock_path(_ORIGINAL), outputs=("FAILED (failures=1)\n",)), 0)
+        self.assertEqual(self.probe(_file(_ORIGINAL), outputs=("FAILED (failures=1)\n",)), 0)
         self.assertNotIn("errors", self.reported.getvalue())
 
     @kills.force_false(_verdict, "result.returncode != _TESTS_FAILED")
     def test_a_run_that_only_the_coverage_gate_failed(self):
         """Test that a gate failing beyond the tests is reported as unguarded rather than as a kill."""
-        self.assertEqual(self.probe(mock_path(_ORIGINAL), returncode=2), 4)
+        self.assertEqual(self.probe(_file(_ORIGINAL), returncode=2), 4)
         self.assertIn("exited 2 rather than 1: a gate failed, not a test", self.reported.getvalue())
         self.assertNotIn("The mutation was killed", self.reported.getvalue())
 
     def test_a_run_that_failed_a_test_and_the_coverage_gate(self):
         """Test that a run reporting a failing test is a kill, whatever the coverage gate reported alongside it."""
         outputs = ("Ran 997 tests\nFAILED (failures=1)\nCoverage failure: total of 99 is less than fail-under=100\n",)
-        self.assertEqual(self.probe(mock_path(_ORIGINAL), outputs=outputs), 0)
+        self.assertEqual(self.probe(_file(_ORIGINAL), outputs=outputs), 0)
         self.assertIn("The mutation was killed", self.reported.getvalue())
 
-    @kills.replace(
+    @kills.swap(
         main,
-        "status = _verdict(result, command)\n    sys.stdout.flush()\n    sys.stdout.write(result.stdout)",
-        "sys.stdout.write(result.stdout)\n    status = _verdict(result, command)\n    sys.stdout.flush()",
+        "status = _verdict(result, command)\n    sys.stdout.flush()",
+        "\n    ",
+        "sys.stdout.write(result.stdout)",
     )
     def test_the_commands_output_is_written_through_after_the_verdict(self):
         """Test that what the command wrote reaches the reader, after the verdict, so the report opens with it."""
-        self.probe(mock_path(_ORIGINAL), outputs=("Ran 928 tests\nFAIL: test_one (tests.test_a.ATest.test_one)\n",))
+        self.probe(_file(_ORIGINAL), outputs=("Ran 928 tests\nFAIL: test_one (tests.test_a.ATest.test_one)\n",))
         reported = self.reported.getvalue()
         self.assertLess(reported.index("killed by test_one"), reported.index("Ran 928 tests"))
 
@@ -170,8 +180,8 @@ class MainTest(unittest.TestCase):
         with (
             patch.object(sys, "argv", ["mutate.py", "file.py"]),
             patch("sys.stdin", io.StringIO(_INPUT)),
-            patch("tools.mutate.Path", Mock(return_value=mock_path(_ORIGINAL))),
-            patch("tools.mutate.subprocess.run", run),
+            patch("mutation_time.mutate.Path", Mock(return_value=_file(_ORIGINAL))),
+            patch("mutation_time.mutate.subprocess.run", run),
             patch("sys.stdout", streams.stdout),
             patch("sys.stderr", streams.stderr),
         ):
@@ -182,9 +192,14 @@ class MainTest(unittest.TestCase):
 
     def test_a_passing_command_means_the_mutation_survived(self):
         """Test that a command that passes means nothing guards the mutated code."""
-        self.assertEqual(self.probe(mock_path(_ORIGINAL), returncode=0), 1)
+        self.assertEqual(self.probe(_file(_ORIGINAL), returncode=0), 1)
 
-    @kills.replace(main, "OSError", "ValueError", raises="FileNotFoundError: [Errno 2] No such file or directory")
+    @kills.replace(
+        main,
+        "(OSError, StaleError)",
+        "(ValueError, StaleError)",
+        raises="FileNotFoundError: [Errno 2] No such file or directory",
+    )
     def test_a_file_that_cannot_be_read(self):
         """Test that a file the probe cannot read is reported, rather than ending the run with a traceback."""
         unreadable = Mock(read_text=Mock(side_effect=FileNotFoundError(2, "No such file or directory")))
@@ -194,28 +209,48 @@ class MainTest(unittest.TestCase):
 
     def test_a_probe_that_cannot_run_leaves_the_file_alone_and_runs_no_command(self):
         """Test that a probe that cannot run leaves the file as it is and does not run the command."""
-        for case, (contents, text, argv) in {
-            "a snippet that is not there": ("nothing to replace\n", _INPUT, None),
-            "a snippet that occurs twice": ("old\nold\n", _INPUT, None),
-            "input without a separator": (_ORIGINAL, "old\n", None),
-            "no file named": (_ORIGINAL, _INPUT, ["mutate.py"]),
+        for case, (contents, text) in {
+            "a snippet that is not there": ("nothing to replace\n", _INPUT),
+            "a snippet that occurs twice": ("old\nold\n", _INPUT),
+            "input without a separator": (_ORIGINAL, "old\n"),
         }.items():
             with self.subTest(case=case):
-                path = mock_path(contents)
-                self.assertEqual(self.probe(path, text=text, argv=argv), _NOT_RUN)
+                path = _file(contents)
+                self.assertEqual(self.probe(path, text=text), _NOT_RUN)
                 path.write_text.assert_not_called()
                 self.run_command.assert_not_called()
 
-    def test_the_file_is_restored_when_the_command_raises(self):
-        """Test that a command that cannot be run leaves the file as it was, so a probe never changes the tree."""
-        path = mock_path(_ORIGINAL)
-        run = Mock(side_effect=OSError("no such command"))
+    def test_a_probe_without_a_file_exits_as_not_run(self):
+        """Test that a command line without a file exits as a probe that did not run, and does not run the command."""
+        with self.assertRaises(SystemExit) as exited:
+            self.probe(_file(_ORIGINAL), argv=["mutate.py"])
+        self.assertEqual(exited.exception.code, _NOT_RUN)
+        self.run_command.assert_not_called()
+
+    @kills.replace(
+        main,
+        "except OSError as reason:",
+        "except ValueError as reason:",
+        raises="FileNotFoundError: [Errno 2] No such file or directory",
+    )
+    def test_a_command_that_cannot_start_leaves_the_file_as_it_was_and_exits_as_not_run(self):
+        """Test that a command that cannot start is reported, the file restored, and the probe exits as not run."""
+        path = _file(_ORIGINAL)
+        run = Mock(side_effect=FileNotFoundError(2, "No such file or directory"))
+        errors = io.StringIO()
         with (
-            patch.object(sys, "argv", ["mutate.py", "file.py"]),
+            patch.object(sys, "argv", ["mutate.py", "file.py", "no-such-command"]),
             patch("sys.stdin", io.StringIO(_INPUT)),
-            patch("tools.mutate.Path", Mock(return_value=path)),
-            patch("tools.mutate.subprocess.run", run),
-            self.assertRaises(OSError),
+            patch("mutation_time.mutate.Path", Mock(return_value=path)),
+            patch("mutation_time.mutate.subprocess.run", run),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(errors),
         ):
-            main()
+            self.assertEqual(main(), _NOT_RUN)
         self.assertEqual(path.write_text.call_args_list[-1], call(_ORIGINAL))
+        self.assertIn("no-such-command: [Errno 2] No such file or directory", errors.getvalue())
+
+
+def _file(content: str) -> Mock:
+    """Return a mock path to a file holding the content."""
+    return Mock(read_text=Mock(return_value=content))

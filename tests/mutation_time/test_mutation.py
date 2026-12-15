@@ -17,11 +17,12 @@ from mutation_time.mutation import (
     _REGISTERED,
     CHECKS_OFF,
     OUTSIDE,
-    Case,
     KillsTestLoader,
     Mutation,
     Outcome,
+    Registration,
     _bind_on_parent,
+    _Case,
     _definitions,
     _docstrings,
     _executed_module,
@@ -40,21 +41,18 @@ from mutation_time.mutation import (
     _occurrences,
     _RecordedRun,
     _register_above,
-    _Registration,  # simplint: ignore[private-import-path] # annotates with it
     _registration,
     _reports_of,
-    _sentinels,
     _span,
     _unnamed_cases,
     _unnamed_registrations,
+    fixed_replacements,
     kills,
     mutated_source,
     registered_mutations,
 )
-from update_time.primitives.timestamp import days_since
 
 import tests.mutation_time.mutation_subject_package.limit
-from tests.environment import patch_environ
 
 from . import mutation_subject, mutation_subject_package
 from .mutation_subject import (
@@ -88,10 +86,10 @@ _TABLE_TEST_NAME: Final[str] = f"{__name__}.IsEvenTableTest.test_odd_numbers"
 _TABLE_THEN_EVEN_TEST_NAME: Final[str] = f"{__name__}.IsEvenTableTest.test_odd_numbers_then_an_even_one"
 _PARAMETERS_TABLE_TEST_NAME: Final[str] = f"{__name__}.IsEvenTableTest.test_odd_numbers_by_parameters"
 # The cases of the `IsEvenTableTest` tables that name each case by a parameter called `case`.
-_TABLE_CASES: Final[tuple[Case, ...]] = tuple(
-    Case(message=None, params={"case": name}, description=f"(case={name!r})") for name in ("three", "five")
+_TABLE_CASES: Final[tuple[_Case, ...]] = tuple(
+    _Case(message=None, params={"case": name}, description=f"(case={name!r})") for name in ("three", "five")
 )
-_UNNAMED_CASE: Final[Case] = Case(
+_UNNAMED_CASE: Final[_Case] = _Case(
     message=None, params={"case": "seven"}, description="(case='seven')"
 )  # A case no registration of those tables names.
 _EVEN_THEN_TABLE_TEST_NAME: Final[str] = f"{__name__}.IsEvenTableTest.test_two_then_odd_numbers"
@@ -102,6 +100,9 @@ _MESSAGE_TABLE_TEST_NAME: Final[str] = f"{__name__}.IsEvenTableTest.test_odd_num
 # The module-level assignment of the subject that the tests of a mutated assignment change.
 _FIVE_ASSIGNMENT: Final[str] = "FIVE: Final[int] = 5"
 _SUBJECT_PATH: Final[str] = "tests/mutation_time/mutation_subject.py"
+# The directory holding a subject package whose top-level name is not `tests`, and the test of its code.
+_SECOND_ROOT: Final[str] = "tests/mutation_time/second_root"
+_READING_TEST_NAME: Final[str] = "tests.mutation_time.second_root_subject.ReadingTest.test_the_reading"
 _STEP_ASSIGNMENT: Final[str] = "STEP: Final[int] = 1"
 _FIVE_TEST_NAME: Final[str] = f"{__name__}.IsMultipleOfFiveTest.test_a_multiple_of_five"
 _MULTIPLES_TEST_NAME: Final[str] = f"{__name__}.IsMultipleOfFiveTest.test_multiples_of_five_and_ten"
@@ -157,15 +158,15 @@ _TWO_RAISES: Final[str] = f"(number != 2 or {_ERRORING}) and {_EVEN}"
 _UNPARSABLE: Final[str] = "number %"  # A replacement that leaves the subject unparsable, so it does not import at all.
 _SURVIVING: Final[str] = "number == 2"  # A replacement the test passes against, so nothing it asserts breaks.
 _ODD_REPORTED_AS_EVEN: Final[Mutation] = Mutation(anchor=is_even, old=_EVEN, new=_ODD, change=_CHANGE)
-_KILLS_ODD_REPORTED_AS_EVEN: Final[_Registration] = kills.replace(anchor=is_even, old=_EVEN, new=_ODD)
+_KILLS_ODD_REPORTED_AS_EVEN: Final[Registration] = kills.replace(anchor=is_even, old=_EVEN, new=_ODD)
 _ONLY_THREE_REPORTED_AS_EVEN: Final[Mutation] = Mutation(
     anchor=is_even, old=_EVEN, new=_ONLY_THREE, change=_ONLY_THREE_CHANGE
 )
-_KILLS_ONLY_THREE_REPORTED_AS_EVEN: Final[_Registration] = kills.replace(is_even, _EVEN, _ONLY_THREE)
+_KILLS_ONLY_THREE_REPORTED_AS_EVEN: Final[Registration] = kills.replace(is_even, _EVEN, _ONLY_THREE)
 
 
 # The regressions of the walk over a source's definitions that both an anchor and the anchor check rely on.
-def _kills_classes_skipped(case: str | None = None) -> _Registration:
+def _kills_classes_skipped(case: str | None = None) -> Registration:
     """Return a decorator registering the mutation that makes the walk over the definitions skip classes."""
     return kills.delete_statement(
         _named,
@@ -174,7 +175,7 @@ def _kills_classes_skipped(case: str | None = None) -> _Registration:
     )
 
 
-def _kills_span_stopping_before_the_newline(case: str | None = None) -> _Registration:
+def _kills_span_stopping_before_the_newline(case: str | None = None) -> Registration:
     """Return a decorator registering the mutation that ends a definition's span before its last newline."""
     return kills.delete(
         _node_span,
@@ -523,7 +524,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(_checked(mutation, _ODD_TEST_NAME), (_KILLED, 0))
         self.assertTrue(mutation_subject.is_odd(5))
 
-    @kills.replace(Mutation._mutated_bindings, "= self.module.__dict__", "= dict(self.module.__dict__)")
+    @kills.replace(Mutation._mutated_bindings, "= self._module.__dict__", "= dict(self._module.__dict__)")
     def test_a_function_a_module_anchor_swaps_in_reads_the_globals_of_its_module(self):
         """Test that a module anchor's mutation swaps in a function calling what the test patched on its module."""
         mutation = _MUTATION(
@@ -657,7 +658,7 @@ class CheckTest(unittest.TestCase):
         mutation = _MUTATION(anchor=tests, old=" no test may lift the refusal.", new="")
         self.assertEqual(_checked(mutation, _SUBJECT_TEST_NAME), (_SURVIVED, 1))
 
-    @kills.replace(Mutation._mutated_function, "defined.get(", "(vars(self.module) | defined).get(")
+    @kills.replace(Mutation._mutated_function, "defined.get(", "(vars(self._module) | defined).get(")
     def test_a_mutation_renaming_its_function_executes_its_module_afresh(self):
         """Test that a mutation renaming the function it is anchored to executes its module afresh, the name gone."""
         result, executed = _checked(
@@ -712,7 +713,7 @@ class CheckTest(unittest.TestCase):
                 mutation = _MUTATION(anchor=is_even, old=_EVEN, new=new, raises=raises, case=named)
                 self.assertEqual(mutation.check(_TABLE_THEN_EVEN_TEST_NAME), result)
 
-    @kills.replace(Case.is_named, "(self.message, self.description)", "(self.description,)")
+    @kills.replace(_Case.is_named, "(self.message, self.description)", "(self.description,)")
     def test_a_mutation_naming_a_case_by_its_message(self):
         """Test that a mutation names a case by its message, as `subTest("five")` gives one, and that case alone."""
         mutation = _MUTATION(anchor=is_even, old=_EVEN, new=_ONLY_THREE, case="five")
@@ -723,7 +724,7 @@ class CheckTest(unittest.TestCase):
         """Test that a mutation names a case of a nested table, whose cases leave out the groups that hold them."""
         mutation = _MUTATION(anchor=is_even, old=_EVEN, new=_ONLY_THREE, case="(number=3)")
         nested_cases = tuple(
-            Case(message=None, params={"number": number}, description=f"(number={number})") for number in (3, 5)
+            _Case(message=None, params={"number": number}, description=f"(number={number})") for number in (3, 5)
         )
         expected_result = _MutationResult(outcome=Outcome.KILLED, cases=nested_cases)
         self.assertEqual(mutation.check(_NESTED_TABLE_TEST_NAME), expected_result)
@@ -738,7 +739,7 @@ class CheckTest(unittest.TestCase):
         mutation = _MUTATION(anchor=is_even, old=_EVEN, new=_ONLY_THREE, case="five")
         self.assertEqual(mutation.check(_TWICE_TABLE_TEST_NAME), _SURVIVED)
 
-    @kills.delete(Case.is_named, " self.description")
+    @kills.delete(_Case.is_named, " self.description")
     def test_a_mutation_naming_a_case_by_its_description(self):
         """Test that a mutation names a case of several parameters by its description, as a report prints it."""
         mutation = _MUTATION(anchor=is_even, old=_EVEN, new=_ONLY_THREE, case="(number=5, parity='odd')")
@@ -786,7 +787,7 @@ class CheckTest(unittest.TestCase):
     @kills.force_false(Mutation._reports, "count > 1", case="repeated name")
     @kills.delete(Mutation._reports, "not run.cases and ", case="missing case and error")
     @kills.replace(
-        Case.is_named,
+        _Case.is_named,
         "list(self.params.values()) == [name]",
         "name in self.params.values()",
         case="missing case",
@@ -815,20 +816,17 @@ class CheckTest(unittest.TestCase):
                 mutation = _MUTATION(anchor=is_even, old=_EVEN, new=new, raises=raises, case=named)
                 self.assertEqual(mutation.check(test_name), _STALE(reason=reason))
 
+    @kills.delete(Mutation._purge, "_root(self._module.__name__), ")
     def test_a_mutation_whose_file_and_test_are_in_different_packages(self):
         """Test that the package of the mutated file is purged as well as the package of its test.
 
-        The module between the two is imported first, being the one that holds a binding to the mutated function.
-        Without it in `sys.modules`, purging either package alone would do just as well and this would pass.
+        The module between the two is imported first, being the one that holds a binding to the mutated class.
         """
-        importlib.import_module("update_time.domain.staleness")
-        mutation = _MUTATION(
-            anchor=days_since,
-            old="return (datetime.now(UTC) - timestamp).days",
-            new="return (datetime.now(UTC) - timestamp).days + 1",
-        )
-        staleness_test_name = "tests.update_time.domain.test_staleness.IsStaleTest.test_boundary_compares_whole_days"
-        self.assertEqual(mutation.check(staleness_test_name), _KILLED)
+        with patch.object(sys, "path", [_SECOND_ROOT, *sys.path]):
+            importlib.import_module("mutation_subject_root.reading")
+            gauge = importlib.import_module("mutation_subject_root.gauge")
+            mutation = _MUTATION(anchor=gauge.Gauge, old="value = 10", new="value = 11")
+            self.assertEqual(mutation.check(_READING_TEST_NAME), _KILLED)
 
     @kills.replace(
         _loaded_test,
@@ -1212,7 +1210,7 @@ class CapturedMethodsTest(unittest.TestCase):
 
     def test_importing_succeeds_inside_a_mutation_check(self):
         """Test that importing succeeds inside a mutation check, whose test may have patched a `Path` method."""
-        with patch("pathlib.Path.read_text", Mock()), patch_environ({_CHECKED_TEST: _SUBJECT_TEST_NAME}):
+        with patch("pathlib.Path.read_text", Mock()), patch.dict(os.environ, {_CHECKED_TEST: _SUBJECT_TEST_NAME}):
             self.import_copy()
 
 
@@ -1221,14 +1219,14 @@ class FailureMessageTest(unittest.TestCase):
 
     @kills.replace(
         Mutation.anchor_name,
-        '".".join(filter(None, (self.module.__name__, self._qualified_name)))',
-        "self.module.__name__",
+        '".".join(filter(None, (self._module.__name__, self._qualified_name)))',
+        "self._module.__name__",
         case="tests.mutation_time.mutation_subject.Doubler.doubled",
     )
     @kills.replace(
         Mutation.anchor_name,
-        "filter(None, (self.module.__name__, self._qualified_name))",
-        "(self.module.__name__, self._qualified_name)",
+        "filter(None, (self._module.__name__, self._qualified_name))",
+        "(self._module.__name__, self._qualified_name)",
         case="tests.mutation_time.mutation_subject",
     )
     @kills.replace(
@@ -1386,6 +1384,23 @@ class KillsTest(unittest.TestCase):
             with self.subTest(case):
                 mutation = Mutation(anchor=anchor, old=old, new=new, change=change, **kill)
                 self.assertEqual(getattr(decorator(_stand_in), _REGISTERED), (mutation,))
+
+    @kills.delete(
+        fixed_replacements,
+        ' == ["kill"]',
+        raises="TypeError: _Kills.append() missing 1 required positional argument: 'new'",
+    )
+    def test_the_fixed_replacements_are_those_of_the_helpers_taking_an_anchor_and_a_snippet_alone(self):
+        """Test that the fixed replacements are what each helper taking an anchor and a snippet alone writes."""
+        expected = {
+            "delete": "",
+            "delete_statement": "pass",
+            "force_empty_string": '""',
+            "force_false": "False",
+            "force_none": "None",
+            "force_true": "True",
+        }
+        self.assertEqual(fixed_replacements(), expected)
 
     @kills.replace(_Kills.each, "for register in reversed(registrations):", "for register in registrations:")
     @kills.replace(_Kills.each, "reversed(registrations)", "reversed(registrations[:1])")
@@ -1571,13 +1586,22 @@ class KillsTest(unittest.TestCase):
                 is_even_stub.assert_called_once_with(3)
                 self.checked.assert_not_called()
 
-    @kills.replace(_sentinels, "(CHECKS_OFF, _CHECKED_TEST)", "(_CHECKED_TEST,)", case=CHECKS_OFF)
-    @kills.delete(_sentinels, " _CHECKED_TEST", case=_CHECKED_TEST)
-    def test_the_sentinels_survive_a_cleared_environment(self):
-        """Test that patching the environment keeps both mutation-check sentinels, whatever else it clears."""
+    @kills.replace(mutation_module.sentinels, "(CHECKS_OFF, _CHECKED_TEST)", "(_CHECKED_TEST,)", case=CHECKS_OFF)
+    @kills.delete(mutation_module.sentinels, " _CHECKED_TEST", case=_CHECKED_TEST)
+    @kills.each(
+        (CHECKS_OFF, _CHECKED_TEST),
+        lambda case: kills.replace(
+            mutation_module.sentinels,
+            "for variable in (CHECKS_OFF, _CHECKED_TEST) if (value := os.environ.get(variable)) is not None",
+            "for variable, value in os.environ.items()",
+            case=case,
+        ),
+    )
+    def test_the_sentinels_hold_each_sentinel_the_environment_sets(self):
+        """Test that the sentinels hold either mutation-check sentinel the environment sets, and leave out the rest."""
         for variable, value in ((CHECKS_OFF, "1"), (_CHECKED_TEST, _SUBJECT_TEST_NAME)):
-            with self.subTest(variable), patch.dict(os.environ, {variable: value}, clear=True), patch_environ():
-                self.assertEqual(os.environ.get(variable), value)
+            with self.subTest(variable), patch.dict(os.environ, {variable: value, "OTHER": "x"}, clear=True):
+                self.assertEqual(mutation_module.sentinels(), {variable: value})
 
     @kills.replace(
         _registration,

@@ -401,7 +401,7 @@ class LoggerTests(LoggingTestCase):
     @kills.replace(_release_commit_inquiry, 'pinned to it: {url}"', 'pinned to it"', case="release")
     @kills.replace(_ref_commit_inquiry, "of the {kind} {", "of the tag {", case="branch")
     @kills.replace(_ref_commit_inquiry, "of the {kind} {", "of the branch {", case="tag")
-    @kills.replace(_branch_drift_inquiry, '"the pin was left unchanged"', '""', case="branch drift")
+    @kills.force_empty_string(_branch_drift_inquiry, '"the pin was left unchanged"', case="branch drift")
     def test_a_commit_github_did_not_give_is_reported_with_what_it_leaves_undone(self):
         """Test that a commit GitHub did not give is reported with what was asked, why it failed, and what follows."""
         workflow = at(".github/workflows/ci.yml:17")
@@ -955,7 +955,7 @@ class LoggerTests(LoggingTestCase):
     @kills.force_false(_hold_back_cause, "marker.ignores(Scope.UPDATE)", case="ignore[update]")
     @kills.replace(Logger.holding_back_range, 'f"the versions {maven_range}"', "maven_range", case="Maven range")
     @kills.replace(Logger.held_back_by_requires_python, "_REQUIRES_PYTHON", "_NODE_ENGINE", case="requires-python")
-    @kills.replace(Logger.held_back_by_node_engine, '"the versions"', '""', case="Node engine")
+    @kills.force_empty_string(Logger.held_back_by_node_engine, '"the versions"', case="Node engine")
     def test_held_back_versions_are_logged_with_what_holds_them_back(self):
         """Test that held-back versions are logged with what holds them back: the cooldown, a marker, or a range."""
         fresh = Release("3.15.0", datetime(2026, 10, 8, 13, 1, tzinfo=UTC))

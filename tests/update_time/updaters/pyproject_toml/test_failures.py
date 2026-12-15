@@ -5,7 +5,7 @@ from unittest.mock import call, patch
 lazy from pathlib import Path
 
 from mutation_time.mutation import (
-    _Registration,  # simplint: ignore[private-import-path] # annotates with it
+    Registration,
     kills,
 )
 from update_time.io.log import FileContent, Logger, WriteFailureConsequence
@@ -39,7 +39,7 @@ _ARRAYS_NOT_IN_A_TABLE: Final[str] = "AttributeError: 'str' object has no attrib
 _KEYS_NOT_IN_A_TABLE: Final[str] = "AttributeError: 'str' object has no attribute 'get'"
 
 
-def _kills_table_check(row: str, table: str, error: str) -> _Registration:
+def _kills_table_check(row: str, table: str, error: str) -> Registration:
     """Return a decorator registering the mutation that deletes the row checking that the table is a table."""
     return kills.delete(
         pyproject_config,
