@@ -264,7 +264,7 @@ class WriteFailureConsequence(StrEnum):
 
     LOCKED_TOGETHER = "the dependencies uv locks together with it are not updated"
     COMPILED_PINS = "it keeps the pins it held before the recompile"
-    COMPILED_CUTOFF = "later runs leave the cutoff the compiled file's header records as it is"
+    COMPILED_COOLDOWN = "later runs leave the cooldown the compiled file's header records as it is"
     REFERENCES = "it keeps the references it held before the run"
 
 
@@ -345,8 +345,8 @@ class Logger:
         return {"settings": f"{connections}; {certificates}"}
 
     @_error(
-        "%(signal)s stopped Update-time before it finished; review the files it changed, since a file it was writing "
-        "may be incomplete",
+        "%(signal)s stopped Update-time before it finished, so an update may be partly done; revert the changes and "
+        "run Update-time again",
         "run-stopped",
     )
     def stopped(self, signal: Signals) -> _Fields:

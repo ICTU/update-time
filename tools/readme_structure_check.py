@@ -1,10 +1,14 @@
-"""Check the README's structure: the types its tables list, the details chapter's sections, and its links.
+"""Check the README's structure: the types its tables list, the details chapter's sections, its links, and its lines.
 
 Every dependency type table answers one question about each type. The tables are held to the declared dependency
 types, so a type that is declared but never documented fails the check. The details chapter carries one section
 per dependency type, and each of those sections answers the same questions in the same order. A question left out
 of one type's section is invisible in prose review, so it is checked here, and so is each internal link, since an
 anchor that no heading provides fails no other check and shows up only when a reader clicks it.
+
+Each paragraph and heading sits on a line of its own, with a blank line above it, so a line directly above one is
+a blank line lost in an edit. Markdown renders such a paragraph as part of the paragraph, list item, block quote, or
+table above it.
 
 A document linking into the README, such as the log-message index, has the anchor of each link checked against the
 README's headings. Where a link's text names the section and the subsection it points at, that text is checked too,
@@ -13,10 +17,19 @@ since renaming a section leaves both stale without a word.
 
 import re
 import sys
+from itertools import pairwise
 from pathlib import Path
 from typing import Final
 
-from tools.markdown import anchor, anchored_headings, anchors, headings, sections, without_code_blocks
+from tools.markdown import (
+    anchor,
+    anchored_headings,
+    anchors,
+    headings,
+    lines_without_code_blocks,
+    sections,
+    without_code_blocks,
+)
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
 
 # The dependency types every table has to answer for, in the order the tables have to list them in.
@@ -66,6 +79,25 @@ def _anchor_problems(markdown: str) -> list[str]:
     provided = anchors(markdown)
     links = _LINKS_PATTERN.findall(markdown)
     return [f"no heading provides the anchor '{link}'" for link in links if link not in provided]
+
+
+# The start of a line that is not a paragraph's, and so may sit directly below another line: an indented line, a
+# table row, a block quote, HTML, or a list item.
+_NOT_A_PARAGRAPH: Final[re.Pattern[str]] = re.compile(r"\s|[|><-]|\d+\. ")
+
+
+def _run_on_problems(markdown: str) -> list[str]:
+    """Return a message for each line directly above a paragraph or a heading, where a blank line belongs."""
+    return [
+        f"line {number} runs into the line below it"
+        for (number, line), (_, below) in pairwise(lines_without_code_blocks(markdown))
+        if line and _is_paragraph(below)
+    ]
+
+
+def _is_paragraph(line: str) -> bool:
+    """Return whether the line is a line of a paragraph or a heading, both of which a blank line has to part."""
+    return bool(line) and not _NOT_A_PARAGRAPH.match(line)
 
 
 # What separates the section from the subsection in the text of a link into the README.
@@ -267,18 +299,24 @@ def _problems(markdown: str) -> list[str]:
         + _file_type_problems(markdown)
         + _row_link_problems(markdown)
         + _anchor_problems(markdown)
+        + _run_on_problems(markdown)
     )
 
 
+def _document_problems(document: str, readme: str) -> list[str]:
+    """Return a message for each link into the README that does not match its headings, and each run-on line."""
+    return _link_text_problems(document, readme) + _run_on_problems(document)
+
+
 def main() -> int:
-    """Report the problems of the README at the first path, and of the links into it at the other paths.
+    """Report the problems of the README at the first path, and of the documents linking into it at the other paths.
 
     Return the exit code.
     """
     readme, *documents = [Path(argument) for argument in sys.argv[1:]]
     readme_text = readme.read_text()
     reports = [(readme, _problems(readme_text))]
-    reports += [(path, _link_text_problems(path.read_text(), readme_text)) for path in documents]
+    reports += [(path, _document_problems(path.read_text(), readme_text)) for path in documents]
     exit_code = 0
     for path, problems in reports:
         for problem in problems:

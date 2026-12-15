@@ -16,6 +16,7 @@ from tools.readme_structure_check import (
     _link_text_problems,
     _problems,
     _row_link_problems,
+    _run_on_problems,
     _sections,
     _table_problems,
     _tables,
@@ -241,6 +242,54 @@ class AnchorTest(unittest.TestCase):
         self.assertEqual(_problems(f"# Update-time\n\n{self.document('#update-time')}"), [])
 
 
+class RunOnTest(unittest.TestCase):
+    """Unit tests for the lines directly above a paragraph or a heading, where a blank line belongs."""
+
+    def test_two_paragraph_lines_in_a_row_are_reported(self):
+        """Test that a paragraph line directly above another is reported, naming the line."""
+        markdown = "# Title\n\nOne paragraph.\nAnother paragraph.\n"
+        self.assertEqual(_run_on_problems(markdown), ["line 3 runs into the line below it"])
+
+    @kills.replace(readme_structure_check, "[|><-]", "[|><#-]")
+    def test_a_paragraph_line_directly_above_a_heading_is_reported(self):
+        """Test that a paragraph line directly above a heading is reported, as the file's layout parts them."""
+        markdown = "# Title\n\nA paragraph.\n## Heading\n"
+        self.assertEqual(_run_on_problems(markdown), ["line 3 runs into the line below it"])
+
+    def test_a_list_item_directly_above_a_paragraph_line_is_reported(self):
+        """Test that a list item directly above a paragraph line is reported, as Markdown continues the item with it."""
+        self.assertEqual(_run_on_problems("- An item.\nA paragraph.\n"), ["line 1 runs into the line below it"])
+
+    @kills.replace(readme_structure_check, "[|><-]", "[|><]", case="list items")
+    @kills.delete(readme_structure_check, r"|\d+\. ", case="numbered list items")
+    @kills.replace(readme_structure_check, "[|><-]", "[|<-]", case="block quote")
+    @kills.replace(readme_structure_check, "[|><-]", "[|>-]", case="HTML")
+    @kills.delete(readme_structure_check, r"\s|", case="indented lines")
+    def test_lines_markdown_does_not_join_into_a_paragraph_pass(self):
+        """Test that lines Markdown keeps apart may sit directly above each other, and below a paragraph line."""
+        lines = {
+            "list items": "- One\n- Two",
+            "numbered list items": "1. One\n2. Two",
+            "block quote": "> [!NOTE]\n> Two",
+            "HTML": "<details>\n<summary>Two</summary>",
+            "indented lines": "  One\n  Two",
+        }
+        for case, markdown in lines.items():
+            with self.subTest(case):
+                self.assertEqual(_run_on_problems(f"A paragraph:\n{markdown}\n"), [])
+
+    def test_lines_in_a_code_block_pass(self):
+        """Test that the lines of a fenced code block may sit directly above each other, as code does."""
+        self.assertEqual(_run_on_problems("A paragraph:\n```text\nOne\nTwo\n```\n"), [])
+
+    @kills.delete(_problems, "        + _run_on_problems(markdown)\n")
+    def test_the_problems_of_the_readme_include_a_line_running_into_the_next(self):
+        """Test that the README's problems include a paragraph line directly above another."""
+        markdown = f"{_details_chapter()}\nOne paragraph.\nAnother paragraph.\n"
+        line = markdown.splitlines().index("One paragraph.") + 1
+        self.assertEqual(_problems(markdown), [f"line {line} runs into the line below it"])
+
+
 class LinkTextTest(unittest.TestCase):
     """Unit tests for the anchor of a link into the README, and its text where it names a section and a subsection."""
 
@@ -307,9 +356,13 @@ class MainTest(unittest.TestCase):
         expected = "docs/README.md.in: Python dependencies is missing the subsection 'Markers'\n"
         self.assertEqual(self.run_main({"docs/README.md.in": _chapter_without_markers()}), (1, expected))
 
-    @kills.delete_statement(
-        main, "reports += [(path, _link_text_problems(path.read_text(), readme_text)) for path in documents]"
-    )
+    @kills.delete(readme_structure_check._document_problems, " + _run_on_problems(document)")
+    def test_a_later_document_is_checked_for_lines_running_into_the_next(self):
+        """Test that each document after the first is checked for a paragraph line directly above another."""
+        documents = {"docs/README.md.in": _details_chapter(), "docs/log-messages.md.in": "One.\nTwo.\n"}
+        self.assertEqual(self.run_main(documents), (1, "docs/log-messages.md.in: line 1 runs into the line below it\n"))
+
+    @kills.delete(readme_structure_check._document_problems, "_link_text_problems(document, readme) + ")
     def test_links_of_a_later_document_are_checked_against_the_first(self):
         """Test that the links of each document after the first are checked against the first, under their path."""
         link = f"[Docker images{_SEPARATOR}What files are updated?]"

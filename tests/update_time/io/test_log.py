@@ -41,6 +41,7 @@ from update_time.io.log import (
     ReactorCause,
     ToolFailure,
     ToolTask,
+    WriteFailureConsequence,
     _binary_lock_reason,
     _hold_back_cause,
     _locked_version,
@@ -281,6 +282,17 @@ class LoggerTests(LoggingTestCase):
             Logger.pom_unreadable_after_update,
             logging.ERROR,
             f"Could not read {at('pom.xml')} after updating it: {error}",
+        )
+
+    def test_an_unwritten_source_of_a_compiled_file_leaves_the_header_cooldown(self):
+        """Test that a source of a compiled file that cannot be written leaves the header's cooldown to later runs."""
+        error = PermissionError(13, "Permission denied")
+        _new_logger().file_not_written(Path.cwd() / "requirements.in", error, WriteFailureConsequence.COMPILED_COOLDOWN)
+        self.assert_message(
+            Logger.file_not_written,
+            logging.ERROR,
+            f"Could not write {at('requirements.in')} ({error}), so later runs leave the cooldown the compiled file's "
+            "header records as it is",
         )
 
     def test_pinned(self):
@@ -1173,8 +1185,8 @@ class LoggerTests(LoggingTestCase):
                 self.assert_message(
                     Logger.stopped,
                     logging.ERROR,
-                    f"{name} stopped Update-time before it finished; review the files it changed, since a file it "
-                    "was writing may be incomplete",
+                    f"{name} stopped Update-time before it finished, so an update may be partly done; revert the "
+                    "changes and run Update-time again",
                 )
 
     def test_forced_outside_git_repository_logged_at_warning(self):

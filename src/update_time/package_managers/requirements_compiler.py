@@ -153,7 +153,10 @@ class RequirementsCompiler(ABC):
         """Write the managed-by comment above the first source's text, and report the cooldown it manages."""
         source, line = self.compiled.first_source, self._managed_by_comment_line
         new_text = f"{line}{line_ending(text)}{text}"
-        if overwrite(source, text, new_text, self.log, WriteFailureConsequence.COMPILED_CUTOFF) is WriteResult.WRITTEN:
+        if (
+            overwrite(source, text, new_text, self.log, WriteFailureConsequence.COMPILED_COOLDOWN)
+            is WriteResult.WRITTEN
+        ):
             self.log.configured_cooldown(self.compiled.path, source, cooldown, self.setting)
 
     def _report_moved_versions(self, executable: str, declarations: Iterable[Reference]) -> None:

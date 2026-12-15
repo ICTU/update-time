@@ -4,7 +4,6 @@ A CVSS vector the `cvss` package refuses, since `AV:X` is not a value the metric
 A Compose override file writes `!reset` and `!override`, which the loader would otherwise refuse the document over.
 A URL the mapping doesn't cover raises a KeyError, so a request the test did not expect fails loudly rather than being answered.
 A URL whose attribute dictionary declares no `integrity` entry gains one, so the browser verifies the script the CDN serves before running it.
-A `*.py` file without such a block stays untouched and never invokes uv.
 A `node` version another section declares — a Volta pin, a dependency of that name — is neither taken for the engine nor steered by the engine's marker.
 A `start` that opens no object yields nothing, so a section declared as anything but an object holds no entry.
 A backticked run holding anything else — a `path:line`, an `# update-time: ignore` marker — is skipped here, and the twin check would skip it in any case, since no name the code binds has that shape.
@@ -62,7 +61,6 @@ A version a dependency's source published, and the date it was published on.
 A version the npm registry dates nowhere counts as too fresh, since a version it has yet to date is one it has just received.
 A word a string spells out is data, whatever the code binds beside it.
 Aliasing the import swaps the file type without changing its shape, so no other test can notice.
-An `ignore[update]` holds the dependency's update back, so Update-time leaves that pin as the file wrote it and reports no new version for it.
 An advisory bracket item: the `vulnerable` scope narrowed to the advisory the identifier after the `=` names (`vulnerable=GHSA-2gwj-7jmv-h26r`).
 An advisory naming no package, for the tests whose pins are about something other than which package they name.
 An advisory nobody reviewed for severity carries no `database_specific` section at all, which is the shape OSV returns for the PYSEC records among others; it states a CVSS vector at best, which `vectors` gives per CVSS version.
@@ -73,7 +71,6 @@ An element the parser has started but not yet closed, and what it has reported f
 An endpoint of the registry a test can make unavailable, so the code under test meets that failure.
 An engine the file declares but whose entry cannot be found is reported rather than passed over, since the file's two readings disagree.
 An external command, as the sequence of words a shell would run.
-An inline marker steers every dependency declared on its line, so a marker beside `dependencies = ["a==1", "b==2"]` steers both.
 Assert that a floating tag pinned to no version was reported, with its reason, among the other records.
 Assert that of the two constants a module assigns, only the one the reader leaves alone is reported.
 Assert that the lines below the message sit in a box, and that the box holds these lines and no others.
@@ -92,7 +89,6 @@ Fixed bug A Fixed bug B - and a dash that is no bullet.
 GitHub publishes no reason beside the flag, so the warning gives none.
 GitHub serves its sponsorship pages under this path, which it reserves, so no owner can go by this name.
 Given no titles, the chapter documents every declared dependency type, so `_problems` reports nothing.
-In a file that can hold no comment, the directives are the value of an `update-time` field instead.
 Inside a block, a run of fence characters closes it, since code holds no headings to underline.
 It checks a requirement that pins no exact version as well, wherever the file declares it.
 It is no number of days, so nothing is ever older than it.
@@ -347,7 +343,6 @@ Update every docstring and comment the change makes untrue.
 Update-time adds no hash pin to a Maven dependency, since a pom has nowhere to hold one: a `<version>` element names a version.
 Update-time adds no hash pin to a Python dependency.
 Update-time checks each pin a Python file declares against the newest release of its package on PyPI and reports the stale ones.
-Update-time checks the version the run leaves the reference on.
 Update-time reads it for each dependency a Python file declares, whether or not the dependency pins an exact version.
 Warn about a `cooldown` marker on a reference whose source reports no publication date to measure a cooldown against, instead of accepting it in silence.
 Warn about a `stale` marker on a reference whose source reports no publication date to measure staleness against, instead of accepting it in silence.
@@ -378,4 +373,3 @@ the document dates no version, so newest_release returns None.
 the line below declares nothing, so this steers no declaration.
 the updater script '' is on disk but registered for no dependency type.
 the updater script 'stray' is on disk but registered for no dependency type.
-uv then rejects the script, and Update-time reads no dependency from that block.
