@@ -796,7 +796,7 @@ WARNING Redundant update-time directive ignore[update] for com.google.guava:guav
 
 #### The `cooldown` scope
 
-Update-time also reports a `set[cooldown=…]` as redundant where the cooldown holds nothing back. That is the case where a package manager takes one cooldown per run, and where the source does not report a publication date. It is also the case on a reference that pins a commit, unless a version tag points at that commit:
+Update-time also reports a `set[cooldown=…]` as redundant where the cooldown holds nothing back. That is the case where a package manager takes one cooldown per run, and where the source does not report a publication date. It is also the case on a commit SHA whose comment does not name a version, tag, or branch, since Update-time never updates such a reference:
 
 ```console
 WARNING Redundant update-time directive set[cooldown=30] for humanize in pyproject.toml:12: the package manager applies the cooldown per run rather than per dependency (redundant-directive)
@@ -835,7 +835,7 @@ WARNING Redundant update-time directive allow[update>=3.12] for python in Docker
 WARNING Redundant update-time directive ignore[update>=3.12] for python in Dockerfile:2: this bound blocks every update at version 3.12 (redundant-directive)
 ```
 
-Update-time also reports a bound or a level as redundant on a reference whose version it cannot narrow. A `package.json` dependency is one, since the package manager moves it within the range the file declares. A GitHub Action that names a branch or a commit is another, since it does not name a version to bound. Where a version tag points at its commit, Update-time judges the bound at that version instead:
+Update-time also reports a bound or a level as redundant on a reference whose version it cannot narrow. A `package.json` dependency is one, since the package manager moves it within the range the file declares. A GitHub Action or pre-commit hook that Update-time never pins to a version is another, since it does not name a version to bound. Such a reference names a commit SHA whose comment does not name a version, tag, or branch, or a branch or tag that `allow[floating-pin]` keeps floating. Where a version tag points at its commit, Update-time judges the bound at that version instead:
 
 ```console
 WARNING Redundant update-time directive allow[update<5] for actions/checkout in .github/workflows/ci.yml:17: this reference pins a commit rather than a version, so a bound decides nothing (redundant-directive)

@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 - Stop reporting a `set[stale-after=DAYS]`, `set[vulnerability-level=LEVEL]`, or `set[max-update-level=LEVEL]` as redundant where it agrees with the run's command-line option. Closes [#617](https://github.com/ICTU/update-time/issues/617).
 - Stop reporting an `ignore[update]`, a bound, or a `set[cooldown=…]` as redundant because the run leaves the file as it is, as where the scan starts in a member of a workspace or a Node project has no lock file. Closes [#619](https://github.com/ICTU/update-time/issues/619).
+- Stop reporting a bound, a level, a `set[cooldown=…]`, an `allow[hash-drift]`, or a `vulnerable` scope as redundant on a GitHub Action or pre-commit hook that a later run may pin to a version, such as one pinned to a branch. Closes [#618](https://github.com/ICTU/update-time/issues/618).
 
 ## 0.0.67 - 2026-12-14
 

@@ -17,7 +17,7 @@ from update_time.domain.release import Release
 from update_time.manifests import pre_commit_config
 from update_time.primitives import digest
 from update_time.primitives.location import Location
-from update_time.references.git_ref import PinUpdater
+from update_time.references.git_ref import PinUpdater, _has_a_comment_of_its_own
 from update_time.sources.github.refs import _named_commit
 from update_time.updaters.update_pre_commit_config import _update_pre_commit_configs
 
@@ -243,7 +243,7 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
         self.get_project.assert_called_once_with(self.HOOK)
         self.assert_no_warnings_logged()
 
-    @kills.force_false(PinUpdater._reference_named_by_its_version_tag, "bool(rest) and not opens_with_a_marker(rest)")
+    @kills.force_false(_has_a_comment_of_its_own, "bool(rest) and not opens_with_a_marker(rest)")
     @patch_github(releases=[], tags=[github_tag_json("v4.5.0", COMMIT_SHA1)])
     def test_bare_sha_with_a_comment_of_its_own_is_left_alone(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that a rev pinned to a commit SHA and commented by hand is not rewritten, though a tag names it."""
@@ -393,11 +393,14 @@ def config(rev_block: str) -> str:
 class UpdatePreCommitConfigsThroughTheSourceTest(LoggingTestCase):
     """Unit tests for the pre-commit config updater, resolving versions through the GitHub source itself."""
 
-    @kills.delete(PinUpdater._report_redundant_directives, "self.source.reports_vulnerabilities(reference.pinned) and ")
+    @kills.force_true(PinUpdater._report_redundant_directives, "self.source.reports_vulnerabilities(reference.pinned)")
     @patch_github(releases=[github_release_json("v1.1")], tags=[], commit=github_commits_json(COMMIT_SHA2))
-    def test_vulnerability_level_none_marker_on_a_branch_is_reported_as_redundant_once(self, mock_glob: Mock):
-        """Test that `set[vulnerability-level=none]` on a pre-commit hook naming a branch is reported once."""
-        config_file = _scanned_config(mock_glob, config("rev: main  # update-time: set[vulnerability-level=none]\n"))
+    def test_vulnerability_level_none_marker_on_a_branch_kept_floating_is_reported_as_redundant_once(
+        self, mock_glob: Mock
+    ):
+        """Test that `set[vulnerability-level=none]` on a hook naming a branch kept floating is reported once."""
+        marker = "# update-time: allow[floating-pin] set[vulnerability-level=none]"
+        config_file = _scanned_config(mock_glob, config(f"rev: main  {marker}\n"))
         self.assert_redundant_directive_logged(
             Cause.NO_VULNERABILITY_REPORTS,
             "pre-commit/pre-commit-hooks",
