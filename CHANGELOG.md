@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.68 - 2026-12-15
+
 ### Removed
 
 - Stop reporting a `set[stale-after=DAYS]`, `set[vulnerability-level=LEVEL]`, or `set[max-update-level=LEVEL]` as redundant where it agrees with the run's command-line option. Closes [#617](https://github.com/ICTU/update-time/issues/617).
