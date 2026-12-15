@@ -651,7 +651,7 @@ An `ignore[update]`, a bound, a level, and a `set[cooldown=…]` each steer the 
 
 #### The `cooldown` scope
 
-Update-time also reports a `set[cooldown=…]` as redundant where the cooldown holds nothing back. That is the case where a package manager takes one cooldown per run, and where the source does not report a publication date. It is also the case on a reference that pins a commit, unless a version tag points at that commit:
+Update-time also reports a `set[cooldown=…]` as redundant where the cooldown holds nothing back. That is the case where a package manager takes one cooldown per run, and where the source does not report a publication date. It is also the case on a commit SHA whose comment does not name a version, tag, or branch, since Update-time never updates such a reference:
 
 ```console
 @@REDUNDANT_COOLDOWN_WARNINGS@@
@@ -686,7 +686,7 @@ Update-time reports the two as:
 @@BOUNDS_DECIDING_NOTHING@@
 ```
 
-Update-time also reports a bound or a level as redundant on a reference whose version it cannot narrow. A `package.json` dependency is one, since the package manager moves it within the range the file declares. A GitHub Action that names a branch or a commit is another, since it does not name a version to bound. Where a version tag points at its commit, Update-time judges the bound at that version instead:
+Update-time also reports a bound or a level as redundant on a reference whose version it cannot narrow. A `package.json` dependency is one, since the package manager moves it within the range the file declares. A GitHub Action or pre-commit hook that Update-time never pins to a version is another, since it does not name a version to bound. Such a reference names a commit SHA whose comment does not name a version, tag, or branch, or a branch or tag that `allow[floating-pin]` keeps floating. Where a version tag points at its commit, Update-time judges the bound at that version instead:
 
 ```console
 @@REDUNDANT_BOUND_WARNINGS@@

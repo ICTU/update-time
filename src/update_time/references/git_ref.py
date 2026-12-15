@@ -56,9 +56,10 @@ class PinUpdater:
         if (not_looked_up := self.why_not_looked_up(reference.pinned)) is not None:
             self._report_reference_not_looked_up(reference, not_looked_up)
             return match.string
-        if (named := self._reference_named_by_its_version_tag(match, reference)) is None:
+        commented_by_hand = reference.names_a_full_sha and _has_a_comment_of_its_own(match)
+        if (named := self._reference_named_by_its_version_tag(reference, commented_by_hand=commented_by_hand)) is None:
             return match.string
-        latest = self._latest_pin(named)
+        latest = self._latest_pin(named, commented_by_hand=commented_by_hand)
         if latest is None:
             return match.string
         return replace_match(match, self.spell(named, latest.sha, latest.tag_name or latest.version))
@@ -79,16 +80,14 @@ class PinUpdater:
             why_not_looked_up=self.why_not_looked_up,
         )
 
-    def _reference_named_by_its_version_tag(self, match: re.Match[str], reference: Reference) -> Reference | None:
+    def _reference_named_by_its_version_tag(self, reference: Reference, *, commented_by_hand: bool) -> Reference | None:
         """Return a full commit SHA without a comment as the highest version tag at its commit, or else as it is.
 
         The reference uses the commit that version tag points at, so it updates as if it named that tag. Where no
         version tag points at the commit, it logs why the reference stays put. Where the tags cannot be listed, it
         returns None, since what the marker's directives decide depends on the tags.
         """
-        rest = match.string[match.end() :].strip()
-        comment_of_its_own = bool(rest) and not opens_with_a_marker(rest)
-        if comment_of_its_own or not reference.names_a_full_sha or reference.marker.ignores(Scope.UPDATE):
+        if commented_by_hand or not reference.names_a_full_sha or reference.marker.ignores(Scope.UPDATE):
             return reference
         repository = GitHubRepository.of(reference.dependency)
         tags = list_tags(repository)
@@ -110,11 +109,11 @@ class PinUpdater:
         pin_does_not_float = Cause.PIN_NOT_FLOATING if names_a_commit else None
         warn_if_the_opt_in_is_redundant(reference, Scope.FLOATING_PIN, pin_does_not_float, log)
 
-    def _latest_pin(self, reference: Reference) -> DependencyVersion | None:
+    def _latest_pin(self, reference: Reference, *, commented_by_hand: bool) -> DependencyVersion | None:
         """Return the version or ref to pin the GitHub reference to, or None to leave the reference as it is."""
         current_sha = reference.current_sha
         if not names_a_version(reference):
-            return self._unversioned_pin(reference, _CommitSha.of(reference))
+            return self._unversioned_pin(reference, _CommitSha.of(reference), commented_by_hand=commented_by_hand)
         # The reference uses the commit its tag points at, named by the highest version tag at it.
         if not current_sha:
             version = version_at_tag(reference.dependency, reference.current_version)
@@ -138,12 +137,18 @@ class PinUpdater:
             return self._drifted_pin(DriftKind.TAG, moved, latest, publication=committed)
         return latest
 
-    def _unversioned_pin(self, reference: Reference, commit_sha: _CommitSha) -> DependencyVersion | None:
+    def _unversioned_pin(
+        self, reference: Reference, commit_sha: _CommitSha, *, commented_by_hand: bool
+    ) -> DependencyVersion | None:
         """Return the pin for a reference naming a branch, a tag, or a commit SHA, or None to leave it as it is."""
-        names_a_commit = commit_sha.names_a_commit or self._comment_names_no_ref(reference)
+        comment_names_no_ref = commented_by_hand or self._comment_names_no_ref(reference)
+        names_a_commit = commit_sha.names_a_commit or comment_names_no_ref
         self._report_what_the_marker_decides(reference, names_a_commit=names_a_commit)
         pin = None if commit_sha is _CommitSha.FULL else self._ref_pin(reference, commit_sha)
-        self._report_redundant_directives(reference, pin, names_a_commit=names_a_commit)
+        never_versioned_cause = _why_never_pinned_to_a_version(
+            reference, commit_sha, comment_names_no_ref=comment_names_no_ref
+        )
+        self._report_redundant_directives(reference, pin, never_versioned_cause)
         if pin is not None and commit_sha is _CommitSha.SHORT and not pin.tag_name:
             return replace(pin, version="")  # The full SHA names the commit, so the pin does not need a comment
         return pin
@@ -219,29 +224,34 @@ class PinUpdater:
         return bool(compared.value)
 
     def _report_redundant_directives(
-        self, reference: Reference, pin: DependencyVersion | None, *, names_a_commit: bool
+        self, reference: Reference, pin: DependencyVersion | None, never_versioned_cause: Cause | None
     ) -> None:
         """Report as redundant the directives that decide nothing for a ref that does not name a version.
 
-        Those are a cooldown on a commit SHA, a bound, a hash-drift opt-in that adopts nothing, and a `vulnerable`
-        scope where the source reports vulnerabilities. A pin to a version tag has its bound and its `vulnerable`
-        scope judged at that version instead.
+        A pin to a version tag has its bound judged at that version. A ref that a later run may pin to a version keeps
+        its directives for that run. Where no run pins the ref to a version, its bound and its `vulnerable` scope are
+        redundant. On a commit SHA, its cooldown and its hash-drift opt-in are redundant as well. A held-back ref is
+        never checked at a version, so its `vulnerable` scope is redundant too.
         """
         marker, log = reference.marker, self.logger
         if pin is not None and pin.tag_name:
             warn_if_the_bound_is_redundant(replace(reference, current_version=pin.version), log)
             return
-        if names_a_commit and (cooldown := marker.cooldown_directive):
+        pins_a_commit = never_versioned_cause is Cause.PINS_A_COMMIT
+        if pins_a_commit and (cooldown := marker.cooldown_directive):
             log.redundant_directive(
                 reference, cooldown, CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.COOLDOWN_HOLDS_NOTHING_BACK)
             )
-        no_drift = Cause.NO_DRIFT_FOR_A_COMMIT if names_a_commit else None
+        no_drift = Cause.NO_DRIFT_FOR_A_COMMIT if pins_a_commit else None
         warn_if_the_opt_in_is_redundant(reference, Scope.HASH_DRIFT, no_drift, log)
-        cause = Cause.PINS_A_COMMIT if names_a_commit else Cause.FOLLOWS_A_BRANCH
-        for narrowing in marker.narrowing_directives:
-            log.redundant_directive(reference, narrowing, bound_decides_nothing(cause))
-        if self.source.reports_vulnerabilities(reference.pinned) and (
-            vulnerable := marker.directive_for(Scope.VULNERABLE)
+        if never_versioned_cause is not None:
+            for narrowing in marker.narrowing_directives:
+                log.redundant_directive(reference, narrowing, bound_decides_nothing(never_versioned_cause))
+        is_never_checked = never_versioned_cause is not None or marker.ignores(Scope.UPDATE)
+        if (
+            is_never_checked
+            and self.source.reports_vulnerabilities(reference.pinned)
+            and (vulnerable := marker.directive_for(Scope.VULNERABLE))
         ):
             log.redundant_directive(reference, vulnerable, Cause.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY)
 
@@ -253,6 +263,12 @@ class PinUpdater:
         The new commit is adopted only once it is older than the cooldown.
         """
         return pin if adopts_drift(kind, reference, pin.sha, self.logger, publication=publication) else None
+
+
+def _has_a_comment_of_its_own(match: re.Match[str]) -> bool:
+    """Return whether the line holds a comment after the reference, other than a marker."""
+    rest = match.string[match.end() :].strip()
+    return bool(rest) and not opens_with_a_marker(rest)
 
 
 def names_a_version(reference: Reference) -> bool:
@@ -291,6 +307,21 @@ def _names_a_short_sha(reference: Reference) -> bool:
     sha = full_sha(reference.dependency, ref)
     # A ref whose commit can't be fetched can't be pinned either, so its hex digits alone decide.
     return sha is None or sha.startswith(ref)
+
+
+def _why_never_pinned_to_a_version(
+    reference: Reference, commit_sha: _CommitSha, *, comment_names_no_ref: bool
+) -> Cause | None:
+    """Return why no run pins the ref to a version, or None where a later run may, once a version tag points at it.
+
+    A commit SHA stays as it is where its comment does not name a ref. A branch or tag kept floating keeps following
+    the ref.
+    """
+    if comment_names_no_ref:
+        return Cause.PINS_A_COMMIT
+    if not commit_sha.names_a_commit and reference.marker.allows(Scope.FLOATING_PIN):
+        return Cause.FOLLOWS_A_BRANCH
+    return None
 
 
 def _ref_kind(reference: Reference) -> RefKind:

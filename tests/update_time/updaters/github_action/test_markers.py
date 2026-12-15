@@ -10,7 +10,7 @@ from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequenc
 from update_time.domain.reference import DriftKind, RefKind
 from update_time.io.log import _bound_reason
 from update_time.primitives.location import Location
-from update_time.references.git_ref import PinUpdater
+from update_time.references.git_ref import PinUpdater, _CommitSha, _why_never_pinned_to_a_version
 from update_time.sources.github.tags import highest_version_at
 from update_time.sources.github.versions import version_at_tag
 
@@ -75,42 +75,107 @@ class MarkerTest(LoggingTestCase):
                     directive,
                 )
 
-    @kills.force_none(PinUpdater._report_redundant_directives, "Cause.NO_DRIFT_FOR_A_COMMIT")
-    @patch_github_untagged(github_commits_json(COMMIT_SHA2))
-    def test_a_hash_drift_directive_on_a_bare_commit_sha_no_version_tag_names_is_reported(self, mock_glob: Mock):
-        """Test that an untagged bare commit SHA is left as it is, its `allow[hash-drift]` reported as redundant."""
+    @kills.delete(PinUpdater._report_redundant_directives, " or marker.ignores(Scope.UPDATE)")
+    @patch_github_untagged(github_commits_json(COMMIT_SHA1))
+    def test_a_vulnerable_scope_beside_an_ignore_update_on_a_bare_commit_sha_is_reported(self, mock_glob: Mock):
+        """Test that a `vulnerable` scope beside an `ignore[update]` on a bare commit SHA is redundant."""
+        directive = "set[vulnerability-level=none]"
         workflow_yml = scanned_workflow(
-            mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}  # update-time: allow[hash-drift]\n"
+            mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}  # update-time: ignore[update] {directive}\n"
         )
         workflow_yml.write_text.assert_not_called()
-        self.assert_redundant_directive_logged(
-            Cause.NO_DRIFT_FOR_A_COMMIT, "actions/checkout", Location(workflow_yml, 1), "allow[hash-drift]"
-        )
+        reason = Cause.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY
+        self.assert_redundant_directive_logged(reason, "actions/checkout", Location(workflow_yml, 1), directive)
 
-    def test_a_directive_on_a_commit_sha_no_version_tag_names_is_reported(self, mock_glob: Mock):
-        """Test that a floating pin, a cooldown, or a bound on a commit SHA no version tag names is redundant."""
+    @kills.delete(_why_never_pinned_to_a_version, "not commit_sha.names_a_commit and ", case="a full commit SHA")
+    @kills.replace(
+        _CommitSha.names_a_commit,
+        "return self is not _CommitSha.NONE",
+        "return self is _CommitSha.FULL",
+        case="a short commit SHA",
+    )
+    @kills.delete(
+        PinUpdater._unversioned_pin,
+        " or comment_names_no_ref",
+        case="a full commit SHA whose comment does not name a ref",
+    )
+    def test_a_floating_pin_opt_in_on_a_commit_sha_is_reported(self, mock_glob: Mock):
+        """Test that `allow[floating-pin]` on a commit SHA no version tag names is redundant.
+
+        A later run may pin a bare commit SHA to a version, so a bound beside it goes unreported.
+        """
+        bounded = f"{ALLOW_FLOATING_PIN} allow[update<4]"
         commit_shas = {
-            "a full commit SHA": (COMMIT_SHA1, ()),
-            "a short commit SHA": ("3e8a870", (full_commit_sha("3e8a870"),)),
-            "a full commit SHA whose comment does not name a ref": (f"{COMMIT_SHA1} # pinned", ()),
-        }
-        directives: dict[str, Reason] = {
-            ALLOW_FLOATING_PIN: Cause.PIN_NOT_FLOATING,
-            "set[cooldown=30]": CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.COOLDOWN_HOLDS_NOTHING_BACK),
-            "allow[update<4]": bound_decides_nothing(Cause.PINS_A_COMMIT),
-            "set[max-update-level=minor]": bound_decides_nothing(Cause.PINS_A_COMMIT),
+            "a full commit SHA": (COMMIT_SHA1, (), bounded),
+            "a short commit SHA": ("3e8a870", (full_commit_sha("3e8a870"),), bounded),
+            "a full commit SHA whose comment does not name a ref": (f"{COMMIT_SHA1} # pinned", (), ALLOW_FLOATING_PIN),
         }
         commit, listed_commits = github_commits_json(full_commit_sha("3e8a870")), github_not_found()
-        for (case, (ref, written)), (directive, reason) in product(commit_shas.items(), directives.items()):
-            with (
-                self.subTest(case, directive=directive),
-                patch_github_untagged(commit, listed_commits=listed_commits),
-            ):
-                marker = f"  # update-time: {directive}"
+        for case, (ref, written, directives) in commit_shas.items():
+            with self.subTest(case), patch_github_untagged(commit, listed_commits=listed_commits):
+                marker = f"  # update-time: {directives}"
                 workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{ref}{marker}\n")
                 expected = [call(f"uses: actions/checkout@{full_sha}{marker}\n") for full_sha in written]
                 self.assertEqual(workflow_yml.write_text.call_args_list, expected)
+                location = Location(workflow_yml, 1)
+                self.assert_redundant_directive_logged(
+                    Cause.PIN_NOT_FLOATING, "actions/checkout", location, ALLOW_FLOATING_PIN
+                )
+
+    @kills.force_none(PinUpdater._report_redundant_directives, "Cause.NO_DRIFT_FOR_A_COMMIT", case="allow[hash-drift]")
+    @kills.force_false(
+        PinUpdater._report_redundant_directives,
+        "pins_a_commit and (cooldown := marker.cooldown_directive)",
+        case="set[cooldown=30]",
+    )
+    @kills.replace(
+        PinUpdater._report_redundant_directives,
+        "bound_decides_nothing(never_versioned_cause)",
+        "bound_decides_nothing(Cause.FOLLOWS_A_BRANCH)",
+        case="allow[update<4]",
+    )
+    @patch_github_untagged(github_commits_json(COMMIT_SHA1), listed_commits=github_not_found())
+    def test_a_directive_on_a_commit_sha_whose_comment_names_no_ref_is_reported(self, mock_glob: Mock):
+        """Test that a directive is redundant on a commit SHA whose comment does not name a ref."""
+        directives: dict[str, Reason] = {
+            "allow[hash-drift]": Cause.NO_DRIFT_FOR_A_COMMIT,
+            "set[cooldown=30]": CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.COOLDOWN_HOLDS_NOTHING_BACK),
+            "allow[update<4]": bound_decides_nothing(Cause.PINS_A_COMMIT),
+        }
+        for directive, reason in directives.items():
+            with self.subTest(directive):
+                marker = f"  # update-time: {directive}"
+                workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # pinned{marker}\n")
+                workflow_yml.write_text.assert_not_called()
                 self.assert_redundant_directive_logged(reason, "actions/checkout", Location(workflow_yml, 1), directive)
+
+    @kills.delete(PinUpdater._unversioned_pin, "commented_by_hand or ")
+    @patch_github_untagged(github_commits_json(COMMIT_SHA1))
+    def test_a_bound_on_a_commit_sha_commented_by_hand_is_reported(self, mock_glob: Mock):
+        """Test that a bound is redundant on a commit SHA whose comment of several words is not a ref."""
+        marker = "  # update-time: allow[update<4]"
+        workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # pinned by hand{marker}\n")
+        workflow_yml.write_text.assert_not_called()
+        location = Location(workflow_yml, 1)
+        reason = bound_decides_nothing(Cause.PINS_A_COMMIT)
+        self.assert_redundant_directive_logged(reason, "actions/checkout", location, "allow[update<4]")
+
+    def test_a_directive_a_later_run_may_apply_is_not_reported(self, mock_glob: Mock):
+        """Test that a directive on a branch or a commit SHA that a later run may pin to a version is not reported."""
+        refs = {
+            "a branch": ("main", f"{COMMIT_SHA1} # main"),
+            "a full commit SHA": (COMMIT_SHA1, COMMIT_SHA1),
+            "a short commit SHA": ("3e8a870", full_commit_sha("3e8a870")),
+        }
+        directives = ("allow[hash-drift]", "set[cooldown=30]", "allow[update<4]", "set[vulnerability-level=none]")
+        for (case, (ref, written)), directive in product(refs.items(), directives):
+            commit = github_commits_json(full_commit_sha("3e8a870") if case == "a short commit SHA" else COMMIT_SHA1)
+            with self.subTest(case, directive=directive), patch_github_untagged(commit):
+                marker = f"  # update-time: {directive}"
+                workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{ref}{marker}\n")
+                expected = [] if ref == written else [call(f"uses: actions/checkout@{written}{marker}\n")]
+                self.assertEqual(workflow_yml.write_text.call_args_list, expected)
+                self.assert_no_warnings_logged()
 
     @patch_github(releases=[], tags=[])
     def test_ignore_update_holds_a_bare_commit_sha_back(self, mock_glob: Mock):
@@ -201,22 +266,6 @@ class MarkerTest(LoggingTestCase):
         mock_post.assert_not_called()
         self.assert_no_warnings_logged()
 
-    def test_a_vulnerability_level_none_marker_on_a_reference_naming_no_version_is_reported(self, mock_glob: Mock):
-        """Test that `set[vulnerability-level=none]` on a branch or an untagged bare commit SHA is redundant."""
-        cases = {"branch": "actions/checkout@main", "bare commit SHA": f"actions/checkout@{COMMIT_SHA1}"}
-        commit = github_commits_json(COMMIT_SHA1)
-        for case, uses in cases.items():
-            with self.subTest(case), patch_github_untagged(commit):
-                workflow_yml = scanned_workflow(
-                    mock_glob, f"uses: {uses}  # update-time: set[vulnerability-level=none]\n"
-                )
-                self.assert_redundant_directive_logged(
-                    Cause.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
-                    "actions/checkout",
-                    Location(workflow_yml, 1),
-                    "set[vulnerability-level=none]",
-                )
-
     @patch_github(releases=[], tags=[github_tag_json("v5.0.0", COMMIT_SHA1)], commit=github_commits_json(COMMIT_SHA1))
     def test_a_vulnerability_level_none_marker_on_a_branch_pinned_to_a_version_tag_is_judged_at_that_version(
         self, mock_glob: Mock
@@ -232,28 +281,26 @@ class MarkerTest(LoggingTestCase):
         )
         self.assert_no_warnings_logged()
 
-    def test_a_bound_on_a_branch_is_reported(self, mock_glob: Mock):
-        """Test that a bound on a branch is reported as redundant.
-
-        Beside an `ignore[update]`, the bound alone is reported.
-        """
-        ceiling = "allow[update<4]"
-        cases = {
-            "branch": ("actions/checkout@main", ceiling, ceiling),
-            "level": ("actions/checkout@main", "set[max-update-level=minor]", "set[max-update-level=minor]"),
-            "pinned branch": (f"actions/checkout@{COMMIT_SHA1} # main", ceiling, ceiling),
-            "held-back branch": ("actions/checkout@main", f"ignore[update] {ceiling}", ceiling),
+    @kills.force_none(_why_never_pinned_to_a_version, "Cause.FOLLOWS_A_BRANCH", case="allow[update<4]")
+    @kills.replace(
+        PinUpdater._report_redundant_directives,
+        "vulnerable := marker.directive_for(Scope.VULNERABLE)",
+        "vulnerable := marker.directive_for(Scope.YANKED)",
+        case="set[vulnerability-level=none]",
+    )
+    @patch_github_untagged(github_commits_json(COMMIT_SHA1))
+    def test_a_directive_on_a_branch_kept_floating_is_reported(self, mock_glob: Mock):
+        """Test that a bound or a `vulnerable` scope on a branch kept floating is redundant."""
+        directives: dict[str, Reason] = {
+            "allow[update<4]": bound_decides_nothing(Cause.FOLLOWS_A_BRANCH),
+            "set[vulnerability-level=none]": Cause.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
         }
-        commit = github_commits_json(COMMIT_SHA1)
-        for case, (uses, marker, directive) in cases.items():
-            with self.subTest(case), patch_github_untagged(commit):
-                workflow_yml = scanned_workflow(mock_glob, f"uses: {uses}  # update-time: {marker}\n")
-                self.assert_redundant_directive_logged(
-                    bound_decides_nothing(Cause.FOLLOWS_A_BRANCH),
-                    "actions/checkout",
-                    Location(workflow_yml, 1),
-                    directive,
-                )
+        for directive, reason in directives.items():
+            with self.subTest(directive):
+                marker = f"  # update-time: {ALLOW_FLOATING_PIN} {directive}"
+                workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@main{marker}\n")
+                workflow_yml.write_text.assert_not_called()
+                self.assert_redundant_directive_logged(reason, "actions/checkout", Location(workflow_yml, 1), directive)
 
     @kills.delete(highest_version_at, " or ()", raises="TypeError: 'NoneType' object is not iterable")
     @patch_github(releases=None, tags=None, commit=github_commits_json(COMMIT_SHA2))

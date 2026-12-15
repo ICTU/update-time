@@ -208,15 +208,6 @@ class CheckTest(LoggingTestCase):
         mock_post.assert_not_called()
         self.assert_no_warnings_logged()
 
-    @kills.delete(PinUpdater._report_redundant_directives, "names_a_commit and ")
-    @patch_github_with_release("v1.1")
-    def test_cooldown_marker_on_a_branch_is_not_reported_as_redundant(self, mock_glob: Mock):
-        """Test that a `cooldown` marker on a branch that this run pins is not reported."""
-        marker = "  # update-time: set[cooldown=30]"
-        workflow_yml = scanned_workflow(mock_glob, f"uses: action/action@main{marker}\n")
-        workflow_yml.write_text.assert_called_once_with(f"uses: action/action@{COMMIT_SHA2} # main{marker}\n")
-        self.assert_no_warnings_logged()
-
     @patch_github_with_release("v1.1")
     def test_vulnerability_level_none_marker_silences_the_warning(self, mock_glob: Mock):
         """Test that `set[vulnerability-level=none]` on an action silences its warning, and the action still updates."""
