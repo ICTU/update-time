@@ -17,12 +17,9 @@ from update_time.markers.report import report_marker, report_markers, warn_about
 from update_time.package_managers.node.manager_choice import SUPPORTED_MANAGERS, manager_choice
 from update_time.package_managers.node.marker_policy import MARKER_POLICY, CheckedFile
 from update_time.package_managers.node.pnpm_workspace import update_pnpm_workspace
-from update_time.package_managers.node.yarn import yarnrc_policy
 from update_time.primitives.text import prose_list
 from update_time.references.delegated import warn_about_delegated_checks
 from update_time.sources.npmjs import SOURCE
-lazy from update_time.domain.marker_policy import MarkerPolicy
-lazy from update_time.manifests.npm_declaration import Declaration
 
 _LOG: Final[Logger] = get_logger("package.json")
 
@@ -39,7 +36,9 @@ def _update_package_jsons() -> None:
     package.json. A manager runs only where the project's files name one manager.
     """
     # The run for a workspace root updates its members, so the roots go first, and a member is read as that run left it:
-    catalog_policies = {path: update_pnpm_workspace(path) for path in glob_for(PNPM_WORKSPACE_YAML)}
+    pnpm_workspace_files = list(glob_for(PNPM_WORKSPACE_YAML))
+    for path in pnpm_workspace_files:
+        update_pnpm_workspace(path)
     supported: list[CheckedFile[PackageJson]] = []
     for package_json in sorted(glob_for(PACKAGE_JSON), key=lambda path: len(path.parts)):
         _LOG.path(package_json)
@@ -51,19 +50,21 @@ def _update_package_jsons() -> None:
             continue
         if not (file.declares_a_dependency() or manager.roots_a_workspace(file)):
             _LOG.manager_not_run(package_json, name, NotRunCause.NO_DEPENDENCIES_TO_INSTALL)
-            checked_package_json: CheckedFile[PackageJson] | None = CheckedFile(file, MARKER_POLICY)
+            file_to_check: PackageJson | None = file
         elif choice.names_more_than_one_manager():
             _LOG.files_of_more_than_one_manager(package_json, choice.files)
-            checked_package_json = CheckedFile(file, MARKER_POLICY.policy_for_more_than_one_manager)
+            file_to_check = file
         else:
-            checked_package_json = manager.update_package_json(file)
-        if checked_package_json is not None:
-            judged = checked_package_json.judged_by(manager.checked_catalogs(checked_package_json.file))
-            supported.append(judged.linked_to(manager.workspace_of(package_json.parent).links(judged)))
-    catalog_policies |= {path: yarnrc_policy(path, supported) for path in glob_for(YARNRC_YML)}
+            file_to_check = manager.update_package_json(file)
+        if file_to_check is not None:
+            checked_package_json = CheckedFile(file_to_check, MARKER_POLICY).judged_by(
+                manager.checked_catalogs(file_to_check)
+            )
+            links = manager.workspace_of(package_json.parent).links(checked_package_json)
+            supported.append(checked_package_json.linked_to(links))
     checked_files: list[CheckedFile[PackageJson] | CheckedFile[CatalogsYaml]] = [
         *supported,
-        *_checked_workspace_files(catalog_policies),
+        *_checked_workspace_files([*pnpm_workspace_files, *glob_for(YARNRC_YML)]),
     ]
     for checked_file in checked_files:
         report_markers(checked_file.declarations, _LOG, checked_file.policy)
@@ -72,15 +73,13 @@ def _update_package_jsons() -> None:
     _report_undeclared_references([each.file for each in supported])
 
 
-def _checked_workspace_files(
-    catalog_policies: dict[Path, MarkerPolicy[Declaration]],
-) -> list[CheckedFile[CatalogsYaml]]:
-    """Return each file holding catalogs to check, with its policy, warning about each that cannot be read."""
+def _checked_workspace_files(paths: list[Path]) -> list[CheckedFile[CatalogsYaml]]:
+    """Return each file holding catalogs to check, warning about each that cannot be read."""
     files: list[CheckedFile[CatalogsYaml]] = []
-    for path, policy in catalog_policies.items():
+    for path in paths:
         _LOG.path(path)
         if (workspace_file := CatalogsYaml.readable(path, _UNREADABLE_CATALOGS)) is not None:
-            files.append(CheckedFile(workspace_file, policy))
+            files.append(CheckedFile(workspace_file, MARKER_POLICY))
     return files
 
 

@@ -1,4 +1,4 @@
-"""The policies for the markers of a package.json and of a file holding catalogs, and a file judged by one."""
+"""The policy for the markers of a package.json and of a file holding catalogs, and a file judged by it."""
 
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -32,21 +32,6 @@ MARKER_POLICY: Final[MarkerPolicy[Declaration]] = MarkerPolicy(
     hold_back_redundancy=lambda _declaration: Cause.MANAGER_RESOLVES_THE_VERSION,
     bound_redundancy=lambda _declaration: bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION),
     unchecked_scopes=_unchecked_scopes,
-)
-
-# The policy for the markers of a package.json whose project does not have a lock file.
-NO_LOCK_FILE_POLICY: Final[MarkerPolicy[Declaration]] = MARKER_POLICY.policy_for_files_left_as_they_are(
-    Cause.NO_LOCK_FILE
-)
-
-# The policy for the markers of a package.json whose project is locked in a binary lock that Update-time cannot read.
-BINARY_LOCK_POLICY: Final[MarkerPolicy[Declaration]] = MARKER_POLICY.policy_for_files_left_as_they_are(
-    Cause.BINARY_LOCK
-)
-
-# The policy for the markers of a package.json whose yarn cannot apply a cooldown, such as yarn classic.
-YARN_WITHOUT_A_COOLDOWN_POLICY: Final[MarkerPolicy[Declaration]] = MARKER_POLICY.policy_for_files_left_as_they_are(
-    Cause.YARN_WITHOUT_A_COOLDOWN
 )
 
 

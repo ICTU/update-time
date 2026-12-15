@@ -30,6 +30,7 @@ from .package_json_test_cases import (
     PUBLISHED_1_1,
     UpdatedPackageJsonTestCase,
     assert_manager_called,
+    find_workspace_files,
     listed_update,
     package_lookup_responses,
     pnpm_runs,
@@ -130,6 +131,23 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         _update_package_jsons()
         self.mock_run.assert_not_called()
         self.assert_tool_not_on_path_logged(member, "pnpm")
+
+    @kills.delete(update_pnpm_workspace, "workspace.has_a_lock() and ", case="no lock file")
+    @kills.force_false(update_pnpm_workspace, "choice.names_more_than_one_manager()", case="the locks of two managers")
+    def test_pnpm_not_run_at_a_workspace_root_without_a_package_json(self):
+        """Test that pnpm does not run at a pnpm-workspace.yaml without a lock, or beside the locks of two managers."""
+        workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
+        cases = {
+            "no lock file": {},
+            "the locks of two managers": {SCAN_ROOT / "pnpm-lock.yaml": "", SCAN_ROOT / "bun.lock": ""},
+        }
+        for case, locks in cases.items():
+            with self.subTest(case):
+                self.files.replace_all({workspace_file: "packages:\n  - a\n", **locks})
+                find_workspace_files(self.mock_glob, workspace_file)
+                self.mock_run.return_value = Mock(stdout="", stderr="")
+                _update_package_jsons()
+                self.mock_run.assert_not_called()
 
     @kills.replace(log_updates, "update.log_moved_versions(manager, ", 'update.log_moved_versions("npm", ')
     @patch_get(package_lookup_responses())

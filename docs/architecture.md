@@ -230,9 +230,7 @@ flowchart TD
   pnpm --> list_output
   pnpm --> package_manager
   pnpm_workspace --> manager_choice
-  pnpm_workspace --> marker_policy
   pnpm_workspace --> pnpm
-  yarn --> marker_policy
   yarn --> package_manager
 ```
 

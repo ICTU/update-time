@@ -1,5 +1,6 @@
 """Unit tests for the markers in a pyproject.toml."""
 
+from contextlib import nullcontext
 from typing import Final
 lazy from pathlib import Path
 
@@ -10,8 +11,6 @@ from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
 from update_time.io.log import (
     Logger,
     _bound_reason,
-    _Fields,  # simplint: ignore[private-import-path] # annotates with it
-    _python_managers_reason,
     _unsupported_manager_reason,
 )
 from update_time.markers.parser import parse_directives
@@ -44,6 +43,7 @@ from .pyproject_toml_test_cases import (
     MEMBER,
     PDM_TABLE,
     POETRY_LOCK,
+    POETRY_TABLE,
     ROOT_SOURCING_OTHER,
     UV_LOCK,
     PyprojectTomlTestCase,
@@ -413,46 +413,72 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 Logger.manager_cannot_run,
                 {"location": Location(PYPROJECT_TOML), "manager": "pdm", "reason": _unsupported_manager_reason("uv")},
             ),
-            (Logger.redundant_directive, _redundant_update_fields(Cause.UNMANAGED_FILE)),
+            (
+                Logger.redundant_directive,
+                {
+                    "directive": "ignore[update]",
+                    "dependency": "package",
+                    "location": Location(PYPROJECT_TOML, 2),
+                    "reason": Cause.UNMANAGED_FILE,
+                },
+            ),
         )
         self.assert_no_ignored_logged()
 
-    @kills.delete(
-        policy_for_a_project_left_as_it_is, "MARKER_POLICY.policy_for_more_than_one_manager if len(managers) > 1 else "
-    )
-    def test_an_ignore_update_in_a_file_whose_lock_files_name_more_than_one_manager_is_reported(self):
-        """Test that an `ignore[update]` beside a uv.lock and a poetry.lock follows the warning about both."""
-        several_managers: _Fields = {
-            "location": Location(PYPROJECT_TOML),
-            "manager": "uv",
-            "reason": _python_managers_reason([UV_LOCK, POETRY_LOCK], []),
-        }
-        files = {
-            PYPROJECT_TOML: pyproject("package==1.0", marker="ignore[update]"),
-            UV_LOCK: uv_lock_contents("1.0"),
-            POETRY_LOCK: "",
-        }
-        self.assertEqual(dict(self.files_after_update(files, None)), files)
-        self.assert_warnings_logged(
-            (Logger.manager_cannot_run, several_managers),
-            (Logger.redundant_directive, _redundant_update_fields(Cause.MORE_THAN_ONE_MANAGER)),
+    @kills.replace(policy_for_a_project_left_as_it_is, '"uv" in managers', "len(managers) > 1")
+    def test_an_ignore_update_in_a_file_whose_tables_name_two_managers_other_than_uv_is_reported(self):
+        """Test that an `ignore[update]` beside a `[tool.poetry]` and a `[tool.pdm]` table is reported."""
+        contents = pyproject("package==1.0", marker="ignore[update]") + POETRY_TABLE + PDM_TABLE
+        self.files_after_update({PYPROJECT_TOML: contents}, None)
+        self.assert_redundant_directive_logged(
+            Cause.UNMANAGED_FILE, "package", Location(PYPROJECT_TOML, 2), "ignore[update]", among_others=True
         )
-        self.assert_no_ignored_logged()
 
     @kills.replace(
         policy_for_a_project_left_as_it_is,
-        "return MARKER_POLICY.policy_for_a_workspace_root_outside_the_scan",
-        "return UNMANAGED_FILE_POLICY",
+        "NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)\n        return LATER_RUN_POLICY",
+        "NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)\n        return MARKER_POLICY",
+        case="a workspace root outside the scan",
     )
-    def test_an_ignore_update_in_a_member_whose_workspace_root_lies_outside_the_scan_is_reported(self):
-        """Test that an `ignore[update]` is reported in a member whose root lies outside the scan."""
+    @kills.force_false(
+        policy_for_a_project_left_as_it_is,
+        "UvLock.beside(root).path.is_file()",
+        case="a workspace root outside the scan",
+    )
+    @kills.replace(
+        policy_for_a_project_left_as_it_is,
+        'return LATER_RUN_POLICY if "uv" in managers',
+        'return MARKER_POLICY if "uv" in managers',
+        case="the lock files of two managers",
+    )
+    def test_an_ignore_update_on_a_range_where_uv_does_not_run_is_not_reported(self):
+        """Test that an `ignore[update]` on a range goes unreported where the run leaves the file as it is."""
+        marked = pyproject("package>=1", marker="ignore[update]")
+        lock = {UV_LOCK: uv_lock_contents("1.0")}
+        two_managers = {PYPROJECT_TOML: marked, **lock, POETRY_LOCK: ""}
+        cases = {
+            "a workspace root outside the scan": (
+                scan_from_the_member(),
+                workspace_above_the_scan(marked) | lock,
+                MEMBER,
+            ),
+            "the lock files of two managers": (nullcontext(), two_managers, PYPROJECT_TOML),
+        }
+        for case, (scan_root, files, path) in cases.items():
+            with self.subTest(case), scan_root:
+                self.files_after_update(files, None, discovered=[path])
+                self.assert_recognised_marker_logged("package", Location(path, 2), Marker(ignored_scopes=Scope.UPDATE))
+                self.assert_no_redundant_directive_logged()
+
+    @kills.force_true(policy_for_a_project_left_as_it_is, "UvLock.beside(root).path.is_file()")
+    def test_an_ignore_update_on_a_range_in_a_member_of_a_workspace_without_a_lock_is_reported(self):
+        """Test that an `ignore[update]` on a range is reported in a member of an unlocked workspace scanned alone."""
+        files = workspace_above_the_scan(pyproject("package>=1", marker="ignore[update]"))
         with scan_from_the_member():
-            files = workspace_above_the_scan(pyproject("package==1.0", marker="ignore[update]"))
-            self.assertEqual(dict(self.files_after_update(files, None, discovered=[MEMBER])), files)
+            self.files_after_update(files, None, discovered=[MEMBER])
             self.assert_redundant_directive_logged(
-                Cause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, "package", Location(MEMBER, 2), "ignore[update]"
+                Cause.MANAGER_RESOLVES_THE_VERSION, "package", Location(MEMBER, 2), "ignore[update]"
             )
-            self.assert_no_ignored_logged()
 
     @kills.replace(warn_about_pins, "declarations_of(file)", "file.declarations()")
     def test_a_scope_on_a_dependency_the_workspace_root_sources_is_reported(self):
@@ -589,8 +615,3 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         self.files_after_update({PYPROJECT_TOML: contents, UV_LOCK: _LOCK_WITHOUT_THE_PACKAGE}, uv_lock_contents("1.0"))
         self.assert_cooldown_per_run_logged()
         self.assert_tool_not_on_path_logged(PYPROJECT_TOML, "uv")
-
-
-def _redundant_update_fields(cause: Cause, directive: str = "ignore[update]") -> _Fields:
-    """Return the fields of the warning that the directive on the dependency `pyproject()` declares is redundant."""
-    return {"directive": directive, "dependency": "package", "location": Location(PYPROJECT_TOML, 2), "reason": cause}

@@ -73,9 +73,13 @@ MARKER_POLICY: Final[MarkerPolicy[Declaration]] = MarkerPolicy(
 )
 
 
-# The policy for the markers of a pyproject.toml that uv does not manage.
-UNMANAGED_FILE_POLICY: Final[MarkerPolicy[Declaration]] = MARKER_POLICY.policy_for_files_left_as_they_are(
-    Cause.UNMANAGED_FILE
+# The policy for the markers of a pyproject.toml that uv does not manage. Update-time leaves its dependencies as they
+# are, so a directive steering their update decides nothing.
+UNMANAGED_FILE_POLICY: Final[MarkerPolicy[Declaration]] = replace(
+    MARKER_POLICY,
+    hold_back_redundancy=lambda _declaration: Cause.UNMANAGED_FILE,
+    bound_redundancy=lambda _declaration: bound_decides_nothing(Cause.UNMANAGED_FILE),
+    cooldown_redundancy=lambda _declaration: Cause.UNMANAGED_FILE,
 )
 
 
@@ -152,3 +156,9 @@ def _unkept_lock_bound_redundancy(declaration: Declaration) -> Reason | None:
 UNKEPT_LOCK_POLICY: Final[MarkerPolicy[Declaration]] = replace(
     MARKER_POLICY, bound_redundancy=_unkept_lock_bound_redundancy
 )
+
+# A run leaves some projects as they are. This policy judges their markers as for a kept lock, without the versions the
+# lock records. A later run may update such a project, so a directive that steers that run is not redundant. Without
+# those versions, this policy does not report a directive that needs the version the lock records for a dependency, as
+# a level does, where the lock records several versions or none.
+LATER_RUN_POLICY: Final[MarkerPolicy[Declaration]] = kept_lock_policy(None)

@@ -15,9 +15,14 @@ from update_time.io.log import (
     _node_managers_reason,
     _old_yarn_reason,
 )
-from update_time.package_managers.node import marker_policy, npm, yarn
+from update_time.package_managers.node import npm, yarn
 from update_time.package_managers.node.manager_choice import manager_choice
-from update_time.package_managers.node.package_manager import PackageManager, _binary_lock_policy, _matches, _Workspace
+from update_time.package_managers.node.package_manager import (
+    PackageManager,
+    _matches,
+    _warn_about_the_binary_lock,
+    _Workspace,
+)
 from update_time.primitives.location import Location
 from update_time.updaters.update_package_json import _update_package_jsons
 
@@ -125,16 +130,16 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                 )
 
     @kills.replace(
-        _binary_lock_policy,
+        _warn_about_the_binary_lock,
         "_LOG.binary_lock(workspace.root_file(), binary_lock, workspace.root / workspace.manager.lock.files[0])",
         "del binary_lock",
     )
     @kills.replace(
-        _Workspace.policy_for_a_project_left_as_it_is,
+        _Workspace.runs_for,
         "(binary_lock := self.root / manager.lock.binary)",
         "(binary_lock := path.parent / manager.lock.binary)",
     )
-    @kills.uncache(_binary_lock_policy)
+    @kills.uncache(_warn_about_the_binary_lock)
     def test_bun_not_run_for_a_binary_lock(self):
         """Test that bun does not update a member of a workspace locked in a binary bun.lockb, warned about once."""
         root = _MEMBER.parent
@@ -263,21 +268,6 @@ class WorkspaceRootOutsideTheScanTest(_ProjectLeftAsItIsTestCase):
             **not_run("npm", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, _MEMBER.parent / "package.json"),
         )
 
-    @kills.delete(_Workspace.policy_for_a_project_left_as_it_is, ".policy_for_a_workspace_root_outside_the_scan")
-    def test_an_ignore_update_is_reported_as_deciding_nothing(self):
-        """Test that an `ignore[update]` in a member whose workspace root lies outside the scan is redundant."""
-        workspace_root = _MEMBER.parent
-        self.files.replace_all(
-            {**self.lock_file(workspace_root), workspace_root / "package.json": '{"workspaces": ["a"]}'}
-        )
-        package_json = self.write_package_json(self.clipboard_contents("ignore[update]"), _MEMBER)
-        self.fail_on_any_command()
-        self.serve_clipboard()
-        _update_package_jsons()
-        self.assert_redundant_directive_logged(
-            Cause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, "clipboard", Location(package_json, 4), "ignore[update]"
-        )
-
     @kills.delete(PackageManager.checked_catalogs, " if is_scanned(workspace.root) else Catalogs()")
     def test_a_warning_scope_on_a_catalog_dependency_is_reported_where_the_catalog_lies_outside_the_scan(self):
         """Test that an `ignore[yanked]` on a `catalog:` dependency is reported where the scan misses its catalog."""
@@ -337,9 +327,9 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         return package_json
 
     @kills.replace(
-        yarn._yarn_version_policy,
-        'if (version := tool_version("yarn", root)) is None:\n        return MARKER_POLICY',
-        'if (version := tool_version("yarn", root)) is None:\n        return None',
+        yarn._yarn_can_update,
+        'if (version := tool_version("yarn", root)) is None:\n        return False',
+        'if (version := tool_version("yarn", root)) is None:\n        return True',
     )
     def test_a_yarn_the_system_cannot_run_is_reported_once(self):
         """Test that a yarn whose interpreter is missing is reported once for the root and member it would run for."""
@@ -374,13 +364,13 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         )
 
     @kills.replace(
-        yarn._yarn_version_policy,
+        yarn._yarn_can_update,
         "all(number.isdigit() for number in numbers)",
         "numbers",
         raises="ValueError: invalid literal for int() with base 10: 'yarn'",
     )
     @kills.delete(
-        yarn._yarn_version_policy,
+        yarn._yarn_can_update,
         '_LOG.tool_version_unknown("yarn", root, f"it printed {version}, which is not a version")',
     )
     def test_yarn_not_run_where_it_prints_what_is_not_a_version(self):
@@ -393,11 +383,3 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
             reason="it printed yarn, which is not a version",
         )
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(package_json, 4), among_others=True)
-
-    @kills.replace(marker_policy, "Cause.YARN_WITHOUT_A_COOLDOWN", "Cause.BINARY_LOCK")
-    def test_an_ignore_update_is_reported_as_deciding_nothing(self):
-        """Test that an `ignore[update]` in a project whose yarn cannot apply a cooldown is redundant."""
-        location = Location(self.run_with_yarn_version(self.clipboard_contents("ignore[update]")), 4)
-        self.assert_redundant_directive_logged(
-            Cause.YARN_WITHOUT_A_COOLDOWN, "clipboard", location, "ignore[update]", among_others=True
-        )

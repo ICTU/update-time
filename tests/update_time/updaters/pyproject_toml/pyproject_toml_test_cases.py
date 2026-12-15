@@ -19,6 +19,9 @@ UV_TABLE: Final[str] = "[tool.uv]\n"
 # A `[tool.pdm]` table, which pdm-backend reads its settings from.
 PDM_TABLE: Final[str] = "[tool.pdm]\ndistribution = true\n"
 
+# A `[tool.poetry]` table, which poetry-core reads its settings from.
+POETRY_TABLE: Final[str] = '[tool.poetry]\nname = "x"\n'
+
 # The lock files of uv and Poetry beside the pyproject.toml at the root of the scan.
 UV_LOCK: Final[Path] = SCAN_ROOT / "uv.lock"
 POETRY_LOCK: Final[Path] = SCAN_ROOT / "poetry.lock"
