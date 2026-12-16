@@ -3,6 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
+
 from update_time.domain import image_tag
 from update_time.domain.image_tag import ImageTag, ranked_aliases
 

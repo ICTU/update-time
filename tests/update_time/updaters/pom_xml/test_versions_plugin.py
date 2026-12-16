@@ -4,6 +4,7 @@ from typing import Final
 from unittest.mock import ANY, Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.bound import UpdateLevel
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.redundancy import Cause

@@ -7,8 +7,8 @@ lazy from contextlib import ContextDecorator
 lazy from unittest.mock import Mock
 
 import requests
-
 from mutation_time.mutation import kills
+
 from update_time.domain.dependency import DependencyVersion
 from update_time.domain.reference import DriftKind, RefKind
 from update_time.io.log import (

@@ -3,6 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
+
 from update_time.formats.markdown import is_content_type, is_file
 
 

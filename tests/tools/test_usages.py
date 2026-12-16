@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Final
 from unittest.mock import MagicMock, Mock, call, patch
 
+from mutation_time.mutation import kills
 from tools.usages import (
     _ROOTS,
     _assigned_names,
@@ -22,8 +23,6 @@ from tools.usages import (
     _usages,
     main,
 )
-
-from mutation_time.mutation import kills
 
 from tests.file_mocks import mock_path, patch_pathlib_path
 

@@ -3,6 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
+
 from update_time.formats import inline_script_metadata
 from update_time.formats.inline_script_metadata import toml_block
 

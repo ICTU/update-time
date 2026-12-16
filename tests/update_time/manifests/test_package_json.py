@@ -5,6 +5,7 @@ import unittest
 lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.reference import Reference
 from update_time.manifests.npm_declaration import CatalogEntry, Catalogs, Declaration, _catalog
 from update_time.manifests.package_json import PackageJson

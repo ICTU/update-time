@@ -4,6 +4,7 @@ from unittest.mock import ANY, Mock, patch
 lazy from pathlib import Path
 
 from mutation_time.mutation import kills
+
 from update_time.io.log import Logger
 from update_time.lock_files.uv_lock import _dependencies, _versions_of
 from update_time.manifests.python_dependency_toml import PythonDependencyToml

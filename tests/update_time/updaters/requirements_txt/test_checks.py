@@ -4,6 +4,7 @@ from typing import Final
 from unittest.mock import ANY, Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain import redundancy
 from update_time.domain.marker import Marker, Scope, Threshold
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence

@@ -4,6 +4,7 @@ import json
 from typing import Final, override
 
 from mutation_time.mutation import kills
+
 from update_time.domain.redundancy import Cause
 from update_time.io.log import FileContent, Logger
 from update_time.manifests.package_json import PackageJson, _field_spelling, _marker, _object_at

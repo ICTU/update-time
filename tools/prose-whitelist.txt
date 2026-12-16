@@ -37,7 +37,6 @@ A reference naming no repository asks GitHub nothing.
 A reference naming no tag equals `latest`, so it resolves the way a floating tag does.
 A reference that named no version gains the `:` attaching a tag to the image's name.
 A reference the regexp matches, so skipping is what leaves it alone, followed by an unclosed flow sequence.
-A replacement the test passes against, so nothing it asserts breaks.
 A request to a host name is refused at the lookup, before it reaches the resolver; one to a literal address needs no lookup and is refused at the socket.
 A rule every module has to remember is duplication too, so state it once, where nobody can forget it.
 A run that sets no DOCKER_HUB_USERNAME and DOCKER_HUB_TOKEN leaves the requests anonymous.
@@ -53,8 +52,6 @@ A suffix without an embedded version (`bookworm-slim`, `windows`) is never updat
 A tag Update-time can read as neither a version nor a channel, such as `debian:dev-2024`: it names no version to advance, so the tag stands and the digest it serves pins it.
 A target that is part of a line rewrites the rest of that line too, and matching once is no protection: the `Edit` tool accepts any fragment that matches once.
 A test that pins existing behaviour drives no code.
-A test the run reported as failing, as unittest names it: the method, where it lives, and a `subTest` case's parameters where it has them.
-A test whose own registered mutation names a line this probe rewrote would report that mutation as stale or survived, which says nothing about the probe, so the kill list holds the tests that failed on this mutation and no others.
 A variable the test doesn't bind can't be recognised.
 A vector the `cvss` package refuses is a fault in the advisory, not in the project being scanned, so it is warned about and leaves the advisory without a level, rather than ending the run over it.
 A version a dependency's source published, and the date it was published on.
@@ -126,7 +123,6 @@ Reproducible builds commonly zero that annotation (`SOURCE_DATE_EPOCH`), so it i
 Return a GitHub contents listing entry for the name, one with no file to fetch when it is a directory.
 Return a message for each dependency type with no section of its own, and each section documenting none.
 Return a message for each internal link that points at an anchor no heading in the document provides.
-Return each test the run reported as failing, once, in the order reported.
 Return every dependency the file declares, each parsed once and located and marked at the line declaring it.
 Return every directive the marker's `vulnerable` scope carries, as the language spells them.
 Return every id this vulnerability is known by: its own advisory id and its aliases.
@@ -253,7 +249,6 @@ The `cvss` package ships no type information, scores a v3 vector as a `Decimal` 
 The `item` is the text its creator spelled, compared as no part of the bound, so two spellings of one bound are equal and cache alike.
 The advisory the sample vulnerability warning names, rated critical so it is reported at every risk level.
 The advisory the updater tests pin django to a vulnerable version for, and what Update-time reads it as.
-The attribute a decorated test carries, holding the mutations it registers.
 The bases a framework finds by scanning rather than by importing: `unittest` discovers a test case, fixit a rule.
 The bound an `ignore[update]` expresses: the complement of `NO_BOUND`, dropping every version.
 The changes of a version no changelog records, which no markup is written in.
@@ -303,7 +298,6 @@ The reason the source published, empty when it published none.
 The registry serves no manifest, so there is no digest to pin.
 The repository publishes no releases.
 The risk levels an advisory can report, least severe first.
-The run sees the sentinels named and no others, so what holds the decorated test back is what the test asked for rather than what a `just mutate` run set.
 The runs of characters a fenced code block is opened and closed with.
 The same for a file location, in a code point of its own so the two runs never collide.
 The same the other way on: made public, and the docstring kept the private one.
@@ -362,13 +356,10 @@ Yield each line with its number, empty where the line is a code fence or sits in
 `marker` steers every dependency the file declares, since they share the array's line (see `pyproject`).
 `update` is the one scope with no row: every source resolves a version, so there is no capability a source could lack for it.
 a `<5` bound on a v4 pin is live, so no redundancy warning.
-a fixture the test being checked reads.
 a pin nothing updates costs no request for its changelog.
 a section declaring no such name.
-a traceback the probe passes over.
 noqa: FBT003 # `isfinal` is positional: pyexpat takes no keyword.
 on disk but registered for no dependency type.
-standard input holds no line separating the snippet from its replacement.
 the document dates no version, so newest_release returns None.
 the line below declares nothing, so this steers no declaration.
 the updater script '' is on disk but registered for no dependency type.

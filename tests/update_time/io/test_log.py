@@ -13,10 +13,10 @@ from unittest.mock import ANY, Mock, patch
 lazy from collections.abc import Callable
 
 import requests
+from mutation_time.mutation import kills
 from requests import Response
 from rich.logging import RichHandler
 
-from mutation_time.mutation import kills
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.bound import BoundRedundancy, Verb
 from update_time.domain.changelog import NO_CHANGES, Changes

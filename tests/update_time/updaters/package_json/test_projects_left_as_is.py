@@ -5,6 +5,7 @@ from unittest.mock import Mock
 lazy from pathlib import Path
 
 from mutation_time.mutation import kills
+
 from update_time.domain.redundancy import Cause
 from update_time.io.log import (
     Logger,

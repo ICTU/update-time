@@ -4,6 +4,7 @@ import unittest
 from typing import Literal, NotRequired, TypedDict
 
 from mutation_time.mutation import kills
+
 from update_time.formats.json import (
     JSON,
     _is_of,

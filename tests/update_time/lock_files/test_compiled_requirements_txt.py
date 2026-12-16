@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from mutation_time.mutation import kills
+
 from update_time.lock_files import compiled_requirements_txt
 from update_time.lock_files.compiled_requirements_txt import (
     CompiledRequirementsTxt,

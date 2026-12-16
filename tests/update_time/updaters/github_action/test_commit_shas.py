@@ -4,6 +4,7 @@ from logging import ERROR
 lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.dependency import DependencyVersion, Unserved
 from update_time.domain.reference import RefKind
 from update_time.io.log import Logger

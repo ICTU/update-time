@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
+
 from update_time.io.log import Logger
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_config import UvWorkspace

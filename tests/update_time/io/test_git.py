@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 lazy from collections.abc import Generator
 
 from mutation_time.mutation import kills
+
 from update_time.domain.github_repository import GitHubRepository
 from update_time.io.git import remote_repositories
 from update_time.primitives.command import Command, Result

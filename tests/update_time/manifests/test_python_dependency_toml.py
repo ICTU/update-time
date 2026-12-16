@@ -5,6 +5,7 @@ from typing import Final
 lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.marker import Marker, Scope
 from update_time.manifests.inline_script import InlineScript
 from update_time.manifests.pyproject_config import _UvTable

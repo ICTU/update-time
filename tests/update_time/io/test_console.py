@@ -7,12 +7,12 @@ from unittest import TestCase
 from unittest.mock import patch
 lazy from collections.abc import Callable
 
+from mutation_time.mutation import kills
 from rich.console import Console
 from rich.logging import RichHandler
 from rich.text import Text
 lazy from rich.style import Style
 
-from mutation_time.mutation import kills
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.dependency import DependencyVersion
 from update_time.formats import restructured_text

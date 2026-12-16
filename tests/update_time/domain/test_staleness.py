@@ -4,6 +4,7 @@ import unittest
 from datetime import UTC, datetime, timedelta, timezone
 
 from mutation_time.mutation import kills
+
 from update_time.domain.project import Project
 from update_time.domain.release import Release
 from update_time.domain.staleness import STALE_AFTER, _is_stale, stale_release

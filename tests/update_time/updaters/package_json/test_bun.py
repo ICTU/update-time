@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.io.log import FileContent, Logger
 from update_time.package_managers.node import package_manager
 from update_time.package_managers.node.bun import (

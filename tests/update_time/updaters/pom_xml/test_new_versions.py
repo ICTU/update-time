@@ -3,6 +3,7 @@
 from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
+
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.io.log import Logger
 from update_time.package_managers.maven.versions_plugin import _unreportable_updates, report_new_versions

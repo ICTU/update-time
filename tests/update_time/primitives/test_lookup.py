@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.primitives import lookup as lookup_module
 from update_time.primitives.lookup import DeferredLookup, LookedUp
 

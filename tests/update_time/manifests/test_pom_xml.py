@@ -4,6 +4,7 @@ import unittest
 from typing import Final
 
 from mutation_time.mutation import kills
+
 from update_time.domain.marker import Marker, Threshold
 from update_time.formats.xml import parse
 from update_time.manifests.pom_xml import (

@@ -4,6 +4,7 @@ from typing import ClassVar, Final
 from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.yank import Yank

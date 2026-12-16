@@ -9,6 +9,7 @@ from unittest.mock import Mock
 lazy from collections.abc import Mapping
 
 from mutation_time.mutation import kills
+
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import (
     Logger,

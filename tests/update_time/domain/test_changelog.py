@@ -4,6 +4,7 @@ import unittest
 from typing import Final
 
 from mutation_time.mutation import kills
+
 from update_time.domain import changelog
 from update_time.domain.changelog import (
     _find_anchor,

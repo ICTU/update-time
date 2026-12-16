@@ -107,11 +107,11 @@ publish version *flags: (check-version version) check-repo test check
 
 # === Run tests ===
 
-# The variable `src/mutation_time/mutation.py` reads to make the registered mutations stand aside.
+# The variable `mutation_time.mutation` reads to make the registered mutations stand aside.
 mutation_checks_off := "_MUTATION_TIME_CHECKS_OFF"
 
 # Switch the registered mutations off for a command, and tell whether a caller switched them off. Both spell the
-# value 1 that `src/mutation_time/mutation.py` reads.
+# value 1 that `mutation_time.mutation` reads.
 switch_mutations_off := "env " + mutation_checks_off + "=1"
 mutations_switched_off := '[ "${' + mutation_checks_off + ':-}" = 1 ]'
 
@@ -183,7 +183,7 @@ mutate-help:
     @echo "The probe leaves a docstring as it is, so a docstring may quote the snippet."
     @echo "\nName a definition after the file to look for the snippet inside that definition alone, so a snippet the"
     @echo "file repeats needs no padding to tell one occurrence from another:"
-    @echo "\n    just mutate src/mutation_time/mutation.py:Mutation._mutated <<'EOF'"
+    @echo "\n    just mutate src/update_time/domain/version.py:VersionScheme.is_downgrade <<'EOF'"
     @echo "    ..."
     @echo "    EOF"
     @echo "\nExits 0 when the mutation was killed (a test failed, so it is guarded), 1 when it survived (nothing"
@@ -228,7 +228,7 @@ py-help:
 
 # Report the registered mutations that other tests of the registering test's module kill as well. See `just help audit-mutations`.
 audit-mutations: install-py-dependencies install-nltk-data
-    {{ python_m }} mutation_time.audit --exclude tests.mutation_time.test_mutation
+    {{ python_m }} mutation_time.audit
 
 [private]
 audit-mutations-help:
@@ -239,8 +239,7 @@ audit-mutations-help:
     @echo "The run fails when it reports one. It also fails, before it audits anything, when a test module does not"
     @echo "import, and prints the error. A test that fails without the mutation is not counted. Such a test can fail"
     @echo "on state the tests before it left behind. The checks run in UTC, so a test that reads the local time gives"
-    @echo "the same verdict in every zone. The tests of the checks themselves, in tests/mutation_time/test_mutation.py,"
-    @echo "are left out: they all run the checker, so they kill each other's mutations by design."
+    @echo "the same verdict in every zone."
 
 # Report where a name is used, and how many usages it has. See `just help usages`.
 usages name: install-py-dependencies
@@ -278,7 +277,7 @@ mypy: (py-check "mypy" f"{{ uv_run }} mypy {{ code }}")
 code_globs := replace_regex(code, '(\S+)', "'$1/*.py'")
 
 # Lint the files with fixit, after checking the local fixit rules with their own test cases.
-fixit_command(files) := fixit + " test .tools.fixit_rules && " + fixit + " test mutation_time.fixit_rules && " + fixit + " lint " + files
+fixit_command(files) := fixit + " test .tools.fixit_rules && " + fixit + " lint " + files
 
 # Run fixit to lint Python code.
 [private]
@@ -287,7 +286,7 @@ fixit: (py-check "fixit" fixit_command(code))
 # Run fixit over the Python files that changed since it last passed.
 [private]
 fixit-if-changed: install-py-dependencies
-    {{ lint_if_changed("fixit", "tools/fixit_rules.py src/mutation_time/fixit_rules.py pyproject.toml uv.lock justfile", "fixit-files") }}
+    {{ lint_if_changed("fixit", "tools/fixit_rules.py pyproject.toml uv.lock justfile", "fixit-files") }}
 
 [private]
 fixit-files *files:

@@ -2,9 +2,9 @@
 
 import unittest
 
+from mutation_time.mutation import kills
 from packaging.version import Version
 
-from mutation_time.mutation import kills
 from update_time.manifests.npm_declaration import _comparators_bound, range_bound
 
 

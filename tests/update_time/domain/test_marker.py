@@ -2,10 +2,10 @@
 
 import unittest
 
+from mutation_time.mutation import kills
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
-from mutation_time.mutation import kills
 from update_time.domain.bound import NO_BOUND, BoundRedundancy, UpdateLevel, Verb, VersionBound
 from update_time.domain.marker import Marker, Scope, spell
 from update_time.markers.parser import parse_directives

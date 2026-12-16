@@ -8,6 +8,7 @@ from unittest.mock import ANY, Mock
 lazy from collections.abc import Sequence
 
 from mutation_time.mutation import kills
+
 from update_time.domain.reference import Reference
 from update_time.domain.vulnerability import RISK_LEVELS, Ecosystem, Vulnerability
 from update_time.io.log import Logger

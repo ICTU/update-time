@@ -3,6 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
+
 from update_time.domain.bound import UpdateLevel
 from update_time.domain.marker import NO_MARKER
 from update_time.domain.reference import Reference

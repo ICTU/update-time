@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Final, cast
 from unittest.mock import Mock, call, patch
 
-import update_time
 from mutation_time.mutation import kills
+
+import update_time
 from update_time.domain.bound import MAX_UPDATE_LEVEL
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency_type import DEPENDENCY_TYPES

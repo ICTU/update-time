@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from mutation_time.mutation import kills
+
 from update_time.lock_files.bun_lock import BunLock, _entry, _resolution, _version
 from update_time.lock_files.locked_versions import WorkspaceLinks
 from update_time.manifests.package_json import PackageJson

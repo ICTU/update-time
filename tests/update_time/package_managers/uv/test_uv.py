@@ -3,6 +3,7 @@
 from unittest.mock import ANY, Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import Logger
 from update_time.package_managers.uv import uv

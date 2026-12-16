@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlparse
 lazy from datetime import datetime
 
 from mutation_time.mutation import kills
+
 from update_time.domain import redundancy
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, FloatingPin, Unserved

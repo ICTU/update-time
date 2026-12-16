@@ -4,6 +4,7 @@ from itertools import product
 from unittest.mock import Mock, call
 
 from mutation_time.mutation import kills
+
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.dependency import DependencyVersion
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, Reason, bound_decides_nothing

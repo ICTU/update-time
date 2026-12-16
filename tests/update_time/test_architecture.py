@@ -59,16 +59,13 @@ _DOMAIN_MODULES_DEPENDENCY_DOES_NOT_BUILD_ON: Final[re.Pattern[str]] = re.compil
     re.VERBOSE,
 )
 
-# Matches the path of any test module outside the tests of the mutation checks.
-_TESTS_OUTSIDE_THE_MUTATION_CHECKS: Final[re.Pattern[str]] = re.compile(r".*/tests/(?!mutation_time/).+\.py$")
-
 # The setting whose readers are not followed. Every module logs, so `get_logger` reads the log level for each of
 # them, and how a run logs is no decision a module takes about what it resolves.
 _LOGGING_SETTING: Final[str] = "LOG_LEVEL"
 
 
 class DependenciesTest(unittest.TestCase):
-    """Unit test for module dependencies within the tool, the mutation checks, the tooling, and the shared tests."""
+    """Unit test for module dependencies within the tool, the tooling, and the shared tests."""
 
     def test_no_cyclic_dependencies(self):
         """Test that there are no cyclic dependencies, in the tool, under `tools/`, or among the test modules.
@@ -102,27 +99,10 @@ class DependenciesTest(unittest.TestCase):
         assert_passes(manifests.should_not().depend_on_files().with_name("redundancy.py"))
         assert_passes(manifests.should_not().depend_on_files().in_path(_package_init("domain")))
 
-    def test_the_tool_and_the_mutation_checks_import_nothing_from_each_other(self):
-        """Test that the tool imports nothing from the mutation checks, and the checks nothing from the tool."""
-        # The tool's distribution holds `update_time` alone, so importing `mutation_time` fails where it is installed.
-        for importer, imported in (("update_time", "mutation_time"), ("mutation_time", "update_time")):
-            with self.subTest(importer=importer, imported=imported):
-                importers = project_files("src/").in_path(f"*/src/{importer}/*")
-                assert_passes(importers.should_not().depend_on_files().in_path(f"*/src/{imported}/*"))
-
-    def test_the_mutation_checks_import_nothing_from_the_tests_or_the_tools(self):
-        """Test that the mutation checks import nothing from `tests` or `tools`, which lie outside `src`."""
-        # A package outside `src` is an external module to archunitpython, named by the path of its `__init__.py`.
-        for imported in ("tests", "tools"):
-            with self.subTest(imported=imported):
-                checks = project_files("src/").in_path("*/src/mutation_time/*")
-                assert_passes(checks.should_not().depend_on_external_modules().matching(f"*/{imported}/*"))
-
-    def test_the_tests_of_the_mutation_checks_import_nothing_but_the_checks(self):
-        """Test that the tests of the mutation checks import nothing from the tool, the tools, or the other tests."""
-        # Read from `tests/`, an import of `update_time` or `tools` resolves to the test package of the same name.
-        checks_tests = project_files("tests/").in_path("*/tests/mutation_time/*")
-        assert_passes(checks_tests.should_not().depend_on_files().in_path(_TESTS_OUTSIDE_THE_MUTATION_CHECKS))
+    def test_the_tool_imports_nothing_from_the_mutation_checks(self):
+        """Test that the tool imports nothing from the mutation checks, which only the development dependencies hold."""
+        tool = project_files("src/").should_not().depend_on_external_modules()
+        assert_passes(tool.matching(_module_pattern("mutation_time")))
 
 
 def _package_init(package: str) -> str:
@@ -134,6 +114,16 @@ def _package_init(package: str) -> str:
     The package is spelled as a path, `tests/update_time` rather than `tests.update_time`.
     """
     return f"*/{package}/__init__.py"
+
+
+def _module_pattern(module: str) -> re.Pattern[str]:
+    """Return a pattern matching the module and its submodules.
+
+    `matching()` reads a plain string as a glob, anchored to the whole module name recorded for an import, so `yaml`
+    alone matches `import yaml` but not `from yaml.parser import Parser`. The glob `yaml*` would match the submodule,
+    but also an unrelated distribution such as `yamllint`.
+    """
+    return re.compile(rf"{re.escape(module)}($|\.)")
 
 
 class FixturesTest(unittest.TestCase):
@@ -303,16 +293,6 @@ def _outer_names(name: str, ranks: tuple[tuple[str, ...], ...]) -> tuple[str, ..
 def _names(ranks: tuple[tuple[str, ...], ...]) -> tuple[str, ...]:
     """Return the names the ranks hold, innermost first."""
     return tuple(*rank for rank in ranks)
-
-
-def _module_pattern(module: str) -> re.Pattern[str]:
-    """Return a pattern matching the module and its submodules.
-
-    `matching()` reads a plain string as a glob, anchored to the whole module name recorded for an import, so `yaml`
-    alone matches `import yaml` but not `from yaml.parser import Parser`. The glob `yaml*` would match the submodule,
-    but also an unrelated distribution such as `yamllint`.
-    """
-    return re.compile(rf"{re.escape(module)}($|\.)")
 
 
 @cache

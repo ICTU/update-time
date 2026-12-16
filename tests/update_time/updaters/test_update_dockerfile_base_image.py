@@ -5,6 +5,7 @@ from typing import override
 from unittest.mock import Mock, call, patch
 
 from mutation_time.mutation import kills
+
 from update_time.domain import file_type
 from update_time.domain.dependency import DependencyVersion
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence

@@ -6,8 +6,8 @@ from typing import Final
 from unittest.mock import Mock, patch
 
 import requests
-
 from mutation_time.mutation import kills
+
 from update_time.io.fetch import (
     _failure_reason,
     _fetched_json,

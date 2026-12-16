@@ -3,6 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
+
 from update_time.domain.version import PEP_440, SEMVER, VersionScheme, _semver_order, is_valid
 
 

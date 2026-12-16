@@ -8,6 +8,7 @@ from typing import Final
 from unittest.mock import ANY, Mock, patch
 
 from mutation_time.mutation import kills
+
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import FileContent, Logger, NotRunCause
 from update_time.io.process import json_output

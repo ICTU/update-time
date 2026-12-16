@@ -1,6 +1,7 @@
 """Unit tests for the requirements.txt updater recompiling compiled files and updating their sources."""
 
 from mutation_time.mutation import kills
+
 from update_time.domain.redundancy import Cause
 from update_time.io.log import FileContent, Logger, WriteFailureConsequence
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable

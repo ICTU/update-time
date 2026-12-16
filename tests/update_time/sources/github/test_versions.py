@@ -3,8 +3,8 @@
 from logging import WARNING
 
 import requests
-
 from mutation_time.mutation import kills
+
 from update_time.domain.bound import NO_BOUND, UpdateLevel, Verb, VersionBound, level_bound
 from update_time.domain.cooldown import COOLDOWN, CooldownWalk
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved

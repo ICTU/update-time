@@ -11,6 +11,7 @@ from unittest.mock import (
 lazy from collections.abc import Callable
 
 from mutation_time.mutation import kills
+
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.bound import BLOCK_ALL_UPDATES, NO_BOUND, BoundRedundancy, NewVersionGetter, Verb, VersionBound
 from update_time.domain.cooldown import COOLDOWN

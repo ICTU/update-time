@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from mutation_time.mutation import kills
+
 from update_time.primitives.location import Location
 
 from tests.file_mocks import patch_pathlib_path

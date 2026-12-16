@@ -6,10 +6,10 @@ from typing import Final
 from unittest.mock import Mock, call, patch
 lazy from collections.abc import Mapping
 
+from mutation_time.mutation import kills
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
-from mutation_time.mutation import kills
 from update_time.io.log import Logger
 from update_time.package_managers.uv.lock import _LockUpdate, _read_workspace, _update_together
 from update_time.primitives.location import Location

@@ -4,8 +4,8 @@ from typing import cast
 lazy from unittest.mock import Mock
 
 import requests
-
 from mutation_time.mutation import kills
+
 from update_time.domain import redundancy
 from update_time.domain.dependency import Unserved
 from update_time.domain.github_repository import GitHubRepository

@@ -3,9 +3,8 @@
 import unittest
 from typing import Final
 
-from tools.log_index import _entry, _log_index, _stop_unless_complete
-
 from mutation_time.mutation import kills
+from tools.log_index import _entry, _log_index, _stop_unless_complete
 
 _SAMPLE: Final[str] = "INFO New version available for humanize in docs/requirements.txt:12: 4.15.0 (new-version)"
 
