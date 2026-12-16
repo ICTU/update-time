@@ -9,14 +9,13 @@ import unittest
 from contextlib import redirect_stdout
 from typing import Final
 from unittest.mock import Mock, patch
+lazy from collections.abc import Iterable
 
-from tools import audit_mutations
-from tools.audit_mutations import _audit, _Finding, _passes_unmutated, _SuiteRun, main
-
+from mutation_time import audit
+from mutation_time.audit import _audit, _Finding, _module, _passes_unmutated, _SuiteRun, _time_zone, main
 from mutation_time.mutation import Mutation, Outcome, _MutationResult, kills
 
-from tests.environment import time_zone
-from tests.mutation_time import mutation_subject
+from . import mutation_subject
 
 # A registered test that kills a mutation of `is_even`, and another test that kills it as well.
 _REGISTERED: Final[str] = "tests.mutation_time.test_mutation.IsEvenTest.test_an_odd_number"
@@ -24,8 +23,6 @@ _ANOTHER_KILLER: Final[str] = "tests.mutation_time.test_mutation.IsEvenTest.test
 # A test whose table kills that mutation too, though the table lacks a case named `three`.
 _A_TABLE: Final[str] = "tests.mutation_time.test_mutation.IsEvenTableTest.test_odd_numbers_by_parameters"
 _A_SURVIVOR: Final[str] = "tests.mutation_time.test_mutation.IsMultipleOfThreeTest.test_a_multiple_of_three"
-# A test of this module that registers a mutation, so the audit reaches it.
-_OWN_REGISTRATION: Final[str] = "tests.tools.test_audit_mutations.AuditTest.test_a_registration_only_its_own_test_kills"
 _ODD_REPORTED_AS_EVEN: Final[Mutation] = Mutation(
     anchor=mutation_subject.is_even,
     old="number % 2 == 0",
@@ -34,8 +31,15 @@ _ODD_REPORTED_AS_EVEN: Final[Mutation] = Mutation(
 )
 
 
-# The mixin whose tests five image updaters inherit.
-_IMAGE_UPDATER_MIXIN: Final[str] = "tests.update_time.registry.ImageUpdaterTestMixin"
+# The directory and the package of the suite the audit discovers.
+_SUBJECT_SUITE: Final[str] = "tests/mutation_time/audit_subject"
+_SUBJECT_PACKAGE: Final[str] = "tests.mutation_time.audit_subject"
+# The suite's two modules in its inner package, and its three tests that register a mutation.
+_FIRST_MODULE: Final[str] = f"{_SUBJECT_PACKAGE}.inner.audited_first"
+_SECOND_MODULE: Final[str] = f"{_SUBJECT_PACKAGE}.inner.audited_second"
+_FIRST_TEST: Final[str] = f"{_FIRST_MODULE}.FirstTest.test_own"
+_OUTER_TEST: Final[str] = f"{_SUBJECT_PACKAGE}.audited_outer.OuterTest.test_outer"
+_MIXIN_SHARED_TEST: Final[str] = f"{_SUBJECT_PACKAGE}.mixin.SharedTestMixin.test_shared"
 # The name of a mixin's test, and of its copies in the two classes that inherit it.
 _MIXIN_TEST: Final[str] = "tests.m.Mixin.test_m"
 _COPIES: Final[list[str]] = ["tests.a.ATest.test_m", "tests.c.CTest.test_m"]
@@ -44,7 +48,7 @@ _COPIES: Final[list[str]] = ["tests.a.ATest.test_m", "tests.c.CTest.test_m"]
 class CandidatesTest(unittest.TestCase):
     """Unit tests for the tests of its module that may kill a mutation besides the test registering it."""
 
-    @kills.append(audit_mutations._SuiteRun.candidates, "for line in lines", "[:1]")
+    @kills.append(audit._SuiteRun.candidates, "for line in lines", "[:1]")
     def test_the_other_tests_of_its_module_that_ran_the_mutated_lines(self):
         """Test that the candidates are the other tests of the registered test's module that ran a mutated line."""
         run = _run_of_lines(
@@ -59,16 +63,14 @@ class CandidatesTest(unittest.TestCase):
             ["tests.a.ATest.test_b", "tests.a.OtherTest.test_c"],
         )
 
-    @kills.replace(
-        audit_mutations._SuiteRun.candidates, "if _module(test) in modules]", "if _module(context) in modules]"
-    )
+    @kills.replace(audit._SuiteRun.candidates, "if _module(test) in modules]", "if _module(context) in modules]")
     def test_a_test_a_mixin_defines_stands_for_its_copy_in_each_class_inheriting_it(self):
         """Test that a mixin's test is a candidate in each class of the registered test's module inheriting it."""
         run = _run_of_lines({8: [_MIXIN_TEST, "tests.a.ATest.test_a"]})
         self.assertEqual(run.candidates("subject.py", range(8, 9), "tests.a.ATest.test_a"), ["tests.a.ATest.test_m"])
 
     @kills.replace(
-        audit_mutations._SuiteRun.candidates,
+        audit._SuiteRun.candidates,
         "modules = {_module(test) for test in self._ids(registered)}",
         "modules = {_module(registered)}",
     )
@@ -95,15 +97,15 @@ class PassesUnmutatedTest(unittest.TestCase):
 class AuditTest(unittest.TestCase):
     """Unit tests for checking each registered mutation against the other tests that ran its lines."""
 
-    @kills.delete(audit_mutations._audit, "finding for finding in findings if finding.killers")
-    @kills.replace(audit_mutations._finding, "unnamed.check(candidate)", "mutation.check(candidate)")
+    @kills.delete(audit._audit, "finding for finding in findings if finding.killers")
+    @kills.replace(audit._finding, "unnamed.check(candidate)", "mutation.check(candidate)")
     def test_a_registration_another_test_kills_too(self):
         """Test that a registration whose mutation another test kills as well is reported, though it names a case."""
         mutation = dataclasses.replace(_ODD_REPORTED_AS_EVEN, case="three")
         findings = _audit([(_REGISTERED, mutation)], _run_with(_A_TABLE))
         self.assertEqual(findings, [_Finding(registered=_REGISTERED, change=mutation.change, killers=[_A_TABLE])])
 
-    @kills.delete(audit_mutations._finding, "is Outcome.KILLED")
+    @kills.delete(audit._finding, "is Outcome.KILLED")
     def test_a_registration_only_its_own_test_kills(self):
         """Test that a registration whose mutation the other tests that ran its lines survive is not reported."""
         run = _run_with(_A_SURVIVOR)
@@ -116,7 +118,7 @@ class AuditTest(unittest.TestCase):
         """Test that a candidate failing against the unmutated code is not checked, so it does not count as a kill."""
         run = _run_with(_ANOTHER_KILLER)
         with (
-            patch.object(audit_mutations, "_passes_unmutated", Mock(return_value=False)) as passes,
+            patch.object(audit, "_passes_unmutated", Mock(return_value=False)) as passes,
             patch.object(Mutation, "check") as checked,
         ):
             findings = _audit([(_REGISTERED, _ODD_REPORTED_AS_EVEN)], run)
@@ -124,7 +126,7 @@ class AuditTest(unittest.TestCase):
         passes.assert_called_once_with(_ANOTHER_KILLER)
         checked.assert_not_called()
 
-    @kills.replace(audit_mutations._audit, "cache(_passes_unmutated)", "_passes_unmutated")
+    @kills.replace(audit._audit, "cache(_passes_unmutated)", "_passes_unmutated")
     def test_a_candidate_of_several_registrations_is_run_against_the_unmutated_code_once(self):
         """Test that a candidate is run against the code as it is once, however many registrations it is checked for."""
         even_reported_as_odd = Mutation(
@@ -135,7 +137,7 @@ class AuditTest(unittest.TestCase):
         )
         registrations = [(_REGISTERED, _ODD_REPORTED_AS_EVEN), (_REGISTERED, even_reported_as_odd)]
         with (
-            patch.object(audit_mutations, "_passes_unmutated", Mock(return_value=True)) as passes,
+            patch.object(audit, "_passes_unmutated", Mock(return_value=True)) as passes,
             patch.object(Mutation, "check", return_value=_MutationResult(outcome=Outcome.SURVIVED)) as checked,
         ):
             _audit(registrations, _run_with(_A_SURVIVOR))
@@ -150,7 +152,7 @@ class AuditTest(unittest.TestCase):
             zones.append((os.environ["TZ"], time.timezone))
             return _MutationResult(outcome=Outcome.SURVIVED)
 
-        with time_zone("Asia/Tokyo"):
+        with _time_zone("Asia/Tokyo"):
             with patch.object(Mutation, "check", autospec=True, side_effect=check):
                 _audit([(_REGISTERED, _ODD_REPORTED_AS_EVEN)], _run_with(_A_SURVIVOR))
             zone_after = (os.environ["TZ"], time.timezone)
@@ -160,7 +162,7 @@ class AuditTest(unittest.TestCase):
 
     def test_the_machine_zone_is_restored_when_a_check_raises(self):
         """Test that the machine's own zone is restored when checking a candidate raises."""
-        with time_zone("Asia/Tokyo"):
+        with _time_zone("Asia/Tokyo"):
             with patch.object(Mutation, "check", side_effect=RuntimeError), self.assertRaises(RuntimeError):
                 _audit([(_REGISTERED, _ODD_REPORTED_AS_EVEN)], _run_with(_A_SURVIVOR))
             self.assertEqual((os.environ["TZ"], time.timezone), ("Asia/Tokyo", -9 * 3600))
@@ -189,21 +191,25 @@ class MainTest(unittest.TestCase):
             "registrations other tests kill as well: 1\n",
         )
 
-    def report(self, findings: list[_Finding]) -> int:
-        """Run the audit with coverage and the suite stood in for, finding as given, and return its exit code."""
+    def report(self, findings: list[_Finding], *arguments: str) -> int:
+        """Run the audit over the subject suite, with coverage and the run stood in for, and return its exit code.
+
+        The audit finds what the findings say. The arguments follow the ones naming the subject suite, so they win.
+        """
         self.written = io.StringIO()
         self.coverage = Mock()
         self.audited = Mock(return_value=findings)
+        subject_suite = ["--start-directory", _SUBJECT_SUITE, "--pattern", "audited_*.py"]
         with (
-            patch.object(sys, "argv", ["audit_mutations.py"]),
-            patch("tools.audit_mutations.Coverage", Mock(return_value=self.coverage)),
+            patch.object(sys, "argv", ["audit.py", *subject_suite, *arguments]),
+            patch("mutation_time.audit.Coverage", Mock(return_value=self.coverage)),
             patch("unittest.TextTestRunner.run"),
-            patch("tools.audit_mutations._audit", self.audited),
+            patch("mutation_time.audit._audit", self.audited),
             redirect_stdout(self.written),
         ):
             return main()
 
-    @kills.replace(audit_mutations.main, "if loader.errors:", "if False:")
+    @kills.replace(audit.main, "if loader.errors:", "if False:")
     def test_a_test_module_that_fails_to_import_fails_the_run_unaudited(self):
         """Test that a test module discovery cannot import is reported, and fails the run before any audit."""
 
@@ -215,38 +221,78 @@ class MainTest(unittest.TestCase):
         self.assertIn("Failed to import test module: no_such_module", self.written.getvalue())
         self.audited.assert_not_called()
 
+    @kills.delete_statement(audit.main, 'sys.stdout.write(f"{error}\\n")')
+    def test_a_start_directory_that_is_not_importable_fails_the_run_unaudited(self):
+        """Test that a start directory the top-level directory cannot import is reported, and fails the run."""
+        # A directory without an `__init__.py`, so it is not a package the top-level directory can import.
+        self.assertEqual(self.report([], "--start-directory", "tests/mutation_time/second_root"), 1)
+        self.assertIn("Start directory is not importable", self.written.getvalue())
+        self.audited.assert_not_called()
+
     def test_the_registrations_are_audited_against_the_contexts_of_one_run(self):
         """Test that each registration is audited against the contexts the run records, and a clean audit passes."""
         self.assertEqual(self.report([]), 0)
         self.assertEqual(self.written.getvalue(), "registrations other tests kill as well: 0\n")
         self.coverage.set_option.assert_any_call("run:dynamic_context", "test_function")
         registrations, run = self.audited.call_args.args
-        self.assertIn(_OWN_REGISTRATION, {test for test, _mutation in registrations})
+        self.assertEqual(_registered_tests(registrations), [_OUTER_TEST, _FIRST_TEST, _MIXIN_SHARED_TEST])
         self.assertIs(run.contexts_of, self.coverage.get_data.return_value.contexts_by_lineno)
+
+    def test_the_tests_under_the_start_directory_alone_are_audited(self):
+        """Test that the audit discovers the tests under the start directory, rather than every test."""
+        self.report([], "--start-directory", f"{_SUBJECT_SUITE}/inner")
+        registrations, run = self.audited.call_args.args
+        self.assertEqual(_registered_tests(registrations), [_FIRST_TEST, _MIXIN_SHARED_TEST])
+        self.assertEqual(_modules(run), [_FIRST_MODULE, _SECOND_MODULE])
+
+    @kills.replace(audit._discovered, "top_level_dir=arguments.top_level_directory", "top_level_dir=_TOP_LEVEL")
+    def test_the_module_names_start_from_the_top_level_directory(self):
+        """Test that the audit names the discovered tests from the top-level directory the command line gives."""
+        # Discovery puts the top-level directory on the path and imports the modules under the names it gives them.
+        with patch.object(sys, "path", list(sys.path)), patch.dict(sys.modules):
+            self.report([], "--top-level-directory", "tests/mutation_time")
+        registered = _registered_tests(self.audited.call_args.args[0])
+        self.assertIn("audit_subject.inner.audited_first.FirstTest.test_own", registered)
+
+    def test_the_test_modules_matching_the_pattern_alone_are_audited(self):
+        """Test that the audit discovers the test modules whose file name matches the pattern, rather than every one."""
+        self.report([], "--pattern", "audited_first.py")
+        registrations, run = self.audited.call_args.args
+        self.assertEqual(_registered_tests(registrations), [_FIRST_TEST, _MIXIN_SHARED_TEST])
+        self.assertEqual(_modules(run), [_FIRST_MODULE])
 
     def test_a_test_a_mixin_defines_stands_for_the_test_of_each_class_inheriting_it(self):
         """Test that the context naming a test a mixin defines stands for that test in each class inheriting it."""
         self.report([])
         _registrations, run = self.audited.call_args.args
-        updaters = "tests.update_time.updaters"
-        expected = [
-            f"{updaters}.test_update_container_images.UpdateContainerImagesTest.test_bumped",
-            f"{updaters}.test_update_dockerfile_base_image.UpdateDockerfileTest.test_bumped",
-        ]
-        self.assertEqual(sorted(run.ids_by_context[f"{_IMAGE_UPDATER_MIXIN}.test_bumped"]), expected)
+        expected = [f"{_FIRST_MODULE}.FirstTest.test_shared", f"{_SECOND_MODULE}.SecondTest.test_shared"]
+        self.assertEqual(sorted(run.ids_by_context[_MIXIN_SHARED_TEST]), expected)
 
-    def test_a_registration_a_mixin_test_makes_is_audited_once_under_the_mixin(self):
-        """Test that a mutation a mixin's test registers is audited once, named after the mixin's test."""
-        self.report([])
-        registered = [test for test, _mutation in self.audited.call_args.args[0]]
-        drift_test = "test_drift_inside_the_cooldown_is_held_back_silently"
-        self.assertEqual(
-            [test for test in registered if test.endswith(f".{drift_test}")], [f"{_IMAGE_UPDATER_MIXIN}.{drift_test}"]
-        )
+    @kills.replace(audit.main, "if arguments.exclude else", "if False else", case="the package excluded")
+    @kills.replace(
+        audit.main,
+        '(f"{arguments.exclude}.",)',
+        '(f"{arguments.exclude}",)',
+        case="a package its name starts with excluded",
+    )
+    def test_the_registrations_of_the_tests_in_the_excluded_package_alone_are_not_audited(self):
+        """Test that the registrations of the tests in the excluded package are left out, and only those."""
+        for case, arguments, audited in (
+            ("the package excluded", ("--exclude", f"{_SUBJECT_PACKAGE}.inner"), False),
+            ("a package its name starts with excluded", ("--exclude", f"{_SUBJECT_PACKAGE}.inn"), True),
+        ):
+            with self.subTest(case=case):
+                self.report([], *arguments)
+                registered = _registered_tests(self.audited.call_args.args[0])
+                self.assertIn(_OUTER_TEST, registered)
+                self.assertEqual(_FIRST_TEST in registered, audited)
 
-    def test_the_registrations_of_the_tests_of_the_mutations_are_not_audited(self):
-        """Test that the registrations of the tests exercising the mutations themselves are left out of the audit."""
-        self.report([])
-        registered = {test for test, _mutation in self.audited.call_args.args[0]}
-        self.assertIn(_OWN_REGISTRATION, registered)
-        self.assertNotIn(_REGISTERED, registered)
+
+def _registered_tests(registrations: Iterable[tuple[str, Mutation]]) -> list[str]:
+    """Return the registered tests, sorted."""
+    return sorted(test for test, _mutation in registrations)
+
+
+def _modules(run: _SuiteRun) -> list[str]:
+    """Return the modules of the tests the run ran, sorted."""
+    return sorted({_module(test) for tests in run.ids_by_context.values() for test in tests})

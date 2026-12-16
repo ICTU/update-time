@@ -49,7 +49,7 @@ class _RunningTestCase(Protocol):
         """Return the test's name."""
 
 
-class _Registration(Protocol):
+class Registration(Protocol):
     """A decorator making the test it decorates kill a mutation."""
 
     def __call__(self, method: _Method, /) -> _Method:
@@ -62,7 +62,7 @@ class _Registration(Protocol):
 # a global, because checking a mutation of this module drops it from `sys.modules` and imports it again.
 _CHECKED_TEST: Final[str] = "_MUTATION_TIME_CHECKED_TEST"
 
-# Set for the whole of a `just mutate` run, which applies a mutation of its own: the registered mutations stand aside,
+# Set for the whole of a probe run, which applies a mutation of its own: the registered mutations stand aside,
 # so that run's kill list holds the tests that failed on the mutation it was given.
 CHECKS_OFF: Final[str] = "_MUTATION_TIME_CHECKS_OFF"
 
@@ -126,7 +126,7 @@ class Outcome(StrEnum):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Case:
+class _Case:
     """A case of a test's table, known by the message and the parameters its subTest was given."""
 
     message: str | None
@@ -148,7 +148,7 @@ class _MutationResult:
 
     outcome: Outcome
     reason: str = ""
-    cases: tuple[Case, ...] = ()
+    cases: tuple[_Case, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -178,10 +178,10 @@ class Mutation:
     @property
     def anchor_name(self) -> str:
         """Return the name a report calls the anchor by: the module's name, with the qualified name after it."""
-        return ".".join(filter(None, (self.module.__name__, self._qualified_name)))
+        return ".".join(filter(None, (self._module.__name__, self._qualified_name)))
 
     @property
-    def module(self) -> types.ModuleType:
+    def _module(self) -> types.ModuleType:
         """Return the module whose source the mutation changes.
 
         A function anchor is resolved through `sys.modules`, so read this before a purge rather than after one.
@@ -221,7 +221,7 @@ class Mutation:
     @property
     def path(self) -> str:
         """Return the file the module was loaded from."""
-        return self.module.__file__ or ""
+        return self._module.__file__ or ""
 
     def check(self, test_name: str) -> _MutationResult:
         """Return what checking the mutation showed: whether the test or its case fails, or the file has moved on.
@@ -310,7 +310,7 @@ class Mutation:
         The statements run in the module's own namespace, so a function they define reads the module's globals, as
         the original does. The module gets its values back right after.
         """
-        if self._qualified_name or self.module.__name__ == __name__:
+        if self._qualified_name or self._module.__name__ == __name__:
             return None
         start = _occurrences(source, "", self.old)[0]
         try:
@@ -327,7 +327,7 @@ class Mutation:
         if not names or None in names:
             return None
         bound = [*assigned for assigned in names if assigned]
-        namespace = self.module.__dict__
+        namespace = self._module.__dict__
         originals = {name: namespace[name] for name in bound if name in namespace}
         try:
             exec(compile(ast.Module(body=statements, type_ignores=[]), self.path, "exec"), namespace)  # noqa: S102 # nosec
@@ -346,7 +346,7 @@ class Mutation:
 
         The names are bound in the module, and in each other module that imports one of them from it.
         """
-        module = self.module
+        module = self._module
         bindings = [(module, name) for name in names] + [
             (holder, name)
             for holder in list(sys.modules.values())
@@ -381,7 +381,7 @@ class Mutation:
         The module is read before the purge drops it, and `sys.modules` is put back however the run ends, so a mutated
         module never outlives it.
         """
-        module = self.module
+        module = self._module
         imported = dict(sys.modules)
         try:
             self._purge(test_name)
@@ -397,7 +397,7 @@ class Mutation:
         Dropping the test's own module is not enough. A module that imported the mutated one holds the original, and
         hands that to the test whenever the test reaches the mutated code through it.
         """
-        roots = {_root(self.module.__name__), _root(test_name)}
+        roots = {_root(self._module.__name__), _root(test_name)}
         for name in [name for name in sys.modules if _root(name) in roots]:
             del sys.modules[name]
 
@@ -413,7 +413,7 @@ class Mutation:
         definition = header + mutated[line_start:end]
         defined: _Namespace = {}
         try:
-            exec(compile(definition, self.path, "exec"), dict(vars(self.module)), defined)  # noqa: S102 # nosec
+            exec(compile(definition, self.path, "exec"), dict(vars(self._module)), defined)  # noqa: S102 # nosec
         except Exception:  # noqa: BLE001  # Executing the module afresh reports what the definition raises.
             return None
         return cast("types.FunctionType | None", defined.get(self._qualified_name.rsplit(".", maxsplit=1)[-1]))
@@ -718,7 +718,7 @@ class _RecordedRun(unittest.TestResult):
 
     def __init__(self) -> None:
         super().__init__()
-        self.cases: list[Case] = []
+        self.cases: list[_Case] = []
         self._groups: list[_Parameters] = []  # The parameters of the cases that hold cases of their own
 
     @override
@@ -729,7 +729,7 @@ class _RecordedRun(unittest.TestResult):
         """
         params = cast("Any", subtest).params  # unittest hands each case in as the subtest
         if not any(params.maps[0] is group for group in self._groups):
-            self.cases.append(cast("Case", _case_of(subtest)))
+            self.cases.append(cast("_Case", _case_of(subtest)))
             self._groups.extend(params.maps[1:])
         super().addSubTest(test, subtest, err)
 
@@ -751,7 +751,7 @@ def _recorded_run(test_name: str) -> _RecordedRun:
     return result
 
 
-def _case_of(test: unittest.TestCase) -> Case | None:
+def _case_of(test: unittest.TestCase) -> _Case | None:
     """Return the case of a table that the test stands for, or None for a test that stands for itself."""
     # unittest runs a case as a test of its own, which carries the case's parameters, and its message where it has
     # one: a case without a message carries a placeholder of unittest's.
@@ -760,7 +760,7 @@ def _case_of(test: unittest.TestCase) -> Case | None:
         return None
     message = getattr(test, "_message", None)
     description = cast("Any", test)._subDescription()  # noqa: SLF001 — unittest does not export the case's type
-    return Case(message=message if isinstance(message, str) else None, params=dict(params), description=description)
+    return _Case(message=message if isinstance(message, str) else None, params=dict(params), description=description)
 
 
 def _reason(error: Exception) -> str:
@@ -801,10 +801,7 @@ def _captured[Method](method: Method, name: str) -> Method:
     mutations, so its copy of this module is exempt.
     """
     if not isinstance(method, types.FunctionType) and not os.environ.get(_CHECKED_TEST):
-        message = (
-            f"src/mutation_time/mutation.py was imported while Path.{name} was patched, "
-            "so the source it reads would be the patch's"
-        )
+        message = f"{__name__} was imported while Path.{name} was patched, so the source it reads would be the patch's"
         raise TypeError(message)
     return method
 
@@ -871,7 +868,7 @@ def _unnamed_registrations(mutations: tuple[Mutation, ...], results: list[_Mutat
             )
 
 
-def _registration(mutation: Mutation) -> _Registration:
+def _registration(mutation: Mutation) -> Registration:
     """Return a decorator making the decorated test kill the mutation.
 
     The test runs its own body first, so a test already failing for a reason of its own never reports a mutation as
@@ -926,51 +923,51 @@ class _Kills:
     Each decorator describes the change its mutation makes, so a report says what the test did not catch.
     """
 
-    def replace(self, anchor: _Anchor, old: str, new: str, **kill: Unpack[_Kill]) -> _Registration:
+    def replace(self, anchor: _Anchor, old: str, new: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that replaces the snippet with the new code."""
         return _registration(Mutation(anchor=anchor, old=old, new=new, change=f"replaces `{old}` with `{new}`", **kill))
 
-    def delete(self, anchor: _Anchor, old: str, **kill: Unpack[_Kill]) -> _Registration:
+    def delete(self, anchor: _Anchor, old: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that deletes the snippet."""
         return _registration(Mutation(anchor=anchor, old=old, new="", change=f"deletes `{old}`", **kill))
 
-    def prepend(self, anchor: _Anchor, old: str, new: str, **kill: Unpack[_Kill]) -> _Registration:
+    def prepend(self, anchor: _Anchor, old: str, new: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that inserts the new code before the snippet."""
         change = f"prepends `{new}` to `{old}`"
         return _registration(Mutation(anchor=anchor, old=old, new=new + old, change=change, **kill))
 
-    def append(self, anchor: _Anchor, old: str, new: str, **kill: Unpack[_Kill]) -> _Registration:
+    def append(self, anchor: _Anchor, old: str, new: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that inserts the new code after the snippet."""
         change = f"appends `{new}` to `{old}`"
         return _registration(Mutation(anchor=anchor, old=old, new=old + new, change=change, **kill))
 
-    def swap(self, anchor: _Anchor, first: str, between: str, second: str, **kill: Unpack[_Kill]) -> _Registration:
+    def swap(self, anchor: _Anchor, first: str, between: str, second: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that swaps the two parts of the snippet around their middle."""
         old, new = first + between + second, second + between + first
         change = f"swaps `{first}` and `{second}`"
         return _registration(Mutation(anchor=anchor, old=old, new=new, change=change, **kill))
 
-    def force_true(self, anchor: _Anchor, condition: str, **kill: Unpack[_Kill]) -> _Registration:
+    def force_true(self, anchor: _Anchor, condition: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that replaces the condition with `True`."""
         change = f"forces `{condition}` to `True`"
         return _registration(Mutation(anchor=anchor, old=condition, new="True", change=change, **kill))
 
-    def force_false(self, anchor: _Anchor, condition: str, **kill: Unpack[_Kill]) -> _Registration:
+    def force_false(self, anchor: _Anchor, condition: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that replaces the condition with `False`."""
         change = f"forces `{condition}` to `False`"
         return _registration(Mutation(anchor=anchor, old=condition, new="False", change=change, **kill))
 
-    def force_none(self, anchor: _Anchor, expression: str, **kill: Unpack[_Kill]) -> _Registration:
+    def force_none(self, anchor: _Anchor, expression: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that replaces the expression with `None`."""
         change = f"forces `{expression}` to `None`"
         return _registration(Mutation(anchor=anchor, old=expression, new="None", change=change, **kill))
 
-    def force_empty_string(self, anchor: _Anchor, expression: str, **kill: Unpack[_Kill]) -> _Registration:
+    def force_empty_string(self, anchor: _Anchor, expression: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that replaces the expression with `""`."""
         change = f'forces `{expression}` to `""`'
         return _registration(Mutation(anchor=anchor, old=expression, new='""', change=change, **kill))
 
-    def delete_statement(self, anchor: _Anchor, statement: str, **kill: Unpack[_Kill]) -> _Registration:
+    def delete_statement(self, anchor: _Anchor, statement: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that deletes the statement.
 
         The mutation leaves `pass` where the statement was, so a block that held the statement alone still parses.
@@ -978,7 +975,7 @@ class _Kills:
         change = f"deletes `{statement}`"
         return _registration(Mutation(anchor=anchor, old=statement, new="pass", change=change, **kill))
 
-    def uncache(self, function: _Function, **kill: Unpack[_Kill]) -> _Registration:
+    def uncache(self, function: _Function, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that removes the function's cache decorator.
 
         The mutation is anchored on the function's module, since the decorator lies outside the function's span. Its
@@ -992,7 +989,7 @@ class _Kills:
         old, change = f"@cache\n{definition}", f"removes the cache of `{function.__qualname__}`"
         return _registration(Mutation(anchor=module, old=old, new=definition, change=change, **kill))
 
-    def each(self, values: Iterable[_Value], registration: Callable[[_Value], _Registration]) -> _Registration:
+    def each(self, values: Iterable[_Value], registration: Callable[[_Value], Registration]) -> Registration:
         """Return a decorator registering the mutation the registration makes for each of the values, in their order.
 
         A registration applied to a registered test puts its mutation in front, so the values are applied in reverse.
@@ -1010,12 +1007,31 @@ class _Kills:
 kills: Final[_Kills] = _Kills()
 
 
+@functools.cache
+def fixed_replacements() -> frozendict[str, str]:
+    """Return the replacement each `kills` helper writes whatever its snippet is, by the helper's name.
+
+    Those are the helpers that take an anchor and a snippet alone.
+    """
+    return frozendict(
+        {
+            name: getattr(helper(sys.modules[__name__], "snippet")(_placeholder), _REGISTERED)[0].new
+            for name, helper in inspect.getmembers(kills, inspect.ismethod)
+            if list(inspect.signature(helper).parameters)[2:] == ["kill"]
+        }
+    )
+
+
+def _placeholder() -> None:
+    """Stand in for a test, so a `kills` helper has something to register its mutation on."""
+
+
 def registered_mutations(test: unittest.TestCase) -> tuple[Mutation, ...]:
     """Return the mutations the test's kills decorator registers, or none for a test without one."""
     return getattr(getattr(type(test), test.id().rsplit(".", 1)[-1], None), _REGISTERED, ())
 
 
-def _sentinels() -> dict[str, str]:  # simplint: ignore[test-only-code] # a test suite's environment patches carry them
+def sentinels() -> dict[str, str]:
     """Return the sentinels the environment sets, with their values."""
     return {
         variable: value for variable in (CHECKS_OFF, _CHECKED_TEST) if (value := os.environ.get(variable)) is not None
@@ -1030,3 +1046,14 @@ class KillsTestLoader(unittest.TestLoader):
         """Return the names of the class's test methods that carry a kills decorator."""
         names = super().getTestCaseNames(testCaseClass)
         return [name for name in names if hasattr(getattr(testCaseClass, name), _REGISTERED)]
+
+
+# The names other projects may import.
+__all__ = [
+    "CHECKS_OFF",
+    "OUTSIDE",
+    "KillsTestLoader",
+    "Registration",
+    "kills",
+    "sentinels",
+]

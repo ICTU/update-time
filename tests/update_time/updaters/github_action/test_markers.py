@@ -128,19 +128,12 @@ class MarkerTest(LoggingTestCase):
         "pins_a_commit and (cooldown := marker.cooldown_directive)",
         case="set[cooldown=30]",
     )
-    @kills.replace(
-        PinUpdater._report_redundant_directives,
-        "bound_decides_nothing(never_versioned_cause)",
-        "bound_decides_nothing(Cause.FOLLOWS_A_BRANCH)",
-        case="allow[update<4]",
-    )
     @patch_github_untagged(github_commits_json(COMMIT_SHA1), listed_commits=github_not_found())
     def test_a_directive_on_a_commit_sha_whose_comment_names_no_ref_is_reported(self, mock_glob: Mock):
         """Test that a directive is redundant on a commit SHA whose comment does not name a ref."""
         directives: dict[str, Reason] = {
             "allow[hash-drift]": Cause.NO_DRIFT_FOR_A_COMMIT,
             "set[cooldown=30]": CauseAndConsequence(Cause.PINS_A_COMMIT, Consequence.COOLDOWN_HOLDS_NOTHING_BACK),
-            "allow[update<4]": bound_decides_nothing(Cause.PINS_A_COMMIT),
         }
         for directive, reason in directives.items():
             with self.subTest(directive):
@@ -282,10 +275,9 @@ class MarkerTest(LoggingTestCase):
         self.assert_no_warnings_logged()
 
     @kills.force_none(_why_never_pinned_to_a_version, "Cause.FOLLOWS_A_BRANCH", case="allow[update<4]")
-    @kills.replace(
+    @kills.delete(
         PinUpdater._report_redundant_directives,
-        "vulnerable := marker.directive_for(Scope.VULNERABLE)",
-        "vulnerable := marker.directive_for(Scope.YANKED)",
+        "never_versioned_cause is not None or ",
         case="set[vulnerability-level=none]",
     )
     @patch_github_untagged(github_commits_json(COMMIT_SHA1))

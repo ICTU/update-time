@@ -8,7 +8,7 @@ from unittest.mock import (
 )
 lazy from collections.abc import Generator, Mapping
 
-from mutation_time.mutation import _sentinels
+from mutation_time.mutation import sentinels
 
 
 @contextlib.contextmanager
@@ -29,4 +29,4 @@ def patch_environ(environment_variables: Mapping[str, str] | None = None, *, cle
     """
     clear = not environment_variables if clear is None else clear
     # Carry the sentinels through a cleared environment, so the registered mutations run as they would outside it.
-    return patch.dict("os.environ", {**_sentinels(), **(environment_variables or {})}, clear=clear)
+    return patch.dict("os.environ", {**sentinels(), **(environment_variables or {})}, clear=clear)

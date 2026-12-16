@@ -1,30 +1,30 @@
 """Report the registered mutations that another test of the registering test's module kills as well.
 
-Usage: `uv run python -m tools.audit_mutations`. When another test of its module kills a registered mutation as well,
+Usage: `python -m mutation_time.audit`. When another test of its module kills a registered mutation as well,
 the module guards it without the registration, so the registration can go. A test of another module may kill it too,
-as an updater's test reaches the code a unit test registers a mutation of. The audit leaves out the tests of the
-mutations themselves.
+as a test of a whole command reaches the code a unit test registers a mutation of.
 """
 
+import argparse
+import contextlib
 import dataclasses
 import io
 import os
 import sys
+import time
 import unittest
 from dataclasses import dataclass
 from functools import cache
 from unittest.mock import patch
-lazy from collections.abc import Callable, Iterable, Iterator, Mapping
+lazy from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 
 from coverage import Coverage
 
 from mutation_time.mutation import CHECKS_OFF, KillsTestLoader, Mutation, Outcome, registered_mutations
-from tools.run_tests import TEST_MODULES
 
-from tests.environment import time_zone
-
-# Where the tests sit, and the directory their module names start from.
-_TESTS, _TOP_LEVEL = "tests", "."
+# Where the tests sit, the file names of their modules, and the directory their module names start from, unless the
+# command line names others.
+_TESTS, _TEST_MODULES, _TOP_LEVEL = "tests", "test_*.py", "."
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -75,9 +75,20 @@ def _audit(registrations: Iterable[tuple[str, Mutation]], run: _SuiteRun) -> lis
     """
     passes_unmutated = cache(_passes_unmutated)
     # A test that reads the local time can kill a mutation in one zone and let it survive in another.
-    with patch.dict(os.environ, {CHECKS_OFF: "1"}), time_zone("UTC"):
+    with patch.dict(os.environ, {CHECKS_OFF: "1"}), _time_zone("UTC"):
         findings = [_finding(test, mutation, run, passes_unmutated) for test, mutation in registrations]
     return [finding for finding in findings if finding.killers]
+
+
+@contextlib.contextmanager
+def _time_zone(name: str) -> Generator[None]:
+    """Set the process's time zone, and restore the machine's own zone afterwards, whatever happens in between."""
+    try:
+        with patch.dict(os.environ, {"TZ": name}):
+            time.tzset()
+            yield
+    finally:
+        time.tzset()
 
 
 def _finding(test: str, mutation: Mutation, run: _SuiteRun, passes_unmutated: Callable[[str], bool]) -> _Finding:
@@ -137,20 +148,25 @@ def _context(test: unittest.TestCase) -> str:
 def main() -> int:
     """Report each registered mutation that other tests of its module kill as well, and fail the run where there is one.
 
-    A test module that does not import fails the run before any audit, since its registrations would go unaudited.
+    A start directory or a test module that does not import fails the run before any audit, since its registrations
+    would go unaudited.
     """
+    arguments = _arguments()
     loader = unittest.TestLoader()
-    suite = loader.discover(_TESTS, pattern=TEST_MODULES, top_level_dir=_TOP_LEVEL)
+    try:
+        suite = _discovered(loader, arguments)
+    except ImportError as error:
+        sys.stdout.write(f"{error}\n")
+        return 1
     if loader.errors:
         # typeshed declares the errors as exception types, but the loader records each as the text of a traceback.
         sys.stdout.writelines(str(error) for error in loader.errors)
         return 1
     with patch.dict(os.environ, {CHECKS_OFF: "1"}):
         run = _suite_run(suite)
-    discovered = _tests(KillsTestLoader().discover(_TESTS, pattern=TEST_MODULES, top_level_dir=_TOP_LEVEL))
-    # The tests of the mutations themselves. They all run the checker, so they kill each other's mutations by design.
-    mutation_tests = "tests.mutation_time."
-    registered = [test for test in discovered if not test.id().startswith(mutation_tests)]
+    discovered = _tests(_discovered(KillsTestLoader(), arguments))
+    excluded = (f"{arguments.exclude}.",) if arguments.exclude else ()
+    registered = [test for test in discovered if not test.id().startswith(excluded)]
     # Each mutation is audited once per test that registers it, however many classes inherit a mixin's test.
     registrations = dict.fromkeys(
         (_context(test), mutation) for test in registered for mutation in registered_mutations(test)
@@ -160,6 +176,43 @@ def main() -> int:
         sys.stdout.write(f"{finding.registered}: {finding.change}; also killed by {', '.join(finding.killers)}\n")
     sys.stdout.write(f"registrations other tests kill as well: {len(findings)}\n")
     return 1 if findings else 0
+
+
+def _discovered(loader: unittest.TestLoader, arguments: argparse.Namespace) -> unittest.TestSuite:
+    """Return the tests the loader discovers, looking in the directory and at the file names the arguments give."""
+    return loader.discover(
+        arguments.start_directory, pattern=arguments.pattern, top_level_dir=arguments.top_level_directory
+    )
+
+
+def _arguments() -> argparse.Namespace:
+    """Return the arguments the command line passes."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "-s",
+        "--start-directory",
+        default=_TESTS,
+        help="the directory to discover the tests under (default: %(default)s)",
+    )
+    parser.add_argument(
+        "-p",
+        "--pattern",
+        default=_TEST_MODULES,
+        help="the file names of the test modules to discover (default: %(default)s)",
+    )
+    parser.add_argument(
+        "-t",
+        "--top-level-directory",
+        default=_TOP_LEVEL,
+        help="the directory to name the test modules from (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--exclude",
+        metavar="PACKAGE",
+        help="the package whose tests' registrations to leave out, such as the tests of the mutations themselves, "
+        "which kill each other's mutations by design",
+    )
+    return parser.parse_args()
 
 
 if __name__ == "__main__":

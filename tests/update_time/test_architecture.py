@@ -59,6 +59,8 @@ _DOMAIN_MODULES_DEPENDENCY_DOES_NOT_BUILD_ON: Final[re.Pattern[str]] = re.compil
     re.VERBOSE,
 )
 
+# Matches the path of any test module outside the tests of the mutation checks.
+_TESTS_OUTSIDE_THE_MUTATION_CHECKS: Final[re.Pattern[str]] = re.compile(r".*/tests/(?!mutation_time/).+\.py$")
 
 # The setting whose readers are not followed. Every module logs, so `get_logger` reads the log level for each of
 # them, and how a run logs is no decision a module takes about what it resolves.
@@ -115,6 +117,12 @@ class DependenciesTest(unittest.TestCase):
             with self.subTest(imported=imported):
                 checks = project_files("src/").in_path("*/src/mutation_time/*")
                 assert_passes(checks.should_not().depend_on_external_modules().matching(f"*/{imported}/*"))
+
+    def test_the_tests_of_the_mutation_checks_import_nothing_but_the_checks(self):
+        """Test that the tests of the mutation checks import nothing from the tool, the tools, or the other tests."""
+        # Read from `tests/`, an import of `update_time` or `tools` resolves to the test package of the same name.
+        checks_tests = project_files("tests/").in_path("*/tests/mutation_time/*")
+        assert_passes(checks_tests.should_not().depend_on_files().in_path(_TESTS_OUTSIDE_THE_MUTATION_CHECKS))
 
 
 def _package_init(package: str) -> str:
@@ -310,7 +318,7 @@ def _module_pattern(module: str) -> re.Pattern[str]:
 @cache
 def _source_modules() -> list[pathlib.Path]:
     """Return the tool's Python modules, in a fixed order."""
-    return sorted(pathlib.Path("src").rglob("*.py"))
+    return sorted(pathlib.Path("src/update_time").rglob("*.py"))
 
 
 def _calls_json(source: str) -> bool:

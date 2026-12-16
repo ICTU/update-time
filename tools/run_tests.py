@@ -11,13 +11,9 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from itertools import repeat
 from pathlib import Path
-from typing import Final
 lazy from collections.abc import Iterable
 
 from mutation_time.mutation import KillsTestLoader
-
-# The file names of the modules that hold tests.
-TEST_MODULES: Final[str] = "test_*.py"
 
 
 def main() -> int:
@@ -90,7 +86,7 @@ def _expanded(name: str) -> list[str]:
     package = Path(*name.split("."))
     if not package.is_dir():
         return [name]
-    return sorted(".".join(module.with_suffix("").parts) for module in package.rglob(TEST_MODULES))
+    return sorted(".".join(module.with_suffix("").parts) for module in package.rglob("test_*.py"))
 
 
 def _verdict(results: list[_ShardResult]) -> str:
@@ -104,7 +100,6 @@ def _verdict(results: list[_ShardResult]) -> str:
 
 
 __all__ = [
-    "TEST_MODULES",
     "main",
 ]
 

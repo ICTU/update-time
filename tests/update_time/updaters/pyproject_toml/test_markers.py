@@ -403,7 +403,6 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 self.update_a_source(source, compiled_text)
                 self.assert_redundant_directive_logged(reason, "package", Location(PYPROJECT_TOML, line), directive)
 
-    @kills.replace(policy_for_a_project_left_as_it_is, "else UNMANAGED_FILE_POLICY", "else MARKER_POLICY")
     def test_a_directive_steering_the_update_in_a_file_pdm_manages_is_reported(self):
         """Test that an `ignore[update]` in a file pdm manages is reported, after the warning that pdm manages it."""
         contents = pyproject("package==1.0", marker="ignore[update]") + PDM_TABLE
