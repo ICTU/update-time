@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, TypedDict, TypeVar, Unpack, cast, override
+from typing import TYPE_CHECKING, Any, Final, Protocol, TypedDict, TypeVar, Unpack, cast, override
 from unittest.mock import patch
 
 if TYPE_CHECKING:  # simplint: ignore[up-type-checking-lazy-import] # _typeshed exists for the type checker alone
@@ -452,7 +452,8 @@ class Mutation:
         raise StaleError(message)
 
 
-class _Definition(NamedTuple):
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Definition:
     """What a function's definition sets apart from its name: its code, and the defaults its signature evaluates."""
 
     code: types.CodeType
@@ -462,7 +463,7 @@ class _Definition(NamedTuple):
 
 def _definition(function: types.FunctionType) -> _Definition:
     """Return the code and the defaults the function was defined with."""
-    return _Definition(function.__code__, function.__defaults__, function.__kwdefaults__)
+    return _Definition(code=function.__code__, defaults=function.__defaults__, keyword_defaults=function.__kwdefaults__)
 
 
 def _define(function: types.FunctionType, definition: _Definition) -> None:

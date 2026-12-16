@@ -181,7 +181,7 @@ enable = [
 disable = [
     "fixit.rules:CollapseIsinstanceChecks",       # Ruff's SIM101 reports the same
     "fixit.rules:CompareSingletonPrimitivesByIs", # Ruff's E711 and E712 report the same
-    "fixit.rules:NoNamedTuple",                   # It would report `_Definition` in `mutation.py`
+    "fixit.rules:NoNamedTuple",                   # The code unpacks its NamedTuples, which a dataclass cannot be
     "fixit.rules:NoStringTypeAnnotation",         # Ruff's UP037 reports the same
     "fixit.rules:ReplaceUnionWithOptional",       # Ruff's UP007 and UP045 report both spellings, so this never fires
     "fixit.rules:UseAsyncSleepInAsyncDef",        # Ruff's ASYNC251 reports the same
