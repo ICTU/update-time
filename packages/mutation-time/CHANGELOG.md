@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.1 - 2026-12-16
+
 ### Added
 
 - Register mutations on unittest tests, probe a mutation by hand, audit the registrations, and lint them. Mutation-time started in the test suite of [Update-time](https://github.com/ICTU/update-time).

@@ -4,7 +4,7 @@ requires = [ "uv-build>=0.12.0,<0.14" ]
 
 [project]
 name = "mutation-time"
-version = "0.0.0"
+version = "0.0.1"
 description = "Make each unittest test prove that it guards the code it claims to guard"
 readme = "README.md"
 license = "Apache-2.0"
