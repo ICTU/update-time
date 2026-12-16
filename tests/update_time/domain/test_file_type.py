@@ -3,6 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
+
 from update_time.domain import file_type as file_type_module
 from update_time.domain.file_type import FileType
 

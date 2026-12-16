@@ -4,6 +4,7 @@ import unittest
 from datetime import UTC, datetime
 
 from mutation_time.mutation import kills
+
 from update_time.domain.release import Release
 
 

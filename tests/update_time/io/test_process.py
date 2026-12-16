@@ -12,6 +12,7 @@ from typing import Final, override
 from unittest.mock import Mock, call, patch
 
 from mutation_time.mutation import kills
+
 from update_time.io.log import Logger
 from update_time.io.process import (
     Processes,

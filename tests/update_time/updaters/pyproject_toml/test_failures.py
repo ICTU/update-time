@@ -8,6 +8,7 @@ from mutation_time.mutation import (
     Registration,
     kills,
 )
+
 from update_time.io.log import FileContent, Logger, WriteFailureConsequence
 from update_time.lock_files.uv_lock import UvLock, _dependencies, _dependency, _Lock, _package
 from update_time.manifests import pyproject_config

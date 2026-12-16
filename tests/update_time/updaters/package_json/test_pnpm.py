@@ -6,6 +6,7 @@ from unittest.mock import Mock
 lazy from pathlib import Path
 
 from mutation_time.mutation import kills
+
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import Logger, NotRunCause
 from update_time.manifests.catalogs_yaml import CatalogsYaml

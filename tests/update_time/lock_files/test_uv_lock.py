@@ -3,6 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
+
 from update_time.lock_files.uv_lock import UvLock, _all_read
 
 from tests.file_mocks import mock_path

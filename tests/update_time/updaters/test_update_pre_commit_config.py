@@ -3,6 +3,7 @@
 from unittest.mock import Mock, call, patch
 
 from mutation_time.mutation import kills
+
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.bound import NO_BOUND, UpdateLevel, Verb, VersionBound, level_bound
 from update_time.domain.cooldown import COOLDOWN

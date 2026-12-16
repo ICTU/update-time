@@ -7,6 +7,7 @@ lazy from collections.abc import Mapping
 lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.github_repository import GitHubRepository
 from update_time.io.log import Logger
 from update_time.primitives.timestamp import utc_date_and_time

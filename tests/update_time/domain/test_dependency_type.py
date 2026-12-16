@@ -3,6 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
+
 from update_time.domain import dependency_type as dependency_type_module
 from update_time.domain import file_type
 from update_time.domain.dependency_type import DEPENDENCY_TYPES

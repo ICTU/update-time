@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.io import network
 from update_time.io.network import _redacted_url, report_network_settings
 

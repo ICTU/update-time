@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 lazy from pathlib import Path
 
 from mutation_time.mutation import kills
+
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing

@@ -6,8 +6,8 @@ from http import HTTPStatus
 lazy from unittest.mock import Mock
 
 import requests
-
 from mutation_time.mutation import kills
+
 from update_time.domain.archival import Archival
 from update_time.domain.bound import NO_BOUND, Verb, VersionBound
 from update_time.domain.cooldown import COOLDOWN

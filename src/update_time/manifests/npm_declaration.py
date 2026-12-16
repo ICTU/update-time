@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass, field, replace
-from typing import Final, NamedTuple, TypeGuard
+from typing import Final, TypeGuard
 
 from nodesemver import Comparator, make_range
 from packaging.specifiers import SpecifierSet
@@ -123,7 +123,8 @@ class Catalogs:
         return None if entry is None else entry.location
 
 
-class CatalogEntry(NamedTuple):
+@dataclass(frozen=True)
+class CatalogEntry:
     """An entry of a workspace's catalogs: the name of its catalog, empty for the unnamed one, and of its dependency."""
 
     catalog: str

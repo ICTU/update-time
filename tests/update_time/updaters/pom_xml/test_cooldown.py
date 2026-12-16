@@ -3,6 +3,7 @@
 from typing import Final
 
 from mutation_time.mutation import kills
+
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.reference import Reference
 from update_time.manifests.pom_xml import versioned_declarations, with_resolved_coordinates

@@ -7,8 +7,8 @@ lazy from collections.abc import Mapping
 lazy from unittest.mock import Mock
 
 import requests
-
 from mutation_time.mutation import kills
+
 from update_time.domain.github_repository import GitHubRepository
 from update_time.sources.github.changelog import (
     _changes_from_files,

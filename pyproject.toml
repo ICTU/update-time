@@ -44,6 +44,7 @@ dev = [
     "coverage==7.18.0",
     "fixit==2.2.1",
     "libcst==1.9.0",
+    "mutation-time==0.0.2",
     "mypy==2.4.1",
     "nltk==3.10.4",
     "pip-audit==2.10.1",
@@ -66,6 +67,7 @@ override-dependencies = [
     "filelock>=4.3.0", # filelock 4.2.4 has 30 known vulnerabilities
 ]
 exclude-newer = "7 days"  # managed by Update-time — remove this comment to prevent Update-time from changing it
+exclude-newer-package = { mutation-time = false }
 
 [tool.ruff]
 line-length = 120
@@ -172,16 +174,11 @@ ignore = [
     "test-module-docstring",
     "undocumented-public-api",
 ]
-per-file-ignores = { "tests/mutation_time/mutation_subject_package/*" = [
-    "module-attribute-import", # Its modules import each other, so a test can check that a mutation reaches a module importing the mutated one back. A name imported across that cycle is not defined yet
-] }
 naming.keep-names = [
     "kills", # Reads as the verb of each mutation a test registers, as in `@kills.replace(...)`
 ]
 imports.filter-lazy-effects = [
-    "ignore::SMP318:requests",                                      # The eager import of requests.exceptions beside the lazy one loads requests and its warning filters
-    "ignore::sys-modules-access:tests.mutation_time.test_audit",    # Its lazy import is of collections.abc, which loads at startup
-    "ignore::sys-modules-access:tests.mutation_time.test_mutation", # Its lazy import is of collections.abc, which loads at startup
+    "ignore::SMP318:requests", # The eager import of requests.exceptions beside the lazy one loads requests and its warning filters
 ]
 imports.module-attributes = [
     "tests.update_time.registry", # Its mixin is a test case, which unittest would run in a module that imports it by name
@@ -197,7 +194,7 @@ enable = [
 disable = [
     "fixit.rules:CollapseIsinstanceChecks",       # Ruff's SIM101 reports the same
     "fixit.rules:CompareSingletonPrimitivesByIs", # Ruff's E711 and E712 report the same
-    "fixit.rules:NoNamedTuple",                   # The code declares no NamedTuple
+    "fixit.rules:NoNamedTuple",                   # The code unpacks its NamedTuples, which a dataclass cannot be
     "fixit.rules:NoStringTypeAnnotation",         # Ruff's UP037 reports the same
     "fixit.rules:ReplaceUnionWithOptional",       # Ruff's UP007 and UP045 report both spellings, so this never fires
     "fixit.rules:UseAsyncSleepInAsyncDef",        # Ruff's ASYNC251 reports the same

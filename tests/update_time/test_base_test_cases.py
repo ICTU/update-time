@@ -5,8 +5,9 @@ from functools import cache
 from typing import Final
 from unittest.mock import patch
 
-import update_time
 from mutation_time.mutation import kills
+
+import update_time
 from update_time.domain.marker import Scope
 from update_time.domain.reference import Reference
 from update_time.io.log import (

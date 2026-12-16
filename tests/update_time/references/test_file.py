@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
+
 from update_time.domain.dependency import PinnedDependency
 from update_time.domain.file_type import FileType
 from update_time.domain.source import NotLookedUp, Source

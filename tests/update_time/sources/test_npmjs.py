@@ -6,6 +6,7 @@ from unittest.mock import Mock
 lazy from collections.abc import Mapping
 
 from mutation_time.mutation import kills
+
 from update_time.domain.release import Release
 from update_time.domain.yank import Yank
 from update_time.sources import npmjs

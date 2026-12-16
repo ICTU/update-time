@@ -3,6 +3,7 @@
 lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.vulnerability import IGNORE_VULNERABILITIES, VULNERABILITY_LEVEL
 from update_time.io.log import Logger
 from update_time.primitives.location import Location

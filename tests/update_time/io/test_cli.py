@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 lazy import argparse
 
 from mutation_time.mutation import kills
+
 from update_time.domain.bound import MAX_UPDATE_LEVEL, UPDATE_LEVELS
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency_type import DEPENDENCY_TYPES

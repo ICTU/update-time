@@ -7,6 +7,7 @@ from typing import Final
 from unittest.mock import Mock, patch
 
 from archunitpython.graph.graph_reporter import GraphReportEdge, GraphReportNode
+from mutation_time.mutation import kills
 from tools.generate_architecture import (
     _diagram,
     _layer,
@@ -14,8 +15,6 @@ from tools.generate_architecture import (
     _packages,
     main,
 )
-
-from mutation_time.mutation import kills
 
 _TEST_EACH_LAYER_IS_NAMED_ONCE_WITHOUT_THE_PACKAGE_PATTERN: Final[re.Pattern[str]] = re.compile(r"\b[a-z_]+\b")
 # A Mermaid diagram in the document, its fences left out.

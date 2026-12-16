@@ -6,6 +6,7 @@ from unittest.mock import patch
 lazy from types import ModuleType
 
 from mutation_time.mutation import kills
+
 from update_time.domain.file_type import (
     CIRCLE_CI_CONFIGS,
     DEVCONTAINER_CONFIGS,

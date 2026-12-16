@@ -5,6 +5,7 @@ from typing import Final
 from unittest.mock import Mock, call
 
 from mutation_time.mutation import kills
+
 from update_time.domain.bound import BoundRedundancy, Verb
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.marker_policy import MarkerPolicy

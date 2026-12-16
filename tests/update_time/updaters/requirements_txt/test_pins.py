@@ -3,6 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
+
 from update_time.domain import file_type
 from update_time.domain.redundancy import Cause
 from update_time.primitives.location import Location

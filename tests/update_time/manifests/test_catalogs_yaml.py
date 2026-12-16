@@ -3,6 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
+
 from update_time.domain.reference import Reference
 from update_time.manifests import catalogs_yaml
 from update_time.manifests.catalogs_yaml import CatalogsYaml

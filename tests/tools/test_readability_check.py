@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Final
 from unittest.mock import Mock, patch
 
+from mutation_time.mutation import kills
 from tools import readability_check
 from tools.readability_check import (
     _ABBREVIATIONS,
@@ -28,8 +29,6 @@ from tools.readability_check import (
     _whitelisted_sentences,
     main,
 )
-
-from mutation_time.mutation import kills
 
 from tests.file_mocks import FULL_DISK, FakeFiles, mock_path
 

@@ -3,6 +3,7 @@
 from typing import override
 
 from mutation_time.mutation import kills
+
 from update_time.domain.reference import Reference
 from update_time.domain.staleness import _is_stale
 from update_time.io.log import _NODE_ENGINE, FileContent, Logger

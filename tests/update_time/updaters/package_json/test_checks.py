@@ -4,6 +4,7 @@ import json
 from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.marker import Marker, Threshold
 from update_time.domain.yank import Yank
 from update_time.io.log import FileContent, Logger, NotRunCause

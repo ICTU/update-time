@@ -8,6 +8,7 @@ lazy from collections.abc import Mapping, Sequence
 lazy from pathlib import Path
 
 from mutation_time.mutation import kills
+
 from update_time.domain.bound import BoundRedundancy, UpdateLevel
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.reference import combined_marker

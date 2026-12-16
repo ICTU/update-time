@@ -2,9 +2,9 @@
 
 import unittest
 
+from mutation_time.mutation import kills
 from packaging.version import Version
 
-from mutation_time.mutation import kills
 from update_time.package_managers.maven.version_range import _Boundary, _tighter
 
 

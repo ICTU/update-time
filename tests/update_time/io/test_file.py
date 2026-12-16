@@ -6,6 +6,7 @@ from typing import Final, Self, override
 from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.io.file import (
     File,
     WriteResult,

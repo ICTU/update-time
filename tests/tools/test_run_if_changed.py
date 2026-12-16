@@ -12,9 +12,8 @@ from typing import Final
 from unittest.mock import Mock, patch
 lazy from collections.abc import Callable, Generator
 
-from tools.run_if_changed import _fingerprint, _fingerprints, _paths, _recorded, _source, main
-
 from mutation_time.mutation import kills
+from tools.run_if_changed import _fingerprint, _fingerprints, _paths, _recorded, _source, main
 
 from tests.file_mocks import FakeFiles
 

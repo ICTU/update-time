@@ -9,6 +9,7 @@ from typing import Final
 from unittest.mock import Mock, call, patch
 
 import libcst
+from mutation_time.mutation import kills
 from tools.rename import (
     _PROSE_ROOTS,
     _AttributeRenamer,
@@ -27,8 +28,6 @@ from tools.rename import (
     _survivors_message,
     main,
 )
-
-from mutation_time.mutation import kills
 
 from tests.file_mocks import mock_path
 

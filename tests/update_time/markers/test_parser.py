@@ -8,9 +8,9 @@ import unittest
 from pathlib import Path
 from typing import Final
 
+from mutation_time.mutation import kills
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from mutation_time.mutation import kills
 from update_time.domain.bound import NO_BOUND, UpdateLevel, Verb, VersionBound
 from update_time.domain.marker import Marker, Scope, Threshold
 from update_time.markers import parser

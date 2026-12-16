@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mutation_time.mutation import kills
+
 from update_time.io.filesystem import _EXCLUDE_PATHS
 from update_time.io.log import FileContent, Logger, _unscanned_source, _unscanned_workspace_root
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable

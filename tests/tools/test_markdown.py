@@ -3,6 +3,7 @@
 import unittest
 from typing import Final
 
+from mutation_time.mutation import kills
 from tools import markdown
 from tools.markdown import (
     _combining_mark,
@@ -13,8 +14,6 @@ from tools.markdown import (
     sections,
     without_code_blocks,
 )
-
-from mutation_time.mutation import kills
 
 _DOCUMENT: Final[str] = "# Title\n\n## ⚡ Usage\n\n### Workflow\n\n#### Detail\n"
 

@@ -6,6 +6,7 @@ from unittest.mock import ANY, Mock, patch
 lazy from pathlib import Path
 
 from mutation_time.mutation import kills
+
 from update_time.domain.dependency import FloatingPin
 from update_time.domain.file_type import (
     CIRCLE_CI_CONFIGS,

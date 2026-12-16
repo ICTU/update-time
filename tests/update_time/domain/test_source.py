@@ -3,6 +3,7 @@
 import unittest
 
 from mutation_time.mutation import kills
+
 from update_time.domain.dependency import DependencyVersion
 from update_time.domain.source import Source
 

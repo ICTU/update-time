@@ -10,6 +10,7 @@ from unittest.mock import (
 )
 
 from mutation_time.mutation import kills
+
 from update_time.domain.file_type import FileType
 from update_time.io import filesystem
 from update_time.io.filesystem import (

@@ -5,6 +5,7 @@ lazy from collections.abc import Collection, Sequence
 lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.bound import NO_BOUND
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved

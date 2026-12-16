@@ -5,6 +5,7 @@ from typing import Final
 lazy from pathlib import Path
 
 from mutation_time.mutation import kills
+
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing

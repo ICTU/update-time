@@ -3,6 +3,7 @@
 lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.release import Release

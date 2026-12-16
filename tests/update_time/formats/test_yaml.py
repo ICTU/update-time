@@ -5,6 +5,7 @@ import unittest
 from typing import cast
 
 from mutation_time.mutation import kills
+
 from update_time.formats import yaml
 
 

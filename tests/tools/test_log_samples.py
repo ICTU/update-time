@@ -5,9 +5,9 @@ import logging
 import pathlib
 import unittest
 
+from mutation_time.mutation import kills
 from tools.log_samples import _Capture
 
-from mutation_time.mutation import kills
 from update_time.io.console import MESSAGE_NAME, delimit_dependency, delimit_location
 
 from .log_records import log_record

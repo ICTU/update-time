@@ -6,6 +6,9 @@ requires-python = ">=3.15"
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P7D"
 
+[options.exclude-newer-package]
+mutation-time = false
+
 [manifest]
 overrides = [{ name = "filelock", specifier = ">=4.3.0" }]
 
@@ -526,6 +529,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/a2/bd/0e2033a7435f8d2311be37363fedc88bdfa9fd95c364ee8ac3216eb63e36/msgpack-1.2.4-cp315-cp315t-win32.whl", hash = "sha256:34051de19ae532ba47fcab5b0abd08c25c7a64ff763ad819f18764d45f3c2c81", size = 76256, upload-time = "2026-10-26T17:55:44.588Z" },
     { url = "https://files.pythonhosted.org/packages/b3/3f/aa7265f25dafb6af7567a1a7d0a95c5566803db2226c5e084dc5850cfd96/msgpack-1.2.4-cp315-cp315t-win_amd64.whl", hash = "sha256:6ad2f0808099d4281208ff2c756efa958a55a7c8eb21fe1c7052b95c584f02f1", size = 83939, upload-time = "2026-10-26T17:55:45.773Z" },
     { url = "https://files.pythonhosted.org/packages/bf/f2/c53904c4bc3da828fb75678bf489ece808a277affa73f8a7a91dfb7c5851/msgpack-1.2.4-cp315-cp315t-win_arm64.whl", hash = "sha256:e38d854f1c60e94f46d998765201126338bde3fe1b029be0d849094bcbef72c2", size = 77995, upload-time = "2026-10-26T17:55:47.016Z" },
+]
+
+[[package]]
+name = "mutation-time"
+version = "0.0.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bc/f0/e36a32638ee99699898bf54e8fff4b6daa01802ac6e538713348efe3e603/mutation_time-0.0.2.tar.gz", hash = "sha256:1fd82d9d5f23aebd60f1bb815a7a58860d5cbf952c814a1023acf1be1a0a6711", size = 36388, upload-time = "2026-12-16T19:44:47.979Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f2/5f/e9cbbe59c491e585c6cb684d35ce078b1691b9d406cf83b7f7474ba5e09e/mutation_time-0.0.2-py3-none-any.whl", hash = "sha256:12970450613ce16034a19c239f03aafb8ea0b35aad93520b1e663cd870c2ded8", size = 33030, upload-time = "2026-12-16T19:44:46.735Z" },
 ]
 
 [[package]]
@@ -1166,6 +1178,7 @@ dev = [
     { name = "coverage" },
     { name = "fixit" },
     { name = "libcst" },
+    { name = "mutation-time" },
     { name = "mypy" },
     { name = "nltk" },
     { name = "pip-audit" },
@@ -1202,6 +1215,7 @@ dev = [
     { name = "coverage", specifier = "==7.18.0" },
     { name = "fixit", specifier = "==2.2.1" },
     { name = "libcst", specifier = "==1.9.0" },
+    { name = "mutation-time", specifier = "==0.0.2" },
     { name = "mypy", specifier = "==2.4.1" },
     { name = "nltk", specifier = "==3.10.4" },
     { name = "pip-audit", specifier = "==2.10.1" },

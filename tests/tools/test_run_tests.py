@@ -8,9 +8,8 @@ from pathlib import Path
 from typing import NamedTuple
 from unittest.mock import MagicMock, Mock, patch
 
-from tools.run_tests import _expanded_test_names, _run_shard, _ShardResult, main
-
 from mutation_time.mutation import KillsTestLoader, kills
+from tools.run_tests import _expanded_test_names, _run_shard, _ShardResult, main
 
 
 class ExpandedTestNamesTest(unittest.TestCase):

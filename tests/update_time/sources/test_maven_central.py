@@ -6,8 +6,8 @@ from typing import Final
 from unittest.mock import Mock
 
 import requests
-
 from mutation_time.mutation import kills
+
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.project import Project

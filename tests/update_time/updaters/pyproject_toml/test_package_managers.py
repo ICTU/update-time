@@ -6,6 +6,7 @@ lazy from collections.abc import Mapping, Sequence
 lazy from pathlib import Path
 
 from mutation_time.mutation import kills
+
 from update_time.domain.marker import Marker, Threshold
 from update_time.io.log import (
     Logger,

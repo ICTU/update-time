@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import Mock
 
 from mutation_time.mutation import kills
+
 from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.package_managers.uv import marker_policy
 from update_time.package_managers.uv.marker_policy import UNMANAGED_FILE_POLICY

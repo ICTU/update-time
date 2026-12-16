@@ -5,6 +5,7 @@ from typing import Final
 from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
+
 from update_time.domain.redundancy import Cause
 from update_time.io.log import Logger, _effective_pom_without_input_locations, _unreadable_effective_pom
 from update_time.manifests.pom_xml import _input_location, _managed_versions, has_input_locations

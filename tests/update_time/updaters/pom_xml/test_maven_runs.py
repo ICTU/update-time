@@ -4,6 +4,7 @@ from typing import Final
 from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
+
 from update_time.io.log import FileContent, Logger, NotRunCause, ReactorCause, ToolFailure, _reactor_clauses
 from update_time.manifests.pom_xml import module_directories
 from update_time.package_managers.maven import reactor as reactor_module

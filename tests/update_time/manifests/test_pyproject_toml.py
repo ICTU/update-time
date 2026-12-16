@@ -4,6 +4,7 @@ import unittest
 from typing import Final
 
 from mutation_time.mutation import kills
+
 from update_time.formats.toml import (
     CommentedValue,
     _add_table,

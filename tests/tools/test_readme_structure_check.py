@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Final
 from unittest.mock import patch
 
+from mutation_time.mutation import kills
 from tools import readme_structure_check
 from tools.readme_structure_check import (
     _SEPARATOR,
@@ -24,7 +25,6 @@ from tools.readme_structure_check import (
     main,
 )
 
-from mutation_time.mutation import kills
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
 
 from tests.file_mocks import FakeFiles
