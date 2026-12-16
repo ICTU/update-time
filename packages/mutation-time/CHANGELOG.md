@@ -1,0 +1,11 @@
+# Changelog
+
+All notable changes to *Mutation-time* will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and this project will adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) soon.
+
+## [Unreleased]
+
+### Added
+
+- Register mutations on unittest tests, probe a mutation by hand, audit the registrations, and lint them. Mutation-time started in the test suite of [Update-time](https://github.com/ICTU/update-time).
