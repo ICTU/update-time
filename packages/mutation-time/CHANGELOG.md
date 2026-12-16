@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Fixed
+
+- Ship the `py.typed` marker, so mypy reads the types of the package instead of refusing to analyse it.
 
 ## 0.0.1 - 2026-12-16
 
