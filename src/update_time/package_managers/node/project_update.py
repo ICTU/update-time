@@ -13,7 +13,7 @@ from update_time.package_managers.moved_versions import log_moved_version, moved
 from update_time.primitives.location import Location
 from update_time.sources.npmjs import SOURCE
 lazy from update_time.domain.name import DependencyName
-lazy from update_time.lock_files.locked_versions import LockedVersions
+lazy from update_time.lock_files.node_lock import LockedVersions
 lazy from update_time.manifests.npm_declaration import CatalogEntry, Catalogs
 
 _LOG: Final[Logger] = get_logger("package.json")

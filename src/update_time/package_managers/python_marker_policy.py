@@ -1,4 +1,4 @@
-"""uv's policies for the markers of a pyproject.toml and of inline script metadata, and the report of those markers."""
+"""The policies for the markers of a pyproject.toml and of inline script metadata."""
 
 from dataclasses import replace
 from typing import Final
@@ -7,38 +7,31 @@ from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.name import normalized_python_name
 from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
-from update_time.markers.report import report_markers
 lazy from update_time.domain.version import VersionString
-lazy from update_time.io.log import Logger
-lazy from update_time.lock_files.uv_lock import RecordedVersions
-lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
-
-from .workspace import declarations_of
-
-
-def report_file_markers(
-    file: PythonDependencyToml, log: Logger, policy: MarkerPolicy[Declaration]
-) -> list[Declaration]:
-    """Report each declaration's marker, and return the declarations."""
-    declarations = declarations_of(file)
-    report_markers(declarations, log, policy)
-    return declarations
+lazy from update_time.lock_files.python_lock import RecordedVersions
+lazy from update_time.manifests.python_dependency_toml import Declaration
 
 
 def _unchecked_scopes(declaration: Declaration) -> dict[Scope, Cause]:
     """Return each warning scope that Update-time leaves unchecked for the declaration, with the reason.
 
-    Where PyPI does not serve a release for the declaration, Update-time leaves every warning scope unchecked.
+    Where PyPI does not serve a release for the declaration, Update-time leaves every warning scope unchecked. It reads
+    the name alone of a dependency in Poetry's own table, so it leaves the checks of a version unchecked there.
     """
-    return {} if declaration.names_a_release else MarkerPolicy.every_warning_scope(Cause.NO_PYPI_RELEASE)
+    if not declaration.names_a_release:
+        return MarkerPolicy.every_warning_scope(Cause.NO_PYPI_RELEASE)
+    return {Scope.YANKED: Cause.POETRY_TABLE, Scope.VULNERABLE: Cause.POETRY_TABLE} if declaration.poetry_table else {}
 
 
 def _hold_back_redundancy(declaration: Declaration) -> Cause | None:
     """Return why an `ignore[update]` keeps nothing for the declaration.
 
-    uv resolves a version the declaration does not pin. Update-time leaves the pin of a build requirement as it is, and
-    a pin with an environment marker too.
+    Update-time leaves the version of a dependency in Poetry's own table to Poetry. The manager resolves a version the
+    declaration does not pin. Update-time leaves the pin of a build requirement as it is, and a pin with an environment
+    marker too.
     """
+    if declaration.poetry_table:
+        return Cause.POETRY_TABLE
     if not declaration.pins_a_version:
         return Cause.MANAGER_RESOLVES_THE_VERSION
     if declaration.build_requirement:
@@ -47,11 +40,14 @@ def _hold_back_redundancy(declaration: Declaration) -> Cause | None:
 
 
 def _bound_redundancy(declaration: Declaration) -> Reason | None:
-    """Return why a bound decides nothing for the declaration, or None where it narrows the requirement uv locks.
+    """Return why a bound decides nothing for the declaration, or None where it narrows the requirement the lock holds.
 
-    uv does not lock a build requirement, and a direct URL does not name a version. Update-time leaves an exact pin
-    with an environment marker as it is, and an exact pin an `ignore[update]` holds back.
+    Update-time leaves the version of a dependency in Poetry's own table to Poetry. The manager does not lock a build
+    requirement, and a direct URL does not name a version. Update-time leaves an exact pin with an environment marker
+    as it is, and an exact pin an `ignore[update]` holds back.
     """
+    if declaration.poetry_table:
+        return bound_decides_nothing(Cause.POETRY_TABLE)
     if declaration.build_requirement:
         return bound_decides_nothing(Cause.BUILD_REQUIREMENT_NOT_LOCKED)
     if declaration.direct_url:
@@ -63,9 +59,9 @@ def _bound_redundancy(declaration: Declaration) -> Reason | None:
     return bound_decides_nothing(Cause.UPDATE_HELD_BACK) if declaration.marker.ignores(Scope.UPDATE) else None
 
 
-# The policy for the markers of a pyproject.toml and of an inline script metadata block, judged without a lock. uv
-# resolves the version an exact pin names, so a pin Update-time leaves as the file writes it stays where it is. A bound
-# narrows the lock.
+# The policy for the markers of a pyproject.toml and of an inline script metadata block, judged without a lock. The
+# manager resolves the version an exact pin names, so a pin Update-time leaves as the file writes it stays where it
+# is. A bound narrows the lock.
 MARKER_POLICY: Final[MarkerPolicy[Declaration]] = MarkerPolicy(
     hold_back_redundancy=_hold_back_redundancy,
     bound_redundancy=_bound_redundancy,
@@ -73,7 +69,7 @@ MARKER_POLICY: Final[MarkerPolicy[Declaration]] = MarkerPolicy(
 )
 
 
-# The policy for the markers of a pyproject.toml that uv does not manage. Update-time leaves its dependencies as they
+# The policy for the markers of a pyproject.toml that no manager runs for. Update-time leaves its dependencies as they
 # are, so a directive steering their update decides nothing.
 UNMANAGED_FILE_POLICY: Final[MarkerPolicy[Declaration]] = replace(
     MARKER_POLICY,
@@ -86,9 +82,9 @@ UNMANAGED_FILE_POLICY: Final[MarkerPolicy[Declaration]] = replace(
 def kept_lock_policy(locked_as_written: RecordedVersions | None) -> MarkerPolicy[Declaration]:
     """Return the policy for the markers of a member's file, where the run keeps the lock.
 
-    An `ignore[update]` keeps a declaration where it has a version to keep: an exact pin, or the version uv locks as
-    written for a declaration whose bound narrows the lock. Such an `ignore[update]` leaves the bound beside it nothing
-    to decide. A level needs that version to anchor at.
+    An `ignore[update]` keeps a declaration where it has a version to keep: an exact pin, or the version the manager
+    locks as written for a declaration whose bound narrows the lock. Such an `ignore[update]` leaves the bound beside it
+    nothing to decide. A level needs that version to anchor at.
     """
 
     def hold_back_redundancy(declaration: Declaration) -> Cause | None:
@@ -115,7 +111,7 @@ def kept_lock_policy(locked_as_written: RecordedVersions | None) -> MarkerPolicy
 
 
 def is_narrowable(declaration: Declaration) -> bool:
-    """Return whether Update-time can narrow the requirement uv locks for the declaration by a bound."""
+    """Return whether Update-time can narrow the requirement the manager locks for the declaration by a bound."""
     return _bound_redundancy(declaration) is None
 
 
@@ -131,7 +127,7 @@ def _current_version_redundancy(declaration: Declaration, locked_as_written: Rec
 
 
 def current_version(declaration: Declaration, locked_as_written: RecordedVersions | None) -> VersionString:
-    """Return the version the declaration pins, or else the one version uv locks for it as written, if it locks one."""
+    """Return the version the declaration pins, or else the one version locked for it as written, if there is one."""
     if declaration.current_version:
         return declaration.current_version
     versions = _versions_locked_for(declaration, locked_as_written)
@@ -139,7 +135,7 @@ def current_version(declaration: Declaration, locked_as_written: RecordedVersion
 
 
 def _versions_locked_for(declaration: Declaration, locked_as_written: RecordedVersions | None) -> set[VersionString]:
-    """Return the versions uv locks for the declaration's dependency as written."""
+    """Return the versions locked for the declaration's dependency as written."""
     by_name = {normalized_python_name(name): versions for name, versions in (locked_as_written or {}).items()}
     return set(by_name.get(normalized_python_name(declaration.dependency), []))
 

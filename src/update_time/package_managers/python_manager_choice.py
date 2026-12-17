@@ -1,39 +1,50 @@
-"""Which Python package manager manages a pyproject.toml, and what happens to a project uv does not run for."""
+"""Which Python package manager manages a pyproject.toml, and the projects that a manager does not run for."""
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Final
 lazy from pathlib import Path
 
 from update_time.io.filesystem import is_scanned
 from update_time.io.log import Logger, NotRunCause, get_logger
+from update_time.lock_files.poetry_lock import PoetryLock
 from update_time.lock_files.uv_lock import UvLock
 from update_time.manifests.pyproject_config import PyprojectConfig, read
+from update_time.primitives.text import prose_list
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.manifests.python_dependency_toml import Declaration
 
-from .marker_policy import LATER_RUN_POLICY, MARKER_POLICY, UNKEPT_LOCK_POLICY, UNMANAGED_FILE_POLICY
-from .workspace import workspace_root
+from .poetry import poetry_can_update
+from .python_marker_policy import (
+    LATER_RUN_POLICY,
+    MARKER_POLICY,
+    UNKEPT_LOCK_POLICY,
+    UNMANAGED_FILE_POLICY,
+)
+from .uv.workspace import workspace_root
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
 
 # What names the Python package manager of a pyproject.toml: its lock file, by name, and its table under
 # `[tool]`, which carries the manager's name. A build backend reads its settings from the tool's table as well, so the
 # lock file decides before the table, and uv's table before the others.
-_LOCK_FILES: Final[frozendict[str, str]] = frozendict({"uv.lock": "uv", "poetry.lock": "poetry", "pdm.lock": "pdm"})
+_LOCK_FILES: Final[frozendict[str, str]] = frozendict(
+    {UvLock.file_name: "uv", PoetryLock.file_name: "poetry", "pdm.lock": "pdm"}
+)
 _MANAGERS: Final[tuple[str, ...]] = tuple(_LOCK_FILES.values())
 
 
-def policy_for_a_project_left_as_it_is(
-    pyproject_toml: Path, config: PyprojectConfig
-) -> MarkerPolicy[Declaration] | None:
-    """Return the policy for the markers of a pyproject.toml uv does not run for, or None where it runs.
+def manager_choice(pyproject_toml: Path, config: PyprojectConfig) -> PythonManager | MarkerPolicy[Declaration]:
+    """Return the manager that runs for a pyproject.toml, or else the policy for the markers of a project left as it is.
 
-    It logs why uv does not run. A project that another manager manages, or more than one, gets its
-    warning whether or not it declares a dependency.
+    Where the lock files or the tables name Poetry alone, Poetry decides. Elsewhere, it logs why uv does not run. A
+    project that another manager manages, or more than one, gets its warning whether or not it declares a dependency.
     """
     root, root_config = _workspace_root_config(pyproject_toml, config)
     names = _manager_names(root, root_config)
     if (managers := names.managers()) and not names.name_uv_alone:
+        if managers == ("poetry",):
+            return _poetry_choice(pyproject_toml, config)
         _warn_about_the_managers(pyproject_toml, root, names)
         return LATER_RUN_POLICY if "uv" in managers else UNMANAGED_FILE_POLICY
     if not config.declares_a_dependency:
@@ -43,7 +54,7 @@ def policy_for_a_project_left_as_it_is(
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)
         return LATER_RUN_POLICY if UvLock.beside(root).path.is_file() else UNKEPT_LOCK_POLICY
     if names.name_uv_alone:
-        return None
+        return PythonManager.UV
     if root_config.uv.managed:
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.NOT_A_UV_PROJECT, UvLock.beside(root).path)
     else:
@@ -93,8 +104,24 @@ class _ManagerNames:
         return ("uv",) if "uv" in self.tables else self.tables
 
 
+def _poetry_choice(pyproject_toml: Path, config: PyprojectConfig) -> PythonManager | MarkerPolicy[Declaration]:
+    """Return Poetry where the project declares a dependency and has a poetry.lock of its own, or else the policy.
+
+    It logs why Poetry does not run: the project does not declare a dependency Update-time reads, Poetry would
+    write the lock, or Poetry cannot apply a cooldown.
+    """
+    if not (config.declares_a_dependency or config.declares_a_poetry_dependency):
+        _LOG.manager_not_run(pyproject_toml, "poetry", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
+        return MARKER_POLICY
+    poetry_lock = PoetryLock.beside(pyproject_toml).path
+    if not poetry_lock.is_file():
+        _LOG.manager_not_run(pyproject_toml, "poetry", NotRunCause.NO_LOCK_FILE, poetry_lock)
+        return UNMANAGED_FILE_POLICY
+    return PythonManager.POETRY if poetry_can_update(pyproject_toml, _LOG) else LATER_RUN_POLICY
+
+
 def _warn_about_the_managers(pyproject_toml: Path, root: Path, names: _ManagerNames) -> None:
-    """Warn where the lock files and tables name a manager other than uv, or more than one.
+    """Warn where the lock files and tables name a manager Update-time does not run, or more than one.
 
     A member is pointed at its root's warning. A member whose workspace root lies outside the scan gets the warning
     itself, since the root gets none.
@@ -104,7 +131,14 @@ def _warn_about_the_managers(pyproject_toml: Path, root: Path, names: _ManagerNa
     elif len(managers := names.managers()) > 1:
         _LOG.signals_of_more_than_one_manager(pyproject_toml, names.lock_files, names.tables)
     else:
-        _LOG.unsupported_package_manager(pyproject_toml, managers[0], "uv")
+        _LOG.unsupported_package_manager(pyproject_toml, managers[0], prose_list(PythonManager))
+
+
+class PythonManager(StrEnum):
+    """A Python package manager that Update-time runs for a pyproject.toml."""
+
+    UV = "uv"
+    POETRY = "poetry"
 
 
 def names_no_manager(pyproject_toml: Path) -> bool:

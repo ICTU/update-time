@@ -141,7 +141,7 @@ def declarations_of(file: PythonDependencyToml) -> list[Declaration]:
     """Return the file's declarations, each uv-sourced where the file, or the root of its uv workspace, sources it."""
     inherited = frozenset().union(*(read(path).uv.sources for path in _sourcing_files(file)))
     return [
-        replace(declaration, uv_sourced=True)
+        replace(declaration, sourced=True)
         if normalized_python_name(declaration.dependency) in inherited
         else declaration
         for declaration in file.declarations()

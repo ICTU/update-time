@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Added
+
+- Have Poetry 2.4.0 or later update the lock of a `pyproject.toml` beside a `poetry.lock`, under the cooldown unless Poetry's own settings hold one, and report the versions the lock moves. Read the dependencies in Poetry's own tables too, to report the versions Poetry moves them to and to check them for staleness and archival. Closes [#607](https://github.com/ICTU/update-time/issues/607).
 
 ## 0.0.69 - 2026-12-17
 

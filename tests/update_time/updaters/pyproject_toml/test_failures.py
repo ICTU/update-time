@@ -13,7 +13,7 @@ from update_time.io.log import FileContent, Logger, WriteFailureConsequence
 from update_time.lock_files.uv_lock import UvLock, _dependencies, _dependency, _Lock, _package
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_toml import PyprojectToml
-from update_time.package_managers.uv.lock import _LockTarget, _LockUpdate
+from update_time.package_managers.lock_update import LockTarget, _LockUpdate
 from update_time.package_managers.uv.uv import settings_hold_exclude_newer
 from update_time.primitives.location import Location
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
@@ -76,13 +76,13 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
         self.assert_file_not_written_logged(MEMBER, error, WriteFailureConsequence.LOCKED_TOGETHER)
 
     @kills.delete(
-        _LockTarget._read,
+        LockTarget.read,
         "UnicodeDecodeError",
         raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
         case="a uv.lock that is not UTF-8",
     )
     @kills.delete(
-        _LockTarget._read,
+        LockTarget.read,
         "OSError, ",
         raises="PermissionError: [Errno 13] Permission denied: '/other/uv.lock'",
         case="a uv.lock without read permission",

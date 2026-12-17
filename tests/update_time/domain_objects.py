@@ -21,21 +21,23 @@ def declaration(  # noqa: PLR0913 — a declaration is that many facts
     line: int,
     position: int,
     *,
-    uv_sourced: bool = False,
+    sourced: bool = False,
     direct_url: bool = False,
     build_requirement: bool = False,
     environment_marker: str = "",
+    poetry_table: bool = False,
 ) -> Declaration:
     """Return the declaration a file makes at the line, by default of a dependency PyPI serves a release for."""
     return Declaration(
         dependency,
         version,
         Location(path, line),
-        uv_sourced=uv_sourced,
+        sourced=sourced,
         direct_url=direct_url,
         build_requirement=build_requirement,
         environment_marker=environment_marker,
         position=position,
+        poetry_table=poetry_table,
     )
 
 

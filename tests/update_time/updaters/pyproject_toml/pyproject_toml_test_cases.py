@@ -5,13 +5,18 @@ from unittest.mock import Mock, patch
 lazy from contextlib import AbstractContextManager
 lazy from pathlib import Path
 
+from update_time.primitives.command import Command
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
 
 from tests.update_time.fixtures import SCAN_ROOT
+from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import pyproject
 from tests.update_time.updaters.scanning import PYPROJECT_TOML
-from tests.update_time.updaters.uv_lock import UvLockTestCase, locked_package
+from tests.update_time.updaters.uv_lock import UvLockTestCase
 lazy from tests.file_mocks import FakeFiles
+
+# The command that asks Poetry for its version.
+POETRY_VERSION: Final[Command] = Command("poetry", "--version")
 
 # An empty `[tool.uv]` table, which marks a pyproject.toml without a uv.lock beside it as a uv project.
 UV_TABLE: Final[str] = "[tool.uv]\n"
@@ -88,12 +93,24 @@ class PyprojectTomlTestCase(UvLockTestCase):
 
     manifest = PYPROJECT_TOML
     lock_file = UV_LOCK
+    # What `poetry config solver.min-release-age` prints: 0 where nothing sets a cooldown.
+    configured_cooldown = "0"
+    printed_poetry_version = "Poetry (version 2.5.3)"  # What `poetry --version` prints
 
     @override
     def setUp(self) -> None:
         """Start each test with `configure_cooldown` stubbed out: the uv package manager's tests pin what it writes."""
         super().setUp()
         self.enterContext(patch("update_time.package_managers.uv.lock.configure_cooldown", Mock()))
+
+    @override
+    def answer_to_query(self, command: Command) -> Mock | None:
+        """Return what Poetry answers when asked for its cooldown or its version, and else what uv answers."""
+        if command[-2:] == ("config", "solver.min-release-age"):
+            return Mock(stdout=f"{self.configured_cooldown}\n", stderr="")
+        if command == POETRY_VERSION:
+            return Mock(stdout=f"{self.printed_poetry_version}\n", stderr="")
+        return super().answer_to_query(command)
 
     @override
     def walk(self) -> Mock:

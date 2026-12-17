@@ -146,12 +146,13 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  bun_lock --> locked_versions
-  package_lock_json --> locked_versions
-  pnpm_lock_yaml --> locked_versions
-  yarn_lock --> locked_versions
+  bun_lock --> node_lock
+  package_lock_json --> node_lock
+  pnpm_lock_yaml --> node_lock
+  poetry_lock --> python_lock
+  uv_lock --> python_lock
+  yarn_lock --> node_lock
   compiled_requirements_txt
-  uv_lock
 ```
 
 ## The `manifests` layer
@@ -161,6 +162,7 @@ flowchart TD
   catalogs_yaml --> npm_declaration
   devcontainer_json --> image_reference
   dockerfile --> image_reference
+  inline_script --> pyproject_config
   inline_script --> python_dependency_toml
   package_json --> npm_declaration
   pyproject_toml --> pyproject_config
@@ -191,13 +193,28 @@ flowchart TD
 
 ```mermaid
 flowchart TD
+  lock_update --> cooldown_arguments
+  lock_update --> moved_versions
+  lock_update --> python_marker_policy
+  node --> cooldown_arguments
+  node --> configured_cooldown
   node --> moved_versions
+  node --> manager_version
   pip_tools --> requirements_compiler
+  poetry --> configured_cooldown
+  poetry --> cooldown_arguments
+  poetry --> lock_update
+  poetry --> manager_version
+  python_manager_choice --> poetry
+  python_manager_choice --> python_marker_policy
+  python_manager_choice --> uv
   requirements_compiler --> moved_versions
   requirements_txt_files --> pip_tools
+  requirements_txt_files --> python_manager_choice
   requirements_txt_files --> requirements_compiler
   requirements_txt_files --> uv
-  uv --> moved_versions
+  uv --> cooldown_arguments
+  uv --> lock_update
   uv --> requirements_compiler
   maven
 ```
@@ -238,12 +255,8 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  lock --> marker_policy
   lock --> uv
   lock --> workspace
-  manager_choice --> marker_policy
-  manager_choice --> workspace
-  marker_policy --> workspace
   requirements_compiler --> uv
 ```
 

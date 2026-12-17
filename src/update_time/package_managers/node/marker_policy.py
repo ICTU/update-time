@@ -7,7 +7,7 @@ from typing import Final
 from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.redundancy import Cause, bound_decides_nothing
-from update_time.lock_files.locked_versions import WorkspaceLinks
+from update_time.lock_files.node_lock import WorkspaceLinks
 lazy from update_time.manifests.catalogs_yaml import CatalogsYaml
 lazy from update_time.manifests.npm_declaration import Catalogs, Declaration
 lazy from update_time.manifests.package_json import PackageJson

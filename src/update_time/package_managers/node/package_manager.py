@@ -1,7 +1,7 @@
 """Model a Node package manager and its workspace, and look up what the managers share: roots, cooldowns, catalogs."""
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import cache, partial
 from typing import Final
 lazy from collections.abc import Callable, Mapping
@@ -10,11 +10,13 @@ lazy from pathlib import Path
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.filesystem import is_scanned
 from update_time.io.log import FileContent, Logger, NotRunCause, ToolFailure, ToolTask, get_logger
-from update_time.io.process import is_installed, result_or_failure, run
-from update_time.lock_files.locked_versions import ROOT_PROJECT, LinkingLock, LockedVersions, WorkspaceLinks
+from update_time.io.process import is_installed, run
+from update_time.lock_files.node_lock import ROOT_PROJECT, LinkingLock, LockedVersions, WorkspaceLinks
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.npm_declaration import Catalogs
 from update_time.manifests.package_json import PackageJson
+from update_time.package_managers.configured_cooldown import UnreadableSettings, holds_a_cooldown
+from update_time.package_managers.cooldown_arguments import NO_COOLDOWN, CooldownArguments
 from update_time.primitives.command import Command, Result
 lazy from update_time.domain.name import DependencyName
 
@@ -26,37 +28,6 @@ _LOG: Final[Logger] = get_logger("package.json")
 _UNREADABLE_LOCK: Final[partial[None]] = partial(_LOG.unreadable_file, content=FileContent.WORKSPACE_LINKS)
 # The innermost braces of a workspace pattern, and the choices between them.
 _BRACES: Final[re.Pattern[str]] = re.compile(r"\{(?P<choices>[^{}]*)\}")
-
-
-@dataclass(frozen=True)
-class ConfiguredCooldown:
-    """The config keys that hold a manager's cooldown, and the command that reads them."""
-
-    config_get: Command
-    keys: tuple[str, ...]
-    unset: str  # What the command reports for a key that is not set
-
-    def setting(self, directory: Path) -> str | UnreadableSettings | None:
-        """Return the first of the keys that the config in the directory sets, if any, or why the manager cannot say.
-
-        `<manager> config get` reports the effective value from the whole config cascade, so a key that the project or
-        the user sets counts.
-        """
-        for key in self.keys:
-            result = result_or_failure(Command(*self.config_get, key), directory)
-            if isinstance(result, str):
-                return UnreadableSettings(key, result)
-            if result.stdout.strip() != self.unset:
-                return key
-        return None
-
-
-@dataclass(frozen=True, slots=True)
-class UnreadableSettings:
-    """A manager's settings that do not say whether they hold a cooldown, and why."""
-
-    setting: str  # The setting that would hold the cooldown
-    reason: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -132,12 +103,8 @@ class PackageManager:
 
         Where the settings cannot say whether they hold a cooldown, Update-time warns and applies its own.
         """
-        match self.cooldown.setting(path.parent):
-            case str() as setting:
-                _LOG.project_cooldown(path, f"{self.name} {setting}")
-                return CooldownArguments()
-            case UnreadableSettings(setting, reason):
-                _LOG.settings_unreadable(path, self.name, setting, reason)
+        if holds_a_cooldown(self.cooldown.setting(path.parent), path, self.name, _LOG):
+            return NO_COOLDOWN
         return self.cooldown.arguments(COOLDOWN.get())
 
     def update_package_json(self, package_json: PackageJson) -> PackageJson | None:
@@ -309,14 +276,6 @@ def _without_braces(pattern: str) -> list[str]:
 def _linking_lock(workspace: _Workspace, path: Path) -> LinkingLock | None:
     """Return the workspace's lock at the path, which records links to members, warning once where it cannot be read."""
     return workspace.manager.lock.read_lock(path, _UNREADABLE_LOCK)
-
-
-@dataclass(frozen=True)
-class CooldownArguments:
-    """What a manager's update takes to apply Update-time's cooldown: options, or variables in its environment."""
-
-    options: tuple[str, ...] = ()
-    environment: Mapping[str, str] = field(default_factory=dict)
 
 
 def catalogs_of(catalog_file: PackageJson | CatalogsYaml | None) -> Catalogs:

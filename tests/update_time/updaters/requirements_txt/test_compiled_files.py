@@ -6,9 +6,9 @@ from update_time.domain.redundancy import Cause
 from update_time.io.log import FileContent, Logger, WriteFailureConsequence
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
 from update_time.markers.parser import parse_directives
+from update_time.package_managers.python_manager_choice import names_no_manager
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
 from update_time.package_managers.requirements_txt_files import _is_updated_pin, requirements_txt_files
-from update_time.package_managers.uv.manager_choice import names_no_manager
 from update_time.primitives.location import Location
 from update_time.updaters.update_requirements_txt import _update_pyproject_toml_pins
 

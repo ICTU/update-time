@@ -12,10 +12,11 @@ from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import FileContent, Logger, NotRunCause
 from update_time.io.process import json_output
+from update_time.package_managers.configured_cooldown import ConfiguredCooldown
 from update_time.package_managers.moved_versions import log_moved_version
 from update_time.package_managers.node import npm
 from update_time.package_managers.node.list_output import listed_dependencies
-from update_time.package_managers.node.package_manager import ConfiguredCooldown, _Workspace
+from update_time.package_managers.node.package_manager import _Workspace
 from update_time.package_managers.node.project_update import _log_range_rewrites
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location

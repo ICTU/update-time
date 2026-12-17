@@ -74,9 +74,14 @@ class StaleDependencyTest(PythonDependencyTomlTestCase):
     def test_stale_dependency_warned(self, get: Mock):
         """Test that a dependency whose newest release is old is warned about, at the line declaring it."""
         get.return_value = dated_pypi_index("1.0")
-        for spec in ("package==1.0", "package>=1.0"):
-            with self.subTest(spec=spec):
-                file = self.dependency_toml_file(spec)
+        cases = {
+            "an exact pin": pyproject("package==1.0"),
+            "a range": pyproject("package>=1.0"),
+            "an entry of Poetry's own table": '[tool.poetry.dependencies]\npackage = "^1.0"\n',
+        }
+        for case, contents in cases.items():
+            with self.subTest(case):
+                file = self.file_holding(contents)
                 warn_about_pins([file], _LOG, {})
                 self.assert_stale_dependency_logged("package", "1.0", Location(file.path, 2))
 

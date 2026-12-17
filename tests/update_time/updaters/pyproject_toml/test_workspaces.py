@@ -11,7 +11,8 @@ from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
 from update_time.io.log import Logger
-from update_time.package_managers.uv.lock import _LockUpdate, _read_workspace, _update_together
+from update_time.package_managers.lock_update import _LockUpdate, _update_together
+from update_time.package_managers.uv.lock import _read_workspace
 from update_time.primitives.location import Location
 lazy from update_time.primitives.command import Command
 
@@ -50,7 +51,7 @@ _LIB_AND_APP: Final[frozendict[Path, str]] = frozendict(
 class WorkspaceTest(UpdatedPyprojectTomlTestCase):
     """Unit tests for locking each workspace once, at its root, with or without an earlier lock."""
 
-    @kills.delete(_read_workspace, "if target.keeps_the_lock:\n        ")
+    @kills.force_true(_read_workspace, "target.keeps_the_lock")
     def test_without_an_earlier_lock_the_pin_moves_the_cooldown_goes_to_uv_alone_and_the_uv_lock_goes(self):
         """Test that an exact pin moves to the locked version, the cooldown goes to uv alone, and the uv.lock goes."""
         contents = (

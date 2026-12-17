@@ -10,17 +10,18 @@ from update_time.io.log import Logger, get_logger
 from update_time.io.process import run, run_reporting_on_stdout, tool_version
 from update_time.lock_files.yarn_lock import YARN_LOCK, read_lock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
+from update_time.package_managers.configured_cooldown import UnreadableSettings
+from update_time.package_managers.cooldown_arguments import CooldownArguments
+from update_time.package_managers.manager_version import FirstVersionWithACooldown
 from update_time.primitives.command import Command, Result
 from update_time.primitives.timestamp import MINUTES_PER_DAY
 lazy from update_time.domain.name import DependencyName
-lazy from update_time.lock_files.locked_versions import LockedVersions
+lazy from update_time.lock_files.node_lock import LockedVersions
 
 from .package_manager import (
-    CooldownArguments,
     ManagerCooldown,
     ManagerLock,
     PackageManager,
-    UnreadableSettings,
     catalogs_of,
     package_json_workspace_root,
 )
@@ -29,7 +30,10 @@ _LOG: Final[Logger] = get_logger("package.json")
 _YARN_INFO: Final[Command] = Command("yarn", "info", "--all", "--json")
 _YARNRC: Final[str] = ".yarnrc.yml"  # The file at the workspace root that holds yarn's catalogs
 _YARN_CONFIG: Final[Command] = Command("yarn", "config", "--json")
-_FIRST_YARN_WITH_A_COOLDOWN: Final[tuple[int, ...]] = (4, 10)  # The first version of yarn that knows npmMinimalAgeGate
+# The first version of yarn that knows npmMinimalAgeGate
+_FIRST_YARN_WITH_A_COOLDOWN: Final[FirstVersionWithACooldown] = FirstVersionWithACooldown(
+    "yarn", (4, 10), "yarn set version stable to switch the project to a yarn that can"
+)
 # yarn colors its output wherever COLORTERM is set, even where its output goes to a pipe.
 _NO_COLOR: Final[frozendict[str, str]] = frozendict({"NO_COLOR": "1"})
 _YARN_COOLDOWN: Final[str] = "npmMinimalAgeGate"  # The setting that holds yarn's cooldown
@@ -116,14 +120,7 @@ def _yarn_can_update(path: Path, root: Path) -> bool:
     """
     if (version := tool_version("yarn", root)) is None:
         return False
-    numbers = version.split(".")[:2]
-    if not all(number.isdigit() for number in numbers):
-        _LOG.tool_version_unknown("yarn", root, f"it printed {version}, which is not a version")
-        return False
-    if tuple(map(int, numbers)) >= _FIRST_YARN_WITH_A_COOLDOWN:
-        return True
-    _LOG.yarn_without_a_cooldown(path, root, version)
-    return False
+    return _FIRST_YARN_WITH_A_COOLDOWN.admits(version, path, root, _LOG)
 
 
 YARN: Final[PackageManager] = PackageManager(

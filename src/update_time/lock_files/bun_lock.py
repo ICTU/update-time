@@ -10,7 +10,7 @@ from update_time.manifests.package_json import DEPENDENCY_SECTIONS, PackageJson
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.version import VersionString
 
-from .locked_versions import LockedVersions, WorkspaceLinks, project_folder
+from .node_lock import LockedVersions, WorkspaceLinks, project_folder
 
 # The lock bun writes as text, which Update-time reads.
 BUN_LOCK: Final[str] = "bun.lock"

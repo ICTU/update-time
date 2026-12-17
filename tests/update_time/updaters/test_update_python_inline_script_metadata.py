@@ -10,8 +10,9 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
 from update_time.io.log import FileContent, Logger
-from update_time.package_managers.uv.lock import _LockUpdate, _Member, _with_cutoff
-from update_time.package_managers.uv.marker_policy import _bound_redundancy, _unkept_lock_bound_redundancy
+from update_time.package_managers.lock_update import _LockUpdate, _Member
+from update_time.package_managers.python_marker_policy import _bound_redundancy, _unkept_lock_bound_redundancy
+from update_time.package_managers.uv.lock import _with_cutoff
 from update_time.package_managers.uv.workspace import _sourcing_files
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
@@ -20,11 +21,12 @@ from update_time.updaters.update_python_inline_script_metadata import _scripts, 
 from tests.file_mocks import FakeFiles
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
+from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import script, uv_path_source
 from tests.update_time.package_managers.uv_settings import CONFIGURED_EXCLUDE_NEWER
 
 from .scanning import PYPROJECT_TOML
-from .uv_lock import LOCK_FAILS, NEW_VERSION, NO_SOLUTION, UvLockTestCase, locked_package, uv_locks
+from .uv_lock import LOCK_FAILS, NEW_VERSION, NO_SOLUTION, UvLockTestCase, uv_locks
 
 # The script at the root of the scan, and the lock uv writes beside it.
 _SCRIPT: Final[Path] = SCAN_ROOT / "tool.py"
@@ -82,7 +84,9 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertEqual(self.flag_passed_per_lock("--upgrade"), [False, True, False])
         self.assertEqual(self.flag_passed_per_lock("--exclude-newer"), [True, True, False])
 
-    @kills.replace(_with_cutoff, "settings_hold_exclude_newer(target.command,", "settings_hold_exclude_newer(_UV_LOCK,")
+    @kills.replace(
+        _with_cutoff, "settings_hold_exclude_newer(target.command,", "settings_hold_exclude_newer(_UV.command,"
+    )
     def test_a_script_locks_without_a_cutoff_where_uvs_settings_for_the_script_hold_an_exclude_newer(self):
         """Test that uv locks the script with the exclude-newer its settings hold, rather than with a cutoff."""
         self.configured_exclude_newer = CONFIGURED_EXCLUDE_NEWER
@@ -119,7 +123,7 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertEqual(self.files_after_update(files, _script_lock("1.1"))[_SCRIPT], script("package==1.1"))
         self.assert_new_version_logged("package", NEW_VERSION, Location(_SCRIPT, 4))
 
-    @kills.delete(_LockUpdate._restore_lock, "log.lock_not_removed if target.uv_lock_text is None else ")
+    @kills.delete(_LockUpdate._restore_lock, "log.lock_not_removed if target.lock_text is None else ")
     def test_a_lock_the_run_cannot_remove_is_reported(self):
         """Test that a lock the run created and cannot remove is reported, and the script keeps its new pins."""
         files = FakeFiles({_SCRIPT: script("package==1.0")})

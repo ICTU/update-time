@@ -8,8 +8,8 @@ from mutation_time.mutation import kills
 from update_time.io.filesystem import _EXCLUDE_PATHS
 from update_time.io.log import FileContent, Logger, _unscanned_source, _unscanned_workspace_root
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
+from update_time.package_managers.python_manager_choice import unscanned_uv_workspace_root
 from update_time.package_managers.requirements_txt_files import _sources
-from update_time.package_managers.uv.manager_choice import unscanned_uv_workspace_root
 from update_time.primitives.location import Location
 from update_time.updaters.update_requirements_txt import _check_loose_requirements
 

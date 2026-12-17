@@ -1,4 +1,4 @@
-"""Find pyproject.toml files, check their dependencies, and update those of the files uv runs for."""
+"""Find pyproject.toml files, check their dependencies, and update those of the files uv or Poetry runs for."""
 
 from typing import Final
 
@@ -10,10 +10,12 @@ from update_time.io.log import SILENT_LOGGER, FileContent, Logger, get_logger
 from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
 from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.markers.report import report_markers
+from update_time.package_managers.poetry import update_poetry_projects
+from update_time.package_managers.python_manager_choice import PythonManager, manager_choice
 from update_time.package_managers.requirements_txt_files import requirements_txt_files
 from update_time.package_managers.uv.lock import update_workspaces
-from update_time.package_managers.uv.manager_choice import policy_for_a_project_left_as_it_is
-from update_time.package_managers.uv.marker_policy import report_file_markers
+from update_time.package_managers.uv.workspace import declarations_of
 from update_time.updaters.uv_pins import warn_about_pins
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
@@ -22,12 +24,12 @@ _LOG: Final[Logger] = get_logger("pyproject.toml")
 
 
 def _update_pyproject_tomls() -> None:
-    """Find the pyproject.toml files, check their pins, and update the pins, and any uv.lock, of each that uv manages.
+    """Find the pyproject.toml files, check their pins, and update the pins and lock of each that uv or Poetry manages.
 
-    Where uv cannot lock a workspace's new pins, each pyproject.toml the run rewrote gets back the pins it held before.
+    Where uv or Poetry cannot lock the new pins, each pyproject.toml the run rewrote gets back the pins it held before.
     """
     pyproject_tomls: list[PyprojectToml] = []
-    projects_for_uv: list[PyprojectToml] = []
+    projects_to_update: dict[PythonManager, list[PyprojectToml]] = {manager: [] for manager in PythonManager}
     projects_left_as_they_are: dict[PythonDependencyToml, MarkerPolicy[Declaration]] = {}
     requirements_txts = requirements_txt_files(glob_for(REQUIREMENTS_TXT), SILENT_LOGGER)
     for path in glob_for(PYPROJECT_TOML):
@@ -41,16 +43,20 @@ def _update_pyproject_tomls() -> None:
         else:
             pyproject_toml = PyprojectToml(path)
             pyproject_tomls.append(pyproject_toml)
-            if (policy := policy_for_a_project_left_as_it_is(path, config)) is None:
-                projects_for_uv.append(pyproject_toml)
+            if isinstance(choice := manager_choice(path, config), PythonManager):
+                projects_to_update[choice].append(pyproject_toml)
             else:
-                projects_left_as_they_are[pyproject_toml] = policy
+                projects_left_as_they_are[pyproject_toml] = choice
+    updated = {
+        **update_workspaces(projects_to_update[PythonManager.UV], _LOG),
+        **update_poetry_projects(projects_to_update[PythonManager.POETRY], _LOG),
+    }
     policies = {
         file: requirements_txts.source_policy(file.path, policy)
-        for file, policy in {**update_workspaces(projects_for_uv, _LOG), **projects_left_as_they_are}.items()
+        for file, policy in {**updated, **projects_left_as_they_are}.items()
     }
     for project in projects_left_as_they_are:
-        report_file_markers(project, _LOG, policies[project])
+        report_markers(declarations_of(project), _LOG, policies[project])
     warn_about_pins(pyproject_tomls, _LOG, policies, left_out=requirements_txts.updates_the_pin)
 
 

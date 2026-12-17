@@ -85,6 +85,28 @@ def nested_array(document: tomlkit.TOMLDocument, *keys: str) -> tomlkit.items.Ar
     return cast("tomlkit.items.Array", reduce(getitem, keys, document))
 
 
+def nested_table(document: tomlkit.TOMLDocument, *keys: str) -> tomlkit.items.Table:
+    """Return the table the nested keys lead to, which the document has to declare."""
+    return cast("tomlkit.items.Table", reduce(getitem, keys, document))
+
+
+def replace_value(table: tomlkit.items.Table, key: str, text: str) -> None:
+    """Put the text in the place of the value of the table's key, on the line that declares the key.
+
+    The lines of the document stay as they are. So a value that is a table of its own, or an array of tables, stays, and
+    the text goes into the comment on its first header line, after the comment that line holds. A value that spans
+    several lines makes way for a string spanning as many.
+    """
+    value = table[key]
+    if isinstance(value, tomlkit.items.AoT):
+        value = value.body[0]
+    if isinstance(value, tomlkit.items.Table):
+        value.trivia.comment = f"{value.trivia.comment} {text}"
+        return
+    extra_lines = value.as_string().count("\n")
+    table[key] = tomlkit.string(text + "\n" * extra_lines, multiline=True) if extra_lines else text
+
+
 def nested_value(document: tomlkit.TOMLDocument, *keys: str) -> CommentedValue | None:
     """Return the value the nested keys hold and the comment trailing it, or None when they hold nothing."""
     item: tomlkit.TOMLDocument | tomlkit.items.Item | None = document

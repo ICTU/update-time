@@ -16,6 +16,7 @@ from update_time.io.log import (
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
 )
+from update_time.package_managers.manager_version import FirstVersionWithACooldown
 from update_time.package_managers.node import yarn
 from update_time.package_managers.node.package_manager import _Workspace
 from update_time.primitives.command import Command
@@ -166,7 +167,7 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
                 self.assert_errors_logged(command_failed, *further_errors)
                 self.assert_no_new_version_logged()
 
-    @kills.replace(yarn._yarn_can_update, ">= _FIRST_YARN_WITH_A_COOLDOWN", "> _FIRST_YARN_WITH_A_COOLDOWN")
+    @kills.replace(FirstVersionWithACooldown.admits, ">= self.numbers", "> self.numbers")
     def test_yarn_runs_from_the_first_version_that_applies_a_cooldown(self):
         """Test that yarn 4.10, the first yarn that applies a cooldown, updates the project."""
         self.write_package_json(PACKAGE_RANGE)

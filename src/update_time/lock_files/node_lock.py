@@ -1,4 +1,4 @@
-"""Hold what a lock records per project: the versions it locks, and the dependencies it links to members."""
+"""Node locks: the versions they record per project, and the dependencies they link to members."""
 
 from dataclasses import dataclass
 from pathlib import Path

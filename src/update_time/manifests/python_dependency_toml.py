@@ -16,7 +16,7 @@ from packaging.specifiers import SpecifierSet
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
 from update_time.domain.version import VersionString, is_valid
-from update_time.formats.toml import dumps, is_string, nested_array, parse_document, string
+from update_time.formats.toml import dumps, is_string, nested_array, nested_table, parse_document, replace_value, string
 from update_time.io.file import read_text, write_text
 from update_time.markers.parser import parse_marker
 from update_time.primitives.line import Line, located_lines
@@ -54,9 +54,10 @@ class PythonDependencyToml:
     def declarations(self) -> list[Declaration]:
         """Return every dependency the file declares, each parsed once and located and marked at the line declaring it.
 
-        Only the dependency arrays are read, so a string spelled like a spec elsewhere in the file is not one. A spec
-        another declaration spells identically, and one TOML spells with an escape, are each located at their own line
-        too. A spec that does not parse is left out, without shifting the positions of the declarations after it.
+        Only the dependency arrays, and the names in Poetry's own dependency tables, are read, so a string spelled like
+        a spec elsewhere in the file is not one. A spec another declaration spells identically, and one TOML spells with
+        an escape, are each located at their own line too. A spec that does not parse is left out, without shifting the
+        positions of the declarations after it.
         """
         contents = self.text()
         specs: dict[_DeclarationPosition, str] = {}
@@ -68,8 +69,10 @@ class PythonDependencyToml:
         if (rewrite := self._replaced_specs(contents, place)) is None:
             return []
         placed, config = rewrite
-        # The arrays uv resolves come before the build requirements, so the specs in them take the first positions.
+        # The arrays uv resolves come before the build requirements, and Poetry's tables come last, in their positions.
         uv_resolved = sum(len(array.specs) for array in config.uv_dependency_arrays)
+        in_arrays = sum(len(array.specs) for array in config.dependency_arrays)
+        sourced = config.uv.sources | config.poetry_sourced
         requirements = {
             position: requirement for position, spec in specs.items() if (requirement := _requirement(spec)) is not None
         }
@@ -84,9 +87,10 @@ class PythonDependencyToml:
                 requirement.name,
                 _pinned_version(requirement),
                 locations[position],
-                uv_sourced=normalized_python_name(requirement.name) in config.uv.sources,
+                sourced=normalized_python_name(requirement.name) in sourced,
                 direct_url=bool(requirement.url),
-                build_requirement=position > uv_resolved,
+                build_requirement=uv_resolved < position <= in_arrays,
+                poetry_table=position > in_arrays,
                 environment_marker=str(requirement.marker or ""),
                 position=position,
                 marker=_marker(lines, position, locations[position]),
@@ -99,14 +103,16 @@ class PythonDependencyToml:
     ) -> _Rewrite | None:
         """Return the file's text with each declared spec `replace` gives a replacement for, or None when it gives none.
 
-        Every call walks the arrays in the same order, so a spec has the same position in each of them.
+        Every call walks the arrays, and then Poetry's own dependency tables, in the same order, so a spec has the same
+        position in each of them. An entry of Poetry's tables is handed over by its name, and its value is what changes.
 
-        Only the specs in the dependency arrays change. A string spelled like a spec elsewhere in the file, and the
-        comments, quoting, and whitespace around the specs, come back as they were. A file that is not valid TOML, or
-        not well formed, comes back as None as well, so one malformed file does not abort the run.
+        Only the specs in the dependency arrays, and the values in Poetry's tables, change. A string spelled like a
+        spec elsewhere in the file, and the comments, quoting, and whitespace around the specs, come back as they were.
+        A file that is not valid TOML, or not well formed, comes back as None as well, so one malformed file does not
+        abort the run.
         """
         document = parse_document(self.toml(contents))
-        if document is None or (config := from_table(document)) is None:
+        if document is None or (config := self.config(document)) is None:
             return None
         replaced = False
         position = 0
@@ -119,7 +125,18 @@ class PythonDependencyToml:
                 if (new_spec := replace(position, spec)) is not None:
                     array[index] = string(new_spec, quoted_as=spec)
                     replaced = True
+        for dependency_table in config.poetry_dependency_tables:
+            table = nested_table(document, *dependency_table.keys)
+            for name in dependency_table.names:
+                position += 1
+                if (new_value := replace(position, name)) is not None:
+                    replace_value(table, name, new_value)
+                    replaced = True
         return _Rewrite(self.with_toml(contents, dumps(document)), config) if replaced else None
+
+    def config(self, toml_table: Mapping) -> PyprojectConfig | None:
+        """Return the config the file's TOML declares, or None when a table or an array it reads is of another type."""
+        return from_table(toml_table)
 
     def with_toml(self, contents: str, /, toml_text: str) -> str:
         """Return the contents with the TOML declaring the dependencies replaced."""
@@ -185,24 +202,28 @@ def _requirement(spec: str) -> Requirement | None:
 class Declaration(Reference):
     """A dependency a file declares, and where the file says its release comes from.
 
-    `uv_sourced` says the file names this dependency in its `[tool.uv] sources` table, so uv resolves it from a
-    path, a workspace member, a git repository, or an index of its own. `direct_url` says the declaration points
+    `sourced` says the file names a source of its own for this dependency, in uv's `[tool.uv] sources` table or in
+    Poetry's own table, so the manager resolves it from a path, a workspace member, a git repository, a URL, or an
+    index of its own. `direct_url` says the declaration points
     at a URL or a git repository rather than at a release. `build_requirement` says the declaration sits in the
     `[build-system] requires` array, which uv does not lock. `environment_marker` is the condition after the `;`,
     such as `python_version < "3.13"`, or the empty string where the declaration has none.
-    `position` says which spec of the file this declaration is, counting from one.
+
+    `position` says which spec of the file this declaration is, counting from one. `poetry_table` says the declaration
+    sits in one of Poetry's own dependency tables, which Update-time reads the name of the package from alone.
     """
 
-    uv_sourced: bool
+    sourced: bool
     direct_url: bool
     build_requirement: bool
     environment_marker: str
     position: _DeclarationPosition
+    poetry_table: bool = False
 
     @property
     def names_a_release(self) -> bool:
         """Return whether the declaration points at a release of the package it names."""
-        return not (self.direct_url or self.uv_sourced)
+        return not (self.direct_url or self.sourced)
 
     @property
     def pins_a_version(self) -> bool:

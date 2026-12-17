@@ -51,7 +51,7 @@ from update_time.io.log import (
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
     _node_managers_reason,
     _not_run_reason,
-    _old_yarn_reason,
+    _old_manager_reason,
     _python_managers_reason,
     _reactor_clauses,
     _ref_commit_inquiry,
@@ -1065,7 +1065,7 @@ class LoggerTests(LoggingTestCase):
 
     @kills.replace(_binary_lock_reason, "_delimited(lock)", "lock", case="binary bun lock")
     @kills.replace(
-        _old_yarn_reason, "runs in {_delimited(directory)}", "runs in {directory}", case="yarn without a cooldown"
+        _old_manager_reason, "runs in {_delimited(directory)}", "runs in {directory}", case="yarn without a cooldown"
     )
     @kills.replace(_node_managers_reason, "_delimited", "str", case="several node package managers")
     @kills.replace(_python_managers_reason, "_delimited", "str", case="several python package managers")
@@ -1083,10 +1083,12 @@ class LoggerTests(LoggingTestCase):
                 ),
             ),
             "yarn without a cooldown": (
-                lambda log: log.yarn_without_a_cooldown(package_json, here / "web", "1.22.22"),
+                lambda log: log.manager_without_a_cooldown(
+                    package_json, "yarn", here / "web", "1.22.22", "yarn set version stable"
+                ),
                 (
                     f"Not running yarn for {node}: the yarn that runs in {at('web')} is version 1.22.22, which cannot "
-                    "apply a cooldown; run yarn set version stable to switch the project to a yarn that can"
+                    "apply a cooldown; run yarn set version stable"
                 ),
             ),
             "several node package managers": (

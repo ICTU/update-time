@@ -9,7 +9,7 @@ from update_time.formats.yaml import Document
 from update_time.io.file import File, read_text
 lazy from update_time.manifests.package_json import PackageJson
 
-from .locked_versions import WorkspaceLinks, project_folder, yaml_lock
+from .node_lock import WorkspaceLinks, project_folder, yaml_lock
 
 # The lock yarn writes for a project or a workspace.
 YARN_LOCK: Final[str] = "yarn.lock"

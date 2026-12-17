@@ -14,8 +14,9 @@ from update_time.io.log import (
     _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
     _node_managers_reason,
-    _old_yarn_reason,
+    _old_manager_reason,
 )
+from update_time.package_managers.manager_version import FirstVersionWithACooldown
 from update_time.package_managers.node import npm, yarn
 from update_time.package_managers.node.manager_choice import manager_choice
 from update_time.package_managers.node.package_manager import (
@@ -38,6 +39,9 @@ from .package_json_test_cases import (
     bun_lock_at,
     yarn_call,
 )
+
+# What the warning about a yarn that cannot apply a cooldown advises.
+_YARN_UPGRADE: Final[str] = "yarn set version stable to switch the project to a yarn that can"
 
 # A package.json naming pnpm as its package manager, and declaring clipboard with the range ^2.0.11, on line 4.
 _PNPM_CLIPBOARD: Final[str] = (
@@ -302,8 +306,8 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
 
     @kills.replace(
         yarn,
-        "_FIRST_YARN_WITH_A_COOLDOWN: Final[tuple[int, ...]] = (4, 10)",
-        "_FIRST_YARN_WITH_A_COOLDOWN: Final[tuple[int, ...]] = (2,)",
+        '"yarn", (4, 10),',
+        '"yarn", (2,),',
         raises="StopIteration",
     )
     def test_yarn_not_run(self):
@@ -313,7 +317,7 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
             Logger.manager_cannot_run,
             location=Location(package_json),
             manager="yarn",
-            reason=_old_yarn_reason(SCAN_ROOT, "4.9.0"),
+            reason=_old_manager_reason("yarn", SCAN_ROOT, "4.9.0", _YARN_UPGRADE),
         )
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(package_json, 4), among_others=True)
 
@@ -354,7 +358,10 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         _update_package_jsons()
         warning = Logger.manager_cannot_run
         at_the_root = self.records_of(
-            warning, location=Location(root), manager="yarn", reason=_old_yarn_reason(SCAN_ROOT, "1.22.22")
+            warning,
+            location=Location(root),
+            manager="yarn",
+            reason=_old_manager_reason("yarn", SCAN_ROOT, "1.22.22", _YARN_UPGRADE),
         )
         self.assertEqual(self.records_of(warning), at_the_root)
         self.assertEqual(len(at_the_root), 1)
@@ -365,14 +372,14 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         )
 
     @kills.replace(
-        yarn._yarn_can_update,
+        FirstVersionWithACooldown.admits,
         "all(number.isdigit() for number in numbers)",
         "numbers",
         raises="ValueError: invalid literal for int() with base 10: 'yarn'",
     )
     @kills.delete(
-        yarn._yarn_can_update,
-        '_LOG.tool_version_unknown("yarn", root, f"it printed {version}, which is not a version")',
+        FirstVersionWithACooldown.admits,
+        'log.tool_version_unknown(self.manager, directory, f"it printed {version}, which is not a version")',
     )
     def test_yarn_not_run_where_it_prints_what_is_not_a_version(self):
         """Test that yarn does not run where it prints what is not a version, which is warned about."""

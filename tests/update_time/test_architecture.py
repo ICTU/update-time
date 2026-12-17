@@ -40,10 +40,16 @@ _LAYERS: Final[tuple[str, ...]] = tuple(*rank for rank in _RANKS)
 _MODULE_RANKS: Final[frozendict[str, tuple[tuple[str, ...], ...]]] = frozendict(
     {
         "sources/github": (("api",), ("commits",), ("tags",), ("changelog", "project", "refs", "versions")),
+        "package_managers": (
+            ("configured_cooldown", "cooldown_arguments", "manager_version", "moved_versions", "python_marker_policy"),
+            ("lock_update", "requirements_compiler"),
+            ("pip_tools", "poetry"),
+            ("python_manager_choice",),
+            ("requirements_txt_files",),
+        ),
         "package_managers/uv": (
             ("uv", "workspace"),
-            ("marker_policy", "requirements_compiler"),
-            ("lock", "manager_choice"),
+            ("lock", "requirements_compiler"),
         ),
     }
 )
@@ -98,6 +104,13 @@ class DependenciesTest(unittest.TestCase):
         manifests = project_files("src/").in_folder("manifests")
         assert_passes(manifests.should_not().depend_on_files().with_name("redundancy.py"))
         assert_passes(manifests.should_not().depend_on_files().in_path(_package_init("domain")))
+
+    def test_the_lock_flow_uv_and_poetry_share_depends_on_no_module_of_uv(self):
+        """Test that the lock flow, the policies for the markers it reports, and Poetry import nothing from uv."""
+        for module in ("lock_update", "python_marker_policy", "poetry"):
+            with self.subTest(module):
+                files = project_files("src/").in_path(f"*/package_managers/{module}.py")
+                assert_passes(files.should_not().depend_on_files().in_path("*/package_managers/uv/*"))
 
     def test_the_tool_imports_nothing_from_the_mutation_checks(self):
         """Test that the tool imports nothing from the mutation checks, which only the development dependencies hold."""

@@ -8,10 +8,12 @@ from typing import Final
 from update_time.formats.json import JSON, is_array, is_object
 from update_time.io.filesystem import nearest_path
 from update_time.io.process import json_output
-from update_time.lock_files.locked_versions import ROOT_PROJECT, LockedVersions
+from update_time.lock_files.node_lock import ROOT_PROJECT, LockedVersions
 from update_time.lock_files.pnpm_lock_yaml import PNPM_LOCK, PnpmLock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.package_json import DEPENDENCY_SECTIONS
+from update_time.package_managers.configured_cooldown import ConfiguredCooldown
+from update_time.package_managers.cooldown_arguments import CooldownArguments
 from update_time.primitives.command import Command
 from update_time.primitives.timestamp import MINUTES_PER_DAY
 lazy from update_time.domain.name import DependencyName
@@ -19,8 +21,6 @@ lazy from update_time.domain.version import VersionString
 
 from .list_output import listed_dependencies, listed_versions
 from .package_manager import (
-    ConfiguredCooldown,
-    CooldownArguments,
     ManagerCooldown,
     ManagerLock,
     PackageManager,

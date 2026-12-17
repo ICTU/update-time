@@ -98,7 +98,7 @@ Update-time updates the following types of dependencies, found in the listed fil
 
 | Dependency type | Files | Source | Updated by |
 | :-------------- | :---- | :----- | :--------- |
-| [Python dependencies](#python-dependencies) | `pyproject.toml`, `requirements.txt` and the sources of a compiled one, and PEP 723 inline script metadata (`# /// script` blocks in `*.py` files) | [PyPI](https://pypi.org) | Update-time, uv, or pip-compile |
+| [Python dependencies](#python-dependencies) | `pyproject.toml`, `requirements.txt` and the sources of a compiled one, and PEP 723 inline script metadata (`# /// script` blocks in `*.py` files) | [PyPI](https://pypi.org) | Update-time, uv, Poetry, or pip-compile |
 | [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | `package.json`, `pnpm-workspace.yaml`, `.yarnrc.yml`, and the lock files | [npm registry](https://registry.npmjs.org) | delegated to npm, pnpm, yarn, or bun, whichever manages the `package.json` |
 | [Maven dependencies](#maven-dependencies) | `pom.xml` | the repositories the project's Maven build resolves from | delegated to Maven's [versions plugin](https://www.mojohaus.org/versions/versions-maven-plugin/) |
 | [Node engine version](#node-engine-version-node-version-and-python-version) | `package.json` | the latest [Node](https://hub.docker.com/_/node) release on Docker Hub | Update-time |
@@ -164,7 +164,7 @@ To avoid adopting releases that are too fresh to trust, Update-time honours a co
 
 | Dependency type | Applied by | Measured against |
 | :-------------- | :--------- | :--------------- |
-| [Python dependencies](#python-dependencies) | Update-time for `requirements.txt` and the sources of a compiled one that no package manager manages, pip-compile for a compiled file it recompiles, uv for the rest | the release's publication date on PyPI |
+| [Python dependencies](#python-dependencies) | Update-time for `requirements.txt` and the sources of a compiled one that no package manager manages, pip-compile for a compiled file it recompiles, Poetry for a project Poetry manages, uv for the rest | the release's publication date on PyPI |
 | [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | npm, pnpm, yarn, and bun | the release's age on the npm registry |
 | [Maven dependencies](#maven-dependencies) | Update-time, for an artefact Maven Central serves. An artefact from another repository gets no cooldown | the version's publication date on Maven Central |
 | [Node engine version](#node-engine-version-node-version-and-python-version) | Update-time | the Node image tag's push date |
@@ -177,7 +177,7 @@ To avoid adopting releases that are too fresh to trust, Update-time honours a co
 
 Where a package manager applies the cooldown, Update-time hands it the value. Each package manager takes the value per run rather than per dependency, except uv when it recompiles a requirements file. Update-time does not hand the value over where the package manager's own settings already hold a cooldown.
 
-A lock file or a compiled requirements file can hold a version younger than the cooldown, for example on the first run that applies one. uv, pip-compile, npm, yarn, and bun then move that version back, and Update-time reports that at `INFO`.
+A lock file or a compiled requirements file can hold a version younger than the cooldown, for example on the first run that applies one. uv, pip-compile, Poetry, npm, yarn, and bun then move that version back, and Update-time reports that at `INFO`.
 
 > [!NOTE]
 > The cooldown holds back updates and the adoption of [hash drift](#hash-drift). Pinning does not change what the reference resolves to, so the cooldown does not hold back a [pin](#-pinning).
@@ -424,7 +424,7 @@ some-flaky-lib==2.1.0  # update-time: set[cooldown=30] (burned by 2.0.0)
 
 To adopt new releases for one reference as soon as they ship, write `set[cooldown=0]`.
 
-The override reaches the dependencies whose cooldown Update-time enforces itself, and the packages of a requirements file uv recompiles (see [Python dependencies](#cooldown)). It does nothing for the other dependencies handed to uv, pip-compile, npm, pnpm, yarn, or bun, which take a cooldown per run rather than per dependency (see [Cooldown](#-cooldown)).
+The override reaches the dependencies whose cooldown Update-time enforces itself, and the packages of a requirements file uv recompiles (see [Python dependencies](#cooldown)). It does nothing for the other dependencies handed to uv, Poetry, pip-compile, npm, pnpm, yarn, or bun, which take a cooldown per run rather than per dependency (see [Cooldown](#-cooldown)).
 
 #### Setting a risk level
 
@@ -686,15 +686,17 @@ Then, it has uv or pip-compile, whichever compiled the file, recompile it with t
 
 Update-time runs uv for a `pyproject.toml` that uv manages and that declares dependencies. uv manages a project where the root of its workspace holds a `uv.lock` or a `[tool.uv]` table, unless that table sets `managed = false`. A project outside a workspace is its own root.
 
-Where the lock files or the tables name pdm, Poetry, or more than one package manager, Update-time does not run uv, and warns once per workspace.
+Update-time runs Poetry for a `pyproject.toml` that declares dependencies and has a `poetry.lock` beside it. Poetry runs in the project's own directory, for each project on its own. Where the `[tool.poetry]` table names Poetry but no `poetry.lock` sits beside the project, Update-time does not run Poetry, since Poetry would write the lock. To have Update-time update such a project, run `poetry lock` once. A Poetry before 2.4.0 cannot apply a cooldown, so Update-time does not run it and warns.
+
+Where the lock files or the tables name pdm, or more than one package manager, Update-time runs neither uv nor Poetry, and warns once per workspace.
 
 Update-time leaves every other `pyproject.toml` as it is, such as one that only configures tools, unless it is the source of a compiled file. To have Update-time update a project that uses uv but has neither a `uv.lock` nor a `[tool.uv]` table, run `uv lock` once.
 
-Update-time keeps the lock of a script or of a uv workspace up to date with the new pins.
+Update-time keeps the lock of a script, of a uv workspace, or of a Poetry project up to date with the new pins.
 
 #### What dependencies are updated?
 
-Update-time reads the dependency arrays a `pyproject.toml` declares. Those are the `dependencies` array under `[project]`, one array per extra under `optional-dependencies`, and one per group under `dependency-groups`. It also reads uv's legacy `[tool.uv] dev-dependencies`, and the `requires` array under `[build-system]`. Update-time checks the build requirements under `[build-system]`, but leaves their pins as they are.
+Update-time reads the dependency arrays a `pyproject.toml` declares. Those are the `dependencies` array under `[project]`, one array per extra under `optional-dependencies`, and one per group under `dependency-groups`. It also reads uv's legacy `[tool.uv] dev-dependencies`, and the `requires` array under `[build-system]`. Update-time checks the build requirements under `[build-system]`, but leaves their pins as they are. Update-time also reads the names in Poetry's own `[tool.poetry.dependencies]` and `[tool.poetry.group.<name>.dependencies]` tables, and treats each of them as a dependency without an exact pin. So it reports the version Poetry moves such a dependency to, and checks the dependency for staleness and archival, but leaves the version the table declares to Poetry.
 
 Update-time leaves git, VCS, and URL dependencies, and editable installs, as they are.
 
@@ -708,7 +710,7 @@ Update-time rewrites a dependency's declaration when it pins one exact version w
 
 Update-time leaves every other specifier untouched, so you can pin a maximum version, such as `humanize<5`, to opt a dependency out of automatic updates. A `==` that names a range, such as `humanize==4.15.*`, does not pin an exact version either.
 
-In a `pyproject.toml` that uv manages, the new version is the newest that installs together with the other dependencies of the project, of the uv workspace the project belongs to, and of the projects it sources by path. In inline script metadata, it is the newest that installs together with the script's other dependencies. In both, Update-time leaves a pin with an environment marker as it is. In any other `pyproject.toml` that is the source of a compiled file, the new version is the newest release, as in a `requirements.txt`, and a pin with an environment marker moves as well.
+In a `pyproject.toml` that uv manages, the new version is the newest that installs together with the other dependencies of the project, of the uv workspace the project belongs to, and of the projects it sources by path. In a `pyproject.toml` that Poetry manages, it is the newest that installs together with the project's other dependencies, as Poetry locks it. In inline script metadata, it is the newest that installs together with the script's other dependencies. In a `pyproject.toml` that uv or Poetry manages and in inline script metadata, Update-time leaves a pin with an environment marker as it is. In any other `pyproject.toml` that is the source of a compiled file, the new version is the newest release, as in a `requirements.txt`, and a pin with an environment marker moves as well.
 
 Where one project sources another by path, Update-time moves a pin they share to the same version in both.
 
@@ -716,7 +718,7 @@ Update-time also reports a new version for a dependency that does not pin an exa
 
 #### Pinning
 
-Update-time adds no hash pin to a Python dependency. The hashes live in the `uv.lock` beside a `pyproject.toml`, and in the `--hash=` lines of a compiled `requirements.txt`.
+Update-time adds no hash pin to a Python dependency. The hashes live in the `uv.lock` or `poetry.lock` beside a `pyproject.toml`, and in the `--hash=` lines of a compiled `requirements.txt`.
 
 #### Cooldown
 
@@ -740,11 +742,13 @@ Where uv's or pip's settings outside the project hold a cooldown, such as `UV_EX
 
 Where uv recompiles the file, a marker in a source sets the cooldown of its package, such as `set[cooldown=30]`. Update-time drops each package cooldown the header records, so set one you want to keep with a marker. pip-compile takes one cooldown for the whole file. So in its sources, a marker's cooldown reaches only an exact pin, which Update-time updates itself.
 
-For the dependencies of a `pyproject.toml` that has a lock, Update-time applies the cooldown through uv's `exclude-newer` setting. It writes the setting into the workspace root's `pyproject.toml` under `[tool.uv]`, since uv reads the cooldown of a workspace member from the root. The value is a relative one such as `exclude-newer = "7 days"`, tagged with a `managed by Update-time` comment. The setting then applies to every uv command in the project (`uv lock`, `uv add`, CI), not just to Update-time.
+For the dependencies of a `pyproject.toml` that uv locks, Update-time applies the cooldown through uv's `exclude-newer` setting. It writes the setting into the workspace root's `pyproject.toml` under `[tool.uv]`, since uv reads the cooldown of a workspace member from the root. The value is a relative one such as `exclude-newer = "7 days"`, tagged with a `managed by Update-time` comment. The setting then applies to every uv command in the project (`uv lock`, `uv add`, CI), not just to Update-time.
 
 Update-time keeps its own tagged value in step with `--cooldown`. An `exclude-newer` without the `managed by Update-time` comment stays as it is. Remove the comment to take ownership of the line.
 
 For inline script metadata, and for a `pyproject.toml` without a lock, Update-time also applies the cooldown through uv's `exclude-newer`. It passes the cutoff to uv on the command line, so the `# /// script` block, the `pyproject.toml`, and the lock do not record it. Update-time does not pass a cutoff where uv's settings, the `# /// script` block, or the workspace root already hold an `exclude-newer`.
+
+For a `pyproject.toml` that Poetry manages, Update-time passes the cooldown to Poetry in the `POETRY_SOLVER_MIN_RELEASE_AGE` environment variable. The variable sets Poetry's `solver.min-release-age` for the run alone, so the project's files do not record it. Where the project's `poetry.toml`, Poetry's own config, or the environment already hold a `solver.min-release-age`, Update-time leaves the cooldown to that setting. Poetry reports a setting of 0 the same way as an unset one. So where a setting of 0 turns Poetry's cooldown off, Update-time still hands its own cooldown over.
 
 #### Stale dependencies
 
@@ -756,9 +760,11 @@ Update-time checks each exact pin a Python file declares against [PEP 592](https
 
 For a requirement without an exact pin in the source of a compiled file, Update-time checks the version the compiled file pins.
 
+Update-time does not check a dependency that Poetry's own tables declare, since it reads that dependency's name alone.
+
 #### Vulnerable dependencies
 
-Update-time checks each exact pin a Python file declares against OSV's PyPI advisories. For a requirement without an exact pin in the source of a compiled file, it checks the version the compiled file pins.
+Update-time checks each exact pin a Python file declares against OSV's PyPI advisories. For a requirement without an exact pin in the source of a compiled file, it checks the version the compiled file pins. It does not check a dependency that Poetry's own tables declare, since it reads that dependency's name alone.
 
 #### Archived dependencies
 
@@ -768,11 +774,13 @@ PyPI publishes a project status. Update-time reads it for each dependency a Pyth
 
 A Python dependency takes a marker on its own line or on the line above. Write the marker of a compiled file's pin in its source, such as `requirements.in`, since recompiling drops every comment in the compiled file. See [Controlling updates and warnings per reference](#️-controlling-updates-and-warnings-per-reference) for the directives and where they go.
 
-On a dependency that does not pin an exact version, in a `pyproject.toml` that uv manages or in inline script metadata, an `ignore[update]` keeps the version uv locks for the file as written. In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, it keeps nothing, since uv resolves the dependency afresh on every run.
+On a dependency that an array declares without an exact pin, in a `pyproject.toml` that uv or Poetry manages, and in inline script metadata, an `ignore[update]` keeps the version the package manager locks for the file as written. In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, it keeps nothing, since uv resolves the dependency afresh on every run.
 
-In a `pyproject.toml` that uv manages and in inline script metadata, a bound or a level narrows the versions uv locks, whether or not its dependency pins an exact version. So `humanize>=4  # update-time: allow[update<5]` keeps humanize below 5, and `humanize==4.10.0  # update-time: set[max-update-level=minor]` moves the pin to the newest 4.x. A bound that leaves out the version, such as `allow[update<4]` on `humanize==4.10.0`, keeps the dependency on that version. A level on a dependency without an exact pin holds back what lies above the version uv locks for the file as written.
+In a `pyproject.toml` that uv or Poetry manages, and in inline script metadata, a bound or a level narrows the versions the package manager locks for a dependency an array declares, whether or not that dependency pins an exact version. So `humanize>=4  # update-time: allow[update<5]` keeps humanize below 5, and `humanize==4.10.0  # update-time: set[max-update-level=minor]` moves the pin to the newest 4.x. A bound that leaves out the version, such as `allow[update<4]` on `humanize==4.10.0`, keeps the dependency on that version. A level on a dependency without an exact pin holds back what lies above the version the package manager locks for the file as written. The file does not hold the bound, so a `uv lock --upgrade` or `poetry update` you run yourself moves a dependency without an exact pin past it.
 
-In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, a bound on a dependency without an exact pin holds nothing back, since uv resolves the dependency afresh on every run. uv resolves a name together for the whole workspace or script, so a marker that holds one declaration of a name back holds every declaration of that name. The file does not hold the bound, so a `uv lock --upgrade` you run yourself moves a dependency without an exact pin past it.
+On a dependency that Poetry's own tables declare, an `ignore[update]`, a bound, and a level decide nothing, since Update-time leaves its version to Poetry. Update-time reports each of them as [redundant](#redundant-markers).
+
+In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, a bound on a dependency without an exact pin holds nothing back, since uv resolves the dependency afresh on every run. uv resolves a name together for the whole workspace or script, so a marker that holds one declaration of a name back holds every declaration of that name.
 
 Update-time checks a requirement that does not pin an exact version for staleness and archival, so such a requirement can carry a marker too: `humanize>=4  # update-time: set[stale-after=1095]` warns as soon as the package's newest release is more than three years old.
 
