@@ -51,7 +51,7 @@ class CooldownCutoffTest(unittest.TestCase):
 
     def test_cutoff_is_the_cooldown_ago(self):
         """Test that the cutoff is the instant the cooldown reaches back to."""
-        cutoff = datetime.fromisoformat(cooldown_cutoff(30))  # Read before the now() below, so the gap is 30 days
+        cutoff = datetime.fromisoformat(cooldown_cutoff(30)).astimezone(UTC)  # Read before now(), so the gap is 30 days
         self.assertEqual((datetime.now(UTC) - cutoff).days, 30)
 
     def test_cutoff_reaching_past_the_earliest_date(self):
