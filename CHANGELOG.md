@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.69 - 2026-12-17
+
 ### Changed
 
 - Log the messages that say the same thing for different causes under one name each, so the index of the log messages lists 80 messages instead of 91.
