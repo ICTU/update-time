@@ -4,7 +4,7 @@ requires = [ "uv-build>=0.12.0,<0.14" ]
 
 [project]
 name = "update-time"
-version = "0.0.69"
+version = "0.0.70"
 description = "It's time to update your dependencies"
 readme = "README.md"
 license = "Apache-2.0"
