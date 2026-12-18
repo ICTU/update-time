@@ -174,6 +174,7 @@ class Mutation:
     change: str
     raises: str = ""
     case: _CaseName | None = None
+    by_replace: bool = False  # Whether `kills.replace` registered the mutation
 
     @property
     def anchor_name(self) -> str:
@@ -815,7 +816,8 @@ _READ_TEXT = _captured(Path.read_text, "read_text")
 def _fail_unless_killed(test_case: unittest.TestCase, mutations: tuple[Mutation, ...]) -> None:
     """Check each mutation against the test case, failing it once for every mutation that was not killed.
 
-    The sentinel names the test while it re-runs, so the re-run runs its body alone. Each check is a subTest of
+    A `kills.replace` whose mutation another helper makes with the same snippet fails the test case unchecked. The
+    sentinel names the test while it re-runs, so the re-run runs its body alone. Each check is a subTest of
     `unittest`'s own, since a test class may override `subTest`. Where every mutation was killed, the test case also
     fails for each case of its table that the mutations do not name. Where a mutation names neither a case nor
     `OUTSIDE`, it fails for that mutation instead.
@@ -825,11 +827,13 @@ def _fail_unless_killed(test_case: unittest.TestCase, mutations: tuple[Mutation,
     with patch.dict(os.environ, {_CHECKED_TEST: test_name}):
         for mutation in mutations:
             with unittest.TestCase.subTest(test_case, change=mutation.change):
+                if mutation.by_replace and (helper := _kills_helper(mutation.old, mutation.new)) is not None:
+                    test_case.fail(f"{mutation.change} — register this mutation with `kills.{helper}` instead")
                 result = mutation.check(test_name)
                 results.append(result)
                 test_case.assertEqual(result.outcome, Outcome.KILLED, _failure(mutation, result))
-    if any(result.outcome is not Outcome.KILLED for result in results):
-        return  # The mutation that was not killed fails the test case already.
+    if not cast("_RunningTestCase", test_case)._outcome.success:  # noqa: SLF001 — a failing subTest clears it
+        return  # The registration that failed the test case is the one to fix first.
     names = [mutation.case for mutation in mutations if mutation.case is not None]
     failures = (
         _unnamed_cases(names, results) if len(names) == len(mutations) else _unnamed_registrations(mutations, results)
@@ -926,7 +930,8 @@ class _Kills:
 
     def replace(self, anchor: _Anchor, old: str, new: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that replaces the snippet with the new code."""
-        return _registration(Mutation(anchor=anchor, old=old, new=new, change=f"replaces `{old}` with `{new}`", **kill))
+        change = f"replaces `{old}` with `{new}`"
+        return _registration(Mutation(anchor=anchor, old=old, new=new, change=change, by_replace=True, **kill))
 
     def delete(self, anchor: _Anchor, old: str, **kill: Unpack[_Kill]) -> Registration:
         """Return a decorator registering the mutation that deletes the snippet."""
@@ -1008,8 +1013,22 @@ class _Kills:
 kills: Final[_Kills] = _Kills()
 
 
+def _kills_helper(old: str, new: str) -> str | None:
+    """Return the `kills` helper that makes the same mutation with the same snippet, or None where none does."""
+    for helper, replacement in _fixed_replacements().items():
+        if new == replacement:
+            return helper
+    if not old or new == old:
+        return None
+    if new.startswith("def ") and old == f"@cache\n{new}":
+        return "uncache"
+    if new.startswith(old):
+        return "append"
+    return "prepend" if new.endswith(old) else None
+
+
 @functools.cache
-def fixed_replacements() -> frozendict[str, str]:
+def _fixed_replacements() -> frozendict[str, str]:
     """Return the replacement each `kills` helper writes whatever its snippet is, by the helper's name.
 
     Those are the helpers that take an anchor and a snippet alone.

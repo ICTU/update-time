@@ -7,7 +7,7 @@ from typing import Final
 from archunitpython import assert_passes, project_files
 
 # The modules of the package, innermost rank first. Each builds on the ranks before.
-_RANKS: Final[tuple[tuple[str, ...], ...]] = (("mutation",), ("audit", "fixit_rules", "mutate"))
+_RANKS: Final[tuple[tuple[str, ...], ...]] = (("mutation",), ("audit", "mutate"))
 _MODULES: Final[tuple[str, ...]] = tuple(*rank for rank in _RANKS)
 
 

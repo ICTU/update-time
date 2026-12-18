@@ -6,14 +6,14 @@ Mutation-time makes a unittest test prove that it guards the code it claims to g
 
 - Python 3.15 or later.
 - Tests written as `unittest.TestCase` methods. Mutation-time reads the state unittest keeps on a running test case, which unittest does not document. unittest and pytest can both run those tests (see [Running the tests with pytest](#running-the-tests-with-pytest)).
-- [coverage](https://coverage.readthedocs.io) for [the audit](#auditing-the-registrations), and [fixit](https://fixit.readthedocs.io) with [LibCST](https://libcst.readthedocs.io) for [the lint rule](#linting-the-registrations). The `audit` and `lint` extras install them. Registering and checking mutations needs neither.
+- [coverage](https://coverage.readthedocs.io) for [the audit](#auditing-the-registrations). The `audit` extra installs it. Registering and checking mutations does not need it.
 
 ## Installation
 
 Add Mutation-time to the development dependencies of your project, with the extras you need:
 
 ```console
-uv add --dev "mutation-time[audit,lint]"
+uv add --dev "mutation-time[audit]"
 ```
 
 ## Registering a mutation
@@ -60,6 +60,12 @@ Mutation-time applies a mutation in memory, so a run that stops halfway does not
 | `kills.each(values, registration)` | registers the mutation `registration` makes for each value |
 
 Each helper returns a `Registration`, the decorator that registers the mutation. Stack several helpers on one test to register several mutations. The test checks them from top to bottom.
+
+A `kills.replace` whose mutation another helper makes with the same snippet fails the test, and the test does not run against its mutation. The message names the helper to use instead:
+
+```text
+replaces `number % 2 == 0` with `False` — register this mutation with `kills.force_false` instead
+```
 
 ### The anchor
 
@@ -155,18 +161,6 @@ To tell status 3 from a kill, the probe runs the command a second time on the re
 | `--exclude PACKAGE` | the package whose tests' registrations to leave out |
 
 The audit runs in UTC, so a test that reads the local time gives the same result in every time zone. It exits with status 1 when it reports a registration. It also exits with status 1 before it audits anything, when the start directory or a test module does not import. Leave out the tests of a suite that kill each other's mutations by design, such as Mutation-time's own tests, with `--exclude`.
-
-## Linting the registrations
-
-`mutation_time.fixit_rules` holds a fixit rule, `KillsReplaceInsteadOfHelper`. It reports a `kills.replace` whose replacement a dedicated helper writes, and names that helper. For example, it reports `kills.replace(module, "x > 1", "False")` and suggests `kills.force_false`. Enable it in the project's fixit settings:
-
-```toml
-[tool.fixit]
-enable = [
-    "fixit.rules",
-    "mutation_time.fixit_rules",
-]
-```
 
 ## Running the tests with pytest
 

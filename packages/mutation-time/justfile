@@ -258,8 +258,8 @@ mypy: (py-check "mypy" f"{{ uv_run }} mypy {{ code }}")
 # The Python files under the code folders, as git pathspecs.
 code_globs := replace_regex(code, '(\S+)', "'$1/*.py'")
 
-# Lint the files with fixit, after checking the fixit rules with their own test cases.
-fixit_command(files) := fixit + " test mutation_time.fixit_rules && " + fixit + " lint " + files
+# Lint the files with fixit.
+fixit_command(files) := fixit + " lint " + files
 
 # Run fixit to lint Python code.
 [private]
@@ -268,7 +268,7 @@ fixit: (py-check "fixit" fixit_command(code))
 # Run fixit over the Python files that changed since it last passed.
 [private]
 fixit-if-changed: install-py-dependencies
-    {{ lint_if_changed("fixit", "src/mutation_time/fixit_rules.py pyproject.toml uv.lock justfile", "fixit-files") }}
+    {{ lint_if_changed("fixit", "pyproject.toml uv.lock justfile", "fixit-files") }}
 
 [private]
 fixit-files *files:

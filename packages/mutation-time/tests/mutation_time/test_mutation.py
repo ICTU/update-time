@@ -1,5 +1,6 @@
 """Unit tests for making a test kill the mutations it is meant to kill."""
 
+import dataclasses
 import functools
 import importlib
 import importlib.machinery
@@ -28,9 +29,11 @@ from mutation_time.mutation import (
     _executed_module,
     _fail_unless_killed,
     _failure,
+    _fixed_replacements,
     _function_holding,
     _killer,
     _Kills,
+    _kills_helper,
     _loaded_test,
     _MutationResult,
     _named,
@@ -46,7 +49,6 @@ from mutation_time.mutation import (
     _span,
     _unnamed_cases,
     _unnamed_registrations,
-    fixed_replacements,
     kills,
     mutated_source,
     registered_mutations,
@@ -126,10 +128,13 @@ _QUARTERED_TEST_NAME: Final[str] = f"{__name__}.QuarteredTest.test_a_quarter_by_
 # one asserts inside a subTest, one has a patch above its decorator, and two stack their registrations, the second
 # with a patch between them. `IsEvenPatchedInSetUpTest` gives its decorated test the name of the first.
 _DECORATED_TEST: Final[str] = "test_an_odd_number"
+# The `IsEvenTest` test that registers a replacement a helper writes. The suite does not run it, since that fails it.
+_HELPER_WRITTEN_TEST: Final[str] = "an_odd_number_against_a_replacement_a_helper_writes"
 # The `IsEvenTableTest` tests `KillsTest` runs to exercise the checks for what the registrations leave unnamed. The
-# suite does not run the first as a test, since the registration it leaves unnamed fails it.
+# suite does not run `_PARTLY_NAMED_TEST` and `_HELPER_WRITTEN_TABLE_TEST` as tests, since a registration fails each.
 _PARTLY_NAMED_TEST: Final[str] = "odd_numbers_partly_named_by_a_registration"
 _OUTSIDE_NAMED_TEST: Final[str] = "test_odd_numbers_and_two_each_named_by_a_registration"
+_HELPER_WRITTEN_TABLE_TEST: Final[str] = "odd_numbers_against_a_replacement_a_helper_writes"
 _SEVERAL_MUTATIONS_TEST: Final[str] = "test_an_odd_number_against_several_mutations"
 _STACKED_TEST: Final[str] = "test_an_odd_number_against_stacked_registrations"
 _STACKED_ACROSS_A_PATCH_TEST: Final[str] = "test_an_odd_number_against_registrations_stacked_across_a_patch"
@@ -157,10 +162,10 @@ _NAME_ERROR: Final[str] = "NameError: name 'nonexistent' is not defined"
 _TWO_RAISES: Final[str] = f"(number != 2 or {_ERRORING}) and {_EVEN}"
 _UNPARSABLE: Final[str] = "number %"  # A replacement that leaves the subject unparsable, so it does not import at all.
 _SURVIVING: Final[str] = "number == 2"  # A replacement the test passes against, so nothing it asserts breaks.
-_ODD_REPORTED_AS_EVEN: Final[Mutation] = Mutation(anchor=is_even, old=_EVEN, new=_ODD, change=_CHANGE)
+_ODD_REPORTED_AS_EVEN: Final[Mutation] = Mutation(anchor=is_even, old=_EVEN, new=_ODD, change=_CHANGE, by_replace=True)
 _KILLS_ODD_REPORTED_AS_EVEN: Final[Registration] = kills.replace(anchor=is_even, old=_EVEN, new=_ODD)
 _ONLY_THREE_REPORTED_AS_EVEN: Final[Mutation] = Mutation(
-    anchor=is_even, old=_EVEN, new=_ONLY_THREE, change=_ONLY_THREE_CHANGE
+    anchor=is_even, old=_EVEN, new=_ONLY_THREE, change=_ONLY_THREE_CHANGE, by_replace=True
 )
 _KILLS_ONLY_THREE_REPORTED_AS_EVEN: Final[Registration] = kills.replace(is_even, _EVEN, _ONLY_THREE)
 
@@ -255,6 +260,11 @@ class IsEvenTest(unittest.TestCase):
     @kills.replace(is_even, _EVEN, _ERRORING, raises=_NAME_ERROR)
     def test_an_odd_number_against_a_mutation_that_raises(self):
         """Test that an odd number is not even, killing a mutation by raising the error the mutation declares."""
+        self.assertFalse(is_even(3))
+
+    @kills.replace(is_even, _EVEN, "False")
+    def an_odd_number_against_a_replacement_a_helper_writes(self):
+        """Test that an odd number is not even, replacing the snippet with what `kills.force_false` writes."""
         self.assertFalse(is_even(3))
 
 
@@ -1262,7 +1272,7 @@ class FailureMessageTest(unittest.TestCase):
             ("the checks outside the table", OUTSIDE, "the checks outside the table"),
         ):
             with self.subTest(case):
-                mutation = Mutation(anchor=is_even, old=_EVEN, new=_ODD, change=_CHANGE, case=named)
+                mutation = dataclasses.replace(_ODD_REPORTED_AS_EVEN, case=named)
                 self.assertEqual(
                     _failure(mutation, _SURVIVED),
                     f"{_CHANGE} — {killer} did not kill this mutation of {is_even.__module__}.is_even "
@@ -1383,11 +1393,13 @@ class KillsTest(unittest.TestCase):
         }
         for case, (decorator, anchor, old, new, change) in cases.items():
             with self.subTest(case):
-                mutation = Mutation(anchor=anchor, old=old, new=new, change=change, **kill)
+                mutation = Mutation(
+                    anchor=anchor, old=old, new=new, change=change, by_replace=case == "replace", **kill
+                )
                 self.assertEqual(getattr(decorator(_stand_in), _REGISTERED), (mutation,))
 
     @kills.delete(
-        fixed_replacements,
+        _fixed_replacements,
         ' == ["kill"]',
         raises="TypeError: _Kills.append() missing 1 required positional argument: 'new'",
     )
@@ -1401,7 +1413,27 @@ class KillsTest(unittest.TestCase):
             "force_none": "None",
             "force_true": "True",
         }
-        self.assertEqual(fixed_replacements(), expected)
+        self.assertEqual(_fixed_replacements(), expected)
+
+    @kills.delete(_kills_helper, "not old or ", case="a replacement for an empty snippet")
+    @kills.delete(_kills_helper, " or new == old", case="a replacement repeating the snippet")
+    @kills.force_false(_kills_helper, "new.startswith(old)", case="code after the snippet")
+    @kills.force_false(_kills_helper, "new.endswith(old)", case="code before the snippet")
+    @kills.force_false(_kills_helper, 'old == f"@cache\\n{new}"', case="a cache decorator removed")
+    @kills.delete(_kills_helper, 'new.startswith("def ") and ', case="a cache decorator removed from a class")
+    def test_the_helper_for_a_replacement_is_the_one_writing_it(self):
+        """Test that the helper named for a snippet and its replacement is the one writing that replacement, if any."""
+        cases = {
+            "a replacement for an empty snippet": ("", "x > 1 or y", None),
+            "a replacement repeating the snippet": ("x > 1", "x > 1", None),
+            "code after the snippet": ("x > 1", "x > 1 or y", "append"),
+            "code before the snippet": ("x > 1", "not x > 1", "prepend"),
+            "a cache decorator removed": ("@cache\ndef f(", "def f(", "uncache"),
+            "a cache decorator removed from a class": ("@cache\nclass C", "class C", None),
+        }
+        for case, (old, new, helper) in cases.items():
+            with self.subTest(case):
+                self.assertEqual(_kills_helper(old, new), helper)
 
     @kills.replace(_Kills.each, "for register in reversed(registrations):", "for register in registrations:")
     @kills.replace(_Kills.each, "reversed(registrations)", "reversed(registrations[:1])")
@@ -1409,7 +1441,7 @@ class KillsTest(unittest.TestCase):
         """Test that `kills.each` registers the mutation each value's registration makes, in the order of the values."""
         names = ("three", "five")
         decorator = kills.each(names, lambda name: kills.replace(is_even, _EVEN, _ODD, case=name))
-        expected = tuple(Mutation(anchor=is_even, old=_EVEN, new=_ODD, change=_CHANGE, case=name) for name in names)
+        expected = tuple(dataclasses.replace(_ODD_REPORTED_AS_EVEN, case=name) for name in names)
         self.assertEqual(getattr(decorator(_stand_in), _REGISTERED), expected)
 
     @kills.replace(
@@ -1477,6 +1509,16 @@ class KillsTest(unittest.TestCase):
                     message,
                 )
 
+    def test_a_replacement_a_helper_writes_fails_the_test_naming_the_helper(self):
+        """Test that a `kills.replace` whose replacement a helper writes fails the test unchecked, naming the helper."""
+        result = self.run_decorated_test(_KILLED, _HELPER_WRITTEN_TEST)
+        self.checked.assert_not_called()
+        self.assertEqual(len(result.failures), 1)
+        self.assertIn(
+            f"replaces `{_EVEN}` with `False` — register this mutation with `kills.force_false` instead",
+            result.failures[0][1],
+        )
+
     def test_a_test_checks_its_mutations_once_its_patches_have_stopped(self):
         """Test that a test checks its mutations outside a patch above its decorator and one its set-up entered."""
         cases = {
@@ -1535,18 +1577,34 @@ class KillsTest(unittest.TestCase):
                 ]
                 self.assertEqual((failures, result.errors), (expected, []))
 
-    @kills.force_false(_fail_unless_killed, "any(result.outcome is not Outcome.KILLED for result in results)")
-    def test_a_test_with_a_surviving_mutation_reports_no_unnamed_case(self):
-        """Test that a test whose mutation survived fails on the survivor alone, rather than on an unnamed case too."""
+    @kills.force_true(
+        _fail_unless_killed,
+        'cast("_RunningTestCase", test_case)._outcome.success',
+        case="a replacement a helper writes",
+    )
+    @kills.replace(
+        _fail_unless_killed,
+        'not cast("_RunningTestCase", test_case)._outcome.success',
+        "len(results) < len(mutations)",
+        case="a surviving mutation",
+    )
+    def test_a_test_failing_on_a_registration_reports_no_unnamed_case(self):
+        """Test that a test failing on a registration fails on that registration alone, not on an unnamed case too."""
 
         def check(mutation: Mutation, _test_name: str) -> _MutationResult:
             if mutation.case == "three":
                 return _SURVIVED
             return _MutationResult(outcome=Outcome.KILLED, cases=(*_TABLE_CASES, _UNNAMED_CASE))
 
-        result = self.run_decorated_test(check, _OUTSIDE_NAMED_TEST, test_class=IsEvenTableTest)
-        self.assertEqual(len(result.failures), 1)
-        self.assertIn("did not kill this mutation", result.failures[0][1])
+        for case, test_name, checks, message in (
+            ("a surviving mutation", _OUTSIDE_NAMED_TEST, 3, "did not kill this mutation"),
+            ("a replacement a helper writes", _HELPER_WRITTEN_TABLE_TEST, 1, "register this mutation with"),
+        ):
+            with self.subTest(case):
+                result = self.run_decorated_test(check, test_name, test_class=IsEvenTableTest)
+                self.assertEqual(self.checked.call_count, checks)
+                self.assertEqual(len(result.failures), 1)
+                self.assertIn(message, result.failures[0][1])
 
     def test_a_test_class_overriding_subtest_takes_no_part_in_the_checks(self):
         """Test that the checks run in unittest's own subTests, rather than in the one the test's class overrides."""
@@ -1573,16 +1631,16 @@ class KillsTest(unittest.TestCase):
     )
     @kills.delete(_registration, ' or os.environ.get(CHECKS_OFF) == "1"', case="checks switched off")
     def test_a_test_held_back_by_a_sentinel_checks_nothing(self):
-        """Test that a test held back by either sentinel runs its body and checks nothing further."""
+        """Test that a test held back by either sentinel runs its body and checks none of its registrations."""
         cases = (
-            ("re-run against its mutation", {_CHECKED_TEST: IsEvenTest(_DECORATED_TEST).id()}),
-            ("checks switched off", {CHECKS_OFF: "1"}),
+            ("re-run against its mutation", {_CHECKED_TEST: IsEvenTest(_DECORATED_TEST).id()}, _DECORATED_TEST),
+            ("checks switched off", {CHECKS_OFF: "1"}, _HELPER_WRITTEN_TEST),
         )
-        for case, sentinels in cases:
+        for case, sentinels, test_name in cases:
             with self.subTest(case=case):
                 is_even_stub = Mock(return_value=False)
                 with patch("tests.mutation_time.test_mutation.is_even", is_even_stub):
-                    result = self.run_decorated_test(_KILLED, sentinels=sentinels)
+                    result = self.run_decorated_test(_KILLED, test_name, sentinels=sentinels)
                 self.assertEqual((result.failures, result.errors), ([], []))
                 is_even_stub.assert_called_once_with(3)
                 self.checked.assert_not_called()
@@ -1666,6 +1724,14 @@ class IsEvenTableTest(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertFalse(is_even(number))
         self.assertTrue(is_even(2))
+
+    @kills.replace(is_even, _EVEN, "False", case="three")
+    @kills.replace(is_even, _EVEN, "number == 5", case="five")
+    def odd_numbers_against_a_replacement_a_helper_writes(self):
+        """Test that three and five are not even, one registration replacing the snippet with what a helper writes."""
+        for case, number in (("three", 3), ("five", 5)):
+            with self.subTest(case=case):
+                self.assertFalse(is_even(number))
 
     def test_odd_numbers_then_an_even_one(self):
         """Test that three and five are not even, and that two, which the table leaves out, is."""
