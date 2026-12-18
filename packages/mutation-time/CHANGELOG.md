@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.3 - 2026-12-18
+
 ### Changed
 
 - A `kills.replace` whose mutation another `kills` helper makes with the same snippet fails the test, naming that helper, instead of the fixit rule `KillsReplaceInsteadOfHelper` reporting it. The rule and the `lint` extra are gone. Closes [#4](https://github.com/ICTU/mutation-time/issues/4).
