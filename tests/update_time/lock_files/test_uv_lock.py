@@ -4,7 +4,8 @@ import unittest
 
 from mutation_time.mutation import kills
 
-from update_time.lock_files.uv_lock import UvLock, _all_read
+from update_time.lock_files.python_lock import all_read
+from update_time.lock_files.uv_lock import UvLock
 
 from tests.file_mocks import mock_path
 
@@ -12,7 +13,7 @@ from tests.file_mocks import mock_path
 class RecordedVersionsTest(unittest.TestCase):
     """Unit tests for the versions a uv.lock records for the dependencies of a project."""
 
-    @kills.force_true(_all_read, "len(read_values) == len(every)")
+    @kills.force_true(all_read, "len(read_values) == len(every)")
     def test_a_lock_holding_a_package_it_cannot_read_records_no_versions(self):
         """Test that the lock does not record the versions of its other packages where one package is not a table."""
         # The packages of a lock whose root project depends on `package`, locked at 1.0.

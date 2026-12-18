@@ -1,14 +1,16 @@
 """Unit tests for reading and rewriting the Python dependencies a file declares in TOML, with file I/O mocked."""
 
 import unittest
+from dataclasses import replace
 from typing import Final
 lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 
 from update_time.domain.marker import Marker, Scope
+from update_time.formats.toml import replace_value
 from update_time.manifests.inline_script import InlineScript
-from update_time.manifests.pyproject_config import _UvTable
+from update_time.manifests.pyproject_config import _names_a_source, _UvTable
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_dependency_toml import (
     Declaration,
@@ -98,6 +100,13 @@ class RewriteDeclarationsTest(unittest.TestCase):
         """Test that a declaration is left alone where the mapping does not hold a version for it."""
         self.assertEqual(self.rewrite('dependencies = ["pkg==1.0"]\n', {}), 'dependencies = ["pkg==1.0"]\n')
 
+    @kills.replace(PythonDependencyToml.with_pinned_versions, "return None", "return spec")
+    def test_leaves_the_entries_of_poetrys_tables_as_they_are(self):
+        """Test that rewriting a pin leaves the entries of Poetry's own tables as the file spells them."""
+        poetry_table = '[tool.poetry.dependencies]\nhumanize = "4.9.0"  # pinned\n'
+        contents = f'[project]\ndependencies = ["pkg==1.0"]\n{poetry_table}'
+        self.assertEqual(self.rewrite(contents, {1: "1.1"}), f'[project]\ndependencies = ["pkg==1.1"]\n{poetry_table}')
+
 
 class DeclarationsTest(unittest.TestCase):
     """Unit tests for reading every dependency a file declares: the exact pins, and the declarations without one."""
@@ -130,6 +139,94 @@ class DeclarationsTest(unittest.TestCase):
         """Return the reference each dependency the file declares makes."""
         return list(kind(path).declarations())
 
+    @kills.replace(PythonDependencyToml.declarations, "poetry_table=position > in_arrays", "poetry_table=False")
+    @kills.replace(PythonDependencyToml.declarations, "uv_resolved < position <= in_arrays", "uv_resolved < position")
+    def test_reads_the_dependencies_poetrys_own_tables_declare(self):
+        """Test that each dependency Poetry's own tables declare is read at its line, without the Python version."""
+        contents = (
+            '[project]\ndependencies = ["pkg>=1.0"]\n'
+            '[tool.poetry.dependencies]\npython = "^3.12"\nhumanize = "4.9.0"\n'
+            '[tool.poetry.group.dev.dependencies]\npytest = ">=8.0"\n'
+        )
+        path = mock_path(contents)
+        self.assertEqual(
+            self.references(path),
+            [
+                declaration("pkg", "", path, 2, 1),
+                declaration("humanize", "", path, 5, 2, poetry_table=True),
+                declaration("pytest", "", path, 7, 3, poetry_table=True),
+            ],
+        )
+
+    @kills.force_false(replace_value, "isinstance(value, tomlkit.items.Table)")
+    @kills.replace(replace_value, "{value.trivia.comment} {text}", " {text}")
+    def test_reads_a_dependency_poetrys_table_declares_in_a_table_of_its_own_at_its_header(self):
+        """Test that a dependency Poetry declares in a table of its own is read at the table's header, with its marker.
+
+        The dependencies after that table keep their lines.
+        """
+        contents = (
+            '[project]\ndependencies = ["pkg>=1.0"]\n'
+            '[tool.poetry.dependencies.pytest-cov]  # update-time: ignore[archived]\nversion = ">=4.0"\n'
+            '[tool.poetry.group.dev.dependencies]\npytest = ">=8.0"\n'
+        )
+        path = mock_path(contents)
+        pytest_cov = declaration("pytest-cov", "", path, 3, 2, poetry_table=True)
+        self.assertEqual(
+            self.references(path),
+            [
+                declaration("pkg", "", path, 2, 1),
+                replace(pytest_cov, marker=Marker(ignored_scopes=Scope.ARCHIVED)),
+                declaration("pytest", "", path, 6, 3, poetry_table=True),
+            ],
+        )
+
+    @kills.replace(_names_a_source, '("git", "path", "url", "source")', '("path", "url", "source")', case="git")
+    @kills.replace(_names_a_source, '("git", "path", "url", "source")', '("git", "url", "source")', case="path")
+    @kills.replace(_names_a_source, '("git", "path", "url", "source")', '("git", "path", "source")', case="url")
+    @kills.replace(_names_a_source, '("git", "path", "url", "source")', '("git", "path", "url")', case="source")
+    @kills.replace(
+        _names_a_source, "value if is_array(value) else [value]", "[value]", case="one of several constraints"
+    )
+    def test_a_dependency_poetrys_table_gives_a_source_of_its_own_is_read_as_sourced(self):
+        """Test that a dependency Poetry's table resolves from a git, path, URL, or index of its own is sourced."""
+        cases = {
+            "git": ('{ git = "https://github.com/org/pkg" }', True),
+            "path": ('{ path = "../pkg" }', True),
+            "url": ('{ url = "https://example.org/pkg.whl" }', True),
+            "source": ('{ version = "^1", source = "private" }', True),
+            "one of several constraints": ('[{ version = "^1" }, { path = "../pkg", python = ">=3.10" }]', True),
+        }
+        for case, (value, sourced) in cases.items():
+            with self.subTest(case):
+                path = mock_path(f"[tool.poetry.dependencies]\npkg = {value}\n")
+                expected = declaration("pkg", "", path, 2, 1, sourced=sourced, poetry_table=True)
+                self.assertEqual(self.references(path), [expected])
+
+    @kills.force_false(replace_value, "isinstance(value, tomlkit.items.AoT)")
+    @kills.replace(replace_value, "if extra_lines else text", "if False else text")
+    def test_reads_a_dependency_poetrys_table_declares_over_several_lines_at_its_key(self):
+        """Test that a dependency Poetry's table constrains over several lines is read at its key's line.
+
+        The constraints can be an array, or an array of tables. The declarations after them keep their lines.
+        """
+        contents = (
+            '[tool.poetry.dependencies]\nfoo = [\n    { version = "^1", python = "<3.10" },\n'
+            '    { version = "^2", python = ">=3.10" },\n]\nbar = "^1"\n'
+            '[[tool.poetry.dependencies.baz]]\nversion = "^1"\n[[tool.poetry.dependencies.baz]]\nversion = "^2"\n'
+            '[project]\ndependencies = ["pkg>=1.0"]\n'
+        )
+        path = mock_path(contents)
+        self.assertEqual(
+            self.references(path),
+            [
+                declaration("pkg", "", path, 12, 1),
+                declaration("foo", "", path, 2, 2, poetry_table=True),
+                declaration("bar", "", path, 6, 3, poetry_table=True),
+                declaration("baz", "", path, 7, 4, poetry_table=True),
+            ],
+        )
+
     def test_reads_an_inline_script_metadata_block(self):
         """Test that a declaration in a `# /// script` block is read, although the block is commented out."""
         path = mock_path(script("pkg==1.0", "other>=2.0"))
@@ -137,6 +234,12 @@ class DeclarationsTest(unittest.TestCase):
             self.references(path, InlineScript),
             [declaration("pkg", "1.0", path, 4, 1), declaration("other", "", path, 5, 2)],
         )
+
+    @kills.replace(InlineScript.config, "replace(config, poetry_dependency_tables=())", "config")
+    def test_reads_no_poetry_table_in_an_inline_script_metadata_block(self):
+        """Test that a Poetry table in a `# /// script` block declares nothing, since uv reads none there."""
+        path = mock_path(script("pkg==1.0", toml='[tool.poetry.dependencies]\nflask = { git = "https://x/flask" }'))
+        self.assertEqual(self.references(path, InlineScript), [declaration("pkg", "1.0", path, 4, 1)])
 
     def test_reads_a_block_that_is_never_closed_as_toml_throughout(self):
         """Test that a block without its closing `# ///` comments out no TOML, so the file is read as TOML itself."""
@@ -190,7 +293,7 @@ class DeclarationsTest(unittest.TestCase):
         self.assertEqual(
             self.references(path),
             [
-                declaration("local", "", path, 2, 1, uv_sourced=True),
+                declaration("local", "", path, 2, 1, sourced=True),
                 declaration("pkg", "", path, 2, 2, direct_url=True),
                 declaration("other", "", path, 2, 3),
             ],
@@ -199,7 +302,7 @@ class DeclarationsTest(unittest.TestCase):
     def test_a_pin_with_a_uv_source_is_read(self):
         """Test that a pin uv resolves from a source of its own is read, since uv can resolve an update for it."""
         path = mock_path(pyproject("local==1.0") + uv_path_source("local"))
-        self.assertEqual(self.references(path), [declaration("local", "1.0", path, 2, 1, uv_sourced=True)])
+        self.assertEqual(self.references(path), [declaration("local", "1.0", path, 2, 1, sourced=True)])
 
     @kills.replace(
         PythonDependencyToml.declarations,
@@ -218,7 +321,7 @@ class DeclarationsTest(unittest.TestCase):
         ):
             with self.subTest(case):
                 path = mock_path(pyproject(f"{declared}==1.0") + uv_path_source(sourced))
-                self.assertEqual(self.references(path), [declaration(declared, "1.0", path, 2, 1, uv_sourced=True)])
+                self.assertEqual(self.references(path), [declaration(declared, "1.0", path, 2, 1, sourced=True)])
 
     def test_a_declaration_that_does_not_parse(self):
         """Test that a spec that does not parse is left out, and the declarations after it keep their position."""

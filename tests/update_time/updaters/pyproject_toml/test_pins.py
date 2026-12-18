@@ -8,7 +8,7 @@ from mutation_time.mutation import kills
 from update_time.io.log import Logger
 from update_time.lock_files.uv_lock import _dependencies, _versions_of
 from update_time.manifests.python_dependency_toml import PythonDependencyToml
-from update_time.package_managers.uv.lock import _LockUpdate, _Member
+from update_time.package_managers.lock_update import _LockUpdate, _Member
 from update_time.package_managers.uv.uv import _LOG
 from update_time.primitives.location import Location
 lazy from update_time.sources.pypi import _ReleaseMetadata  # simplint: ignore[private-import-path] # annotates with it
@@ -16,6 +16,7 @@ lazy from update_time.sources.pypi import _ReleaseMetadata  # simplint: ignore[p
 from tests.http_mocks import mock_response, respond_per_url
 from tests.update_time.fixtures import CHANGELOG
 from tests.update_time.io.log_fields import published_version
+from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import pyproject
 from tests.update_time.sources.pypi_answers import (
     UPLOAD_TIME_WITH_CHANGELOG,
@@ -23,7 +24,7 @@ from tests.update_time.sources.pypi_answers import (
     dated_pypi_index,
 )
 from tests.update_time.updaters.scanning import PYPROJECT_TOML
-from tests.update_time.updaters.uv_lock import NEW_VERSION, locked_package
+from tests.update_time.updaters.uv_lock import NEW_VERSION
 
 from .pyproject_toml_test_cases import (
     MEMBER,

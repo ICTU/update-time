@@ -30,16 +30,13 @@ NO_SOLUTION: Final[str] = "error: No solution found when resolving dependencies"
 NEW_VERSION: Final[str] = published_version("1.1", UPLOAD_TIME_WITHOUT_CHANGELOG)
 
 
-def locked_package(package: str, version: str) -> str:
-    """Return the entry of a lock that locks the package at the version."""
-    return f'[[package]]\nname = "{package}"\nversion = "{version}"\n'
-
-
 class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
     """Base for the tests that run an updater delegating to uv, with uv lock faked."""
 
     manifest: ClassVar[Path]
     lock_file: ClassVar[Path]
+    # The word that marks the command upgrading the lock, rather than locking the files as written.
+    upgrade_word: ClassVar[str] = "--upgrade"
     locks: list[tuple[Command, dict[Path, str]]]
     configured_exclude_newer = UNSET_EXCLUDE_NEWER
 
@@ -64,7 +61,7 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
     ) -> FakeFiles:
         """Update the files that the scan discovers, the manifest where the test names none, and return the files.
 
-        Each uv lock from the first with `--upgrade` on writes the lock after, or fails for `LOCK_FAILS`, and a tuple
+        Each lock from the first upgrade on writes the lock after, or fails for `LOCK_FAILS`, and a tuple
         gives the lock after of each of them in turn. uv writes past the write errors the files hold, since it is a
         process of its own.
         """
@@ -73,7 +70,10 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
         self.locks = []
 
         def uv_lock(command: Command) -> Mock:
-            as_written = not any("--upgrade" in locked for locked, _files in self.locks) and "--upgrade" not in command
+            as_written = (
+                not any(self.upgrade_word in locked for locked, _files in self.locks)
+                and self.upgrade_word not in command
+            )
             self.locks.append((command, dict(fake_files)))
             if as_written:
                 if lock_as_written is not None:
@@ -84,7 +84,7 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
             fake_files[self.lock_file] = lock
             return DEFAULT
 
-        self.mock_run.side_effect = self._answering_settings(uv_lock)
+        self.mock_run.side_effect = self._answering_queries(uv_lock)
         self.mock_run.return_value = Mock(stdout="", stderr="")
         self.mock_get.side_effect = self.mock_get.side_effect or pypi_answer
         self.mock_glob.return_value = list(discovered) or [self.manifest]
@@ -92,15 +92,18 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
             self.update()
         return fake_files
 
-    def _answering_settings(self, uv_lock: Callable[[Command], Mock]) -> RunStub:
-        """Return the stub of uv lock, answering a command that asks for uv's settings as those settings do."""
+    def _answering_queries(self, uv_lock: Callable[[Command], Mock]) -> RunStub:
+        """Return the stub of uv lock, answering a command that asks about the manager as the manager does."""
 
         def stub(command: Command, *_arguments: object, **_options: object) -> Mock:
-            if _asks_for_settings(command):
-                return uv_settings_answer(self.configured_exclude_newer)
-            return uv_lock(command)
+            answer = self.answer_to_query(command)
+            return uv_lock(command) if answer is None else answer
 
         return stub
+
+    def answer_to_query(self, command: Command) -> Mock | None:
+        """Return what the manager answers to a command that asks about it rather than locking, or else None."""
+        return uv_settings_answer(self.configured_exclude_newer) if _asks_for_settings(command) else None
 
     def update(self) -> None:
         """Run the updater."""
@@ -109,15 +112,15 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
     def updated_with_failing_lock(self, contents: str) -> FakeFiles:
         """Update the manifest holding the contents, with every uv lock failing, and return the files."""
         files = FakeFiles({self.manifest: contents})
-        self.mock_run.side_effect = self._answering_settings(failing_uv_lock)
+        self.mock_run.side_effect = self._answering_queries(failing_uv_lock)
         self.mock_glob.return_value = [self.manifest]
         with files.patched():
             self.update()
         return files
 
     def text_locked_with_upgrade(self) -> str:
-        """Return the text the manifest held when the last update ran `uv lock --upgrade`."""
-        return next(files[self.manifest] for command, files in self.locks if "--upgrade" in command)
+        """Return the text the manifest held when the update upgraded the lock."""
+        return next(files[self.manifest] for command, files in self.locks if self.upgrade_word in command)
 
 
 def uv_locks(run: Mock) -> list[Command]:

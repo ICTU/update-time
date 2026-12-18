@@ -14,7 +14,7 @@ lazy from update_time.domain.reference import Reference
 lazy from update_time.manifests.python_dependency_toml import Declaration
 
 from .pip_tools import PipCompile
-from .uv.manager_choice import names_no_manager, unscanned_uv_workspace_root
+from .python_manager_choice import names_no_manager, unscanned_uv_workspace_root
 from .uv.requirements_compiler import UvPipCompile
 lazy from .requirements_compiler import RequirementsCompiler
 

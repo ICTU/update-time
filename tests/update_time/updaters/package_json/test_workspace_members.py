@@ -12,7 +12,7 @@ from update_time.domain.redundancy import Cause
 from update_time.formats.yaml import parse_last
 from update_time.io.log import FileContent, Logger
 from update_time.lock_files.bun_lock import BunLock
-from update_time.lock_files.locked_versions import yaml_lock
+from update_time.lock_files.node_lock import yaml_lock
 from update_time.lock_files.package_lock_json import PackageLock
 from update_time.lock_files.pnpm_lock_yaml import PnpmLock
 from update_time.lock_files.yarn_lock import _ClassicYarnLock, _is_classic, _YarnLock

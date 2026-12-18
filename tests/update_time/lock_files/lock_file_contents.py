@@ -74,3 +74,8 @@ def requirements_compiled_by_pip_compile(
         "flask==1.0\n"
         f"    # via {_annotated_source(source_name)}\n"
     )
+
+
+def locked_package(package: str, version: str) -> str:
+    """Return the entry of a lock that locks the package at the version."""
+    return f'[[package]]\nname = "{package}"\nversion = "{version}"\n'

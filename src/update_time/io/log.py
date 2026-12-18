@@ -945,9 +945,9 @@ class Logger:
         """Warn that Update-time cannot run the package manager for the file until the reason is fixed."""
         return self._file_fields(path, manager=manager, reason=reason)
 
-    def yarn_without_a_cooldown(self, path: Path, directory: Path, version: str) -> None:
-        """Warn that yarn does not run for a file whose workspace root runs a yarn that cannot apply a cooldown."""
-        self.manager_cannot_run(path, "yarn", _old_yarn_reason(directory, version))
+    def manager_without_a_cooldown(self, path: Path, manager: str, directory: Path, version: str, upgrade: str) -> None:
+        """Warn that the manager running in the directory cannot apply a cooldown, so it does not run for the file."""
+        self.manager_cannot_run(path, manager, _old_manager_reason(manager, directory, version, upgrade))
 
     def files_of_more_than_one_manager(self, path: Path, files: Iterable[Path]) -> None:
         """Warn that no package manager runs for a file whose project holds the files of more than one."""
@@ -959,7 +959,7 @@ class Logger:
         return self._file_fields(path, content=content, error=str(error))
 
     @_warning(
-        "Could not read from %(tool)s's settings whether they set an %(setting)s for %(location)s (%(reason)s); "
+        "Could not read from %(tool)s's settings whether they set %(setting)s for %(location)s (%(reason)s); "
         "applying the cooldown",
         "tool-settings-unreadable",
     )
@@ -1299,11 +1299,11 @@ def _binary_lock_reason(lock: Path, text_lock: Path) -> str:
     )
 
 
-def _old_yarn_reason(directory: Path, version: str) -> str:
-    """Return why a yarn that cannot apply a cooldown does not run, and how to switch to one that can."""
+def _old_manager_reason(manager: str, directory: Path, version: str, upgrade: str) -> str:
+    """Return why a package manager that cannot apply a cooldown does not run, and how to switch to one that can."""
     return (
-        f"the yarn that runs in {_delimited(directory)} is version {version}, which cannot apply a cooldown; run yarn "
-        "set version stable to switch the project to a yarn that can"
+        f"the {manager} that runs in {_delimited(directory)} is version {version}, which cannot apply a cooldown; run "
+        f"{upgrade}"
     )
 
 

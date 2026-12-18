@@ -27,7 +27,12 @@ class Cause(StrEnum):
     BUILD_REQUIREMENT_KEPT = "Update-time leaves a build requirement as it is"
     URL_RATHER_THAN_VERSION = "this requirement names a URL rather than a version"
     ENVIRONMENT_MARKER_PIN = "Update-time leaves a pin with an environment marker as it is"
-    UNMANAGED_FILE = "Update-time leaves the dependencies of a file uv does not manage as they are"
+    UNMANAGED_FILE = (
+        "Update-time does not run a package manager for this file, so it leaves its dependencies as they are"
+    )
+    POETRY_TABLE = (
+        "Update-time reads this dependency's name alone from Poetry's own table, and leaves its version to Poetry"
+    )
     UPDATE_HELD_BACK = "this reference's update is held back"
     FOLLOWS_A_BRANCH = "this reference follows a branch or a floating tag rather than a version"
     PINS_A_COMMIT = "this reference pins a commit rather than a version"

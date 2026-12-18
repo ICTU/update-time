@@ -93,14 +93,14 @@ DEBUG Not running uv for pyproject.toml: it does not declare dependencies for uv
 Update-time does not run a package manager for a file, and the line says why. It still checks the file's dependencies. The causes:
 
 - The file does not declare dependencies for the package manager to install or resolve.
-- The project does not have a lock file, and the package manager would write one. Run the package manager's install once to have Update-time update the project.
+- The project does not have a lock file, and the package manager would write one. Run the package manager's install once, or `poetry lock` for a project Poetry manages, to have Update-time update the project.
 - A `pyproject.toml` has neither a `[tool.uv]` table nor a `uv.lock` beside its workspace root. Run `uv lock` once to have Update-time update the project.
 - The `[tool.uv]` table of the workspace root sets `managed = false`.
 - The workspace root of the project lies outside the scan root, and the package manager would write its lock there.
 - The file is a member of a workspace, and the warning about the workspace root says why.
 - Maven cannot read the reactor the pom is part of. The error about the reactor says why.
 
-See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1) and [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).
+See [Python dependencies › What files are updated?](../README.md#what-files-are-updated), [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1), and [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).
 
 ### marker-recognised
 
@@ -487,9 +487,10 @@ Update-time cannot run a package manager for a file until you fix what the line 
 
 - The project locks its dependencies in the binary `bun.lockb` bun wrote before version 1.2, which Update-time cannot read. Convert the lock with the command the line names. See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1).
 - The yarn that runs at the workspace root is older than 4.10 and cannot apply a cooldown. Switch the project with the command the line names.
+- The Poetry on the path is older than 2.4.0 and cannot apply a cooldown. Update Poetry with the command the line names.
 - The files of a directory name more than one package manager, as a `pnpm-lock.yaml` beside a `bun.lockb` does. Set the `packageManager` field to the one to run.
 - A `pyproject.toml`'s uv workspace names more than one package manager in the lock files beside its root, or else in the root's `[tool.*]` tables. A `uv.lock` beside a `poetry.lock` is an example. Remove the lock file or the table of the package manager the project no longer uses. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
-- A package manager Update-time does not support manages the file, as pdm or Poetry can manage a `pyproject.toml`. So Update-time does not update the file's dependencies. It skips a `package.json` such a manager manages. The line names the ones Update-time supports.
+- A package manager Update-time does not support manages the file, as pdm can manage a `pyproject.toml`. So Update-time does not update the file's dependencies. It skips a `package.json` such a manager manages. The line names the ones Update-time supports.
 
 ### pinned-version-unreadable
 
@@ -552,10 +553,10 @@ The dependency's newest release is older than the staleness threshold, which may
 ### tool-settings-unreadable
 
 ```console
-WARNING Could not read from pip's settings whether they set an uploaded-prior-to for docs/requirements.txt ([Errno 2] No such file or directory: 'pip'); applying the cooldown (tool-settings-unreadable)
+WARNING Could not read from pip's settings whether they set uploaded-prior-to for docs/requirements.txt ([Errno 2] No such file or directory: 'pip'); applying the cooldown (tool-settings-unreadable)
 ```
 
-A tool did not report its settings, so Update-time cannot tell whether they set a cooldown, and applies its own. The tool is npm, pip, pnpm, uv, or yarn. The line gives the error the tool printed. For uv, the line can also say that uv lists its settings in a form Update-time does not read. The uv on the path is then a version Update-time does not support.
+A tool did not report its settings, so Update-time cannot tell whether they set a cooldown, and applies its own. The tool is npm, pip, pnpm, Poetry, uv, or yarn. The line gives the error the tool printed. For uv, the line can also say that uv lists its settings in a form Update-time does not read. The uv on the path is then a version Update-time does not support.
 
 ### tool-version-unknown
 

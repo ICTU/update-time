@@ -16,10 +16,10 @@ from update_time.io.log import (
 )
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_toml import PyprojectToml
-from update_time.package_managers.uv.manager_choice import (
+from update_time.package_managers.python_manager_choice import (
     _ManagerNames,
     _warn_about_the_managers,
-    policy_for_a_project_left_as_it_is,
+    manager_choice,
 )
 from update_time.primitives.location import Location
 
@@ -33,7 +33,6 @@ from tests.update_time.updaters.uv_lock import uv_locks
 from .pyproject_toml_test_cases import (
     MEMBER,
     PDM_TABLE,
-    POETRY_LOCK,
     POETRY_TABLE,
     UV_LOCK,
     UV_TABLE,
@@ -87,12 +86,12 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(dict(left), files)
 
     @kills.delete_statement(
-        policy_for_a_project_left_as_it_is,
+        manager_choice,
         '_LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.NOT_A_UV_PROJECT, UvLock.beside(root).path)',
         case="neither a uv.lock nor a [tool.uv] table",
     )
     @kills.delete_statement(
-        policy_for_a_project_left_as_it_is,
+        manager_choice,
         '_LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.MARKED_UNMANAGED, root)',
         case="a [tool.uv] table that sets managed = false",
     )
@@ -114,34 +113,24 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
                 self.assert_uv_not_run_for(files)
                 self.assert_debug_logged_after_path(PYPROJECT_TOML, Logger.manager_not_run, **fields)
 
-    def test_uv_not_run_for_a_file_pdm_or_poetry_manages(self):
-        """Test that uv does not run, nor get its cooldown, for a file pdm or Poetry manages, and the log names that."""
+    def test_uv_not_run_for_a_file_pdm_manages(self):
+        """Test that uv does not run, nor get its cooldown, for a file pdm manages, and the log names pdm."""
         cases = {
-            "a [tool.poetry] table": ({PYPROJECT_TOML: pyproject("package==1.0") + POETRY_TABLE}, "poetry"),
-            "a [tool.pdm] table": ({PYPROJECT_TOML: pyproject("package==1.0") + PDM_TABLE}, "pdm"),
-            "a pdm.lock": ({PYPROJECT_TOML: pyproject("package==1.0"), _PDM_LOCK: ""}, "pdm"),
-            "a poetry.lock beside a [tool.uv] table": (
-                {PYPROJECT_TOML: pyproject("package==1.0") + UV_TABLE, POETRY_LOCK: ""},
-                "poetry",
-            ),
-            "a pdm.lock beside a [tool.poetry] table": (
-                {PYPROJECT_TOML: pyproject("package==1.0") + POETRY_TABLE, _PDM_LOCK: ""},
-                "pdm",
-            ),
-            "a poetry.lock beside a file that declares its dependencies under [tool.poetry.dependencies]": (
-                {PYPROJECT_TOML: '[tool.poetry.dependencies]\npackage = "1.0"\n', POETRY_LOCK: ""},
-                "poetry",
-            ),
-            "a [tool.pdm] table beside [tool.uv] managed = false": (
-                {PYPROJECT_TOML: pyproject("package==1.0") + PDM_TABLE + _UV_TABLE_UNMANAGED},
-                "pdm",
-            ),
+            "a [tool.pdm] table": {PYPROJECT_TOML: pyproject("package==1.0") + PDM_TABLE},
+            "a pdm.lock": {PYPROJECT_TOML: pyproject("package==1.0"), _PDM_LOCK: ""},
+            "a pdm.lock beside a [tool.poetry] table": {
+                PYPROJECT_TOML: pyproject("package==1.0") + POETRY_TABLE,
+                _PDM_LOCK: "",
+            },
+            "a [tool.pdm] table beside [tool.uv] managed = false": {
+                PYPROJECT_TOML: pyproject("package==1.0") + PDM_TABLE + _UV_TABLE_UNMANAGED
+            },
         }
-        for case, (files, manager) in cases.items():
+        for case, files in cases.items():
             with self.subTest(case):
                 self.assert_uv_not_run_for(files)
                 self.assert_path_logged_first(PYPROJECT_TOML)
-                self.assert_unsupported_package_manager_logged(PYPROJECT_TOML, manager, "uv")
+                self.assert_unsupported_package_manager_logged(PYPROJECT_TOML, "pdm", "uv and poetry")
 
     def test_uv_not_run_for_a_file_whose_signals_name_more_than_one_manager(self):
         """Test that uv does not run, nor get its cooldown, for a file whose tables name two managers."""
@@ -196,7 +185,7 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
         files = {**workspace_above_the_scan(pyproject("package==1.0")), _PDM_LOCK: ""}
         with scan_from_the_member():
             self.assert_uv_not_run_for(files, discovered=[MEMBER])
-            self.assert_unsupported_package_manager_logged(MEMBER, "pdm", "uv")
+            self.assert_unsupported_package_manager_logged(MEMBER, "pdm", "uv and poetry")
 
     def test_uv_not_run_for_a_member_whose_workspace_root_lies_outside_the_scan_root(self):
         """Test that uv does not run, nor get its cooldown, for a member whose workspace root lies outside the scan."""

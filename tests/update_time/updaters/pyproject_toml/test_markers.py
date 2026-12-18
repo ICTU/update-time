@@ -16,23 +16,26 @@ from update_time.io.log import (
 )
 from update_time.markers.parser import parse_directives
 from update_time.markers.report import _redundant_hold_back_directives, _redundant_warning_directives
-from update_time.package_managers.requirements_compiler import RequirementsCompiler
-from update_time.package_managers.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
-from update_time.package_managers.uv.lock import _LockBeforeUpdate, _Member
-from update_time.package_managers.uv.manager_choice import policy_for_a_project_left_as_it_is
-from update_time.package_managers.uv.marker_policy import (
+from update_time.package_managers.lock_update import LockBeforeUpdate, _Member
+from update_time.package_managers.python_manager_choice import _poetry_choice, manager_choice
+from update_time.package_managers.python_marker_policy import (
     _bound_redundancy,
     _current_version_redundancy,
     _hold_back_redundancy,
+    _unchecked_scopes,
     _versions_locked_for,
     current_version,
     kept_lock_policy,
 )
+from update_time.package_managers.requirements_compiler import RequirementsCompiler
+from update_time.package_managers.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
 from update_time.primitives.location import Location
 from update_time.updaters.uv_pins import warn_about_pins
 
+from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.lock_files.lock_file_contents import (
+    locked_package,
     requirements_compiled_by_pip_compile,
     requirements_compiled_by_uv,
 )
@@ -67,7 +70,7 @@ _LOCK_WITHOUT_THE_PACKAGE: Final[str] = uv_lock_contents("1.0", "other")
 class MarkerTest(UpdatedPyprojectTomlTestCase):
     """Unit tests for the markers that steer the versions uv locks for a pyproject.toml."""
 
-    @kills.delete(_LockBeforeUpdate.steered_update, "member.warn_about_redundant_bounds(self.log)")
+    @kills.delete(LockBeforeUpdate.steered_update, "member.warn_about_redundant_bounds(self.log)")
     @kills.replace(
         _Member.warn_about_redundant_bounds, "current_version=version", "current_version=declaration.current_version"
     )
@@ -404,6 +407,50 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 self.update_a_source(source, compiled_text)
                 self.assert_redundant_directive_logged(reason, "package", Location(PYPROJECT_TOML, line), directive)
 
+    def test_a_cooldown_in_a_project_poetry_manages_is_reported_as_applied_per_run(self):
+        """Test that a `set[cooldown=…]` in a project Poetry manages is redundant: Poetry takes one cooldown per run."""
+        contents = pyproject("package==1.0", marker="set[cooldown=30]")
+        self.files_after_update({PYPROJECT_TOML: contents, POETRY_LOCK: locked_package("package", "1.0")}, None)
+        self.assertIn("poetry", [command.executable for command in executed_commands(self.mock_run)])
+        self.assert_cooldown_per_run_logged()
+
+    @kills.force_false(_hold_back_redundancy, "declaration.poetry_table", case="ignore[update]")
+    @kills.force_false(_bound_redundancy, "declaration.poetry_table", case="allow[update<9]")
+    def test_a_directive_steering_the_update_of_a_dependency_poetrys_own_table_declares_is_reported(self):
+        """Test that a directive steering the update of a dependency in Poetry's own table is redundant and ignored."""
+        cases = {
+            "ignore[update]": Cause.POETRY_TABLE,
+            "allow[update<9]": bound_decides_nothing(Cause.POETRY_TABLE),
+        }
+        lock = locked_package("package", "1.0") + locked_package("pytest", "8.0")
+        for directive, reason in cases.items():
+            with self.subTest(directive=directive):
+                table = f'[tool.poetry.group.dev.dependencies]\npytest = ">=8.0"  # update-time: {directive}\n'
+                contents = pyproject("package>=1.0") + table
+                self.files_after_update({PYPROJECT_TOML: contents, POETRY_LOCK: lock}, lock)
+                self.assertEqual({files[PYPROJECT_TOML] for _command, files in self.locks}, {contents})
+                self.assert_redundant_directive_logged(reason, "pytest", Location(PYPROJECT_TOML, 4), directive)
+
+    @kills.delete(_unchecked_scopes, "Scope.YANKED: Cause.POETRY_TABLE, ", case="ignore[yanked]")
+    @kills.delete(_unchecked_scopes, ", Scope.VULNERABLE: Cause.POETRY_TABLE", case="set[vulnerability-level=none]")
+    def test_a_version_check_on_a_dependency_poetrys_own_table_declares_is_reported(self):
+        """Test that a directive about the version of a dependency in Poetry's own table is redundant."""
+        lock = locked_package("package", "1.0") + locked_package("pytest", "8.0")
+        for directive in ("ignore[yanked]", "set[vulnerability-level=none]"):
+            with self.subTest(directive=directive):
+                table = f'[tool.poetry.group.dev.dependencies]\npytest = "8.0"  # update-time: {directive}\n'
+                self.files_after_update({PYPROJECT_TOML: pyproject("package>=1.0") + table, POETRY_LOCK: lock}, lock)
+                location = Location(PYPROJECT_TOML, 4)
+                self.assert_redundant_directive_logged(Cause.POETRY_TABLE, "pytest", location, directive)
+
+    def test_an_ignore_update_on_a_build_requirement_of_a_poetry_project_that_declares_nothing_is_reported(self):
+        """Test that the `ignore[update]` is redundant because Update-time keeps the build requirement's pin."""
+        requirement = 'requires = ["poetry-core==2.1.0"]  # update-time: ignore[update]'
+        contents = f'[tool.poetry.dependencies]\npython = "^3.12"\n\n[build-system]\n{requirement}\n'
+        self.files_after_update({PYPROJECT_TOML: contents, POETRY_LOCK: ""}, None)
+        location = Location(PYPROJECT_TOML, 5)
+        self.assert_redundant_directive_logged(Cause.BUILD_REQUIREMENT_KEPT, "poetry-core", location, "ignore[update]")
+
     def test_a_directive_steering_the_update_in_a_file_pdm_manages_is_reported(self):
         """Test that an `ignore[update]` in a file pdm manages is reported, after the warning that pdm manages it."""
         contents = pyproject("package==1.0", marker="ignore[update]") + PDM_TABLE
@@ -411,7 +458,11 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         self.assert_warnings_logged(
             (
                 Logger.manager_cannot_run,
-                {"location": Location(PYPROJECT_TOML), "manager": "pdm", "reason": _unsupported_manager_reason("uv")},
+                {
+                    "location": Location(PYPROJECT_TOML),
+                    "manager": "pdm",
+                    "reason": _unsupported_manager_reason("uv and poetry"),
+                },
             ),
             (
                 Logger.redundant_directive,
@@ -425,7 +476,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         )
         self.assert_no_ignored_logged()
 
-    @kills.replace(policy_for_a_project_left_as_it_is, '"uv" in managers', "len(managers) > 1")
+    @kills.replace(manager_choice, '"uv" in managers', "len(managers) > 1")
     def test_an_ignore_update_in_a_file_whose_tables_name_two_managers_other_than_uv_is_reported(self):
         """Test that an `ignore[update]` beside a `[tool.poetry]` and a `[tool.pdm]` table is reported."""
         contents = pyproject("package==1.0", marker="ignore[update]") + POETRY_TABLE + PDM_TABLE
@@ -435,27 +486,31 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         )
 
     @kills.replace(
-        policy_for_a_project_left_as_it_is,
+        manager_choice,
         "NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)\n        return LATER_RUN_POLICY",
         "NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)\n        return MARKER_POLICY",
         case="a workspace root outside the scan",
     )
     @kills.force_false(
-        policy_for_a_project_left_as_it_is,
+        manager_choice,
         "UvLock.beside(root).path.is_file()",
         case="a workspace root outside the scan",
     )
     @kills.replace(
-        policy_for_a_project_left_as_it_is,
+        manager_choice,
         'return LATER_RUN_POLICY if "uv" in managers',
         'return MARKER_POLICY if "uv" in managers',
         case="the lock files of two managers",
     )
-    def test_an_ignore_update_on_a_range_where_uv_does_not_run_is_not_reported(self):
+    @kills.replace(
+        _poetry_choice, "else LATER_RUN_POLICY", "else MARKER_POLICY", case="a Poetry that cannot apply a cooldown"
+    )
+    def test_an_ignore_update_on_a_range_where_no_manager_runs_is_not_reported(self):
         """Test that an `ignore[update]` on a range goes unreported where the run leaves the file as it is."""
         marked = pyproject("package>=1", marker="ignore[update]")
         lock = {UV_LOCK: uv_lock_contents("1.0")}
         two_managers = {PYPROJECT_TOML: marked, **lock, POETRY_LOCK: ""}
+        too_old_poetry = {PYPROJECT_TOML: marked, POETRY_LOCK: locked_package("package", "1.0")}
         cases = {
             "a workspace root outside the scan": (
                 scan_from_the_member(),
@@ -463,14 +518,16 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 MEMBER,
             ),
             "the lock files of two managers": (nullcontext(), two_managers, PYPROJECT_TOML),
+            "a Poetry that cannot apply a cooldown": (nullcontext(), too_old_poetry, PYPROJECT_TOML),
         }
+        self.printed_poetry_version = "Poetry (version 2.3.0)"  # Only the case without a uv.lock asks Poetry
         for case, (scan_root, files, path) in cases.items():
             with self.subTest(case), scan_root:
                 self.files_after_update(files, None, discovered=[path])
                 self.assert_recognised_marker_logged("package", Location(path, 2), Marker(ignored_scopes=Scope.UPDATE))
                 self.assert_no_redundant_directive_logged()
 
-    @kills.force_true(policy_for_a_project_left_as_it_is, "UvLock.beside(root).path.is_file()")
+    @kills.force_true(manager_choice, "UvLock.beside(root).path.is_file()")
     def test_an_ignore_update_on_a_range_in_a_member_of_a_workspace_without_a_lock_is_reported(self):
         """Test that an `ignore[update]` on a range is reported in a member of an unlocked workspace scanned alone."""
         files = workspace_above_the_scan(pyproject("package>=1", marker="ignore[update]"))
@@ -602,7 +659,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         self.assert_ignored_logged("package", Location(PYPROJECT_TOML, 2), "ignore[update]", among_others=True)
         self.assert_tool_not_on_path_logged(PYPROJECT_TOML, "uv")
 
-    @kills.delete(_LockBeforeUpdate.steered_update, " if locked else None")
+    @kills.delete(LockBeforeUpdate.steered_update, " if locked else None")
     @kills.replace(
         kept_lock_policy,
         "if (reason := MARKER_POLICY.bound_redundancy(declaration)) or locked_as_written is None:",

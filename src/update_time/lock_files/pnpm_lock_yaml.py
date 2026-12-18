@@ -8,7 +8,7 @@ from update_time.io.file import File
 from update_time.manifests.package_json import DEPENDENCY_SECTIONS, PackageJson
 lazy from update_time.formats.yaml import Document
 
-from .locked_versions import WorkspaceLinks, project_folder, yaml_lock
+from .node_lock import WorkspaceLinks, project_folder, yaml_lock
 
 # The lock pnpm writes for a project or a workspace.
 PNPM_LOCK: Final[str] = "pnpm-lock.yaml"
