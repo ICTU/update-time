@@ -17,7 +17,7 @@ import sys
 import types
 import unittest
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import Enum, StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol, TypedDict, TypeVar, Unpack, cast, override
@@ -151,6 +151,10 @@ class _MutationResult:
     cases: tuple[_Case, ...] = ()
 
 
+# What a mutation pickles to: the names of its anchor's module and definition, and the values of its other fields.
+type _State = tuple[str, str, dict[str, str | _CaseName | bool | None]]
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Mutation:
     """A change to a source file, standing in for a regression, and the description a report gives of the change.
@@ -176,10 +180,12 @@ class Mutation:
     case: _CaseName | None = None
     by_replace: bool = False  # Whether `kills.replace` registered the mutation
 
-    @property
-    def anchor_name(self) -> str:
-        """Return the name a report calls the anchor by: the module's name, with the qualified name after it."""
-        return ".".join(filter(None, (self._module.__name__, self._qualified_name)))
+    def __getstate__(self) -> _State:
+        """Return the anchor's names and the other fields' values, since a module or a property does not pickle."""
+        values = {
+            attribute.name: getattr(self, attribute.name) for attribute in fields(self) if attribute.name != "anchor"
+        }
+        return self._module.__name__, self._qualified_name, values
 
     @property
     def _module(self) -> types.ModuleType:
@@ -204,6 +210,20 @@ class Mutation:
         """Return the qualified name of the definition the anchor names, or the empty string for a module anchor."""
         anchor = self._unwrapped
         return "" if isinstance(anchor, types.ModuleType) else anchor.__qualname__
+
+    def __setstate__(self, state: _State) -> None:
+        """Set the anchor that the module's name and the qualified name lead to, and the other fields' values."""
+        module, qualified_name, values = state
+        names = [*filter(None, qualified_name.split("."))]
+        attributes = [*names[:1], *itertools.starmap(_attribute, itertools.pairwise(names))]
+        anchor = functools.reduce(getattr, attributes, importlib.import_module(module))
+        for name, value in {"anchor": anchor, **values}.items():
+            object.__setattr__(self, name, value)
+
+    @property
+    def anchor_name(self) -> str:
+        """Return the name a report calls the anchor by: the module's name, with the qualified name after it."""
+        return ".".join(filter(None, (self._module.__name__, self._qualified_name)))
 
     @property
     def lines(self) -> range:
@@ -451,6 +471,13 @@ class Mutation:
             return outside_failures, outside_errors
         message = f"the test has no case named {self.case!r}"
         raise StaleError(message)
+
+
+def _attribute(owner: str, name: str) -> str:
+    """Return the name the class named owner holds the named definition under, mangled where the name is private."""
+    if name.startswith("__") and not name.endswith("__"):
+        return f"_{owner.lstrip('_')}{name}"
+    return name
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

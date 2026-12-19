@@ -138,3 +138,15 @@ _TWENTY: Final[int] = _TEN * 2
 def is_multiple_of_twenty(value: int) -> bool:
     """Return whether the value is a multiple of twenty, a constant computed from another computed constant."""
     return not value % _TWENTY
+
+
+class _Vault:
+    """A class whose name starts with an underscore, holding a method whose name Python mangles."""
+
+    def __init__(self) -> None:
+        """Put a value in the vault."""
+        self.value = 1
+
+    def __secret(self) -> int:
+        """Return the value."""
+        return self.value

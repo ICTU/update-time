@@ -9,10 +9,12 @@ import argparse
 import contextlib
 import dataclasses
 import io
+import multiprocessing
 import os
 import sys
 import time
 import unittest
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from functools import cache
 from unittest.mock import patch
@@ -25,124 +27,6 @@ from mutation_time.mutation import CHECKS_OFF, KillsTestLoader, Mutation, Outcom
 # Where the tests sit, the file names of their modules, and the directory their module names start from, unless the
 # command line names others.
 _TESTS, _TEST_MODULES, _TOP_LEVEL = "tests", "test_*.py", "."
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _Finding:
-    """What the audit finds: a registration, the change it describes, and the other tests of its module that kill it."""
-
-    registered: str
-    change: str
-    killers: list[str]
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _SuiteRun:
-    """The suite's run under coverage: the tests that ran each line of a file, and the test ids each of them names.
-
-    Coverage names a test after the class that defines it, so a test a mixin defines names that test in each class
-    inheriting it.
-    """
-
-    contexts_of: Callable[[str], Mapping[int, Iterable[str]]]
-    ids_by_context: Mapping[str, list[str]]
-
-    def candidates(self, path: str, lines: range, registered: str) -> list[str]:
-        """Return the ids of the tests of the registered test's modules that ran any of the lines, other than that test.
-
-        A mixin's test runs in the module of each class inheriting it, and its copies count as that test.
-        """
-        contexts_by_line = self.contexts_of(path)
-        ran = {*contexts_by_line.get(line, ()) for line in lines} - {registered, ""}
-        modules = {_module(test) for test in self._ids(registered)}
-        return [test for context in sorted(ran) for test in self._ids(context) if _module(test) in modules]
-
-    def _ids(self, context: str) -> list[str]:
-        """Return the ids of the tests the context names: one, or a copy in each class inheriting a mixin's test."""
-        return self.ids_by_context.get(context, [context])
-
-
-def _module(test: str) -> str:
-    """Return the module of the test that the id names."""
-    return test.rsplit(".", 2)[0]
-
-
-def _audit(registrations: Iterable[tuple[str, Mutation]], run: _SuiteRun) -> list[_Finding]:
-    """Return a finding for each registered mutation that another test of the registering test's module kills as well.
-
-    A candidate's own registrations stand aside, so checking it does not check them in turn. A candidate runs against
-    the code as it is once, however many registrations it is a candidate for.
-    """
-    passes_unmutated = cache(_passes_unmutated)
-    # A test that reads the local time can kill a mutation in one zone and let it survive in another.
-    with patch.dict(os.environ, {CHECKS_OFF: "1"}), _time_zone("UTC"):
-        findings = [_finding(test, mutation, run, passes_unmutated) for test, mutation in registrations]
-    return [finding for finding in findings if finding.killers]
-
-
-@contextlib.contextmanager
-def _time_zone(name: str) -> Generator[None]:
-    """Set the process's time zone, and restore the machine's own zone afterwards, whatever happens in between."""
-    try:
-        with patch.dict(os.environ, {"TZ": name}):
-            time.tzset()
-            yield
-    finally:
-        time.tzset()
-
-
-def _finding(test: str, mutation: Mutation, run: _SuiteRun, passes_unmutated: Callable[[str], bool]) -> _Finding:
-    """Return the registered mutation with the other tests of the registering test's module that kill it.
-
-    A mutation names a case of the registering test's table, so the audit checks the other tests without the name.
-    """
-    unnamed = dataclasses.replace(mutation, case=None)
-    killers = sorted(
-        candidate
-        for candidate in run.candidates(mutation.path, mutation.lines, test)
-        if passes_unmutated(candidate) and unnamed.check(candidate).outcome is Outcome.KILLED
-    )
-    return _Finding(registered=test, change=mutation.change, killers=killers)
-
-
-def _passes_unmutated(test: str) -> bool:
-    """Return whether the test passes against the code as it is.
-
-    A test can fail on state an earlier test in the same process left behind. Such a failure says nothing about the
-    mutation.
-    """
-    loaded = unittest.defaultTestLoader.loadTestsFromName(test)
-    return unittest.TextTestRunner(stream=io.StringIO()).run(loaded).wasSuccessful()
-
-
-def _tests(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
-    """Yield the tests the suite holds, however deep its suites nest."""
-    for item in suite:
-        if isinstance(item, unittest.TestSuite):
-            yield from _tests(item)
-        else:
-            yield item
-
-
-def _suite_run(suite: unittest.TestSuite) -> _SuiteRun:
-    """Run the suite once under coverage, and return which of its tests ran each line."""
-    ids_by_context: dict[str, list[str]] = {}
-    for test in _tests(suite):  # Running the suite empties it, so its tests are read first.
-        ids_by_context.setdefault(_context(test), []).append(test.id())
-    coverage = Coverage(data_file=None)
-    coverage.set_option("run:dynamic_context", "test_function")
-    coverage.start()
-    try:
-        unittest.TextTestRunner(stream=io.StringIO()).run(suite)
-    finally:
-        coverage.stop()
-    return _SuiteRun(contexts_of=coverage.get_data().contexts_by_lineno, ids_by_context=ids_by_context)
-
-
-def _context(test: unittest.TestCase) -> str:
-    """Return the name coverage gives the test: the name of its method in the class that defines it."""
-    method = getattr(test, test.id().rpartition(".")[2])
-    return f"{method.__module__}.{method.__qualname__}"
 
 
 def main() -> int:
@@ -178,13 +62,6 @@ def main() -> int:
     return 1 if findings else 0
 
 
-def _discovered(loader: unittest.TestLoader, arguments: argparse.Namespace) -> unittest.TestSuite:
-    """Return the tests the loader discovers, looking in the directory and at the file names the arguments give."""
-    return loader.discover(
-        arguments.start_directory, pattern=arguments.pattern, top_level_dir=arguments.top_level_directory
-    )
-
-
 def _arguments() -> argparse.Namespace:
     """Return the arguments the command line passes."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -215,5 +92,170 @@ def _arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def _discovered(loader: unittest.TestLoader, arguments: argparse.Namespace) -> unittest.TestSuite:
+    """Return the tests the loader discovers, looking in the directory and at the file names the arguments give."""
+    return loader.discover(
+        arguments.start_directory, pattern=arguments.pattern, top_level_dir=arguments.top_level_directory
+    )
+
+
+def _suite_run(suite: unittest.TestSuite) -> _SuiteRun:
+    """Run the suite once under coverage, and return which of its tests ran each line."""
+    ids_by_context: dict[str, list[str]] = {}
+    for test in _tests(suite):  # Running the suite empties it, so its tests are read first.
+        ids_by_context.setdefault(_context(test), []).append(test.id())
+    coverage = Coverage(data_file=None)
+    coverage.set_option("run:dynamic_context", "test_function")
+    # Measuring processes too would leave coverage starting in every process the audit spawns later, to no use.
+    coverage.set_option("run:concurrency", ["thread"])
+    coverage.start()
+    try:
+        unittest.TextTestRunner(stream=io.StringIO()).run(suite)
+    finally:
+        coverage.stop()
+    return _SuiteRun(contexts_of=cache(coverage.get_data().contexts_by_lineno), ids_by_context=ids_by_context)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _SuiteRun:
+    """The suite's run under coverage: the tests that ran each line of a file, and the test ids each of them names.
+
+    Coverage names a test after the class that defines it, so a test a mixin defines names that test in each class
+    inheriting it.
+    """
+
+    contexts_of: Callable[[str], Mapping[int, Iterable[str]]]
+    ids_by_context: Mapping[str, list[str]]
+
+    def candidates(self, path: str, lines: range, registered: str) -> list[str]:
+        """Return the ids of the tests of the registered test's modules that ran any of the lines, other than that test.
+
+        A mixin's test runs in the module of each class inheriting it, and its copies count as that test.
+        """
+        contexts_by_line = self.contexts_of(path)
+        ran = {*contexts_by_line.get(line, ()) for line in lines} - {registered, ""}
+        modules = {_module(test) for test in self._ids(registered)}
+        return [test for context in sorted(ran) for test in self._ids(context) if _module(test) in modules]
+
+    def _ids(self, context: str) -> list[str]:
+        """Return the ids of the tests the context names: one, or a copy in each class inheriting a mixin's test."""
+        return self.ids_by_context.get(context, [context])
+
+
+def _module(test: str) -> str:
+    """Return the module of the test that the id names."""
+    return test.rsplit(".", 2)[0]
+
+
+def _tests(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
+    """Yield the tests the suite holds, however deep its suites nest."""
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from _tests(item)
+        else:
+            yield item
+
+
+def _context(test: unittest.TestCase) -> str:
+    """Return the name coverage gives the test: the name of its method in the class that defines it."""
+    method = getattr(test, test.id().rpartition(".")[2])
+    return f"{method.__module__}.{method.__qualname__}"
+
+
+def _audit(registrations: Iterable[tuple[str, Mutation]], run: _SuiteRun) -> list[_Finding]:
+    """Return a finding for each registered mutation that another test of the registering test's module kills too.
+
+    The pool spreads the jobs over several processes. It spawns them, as a forked process can crash on macOS. The
+    findings are sorted by the registering test, whatever order the jobs ran in.
+    """
+    with ProcessPoolExecutor(mp_context=multiprocessing.get_context("spawn")) as pool:
+        findings = [*found for found in pool.map(_findings, _jobs(registrations, run))]
+    return sorted(findings, key=lambda finding: finding.registered)
+
+
+def _findings(mutations: Iterable[_RegisteredMutation]) -> list[_Finding]:
+    """Return a finding for each registered mutation that one of its candidates kills as well.
+
+    A candidate's own registrations stand aside, so checking it does not check them in turn. A candidate runs against
+    the code as it is once, however many registrations it is a candidate for.
+    """
+    passes_unmutated = cache(_passes_unmutated)
+    # A test that reads the local time can kill a mutation in one zone and let it survive in another.
+    with patch.dict(os.environ, {CHECKS_OFF: "1"}), _time_zone("UTC"):
+        findings = [_finding(registered, passes_unmutated) for registered in mutations]
+    return [finding for finding in findings if finding.killers]
+
+
+def _passes_unmutated(test: str) -> bool:
+    """Return whether the test passes against the code as it is.
+
+    A test can fail on state an earlier test in the same process left behind. Such a failure says nothing about the
+    mutation.
+    """
+    loaded = unittest.defaultTestLoader.loadTestsFromName(test)
+    return unittest.TextTestRunner(stream=io.StringIO()).run(loaded).wasSuccessful()
+
+
+@contextlib.contextmanager
+def _time_zone(name: str) -> Generator[None]:
+    """Set the process's time zone, and restore the machine's own zone afterwards, whatever happens in between."""
+    try:
+        with patch.dict(os.environ, {"TZ": name}):
+            time.tzset()
+            yield
+    finally:
+        time.tzset()
+
+
+def _finding(registered: _RegisteredMutation, passes_unmutated: Callable[[str], bool]) -> _Finding:
+    """Return the registered mutation with the candidates that kill it.
+
+    A mutation names a case of the registering test's table, so the audit checks the candidates without the name.
+    """
+    unnamed = dataclasses.replace(registered.mutation, case=None)
+    killers = sorted(
+        candidate
+        for candidate in registered.candidates
+        if passes_unmutated(candidate) and unnamed.check(candidate).outcome is Outcome.KILLED
+    )
+    return _Finding(registered=registered.test, change=registered.mutation.change, killers=killers)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Finding:
+    """What the audit finds: a registration, the change it describes, and the other tests of its module that kill it."""
+
+    registered: str
+    change: str
+    killers: list[str]
+
+
+def _jobs(registrations: Iterable[tuple[str, Mutation]], run: _SuiteRun) -> list[list[_RegisteredMutation]]:
+    """Return the registered mutations of each registering test's module, the module with the most candidates first.
+
+    The longest job comes first, so it does not start last.
+    """
+    jobs: dict[str, list[_RegisteredMutation]] = {}
+    for test, mutation in registrations:
+        candidates = run.candidates(mutation.path, mutation.lines, test)
+        jobs.setdefault(_module(test), []).append(
+            _RegisteredMutation(test=test, mutation=mutation, candidates=candidates)
+        )
+    return sorted(jobs.values(), key=lambda job: sum(len(registered.candidates) for registered in job), reverse=True)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _RegisteredMutation:
+    """A mutation, the test that registers it, and the other tests of that test's module that may kill it as well."""
+
+    test: str
+    mutation: Mutation
+    candidates: list[str]
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    # A worker's findings travel back pickled, naming the module that defines their class. Under `coverage run -m`, the
+    # `__main__` that name would point to is coverage's rather than this one, so run what the module defines instead.
+    import mutation_time.audit  # noqa: PLW0406
+
+    sys.exit(mutation_time.audit.main())

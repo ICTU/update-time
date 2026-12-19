@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Changed
+
+- The audit spreads the test modules over several processes, so it checks the registrations of several modules at a time and finishes sooner on a suite with many test modules.
 
 ## 0.0.3 - 2026-12-18
 

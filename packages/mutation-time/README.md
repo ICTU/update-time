@@ -151,7 +151,7 @@ To tell status 3 from a kill, the probe runs the command a second time on the re
 
 ## Auditing the registrations
 
-`python -m mutation_time.audit` reports each registered mutation that another test of the registering test's module kills as well. Such a registration guards nothing that its module does not guard already, so it can go. The audit runs the suite once under coverage to learn which tests run each line. It then checks every registered mutation against the other tests of its module that run the mutated lines.
+`python -m mutation_time.audit` reports each registered mutation that another test of the registering test's module kills as well. Such a registration guards nothing that its module does not guard already, so it can go. The audit runs the suite once under coverage to learn which tests run each line. It then checks every registered mutation against the other tests of its module that run the mutated lines. It spreads the test modules over several processes, so it checks the registrations of several modules at a time. It lists the findings by registering test.
 
 | Option | Meaning |
 | :----- | :------ |

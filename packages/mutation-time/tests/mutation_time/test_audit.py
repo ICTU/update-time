@@ -8,11 +8,21 @@ import time
 import unittest
 from contextlib import redirect_stdout
 from typing import Final
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 lazy from collections.abc import Iterable
 
 from mutation_time import audit
-from mutation_time.audit import _audit, _Finding, _module, _passes_unmutated, _SuiteRun, _time_zone, main
+from mutation_time.audit import (
+    _audit,
+    _Finding,
+    _findings,
+    _module,
+    _passes_unmutated,
+    _RegisteredMutation,
+    _SuiteRun,
+    _time_zone,
+    main,
+)
 from mutation_time.mutation import Mutation, Outcome, _MutationResult, kills
 
 from . import mutation_subject
@@ -23,6 +33,8 @@ _ANOTHER_KILLER: Final[str] = "tests.mutation_time.test_mutation.IsEvenTest.test
 # A test whose table kills that mutation too, though the table lacks a case named `three`.
 _A_TABLE: Final[str] = "tests.mutation_time.test_mutation.IsEvenTableTest.test_odd_numbers_by_parameters"
 _A_SURVIVOR: Final[str] = "tests.mutation_time.test_mutation.IsMultipleOfThreeTest.test_a_multiple_of_three"
+# A test of the registered test's module that kills a mutation of a property, an anchor that pickle cannot send as is.
+_ONE_DOUBLED: Final[str] = "tests.mutation_time.test_mutation.DoublerTest.test_one_doubled"
 _ODD_REPORTED_AS_EVEN: Final[Mutation] = Mutation(
     anchor=mutation_subject.is_even,
     old="number % 2 == 0",
@@ -97,36 +109,86 @@ class PassesUnmutatedTest(unittest.TestCase):
 class AuditTest(unittest.TestCase):
     """Unit tests for checking each registered mutation against the other tests that ran its lines."""
 
-    @kills.delete(audit._audit, "finding for finding in findings if finding.killers")
-    @kills.replace(audit._finding, "unnamed.check(candidate)", "mutation.check(candidate)")
+    @kills.replace(audit._jobs, "_module(test)", "test")
+    @kills.replace(audit._jobs, "sum(len(registered.candidates) for registered in job)", "len(job)")
+    @kills.delete(audit._jobs, ", reverse=True")
+    @kills.replace(audit._audit, '"spawn"', '"fork"')
+    def test_the_registrations_of_each_module_are_one_job_of_a_spawned_pool_most_candidates_first(self):
+        """Test that each module's registrations are one job of a spawned pool, the job with most candidates first."""
+        # Module a registers more mutations, while module b holds more tests that ran the mutated line.
+        a_first, a_second = "tests.a.ATest.test_1", "tests.a.ATest.test_2"
+        b_first, *b_others = [f"tests.b.BTest.test_{number}" for number in range(1, 5)]
+        run = _run_of_mutated_lines(_ODD_REPORTED_AS_EVEN, [a_first, a_second, b_first, *b_others])
+        registrations = [(test, _ODD_REPORTED_AS_EVEN) for test in (a_first, b_first, a_second)]
+        _findings_of_the_stub, executor = _audit_in_a_stub_pool(registrations, run, [])
+        self.assertEqual(executor.call_args.kwargs["mp_context"].get_start_method(), "spawn")
+        function, jobs = executor.return_value.__enter__.return_value.map.call_args.args
+        self.assertIs(function, _findings)
+        self.assertEqual(
+            jobs,
+            [
+                [_RegisteredMutation(test=b_first, mutation=_ODD_REPORTED_AS_EVEN, candidates=b_others)],
+                [
+                    _RegisteredMutation(test=a_first, mutation=_ODD_REPORTED_AS_EVEN, candidates=[a_second]),
+                    _RegisteredMutation(test=a_second, mutation=_ODD_REPORTED_AS_EVEN, candidates=[a_first]),
+                ],
+            ],
+        )
+
+    @kills.replace(audit._audit, "sorted(findings, key=lambda finding: finding.registered)", "findings")
+    def test_the_findings_come_in_the_order_of_the_registering_tests(self):
+        """Test that the findings come in the order of the registering tests, rather than in the order of the jobs."""
+        found_in_b = [_Finding(registered="tests.b.BTest.test_1", change="b", killers=["tests.b.BTest.test_2"])]
+        found_in_a = [_Finding(registered="tests.a.ATest.test_1", change="a", killers=["tests.a.ATest.test_2"])]
+        run = _run_of_mutated_lines(_ODD_REPORTED_AS_EVEN, [])
+        findings, _executor = _audit_in_a_stub_pool([], run, [found_in_b, found_in_a])
+        self.assertEqual(findings, [*found_in_a, *found_in_b])
+
+    @kills.replace(
+        Mutation,
+        "def __getstate__",
+        "def _getstate",
+        raises="when serializing concurrent.futures.process._CallItem object",
+    )
+    def test_a_spawned_process_finds_a_registration_another_test_kills_too(self):
+        """Test that a registration whose mutation another test kills is found in a spawned process of the pool."""
+        mutation = Mutation(
+            anchor=mutation_subject.Doubler.one_doubled,
+            old="self.doubled(1)",
+            new="self.doubled(2)",
+            change="replaces `self.doubled(1)` with `self.doubled(2)`",
+        )
+        findings = _audit([(_REGISTERED, mutation)], _run_of_mutated_lines(mutation, [_REGISTERED, _ONE_DOUBLED]))
+        self.assertEqual(findings, [_Finding(registered=_REGISTERED, change=mutation.change, killers=[_ONE_DOUBLED])])
+
+    @kills.delete(audit._findings, "finding for finding in findings if finding.killers")
+    @kills.replace(audit._finding, "unnamed.check(candidate)", "registered.mutation.check(candidate)")
     def test_a_registration_another_test_kills_too(self):
         """Test that a registration whose mutation another test kills as well is reported, though it names a case."""
         mutation = dataclasses.replace(_ODD_REPORTED_AS_EVEN, case="three")
-        findings = _audit([(_REGISTERED, mutation)], _run_with(_A_TABLE))
+        findings = _findings([_registered_with(_A_TABLE, mutation)])
         self.assertEqual(findings, [_Finding(registered=_REGISTERED, change=mutation.change, killers=[_A_TABLE])])
 
     @kills.delete(audit._finding, "is Outcome.KILLED")
     def test_a_registration_only_its_own_test_kills(self):
         """Test that a registration whose mutation the other tests that ran its lines survive is not reported."""
-        run = _run_with(_A_SURVIVOR)
         with patch.object(Mutation, "check", autospec=True, side_effect=Mutation.check) as checked:
-            findings = _audit([(_REGISTERED, _ODD_REPORTED_AS_EVEN)], run)
+            findings = _findings([_registered_with(_A_SURVIVOR)])
         self.assertEqual(findings, [])
         checked.assert_called_once_with(_ODD_REPORTED_AS_EVEN, _A_SURVIVOR)
 
     def test_a_candidate_that_fails_without_the_mutation_is_not_counted(self):
         """Test that a candidate failing against the unmutated code is not checked, so it does not count as a kill."""
-        run = _run_with(_ANOTHER_KILLER)
         with (
             patch.object(audit, "_passes_unmutated", Mock(return_value=False)) as passes,
             patch.object(Mutation, "check") as checked,
         ):
-            findings = _audit([(_REGISTERED, _ODD_REPORTED_AS_EVEN)], run)
+            findings = _findings([_registered_with(_ANOTHER_KILLER)])
         self.assertEqual(findings, [])
         passes.assert_called_once_with(_ANOTHER_KILLER)
         checked.assert_not_called()
 
-    @kills.replace(audit._audit, "cache(_passes_unmutated)", "_passes_unmutated")
+    @kills.replace(audit._findings, "cache(_passes_unmutated)", "_passes_unmutated")
     def test_a_candidate_of_several_registrations_is_run_against_the_unmutated_code_once(self):
         """Test that a candidate is run against the code as it is once, however many registrations it is checked for."""
         even_reported_as_odd = Mutation(
@@ -135,12 +197,11 @@ class AuditTest(unittest.TestCase):
             new="number % 2 == 1",
             change="replaces `number % 2 == 0` with `number % 2 == 1`",
         )
-        registrations = [(_REGISTERED, _ODD_REPORTED_AS_EVEN), (_REGISTERED, even_reported_as_odd)]
         with (
             patch.object(audit, "_passes_unmutated", Mock(return_value=True)) as passes,
             patch.object(Mutation, "check", return_value=_MutationResult(outcome=Outcome.SURVIVED)) as checked,
         ):
-            _audit(registrations, _run_with(_A_SURVIVOR))
+            _findings([_registered_with(_A_SURVIVOR), _registered_with(_A_SURVIVOR, mutation=even_reported_as_odd)])
         passes.assert_called_once_with(_A_SURVIVOR)
         self.assertEqual(checked.call_count, 2)
 
@@ -154,7 +215,7 @@ class AuditTest(unittest.TestCase):
 
         with _time_zone("Asia/Tokyo"):
             with patch.object(Mutation, "check", autospec=True, side_effect=check):
-                _audit([(_REGISTERED, _ODD_REPORTED_AS_EVEN)], _run_with(_A_SURVIVOR))
+                _findings([_registered_with(_A_SURVIVOR)])
             zone_after = (os.environ["TZ"], time.timezone)
         # `time.timezone` holds the seconds west of UTC, as of the last `time.tzset()`.
         self.assertEqual(zones, [("UTC", 0)])
@@ -164,14 +225,28 @@ class AuditTest(unittest.TestCase):
         """Test that the machine's own zone is restored when checking a candidate raises."""
         with _time_zone("Asia/Tokyo"):
             with patch.object(Mutation, "check", side_effect=RuntimeError), self.assertRaises(RuntimeError):
-                _audit([(_REGISTERED, _ODD_REPORTED_AS_EVEN)], _run_with(_A_SURVIVOR))
+                _findings([_registered_with(_A_SURVIVOR)])
             self.assertEqual((os.environ["TZ"], time.timezone), ("Asia/Tokyo", -9 * 3600))
 
 
-def _run_with(other: str) -> _SuiteRun:
-    """Return a run in which the registered test and the other one ran the subject's mutated line."""
-    lines = {line: [_REGISTERED, other] for line in _ODD_REPORTED_AS_EVEN.lines}
-    return _SuiteRun(contexts_of={_ODD_REPORTED_AS_EVEN.path: lines}.__getitem__, ids_by_context={})
+def _run_of_mutated_lines(mutation: Mutation, tests: list[str]) -> _SuiteRun:
+    """Return a run in which the tests ran the lines the mutation changes."""
+    return _SuiteRun(contexts_of={mutation.path: dict.fromkeys(mutation.lines, tests)}.__getitem__, ids_by_context={})
+
+
+def _audit_in_a_stub_pool(
+    registrations: list[tuple[str, Mutation]], run: _SuiteRun, found: list[list[_Finding]]
+) -> tuple[list[_Finding], MagicMock]:
+    """Return what the audit finds with a stub for its process pool, whose jobs find what was found, and the stub."""
+    executor = MagicMock()
+    executor.return_value.__enter__.return_value.map.return_value = found
+    with patch.object(audit, "ProcessPoolExecutor", executor):
+        return _audit(registrations, run), executor
+
+
+def _registered_with(candidate: str, mutation: Mutation = _ODD_REPORTED_AS_EVEN) -> _RegisteredMutation:
+    """Return the registered test's mutation with one candidate."""
+    return _RegisteredMutation(test=_REGISTERED, mutation=mutation, candidates=[candidate])
 
 
 class MainTest(unittest.TestCase):
@@ -236,7 +311,28 @@ class MainTest(unittest.TestCase):
         self.coverage.set_option.assert_any_call("run:dynamic_context", "test_function")
         registrations, run = self.audited.call_args.args
         self.assertEqual(_registered_tests(registrations), [_OUTER_TEST, _FIRST_TEST, _MIXIN_SHARED_TEST])
-        self.assertIs(run.contexts_of, self.coverage.get_data.return_value.contexts_by_lineno)
+        self.coverage.get_data.return_value.contexts_by_lineno.side_effect = lambda path: {1: [f"test of {path}"]}
+        self.assertEqual(
+            [run.contexts_of(path) for path in ("a.py", "b.py")], [{1: ["test of a.py"]}, {1: ["test of b.py"]}]
+        )
+
+    @kills.replace(
+        audit._suite_run, "cache(coverage.get_data().contexts_by_lineno)", "coverage.get_data().contexts_by_lineno"
+    )
+    def test_the_run_asks_coverage_for_the_contexts_of_each_file_once(self):
+        """Test that the run asks coverage for the contexts of each file once, however often it is asked for them."""
+        self.report([])
+        _registrations, run = self.audited.call_args.args
+        for path in ("a.py", "b.py", "a.py"):
+            run.contexts_of(path)
+        contexts_by_lineno = self.coverage.get_data.return_value.contexts_by_lineno
+        self.assertEqual(contexts_by_lineno.call_args_list, [call("a.py"), call("b.py")])
+
+    @kills.delete_statement(audit._suite_run, 'coverage.set_option("run:concurrency", ["thread"])')
+    def test_the_processes_started_after_the_run_under_coverage_run_without_it(self):
+        """Test that the run under coverage measures threads alone, so the processes of the audit run unmeasured."""
+        self.report([])
+        self.coverage.set_option.assert_any_call("run:concurrency", ["thread"])
 
     def test_the_tests_under_the_start_directory_alone_are_audited(self):
         """Test that the audit discovers the tests under the start directory, rather than every test."""
