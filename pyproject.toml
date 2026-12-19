@@ -45,7 +45,7 @@ dev = [
     "coverage==7.18.0",
     "fixit==2.2.1",
     "libcst==1.9.0",
-    "mutation-time==0.0.3",
+    "mutation-time==0.0.4",
     "mypy==2.4.1",
     "nltk==3.10.4",
     "pip-audit==2.10.1",
