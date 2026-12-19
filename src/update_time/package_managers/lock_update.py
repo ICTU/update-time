@@ -11,7 +11,7 @@ from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
 from update_time.domain.version import PEP_440
 from update_time.io.log import Logger, ToolFailure, ToolTask, WriteFailureConsequence
-from update_time.io.process import is_installed, run
+from update_time.io.process import run
 from update_time.manifests.python_dependency_toml import (
     Declaration,
     PythonDependencyToml,
@@ -40,7 +40,8 @@ class LockingManager:
 
     A command names its target first, then holds the arguments, and ends in the options every command takes. The
     declarations are those of a file as the manager reads them. A manager whose cooldown makes it re-resolve every
-    package locks the files as written without the cooldown. Each command runs with the variables in `environment`.
+    package locks the files as written without the cooldown. `cooldown_per_package` says whether the manager takes a
+    cooldown per package as well. Each command runs with the variables in `environment`.
     """
 
     command: Command
@@ -49,6 +50,7 @@ class LockingManager:
     options: tuple[str, ...]
     declarations: Callable[[PythonDependencyToml], list[Declaration]]
     cooldown_re_resolves: bool = False
+    cooldown_per_package: bool = False
     environment: Mapping[str, str] = frozendict()
 
     @property
@@ -61,9 +63,8 @@ class LockingManager:
 class LockTarget:
     """What a manager locks: the options that name it to the manager, and the lock file the manager writes for it.
 
-    The cooldown arguments pass Update-time's cooldown to the locks that resolve versions. `cooldown_per_package` says
-    whether they pass a cooldown per package as well. `locks_as_written_afresh` says whether the manager re-resolves
-    every package when it locks the files as written.
+    The cooldown arguments pass Update-time's cooldown to the locks that resolve versions. `locks_as_written_afresh`
+    says whether the manager re-resolves every package when it locks the files as written.
     """
 
     manager: LockingManager
@@ -71,7 +72,6 @@ class LockTarget:
     lock_file: PythonLock
     lock_text: str | None
     cooldown: CooldownArguments = NO_COOLDOWN
-    cooldown_per_package: bool = False
     locks_as_written_afresh: bool = False
 
     @classmethod
@@ -220,7 +220,7 @@ class LockBeforeUpdate:
         for before in self.members:
             locked_as_written = self._versions_to_anchor_at(before, locked=locked)
             policy = kept_lock_policy(locked_as_written) if self.target.keeps_the_lock else UNKEPT_LOCK_POLICY
-            if self.target.cooldown_per_package:
+            if self.target.manager.cooldown_per_package:
                 policy = replace(policy, cooldown_redundancy=package_cooldown_redundancy)
             declarations = self.target.manager.declarations(before.file)
             report_markers(declarations, self.log, policy)
@@ -234,15 +234,9 @@ class LockBeforeUpdate:
     def _lock_as_written(self) -> bool:
         """Lock the files as written, and return whether the manager locked them.
 
-        Without the manager on the path, and where it fails to lock, each file gets an error.
+        Where the manager fails to lock, each file gets an error.
         """
-        files = [member.file for member in self.members]
-        manager = self.target.manager.name
-        if not is_installed(manager):
-            for file in files:
-                self.log.tool_failed(file.path, ToolTask.UPDATE, manager, ToolFailure.NOT_ON_PATH)
-            return False
-        return self.target.lock_as_written(files, self.log)
+        return self.target.lock_as_written([member.file for member in self.members], self.log)
 
     def _versions_to_anchor_at(self, before: _MemberBeforeUpdate, *, locked: bool) -> RecordedVersions | None:
         """Return the versions the member's declarations without an exact pin take their current version from.

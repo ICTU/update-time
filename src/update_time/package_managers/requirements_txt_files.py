@@ -1,31 +1,36 @@
 """The requirements.txt files a run finds, sorted into plain ones, compiled ones, and the sources the run reaches."""
 
 from dataclasses import dataclass, replace
-lazy from collections.abc import Iterable
+lazy from collections.abc import Callable, Iterable
 lazy from pathlib import Path
 
 from update_time.io.file import readable_text
 from update_time.io.filesystem import is_scanned
-from update_time.io.log import FileContent, Logger
+from update_time.io.log import FileContent, Logger, ToolTask
 from update_time.lock_files.compiled_requirements_txt import CompiledBy, CompiledRequirementsTxt, is_compiled
 from update_time.manifests.requirements_txt_source import is_pyproject_toml
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.domain.reference import Reference
 lazy from update_time.manifests.python_dependency_toml import Declaration
 
+from .manager_version import rules_out_the_update
 from .pip_tools import PipCompile
 from .python_manager_choice import names_no_manager, unscanned_uv_workspace_root
 from .uv.requirements_compiler import UvPipCompile
 lazy from .requirements_compiler import RequirementsCompiler
 
 
-def requirements_txt_files(paths: Iterable[Path], log: Logger) -> _RequirementsTxtFiles:
+def requirements_txt_files(
+    paths: Iterable[Path], log: Logger, *, compiled_from: Callable[[Path], bool] | None = None
+) -> _RequirementsTxtFiles:
     """Return the requirements.txt files at the paths, sorted, logging why a compiled file or a source is left as is.
 
     A compiled file is recompiled, and its sources checked at the versions it pins, only where the run reaches every
-    source it names.
+    source it names. A compiled file whose tool is not on the path or too old is left out, and so are its sources. So
+    is a compiled file none of whose sources `compiled_from` accepts, before its tool is asked for its version.
     """
     declaring_files: dict[Path, None] = {}
+    sources_left_alone: list[Path] = []
     compiled_files: list[CompiledRequirementsTxt] = []
     pins_from_missing_sources: list[Reference] = []
     for requirements_txt in set(paths):
@@ -35,6 +40,11 @@ def requirements_txt_files(paths: Iterable[Path], log: Logger) -> _RequirementsT
             declaring_files[requirements_txt] = None
             continue
         compiled = CompiledRequirementsTxt.read(requirements_txt)
+        if compiled_from is not None and not any(map(compiled_from, compiled.sources)):
+            continue
+        if _rules_out_the_recompile(compiled, log):
+            sources_left_alone.extend(compiled.sources)
+            continue
         sources, missing = _sources(compiled, log)
         pins_from_missing_sources.extend(compiled.pins_from(missing))
         if compiled.sources and len(sources) == len(compiled.sources):
@@ -48,6 +58,9 @@ def requirements_txt_files(paths: Iterable[Path], log: Logger) -> _RequirementsT
         ),
         compiled_files=tuple(compiled_files),
         compilers=compilers,
+        pyproject_tomls_left_alone=tuple(
+            path for path in sources_left_alone if is_pyproject_toml(path) and names_no_manager(path)
+        ),
         pins_from_missing_sources=tuple(pins_from_missing_sources),
     )
 
@@ -56,6 +69,15 @@ def _is_compiled(requirements_txt: Path, log: Logger) -> bool | None:
     """Return whether the requirements.txt file is compiled, or None where it cannot be read, after warning why."""
     contents = readable_text(requirements_txt, log, FileContent.DEPENDENCIES)
     return None if contents is None else is_compiled(requirements_txt, contents)
+
+
+def _rules_out_the_recompile(compiled: CompiledRequirementsTxt, log: Logger) -> bool:
+    """Return whether the tool that recompiles the file is not on the path or too old, and log why."""
+    if not (command := compiled.recompile_command):
+        return False
+    return rules_out_the_update(
+        command.executable, compiled.path, log, directory=compiled.compile_directory, task=ToolTask.RECOMPILE
+    )
 
 
 def _sources(compiled: CompiledRequirementsTxt, log: Logger) -> tuple[list[Path], list[str]]:
@@ -104,6 +126,8 @@ class _RequirementsTxtFiles:
     pyproject_tomls_without_a_manager: tuple[Path, ...]
     compiled_files: tuple[CompiledRequirementsTxt, ...]  # Each compiled file whose sources the run reaches
     compilers: tuple[RequirementsCompiler, ...]  # One for each of those compiled files that Update-time can recompile
+    # The pyproject.toml sources without a manager of a compiled file whose tool cannot run, which the run leaves alone
+    pyproject_tomls_left_alone: tuple[Path, ...]
     pins_from_missing_sources: tuple[Reference, ...]  # The compiled files' pins that a missing source declares
 
     def source_policy(self, path: Path, policy: MarkerPolicy[Declaration]) -> MarkerPolicy[Declaration]:

@@ -16,25 +16,35 @@ from update_time.io.log import (
 )
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.package_managers import manager_version
+from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.package_managers.python_manager_choice import (
     _ManagerNames,
     _other_manager_choice,
+    _pdm_choice,
+    _poetry_choice,
     manager_choice,
 )
 from update_time.primitives.location import Location
 
 from tests.file_mocks import FakeFiles
+from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import not_run
+from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import pyproject
+from tests.update_time.package_managers.uv_settings import UV_BEFORE_ITS_MINIMUM
 from tests.update_time.updaters.scanning import PYPROJECT_TOML, discovered_file
-from tests.update_time.updaters.uv_lock import uv_locks
+from tests.update_time.updaters.uv_lock import UV_VERSION, uv_locks
 
 from .pyproject_toml_test_cases import (
     MEMBER,
     PDM_LOCK,
     PDM_TABLE,
+    PDM_VERSION,
+    POETRY_LOCK,
     POETRY_TABLE,
+    POETRY_VERSION,
     UV_LOCK,
     UV_TABLE,
     PyprojectTomlTestCase,
@@ -44,6 +54,18 @@ from .pyproject_toml_test_cases import (
     scan_from_the_member,
     uv_lock_contents,
     workspace_above_the_scan,
+)
+
+# A project with a marked pin of `package` on 1.0, beside the lock that names its manager, for each manager.
+_MARKED_PIN: Final[frozendict[Path, str]] = frozendict(
+    {PYPROJECT_TOML: pyproject("package==1.0", marker="ignore[yanked]")}
+)
+_LOCKED_PROJECTS: Final[frozendict[str, frozendict[Path, str]]] = frozendict(
+    {
+        "uv": _MARKED_PIN | {UV_LOCK: uv_lock_contents("1.0")},
+        "poetry": _MARKED_PIN | {POETRY_LOCK: locked_package("package", "1.0")},
+        "pdm": _MARKED_PIN | {PDM_LOCK: locked_package("package", "1.0")},
+    }
 )
 
 # A pyproject.toml that declares build requirements alone, which uv neither resolves nor locks.
@@ -242,3 +264,46 @@ class CheckedPinsTest(PyprojectTomlTestCase):
         warn.assert_called_once_with(
             [PyprojectToml(path) for path in self.mock_glob.return_value], ANY, ANY, left_out=ANY
         )
+
+    @kills.replace(manager_version, "(0, 9, 17)", "(0, 9, 16)", case="uv")
+    @kills.replace(manager_version, "(2, 4)", "(2, 3)", case="poetry")
+    @kills.replace(
+        _poetry_choice,
+        "return None if rules_out_the_update",
+        "return LATER_RUN_POLICY if rules_out_the_update",
+        case="poetry",
+    )
+    @kills.replace(manager_version, "(2, 29, 1)", "(2, 29, 0)", case="pdm")
+    @kills.replace(
+        _pdm_choice,
+        "return None if _rules_out_the_update_at",
+        "return LATER_RUN_POLICY if _rules_out_the_update_at",
+        case="pdm",
+    )
+    def test_a_project_whose_manager_is_older_than_its_minimum_is_not_checked(self):
+        """Test that a manager before its minimum runs its version query alone, and leaves the project unchecked."""
+        self.printed_uv_version = UV_BEFORE_ITS_MINIMUM
+        self.printed_poetry_version = "Poetry (version 2.3.0)"
+        self.printed_pdm_version = "PDM, version 2.29.0"
+        cases = {
+            "uv": (UV_VERSION, "0.9.16", "0.9.17"),
+            "poetry": (POETRY_VERSION, "2.3.0", "2.4"),
+            "pdm": (PDM_VERSION, "2.29.0", "2.29.1"),
+        }
+        for manager, (version_query, version, minimum) in cases.items():
+            with self.subTest(manager):
+                self.mock_run.reset_mock()
+                left = self.assert_not_checked(files := _LOCKED_PROJECTS[manager])
+                self.assertEqual(executed_commands(self.mock_run), [version_query])
+                self.assertEqual(dict(left), dict(files))
+                self.configure_cooldown.assert_not_called()
+                self.assert_manager_too_old_logged(PYPROJECT_TOML, manager, version, minimum)
+
+    @kills.replace(rules_out_the_update, "NOT_ON_PATH)\n        return True", "NOT_ON_PATH)\n        return False")
+    def test_a_project_whose_manager_is_not_on_the_path_is_not_checked(self):
+        """Test that a project whose uv is not on the path gets the error, and is left unchanged and unchecked."""
+        self.leave_off_the_path("uv")
+        left = self.assert_not_checked(files := _LOCKED_PROJECTS["uv"])
+        self.mock_run.assert_not_called()
+        self.assertEqual(dict(left), dict(files))
+        self.assert_tool_not_on_path_logged(PYPROJECT_TOML, "uv")

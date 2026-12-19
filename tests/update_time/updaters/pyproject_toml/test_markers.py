@@ -12,11 +12,11 @@ from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
 from update_time.io.log import Logger, _bound_reason
 from update_time.markers.parser import parse_directives
 from update_time.markers.report import _redundant_hold_back_directives, _redundant_warning_directives
+from update_time.package_managers import manager_version
 from update_time.package_managers.lock_update import LockBeforeUpdate, _Member
 from update_time.package_managers.python_manager_choice import (
     _other_manager_choice,
     _pdm_choice,
-    _poetry_choice,
     manager_choice,
 )
 from update_time.package_managers.python_marker_policy import (
@@ -31,7 +31,9 @@ from update_time.package_managers.python_marker_policy import (
 )
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
 from update_time.package_managers.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
+from update_time.primitives.command import Command
 from update_time.primitives.location import Location
+from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
 from update_time.updaters.uv_pins import warn_about_pins
 
 from tests.process_mocks import executed_commands
@@ -42,8 +44,9 @@ from tests.update_time.lock_files.lock_file_contents import (
     requirements_compiled_by_uv,
 )
 from tests.update_time.manifests.manifest_contents import pyproject, pyproject_per_line
+from tests.update_time.package_managers.uv_settings import UV_BEFORE_ITS_MINIMUM
 from tests.update_time.updaters.scanning import PYPROJECT_TOML
-from tests.update_time.updaters.uv_lock import NEW_VERSION
+from tests.update_time.updaters.uv_lock import NEW_VERSION, UV_VERSION, uv_locks
 
 from .pyproject_toml_test_cases import (
     MEMBER,
@@ -66,6 +69,7 @@ from .pyproject_toml_test_cases import (
 # A requirements file that uv compiled from the pyproject.toml at the scan root, pinning `package==1.0`, and its path.
 _COMPILED_FROM_PYPROJECT: Final[str] = requirements_compiled_by_uv("pyproject.toml", pin="package==1.0")
 _COMPILED_FILE: Final[Path] = SCAN_ROOT / "requirements.txt"
+_DEV_COMPILED_FILE: Final[Path] = SCAN_ROOT / "requirements-dev.txt"
 
 # A uv.lock before the run that leaves out `package`, since it locks another package.
 _LOCK_WITHOUT_THE_PACKAGE: Final[str] = uv_lock_contents("1.0", "other")
@@ -304,6 +308,51 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         self.assert_none_logged(Logger.compiled_file_left_as_it_is, "compiled file left as it is")
 
     @kills.replace(
+        requirements_txt_files,
+        "path for path in sources_left_alone if is_pyproject_toml(path) and names_no_manager(path)",
+        "path for path in sources_left_alone if is_pyproject_toml(path)",
+    )
+    def test_a_source_uv_manages_is_updated_where_the_tool_of_its_compiled_file_cannot_run(self):
+        """Test that uv locks a pyproject.toml it manages where pip-compile, which compiles from it, is missing."""
+        self.leave_off_the_path("pip-compile")
+        pip_compiled = requirements_compiled_by_pip_compile("pyproject.toml", output=None)
+        self.update_a_source(pyproject("package==1.0"), pip_compiled, uv_lock=uv_lock_contents("1.0"))
+        self.assertTrue(uv_locks(self.mock_run))
+
+    @kills.force_false(
+        _update_pyproject_tomls, "path in requirements_txts.pyproject_tomls_left_alone", case="uv not on the path"
+    )
+    @kills.replace(manager_version, "(0, 9, 17)", "(0, 9, 16)", case="uv too old")
+    def test_a_source_of_a_compiled_file_whose_tool_cannot_run_is_not_checked(self):
+        """Test that a pyproject.toml source of a file whose uv is missing or too old is not checked or reported."""
+        cases = {"uv not on the path": (("uv",), self.printed_uv_version), "uv too old": ((), UV_BEFORE_ITS_MINIMUM)}
+        for case, (missing, printed_uv_version) in cases.items():
+            with self.subTest(case):
+                self.leave_off_the_path(*missing)
+                self.printed_uv_version = printed_uv_version
+                self.mock_get.reset_mock()
+                self.update_a_source(pyproject("package==1.0", marker="ignore[yanked]"))
+                self.mock_get.assert_not_called()
+                self.assert_none_logged(Logger.recognised_marker, "recognised marker")
+
+    @kills.force_false(
+        requirements_txt_files, "compiled_from is not None and not any(map(compiled_from, compiled.sources))"
+    )
+    @kills.delete(_update_pyproject_tomls, ", compiled_from=is_pyproject_toml")
+    def test_only_the_tool_of_a_file_compiled_from_a_pyproject_toml_is_asked_its_version(self):
+        """Test that the pyproject.toml updater asks uv, which compiles from it, its version, and not pip-compile."""
+        files = {
+            PYPROJECT_TOML: pyproject("package==1.0"),
+            _COMPILED_FILE: requirements_compiled_by_pip_compile("requirements.in"),
+            SCAN_ROOT / "requirements.in": "flask==1.0\n",
+            _DEV_COMPILED_FILE: requirements_compiled_by_uv("pyproject.toml", output="requirements-dev.txt"),
+        }
+        self.files_after_update(files, None, discovered=[PYPROJECT_TOML, _COMPILED_FILE, _DEV_COMPILED_FILE])
+        commands = executed_commands(self.mock_run)
+        self.assertIn(UV_VERSION, commands)
+        self.assertNotIn(Command("pip-compile", "--version"), commands)
+
+    @kills.replace(
         _RequirementsTxtFiles.source_policy,
         "None if self.updates_the_pin(declaration) else policy.hold_back_redundancy(declaration)",
         "policy.hold_back_redundancy(declaration)",
@@ -418,16 +467,8 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         self.assertIn("poetry", [command.executable for command in executed_commands(self.mock_run)])
         self.assert_cooldown_per_run_logged()
 
-    def test_a_cooldown_for_a_pdm_before_2_29_1_is_reported_as_applied_per_run(self):
-        """Test that a `set[cooldown=…]` is redundant for a PDM before 2.29.1, which takes one cooldown per run."""
-        self.printed_pdm_version = "PDM, version 2.29.0"
-        contents = pyproject("package==1.0", marker="set[cooldown=30]")
-        self.files_after_update({PYPROJECT_TOML: contents, PDM_LOCK: locked_package("package", "1.0")}, None)
-        self.assertIn(("pdm", "lock"), [command[:2] for command in executed_commands(self.mock_run)])
-        self.assert_cooldown_per_run_logged()
-
-    def test_a_cooldown_for_a_pdm_from_2_29_1_is_not_reported(self):
-        """Test that a `set[cooldown=…]` goes unreported for a PDM from 2.29.1, which takes a cooldown per package."""
+    def test_a_cooldown_for_pdm_is_not_reported(self):
+        """Test that a `set[cooldown=…]` goes unreported for PDM, which takes a cooldown per package."""
         contents = pyproject("package==1.0", marker="set[cooldown=30]")
         self.files_after_update({PYPROJECT_TOML: contents, PDM_LOCK: locked_package("package", "1.0")}, None)
         self.assertIn(("pdm", "lock"), [command[:2] for command in executed_commands(self.mock_run)])
@@ -435,8 +476,8 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
 
     @kills.force_false(package_cooldown_redundancy, "declaration.build_requirement", case="build requirement")
     @kills.force_true(package_cooldown_redundancy, "declaration.names_a_release", case="URL dependency")
-    def test_a_cooldown_pdm_has_no_package_to_apply_to_is_reported_for_a_pdm_from_2_29_1(self):
-        """Test that a `set[cooldown=…]` on a build requirement or a URL dependency is redundant for PDM from 2.29.1."""
+    def test_a_cooldown_pdm_has_no_package_to_apply_to_is_reported(self):
+        """Test that a `set[cooldown=…]` on a build requirement or a URL dependency is redundant for PDM."""
         cases = {
             "build requirement": ("[build-system]\nrequires", "hatchling", "==1.0", Cause.BUILD_REQUIREMENT_NOT_LOCKED),
             "URL dependency": (
@@ -533,7 +574,6 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         'return MARKER_POLICY if "uv" in managers',
         case="the lock files of two managers",
     )
-    @kills.replace(_poetry_choice, "LATER_RUN_POLICY", "MARKER_POLICY", case="a Poetry that cannot apply a cooldown")
     @kills.replace(
         _pdm_choice,
         "NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)\n        return LATER_RUN_POLICY",
@@ -545,7 +585,6 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         marked = pyproject("package>=1", marker="ignore[update]")
         lock = {UV_LOCK: uv_lock_contents("1.0")}
         two_managers = {PYPROJECT_TOML: marked, **lock, POETRY_LOCK: ""}
-        too_old_poetry = {PYPROJECT_TOML: marked, POETRY_LOCK: locked_package("package", "1.0")}
         cases = {
             "a workspace root outside the scan": (
                 scan_from_the_member(),
@@ -558,9 +597,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 MEMBER,
             ),
             "the lock files of two managers": (nullcontext(), two_managers, PYPROJECT_TOML),
-            "a Poetry that cannot apply a cooldown": (nullcontext(), too_old_poetry, PYPROJECT_TOML),
         }
-        self.printed_poetry_version = "Poetry (version 2.3.0)"  # Only the case without a uv.lock asks Poetry
         for case, (scan_root, files, path) in cases.items():
             with self.subTest(case), scan_root:
                 self.files_after_update(files, None, discovered=[path])
@@ -608,6 +645,19 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         self.assert_redundant_directive_logged(
             Cause.NO_LOCKED_VERSION, "package", Location(PYPROJECT_TOML, 2), "ignore[update]"
         )
+
+    @kills.delete(LockBeforeUpdate._versions_to_anchor_at, " if locked else None")
+    @kills.replace(
+        kept_lock_policy,
+        "if (reason := MARKER_POLICY.bound_redundancy(declaration)) or locked_as_written is None:",
+        "if reason := MARKER_POLICY.bound_redundancy(declaration):",
+    )
+    def test_a_directive_needing_a_locked_version_is_not_judged_where_uv_fails_to_lock_the_file_as_written(self):
+        """Test that a failed lock of the file as written leaves its markers unjudged by the uv.lock before the run."""
+        contents = pyproject("package>=0.9", marker="ignore[update] allow[update<2]")
+        self.updated_with_failing_lock(contents, _LOCK_WITHOUT_THE_PACKAGE)
+        self.assert_no_redundant_directive_logged()
+        self.assert_dependencies_not_updated_logged(PYPROJECT_TOML, "uv lock")
 
     def test_an_ignore_update_on_a_direct_url_keeps_nothing(self):
         """Test that an `ignore[update]` on a direct URL is reported, and holds nothing back."""
@@ -688,26 +738,3 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         self.files_after_update({PYPROJECT_TOML: contents, UV_LOCK: forked}, forked, lock_as_written=forked)
         self.assertEqual(self.text_locked_with_upgrade(), contents.replace("package==1.1", "package==1.1.*,>=1.1"))
         self.assert_cooldown_per_run_logged()
-
-    def test_without_uv_an_ignore_update_is_obeyed_and_not_judged_by_the_uv_lock_before_the_run(self):
-        """Test that, without uv on the path, an `ignore[update]` holds the update back, unjudged by the uv.lock."""
-        self.leave_off_the_path("uv")
-        contents = pyproject("package>=0.9", marker="ignore[update] set[cooldown=30]")
-        self.files_after_update(locked_project(contents), uv_lock_contents("1.0"))
-        self.assert_cooldown_per_run_logged()
-        self.assert_ignored_logged("package", Location(PYPROJECT_TOML, 2), "ignore[update]", among_others=True)
-        self.assert_tool_not_on_path_logged(PYPROJECT_TOML, "uv")
-
-    @kills.delete(LockBeforeUpdate._versions_to_anchor_at, " if locked else None")
-    @kills.replace(
-        kept_lock_policy,
-        "if (reason := MARKER_POLICY.bound_redundancy(declaration)) or locked_as_written is None:",
-        "if reason := MARKER_POLICY.bound_redundancy(declaration):",
-    )
-    def test_without_uv_a_directive_needing_a_locked_version_is_not_judged(self):
-        """Test that, without uv on the path, a bound beside an `ignore[update]` goes unjudged, as uv locks nothing."""
-        self.leave_off_the_path("uv")
-        contents = pyproject("package>=0.9", marker="ignore[update] allow[update<2] set[cooldown=30]")
-        self.files_after_update({PYPROJECT_TOML: contents, UV_LOCK: _LOCK_WITHOUT_THE_PACKAGE}, uv_lock_contents("1.0"))
-        self.assert_cooldown_per_run_logged()
-        self.assert_tool_not_on_path_logged(PYPROJECT_TOML, "uv")

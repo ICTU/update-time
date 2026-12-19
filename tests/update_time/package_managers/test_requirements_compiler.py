@@ -46,7 +46,12 @@ from tests.update_time.sources.pypi_answers import (
     pypi_release,
 )
 
-from .uv_settings import CONFIGURED_EXCLUDE_NEWER, UNREADABLE_SETTINGS, UvSettingsTestCase, unreadable_settings_fields
+from .uv_settings import (
+    CONFIGURED_EXCLUDE_NEWER,
+    UNREADABLE_SETTINGS,
+    UvSettingsTestCase,
+    unreadable_settings_fields,
+)
 
 # The line Update-time writes into a source to say it manages the `exclude-newer` the compiled file records.
 _UV_MANAGED_BY_COMMENT_LINE: Final[str] = (
@@ -123,7 +128,7 @@ class RecompileTest(UvSettingsTestCase):
 
     @override
     def run_tool(self, command: Command, /, **_options: object) -> Mock:
-        """Answer `--show-settings` and `pip config list` with the settings the test sets, the rest with a stub."""
+        """Answer `--show-settings` and `pip config list` as the test sets them, the rest with a stub."""
         if command[:3] == ("pip", "config", "list"):
             if isinstance(self.pip_config, BaseException):
                 raise self.pip_config
@@ -604,25 +609,6 @@ class RecompileTest(UvSettingsTestCase):
                     {COMPILED_FILE: requirements_compiled_by_uv("base.in", options=options), SOURCE_FILE: source}
                 )
                 self.assert_recompiled(*cooldowns, "--upgrade-package", "flask", command=(*_UV_TOOL, *header))
-
-    @kills.force_false(RequirementsCompiler.recompile, "not is_installed(command.executable)")
-    @kills.replace(RequirementsCompiler.recompile, "ToolFailure.NOT_ON_PATH", "ToolFailure.FAILED")
-    def test_a_tool_missing_from_the_path_is_reported_without_asking_for_its_settings(self):
-        """Test that Update-time reports a missing pip-compile in one line, and runs neither it nor a settings query."""
-        self.leave_off_the_path("pip-compile")
-        self.recompile(compiled_from(compiled=requirements_compiled_by_pip_compile("base.in")))
-        self.mock_run.assert_not_called()
-        self.assert_errors_logged(
-            (
-                Logger.tool_failed,
-                {
-                    "location": Location(COMPILED_FILE),
-                    "task": ToolTask.RECOMPILE,
-                    "tool": "pip-compile",
-                    "failure": ToolFailure.NOT_ON_PATH,
-                },
-            )
-        )
 
     @kills.replace(RequirementsCompiler.recompile, "self.tool", '"uv pip compile"', case="pip-compile")
     @kills.replace(

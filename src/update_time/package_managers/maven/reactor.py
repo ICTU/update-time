@@ -79,13 +79,13 @@ class Reactor:
         self._changed_pom: Path | None = None
         self._first_run = True
 
-    def update(self, pom_xml: Path) -> XmlElement | None:
-        """Update the dependencies and plugins the pom declares, and return the effective pom Maven wrote, if any.
+    def update(self, pom_xml: Path) -> _MavenRun | None:
+        """Update what the pom declares with Maven, and return the outcome, or None where the project has no Maven.
 
-        Maven reads every pom of the reactor in each run, so once a run cannot read them, Maven runs over none of the
-        reactor's poms after it. Each run that reads the reactor reads every pom the runs before it changed. So the pom
-        that broke the reactor is the one changed by the latest run that read the reactor. Where the project does not
-        ship a wrapper and mvn is not on the path, each pom gets an error.
+        The Maven is the project's wrapper, or else the mvn on the path. Maven reads every pom of the reactor in each
+        run, so once a run cannot read them, Maven runs over none of the reactor's poms after it. Each run that reads
+        the reactor reads every pom the runs before it changed. So the pom that broke the reactor is the one changed by
+        the latest run that read the reactor.
         """
         if (maven := _maven(self._root)) is None:
             _LOG.tool_failed(pom_xml, ToolTask.UPDATE, _MVN, ToolFailure.NOT_ON_PATH)
@@ -94,7 +94,7 @@ class Reactor:
             self._readable = self._every_pom_is_readable()
         if not self._readable:
             _LOG.manager_not_run(pom_xml, "Maven", NotRunCause.REACTOR_UNREADABLE)
-            return None
+            return _MavenRun(effective_pom=None)
         before = _lines(pom_xml)
         result, effective_pom = _ReactorModule(pom_xml=pom_xml, root=self._root, maven=maven).update()
         self._readable = not _UNREADABLE_REACTOR.search(result.stdout)
@@ -103,7 +103,7 @@ class Reactor:
         else:
             self._report_unreadable(pom_xml)
         self._first_run = False
-        return effective_pom
+        return _MavenRun(effective_pom=effective_pom)
 
     def _every_pom_is_readable(self) -> bool:
         """Return whether every pom of the reactor can be read and parses, reporting the first one that cannot.
@@ -142,6 +142,13 @@ def _maven(directory: Path) -> str | None:
     if (directory / _WRAPPER).exists():
         return f"./{_WRAPPER}"
     return _MVN if is_installed(_MVN) else None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _MavenRun:
+    """The outcome of updating a pom with the project's Maven: the effective pom, where Maven ran and wrote one."""
+
+    effective_pom: XmlElement | None
 
 
 def _lines(pom_xml: Path) -> list[str] | None:

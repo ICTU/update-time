@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from update_time.formats.yaml import Document, parse_last
-from update_time.io.file import read_text
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.version import VersionString
 lazy from update_time.manifests.npm_declaration import Declaration
@@ -39,14 +38,14 @@ class WorkspaceLinks:
         return declaration.declared_name in self.names
 
 
-def yaml_lock(path: Path, manager: str) -> Document:
-    """Return the manager's lock at the path, its last YAML document, raising a `ValueError` where it does not parse.
+def yaml_lock(text: str, manager: str) -> Document:
+    """Return the last YAML document of the manager's lock, raising a `ValueError` where it does not parse.
 
     pnpm writes a document about its own installation ahead of the lock where a package.json names pnpm's version.
     """
     # Why a lock that does not parse cannot be read.
     unparsed = f"it does not hold the YAML {manager} writes"
-    if (document := parse_last(read_text(path))) is None:
+    if (document := parse_last(text)) is None:
         raise ValueError(unparsed)
     return document
 

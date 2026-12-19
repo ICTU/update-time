@@ -31,6 +31,17 @@ def dependencies_not_updated(path: Path, tool: str, failure: ToolFailure = ToolF
     return {"location": Location(path), "task": ToolTask.UPDATE, "tool": tool, "failure": failure}
 
 
+def manager_too_old(path: Path, manager: str, version: str, minimum: str) -> _Fields:
+    """Return the fields of the error saying the manager running beside the file is older than the minimum."""
+    return {
+        "location": Location(path),
+        "manager": manager,
+        "directory": Location(path.parent),
+        "version": version,
+        "minimum": minimum,
+    }
+
+
 def dependency(name: str) -> str:
     """Return the dependency name wrapped in its delimiter, as a log message carries it for the highlighter."""
     return delimit_dependency(name)

@@ -7,6 +7,7 @@ import unittest
 from typing import Final
 from unittest.mock import Mock, patch
 
+from mutation_time.mutation import kills
 from tools.generate_log_svg import _LogOutput
 from tools.generate_readme import _README, _SCREENSHOT, _TEMPLATE, _help_output, _render, _table_of_contents, main
 from tools.log_index import _TEMPLATE as _LOG_INDEX_TEMPLATE
@@ -29,6 +30,7 @@ _FILLED_BY_RENDER: Final[frozenset[str]] = frozenset(
         "@@DOCKER_IMAGE_FILES_TABLE@@",
         "@@HELP_OUTPUT@@",
         "@@LOG_OUTPUT@@",
+        "@@MINIMUM_VERSIONS_TABLE@@",
         "@@TABLE_OF_CONTENTS@@",
     }
 )
@@ -108,6 +110,21 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(generated[_README], "Usage\nthe help\nOutput\nthe sample output\nWarning\nthe warning\n")
         self.assertEqual(generated[_SCREENSHOT], "<svg/>")
         self.assertEqual(generated[LOG_INDEX], "the index")
+
+    @kills.replace(_render, "| {minimum.feature} |", "|  |")
+    def test_minimum_versions_are_listed_per_package_manager(
+        self, template: Mock, log: Mock, help_output: Mock, samples: Mock
+    ):
+        """Test that the table of minimum versions gives a package manager a row, naming the feature that sets it."""
+        template.read_text.return_value = "@@MINIMUM_VERSIONS_TABLE@@\n"
+        log.return_value = _LogOutput(svg="<svg/>", text="")
+        help_output.return_value = ""
+        samples.return_value = _LogSamples(blocks={}, by_name={})
+        rows = _render()[_README].splitlines()
+        header = ["| Package manager | Minimum version | The first version that |", "| :--- | :--- | :--- |"]
+        self.assertEqual(rows[:2], header)
+        self.assertIn("| `pnpm` | 10.23 | takes `--lockfile-only` for `pnpm list` |", rows)
+        self.assertIn("| `uv` | 0.9.17 | reads a relative `exclude-newer`, such as `7 days` |", rows)
 
     def test_table_of_contents_lists_the_chapters(self, template: Mock, log: Mock, help_output: Mock, samples: Mock):
         """Test that the table of contents links to each chapter, in the order the template has them."""

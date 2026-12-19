@@ -58,7 +58,7 @@ lazy from update_time.primitives.command import Command
 
 from .domain_objects import reference
 from .fixtures import FRESH_DATE
-from .io.log_fields import dependencies_not_updated
+from .io.log_fields import dependencies_not_updated, manager_too_old
 from .io.log_messages import (
     adopted_drift_report,
     commit_not_fetched,
@@ -671,6 +671,10 @@ class LoggingTestCase(CacheClearingTestCase):
             manager=manager,
             reason=_unsupported_manager_reason(supported),
         )
+
+    def assert_manager_too_old_logged(self, path: Path, manager: str, version: str, minimum: str) -> None:
+        """Assert that the manager running beside the file was the run's only error, as older than the minimum."""
+        self.assert_errors_logged((Logger.manager_too_old, manager_too_old(path, manager, version, minimum)))
 
     def assert_invalid_file_logged(self, path: Path, file_format: str) -> None:
         """Assert that a file that does not parse was logged for the file, naming its format."""

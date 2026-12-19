@@ -43,6 +43,7 @@ from update_time.io.log import (
 )
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
 from update_time.markers.parser import parse_directives
+from update_time.package_managers.manager_version import MINIMUM_VERSIONS
 from update_time.package_managers.maven.versions_plugin import OverrideConsequence
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
@@ -142,6 +143,11 @@ def _blocks(log: Logger, capture: _Capture) -> dict[str, str]:
     repository = Archival(archived=True, subject=ArchivedSubject.REPOSITORY)
     log.archived_dependency(reference("actions/setup-ruby", _WORKFLOW), repository)
     capture.block("@@ARCHIVED_WARNING@@")
+
+    log.manager_too_old(
+        Path("web/package.json"), "yarn", Path("web"), "1.22.22", minimum=MINIMUM_VERSIONS["yarn"].version
+    )
+    capture.block("@@MANAGER_TOO_OLD_ERROR@@")
 
     for samples in (
         _redundant_directives,

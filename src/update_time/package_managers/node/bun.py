@@ -11,12 +11,12 @@ from update_time.io.log import FileContent, Logger, get_logger
 from update_time.lock_files.bun_lock import BUN_LOCK, BunLock
 from update_time.manifests.package_json import PackageJson
 from update_time.package_managers.cooldown_arguments import CooldownArguments
+from update_time.package_managers.manager_cooldown import ManagerCooldown
 from update_time.primitives.command import Command
 from update_time.primitives.timestamp import SECONDS_PER_DAY
 lazy from update_time.lock_files.node_lock import LockedVersions
 
 from .package_manager import (
-    ManagerCooldown,
     ManagerLock,
     PackageManager,
     catalogs_of,

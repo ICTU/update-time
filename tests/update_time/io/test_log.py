@@ -51,7 +51,6 @@ from update_time.io.log import (
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
     _node_managers_reason,
     _not_run_reason,
-    _old_manager_reason,
     _python_managers_reason,
     _reactor_clauses,
     _ref_commit_inquiry,
@@ -1075,9 +1074,6 @@ class LoggerTests(LoggingTestCase):
         )
 
     @kills.replace(_binary_lock_reason, "_delimited(lock)", "lock", case="binary bun lock")
-    @kills.replace(
-        _old_manager_reason, "runs in {_delimited(directory)}", "runs in {directory}", case="yarn without a cooldown"
-    )
     @kills.replace(_node_managers_reason, "_delimited", "str", case="several node package managers")
     @kills.replace(_python_managers_reason, "_delimited", "str", case="several python package managers")
     @kills.delete(_unsupported_manager_reason, "only ", case="unsupported package manager")
@@ -1091,15 +1087,6 @@ class LoggerTests(LoggingTestCase):
                 (
                     f"Not running bun for {node}: it locks its dependencies in the binary {at('bun.lockb')}, which "
                     f"Update-time cannot read; run bun install --save-text-lockfile to convert it to {at('bun.lock')}"
-                ),
-            ),
-            "yarn without a cooldown": (
-                lambda log: log.manager_without_a_cooldown(
-                    package_json, "yarn", here / "web", "1.22.22", "yarn set version stable"
-                ),
-                (
-                    f"Not running yarn for {node}: the yarn that runs in {at('web')} is version 1.22.22, which cannot "
-                    "apply a cooldown; run yarn set version stable"
                 ),
             ),
             "several node package managers": (
@@ -1137,6 +1124,19 @@ class LoggerTests(LoggingTestCase):
             logging.WARNING,
             f"Not running uv for {at('pyproject.toml')}: [tool.poetry] and [tool.pdm] name different package managers; "
             "remove the lock file or the table of the one the project no longer uses",
+        )
+
+    @kills.replace(Logger.manager_too_old, "minimum=minimum", "minimum=version")
+    def test_manager_too_old(self):
+        """Test that a package manager older than its minimum is an error naming the version found and the minimum."""
+        _new_logger().manager_too_old(
+            Path.cwd() / "package.json", "yarn", Path.cwd() / "web", "1.22.22", minimum="4.10"
+        )
+        self.assert_message(
+            Logger.manager_too_old,
+            logging.ERROR,
+            f"Not running yarn for {at('package.json')}: the yarn that runs in {at('web')} is version 1.22.22, and "
+            "Update-time needs version 4.10 or later",
         )
 
     def test_redundant_directive(self):

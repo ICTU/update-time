@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Final, Self, override
 lazy from pathlib import Path
 
-from update_time.io.file import File
+from update_time.io.file import File, read_text
 from update_time.manifests.package_json import DEPENDENCY_SECTIONS, PackageJson
 lazy from update_time.formats.yaml import Document
 
@@ -24,7 +24,7 @@ class PnpmLock(File):
     @classmethod
     def read(cls, path: Path) -> Self:
         """Return the pnpm-lock.yaml at the path, raising a `ValueError` where its YAML does not parse."""
-        return cls(path=path, importers=yaml_lock(path, "pnpm")["importers"])
+        return cls(path=path, importers=yaml_lock(read_text(path), "pnpm")["importers"])
 
     def links(self, package_json: PackageJson) -> WorkspaceLinks:
         """Return the dependencies of the package.json that the lock links to a member.

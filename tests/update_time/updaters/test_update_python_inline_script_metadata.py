@@ -23,10 +23,17 @@ from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import script, uv_path_source
-from tests.update_time.package_managers.uv_settings import CONFIGURED_EXCLUDE_NEWER
+from tests.update_time.package_managers.uv_settings import CONFIGURED_EXCLUDE_NEWER, UV_BEFORE_ITS_MINIMUM
 
 from .scanning import PYPROJECT_TOML
-from .uv_lock import LOCK_FAILS, NEW_VERSION, NO_SOLUTION, UvLockTestCase, uv_locks
+from .uv_lock import (
+    LOCK_FAILS,
+    NEW_VERSION,
+    NO_SOLUTION,
+    UV_VERSION,
+    UvLockTestCase,
+    uv_locks,
+)
 
 # The script at the root of the scan, and the lock uv writes beside it.
 _SCRIPT: Final[Path] = SCAN_ROOT / "tool.py"
@@ -201,6 +208,13 @@ def _script_lock(*versions: str, package: str = "package") -> str:
     return f"version = 1\n\n{requirements}\n{packages}"
 
 
+# A script with a marked pin of `package` on 1.0, beside its lock.
+_MARKED_SCRIPT: Final[dict[Path, str]] = {
+    _SCRIPT: script("package==1.0", marker="ignore[yanked]"),
+    _SCRIPT_LOCK: _script_lock("1.0"),
+}
+
+
 class ScriptRedundantDirectiveTest(_ScriptLockTestCase):
     """Unit tests for the directives a run reports as redundant in a script that uv locks."""
 
@@ -214,6 +228,20 @@ class ScriptRedundantDirectiveTest(_ScriptLockTestCase):
         self.assert_redundant_directive_logged(
             Cause.COOLDOWN_PER_RUN, "package", Location(_SCRIPT, 4), "set[cooldown=30]"
         )
+
+    def test_a_script_whose_uv_is_older_than_its_minimum_is_not_checked(self):
+        """Test that a uv before its minimum runs its version query alone, and leaves the script unchecked."""
+        self.printed_uv_version = UV_BEFORE_ITS_MINIMUM
+        left = self.assert_not_checked(_MARKED_SCRIPT)
+        self.assertEqual(executed_commands(self.mock_run), [UV_VERSION])
+        self.assertEqual(dict(left), dict(_MARKED_SCRIPT))
+        self.assert_manager_too_old_logged(_SCRIPT, "uv", "0.9.16", "0.9.17")
+
+    def test_a_script_whose_uv_is_not_on_the_path_is_not_checked(self):
+        """Test that a script whose uv is not on the path gets the error, and its pin is not checked."""
+        self.leave_off_the_path("uv")
+        self.assert_not_checked(_MARKED_SCRIPT)
+        self.assert_tool_not_on_path_logged(_SCRIPT, "uv")
 
     def test_an_ignore_update_on_a_dependency_without_an_exact_pin_is_reported_where_the_script_had_no_lock(self):
         """Test that the `ignore[update]` is reported, since the run removes the lock that would keep the version."""

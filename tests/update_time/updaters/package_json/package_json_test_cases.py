@@ -29,7 +29,7 @@ from update_time.updaters.update_package_json import _update_package_jsons
 
 from tests.file_mocks import FakeFiles
 from tests.http_mocks import mock_response, patch_get
-from tests.process_mocks import SUBPROCESS_RUN_OPTIONS, RunAnswer, RunStub
+from tests.process_mocks import SUBPROCESS_RUN_OPTIONS, RunAnswer, RunStub, executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
 from tests.update_time.fixtures import FRESH_DATE, SCAN_ROOT
 from tests.update_time.io.log_fields import published_version
@@ -148,7 +148,8 @@ class PatchedScanTestCase(ScanTestCase):
     def assert_bun_updated(self, *, cooldown: bool = True, directory: Path = SCAN_ROOT) -> None:
         """Assert that bun updated every workspace once, from the directory (with the cooldown option when expected)."""
         update = Command("bun", "update", "-r", *([_BUN_COOLDOWN_OPTION] if cooldown else []))
-        self.mock_run.assert_called_once_with(update, **SUBPROCESS_RUN_OPTIONS, cwd=directory)
+        self.assertEqual(executed_commands(self.mock_run), [Command("bun", "--version"), update])
+        self.mock_run.assert_called_with(update, **SUBPROCESS_RUN_OPTIONS, cwd=directory)
 
 
 class _CheckedPackageJsonTestCase(PatchedScanTestCase):
@@ -242,15 +243,20 @@ def npm_unmoved(locked: Mock) -> list:
     return npm_runs(*listed_update(locked))
 
 
-def npm_runs(*results: RunAnswer) -> list[RunAnswer]:
-    """Prepend the two `npm config get` cooldown probes (both unset) to the npm command results."""
-    unset = Mock(stdout="null\n")  # what `npm config get <cooldown key>` prints when the key is not set
-    return [unset, unset, *results]
-
-
 def listed_update(before: RunAnswer, after: RunAnswer | None = None) -> list[RunAnswer]:
     """Return the answers of a listing, an update that prints nothing, and a listing after it, the first by default."""
     return [before, Mock(stdout=""), before if after is None else after]
+
+
+# What `npm config get <cooldown key>` prints when the key is not set.
+_UNSET_NPM_SETTING: Final[Mock] = Mock(stdout="null\n")
+
+
+def npm_runs(
+    *results: RunAnswer, probes: tuple[RunAnswer, ...] = (_UNSET_NPM_SETTING, _UNSET_NPM_SETTING)
+) -> list[RunAnswer]:
+    """Prepend the answers of `npm --version`, at its minimum, and of the cooldown probes, by default unset."""
+    return [Mock(stdout="11.10.0\n"), *probes, *results]
 
 
 def assert_manager_called(mock_run: Mock, locked: Command, update: Command, directory: Path) -> None:
@@ -264,15 +270,32 @@ def declared_twice(name: str, spec: str, dev_spec: str | None = None) -> str:
     return f"{json.dumps({'dependencies': {name: spec}, 'devDependencies': {name: dev_spec or spec}}, indent=2)}\n"
 
 
+# What `bun --version` prints for bun's minimum version.
+_BUN_MINIMUM: Final[str] = "1.3.0\n"
+
+
+def bun_runs(*results: RunAnswer) -> list[RunAnswer]:
+    """Prepend the answer of `bun --version`, at its minimum, to the results."""
+    return [Mock(stdout=_BUN_MINIMUM), *results]
+
+
+def bun_answer(command: Command, **_kwargs: object) -> Mock:
+    """Answer `bun --version` with bun's minimum version, and any other bun command with nothing."""
+    return Mock(stdout=_BUN_MINIMUM if command[1:] == ("--version",) else "")
+
+
 def pnpm_unmoved(listing: RunAnswer) -> list:
     """Return the pnpm runs of an update that leaves the lock's versions as the listing holds them."""
     return pnpm_runs(*listed_update(listing))
 
 
-def pnpm_runs(*results: object) -> list:
-    """Prepend the `pnpm config get minimumReleaseAge` cooldown probe (unset) to the given command results."""
-    unset = Mock(stdout="undefined\n")  # what `pnpm config get minimumReleaseAge` prints when the key is not set
-    return [unset, *results]
+# What `pnpm config get minimumReleaseAge` prints when the key is not set.
+_UNSET_PNPM_SETTING: Final[Mock] = Mock(stdout="undefined\n")
+
+
+def pnpm_runs(*results: object, probe: RunAnswer = _UNSET_PNPM_SETTING) -> list:
+    """Prepend the answers of `pnpm --version`, at its minimum, and of the cooldown probe, by default unset."""
+    return [Mock(stdout="10.23.0\n"), probe, *results]
 
 
 def bun_lock_at(**versions: str) -> str:

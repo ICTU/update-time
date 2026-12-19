@@ -8,8 +8,17 @@ lazy from pathlib import Path
 from mutation_time.mutation import kills
 
 from update_time.domain.cooldown import COOLDOWN
-from update_time.io.log import Logger, NotRunCause
+from update_time.io.log import (
+    Logger,
+    NotRunCause,
+    ToolFailure,
+    _Fields,  # simplint: ignore[private-import-path] # annotates with it
+    _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
+)
 from update_time.manifests.catalogs_yaml import CatalogsYaml
+from update_time.package_managers import manager_version
+from update_time.package_managers.manager_version import rules_out_the_update
+from update_time.package_managers.node.package_manager import _can_update
 from update_time.package_managers.node.pnpm import _pnpm_projects
 from update_time.package_managers.node.pnpm_workspace import update_pnpm_workspace
 from update_time.package_managers.node.project_update import log_updates
@@ -19,8 +28,9 @@ from update_time.primitives.timestamp import MINUTES_PER_DAY
 from update_time.updaters.update_package_json import _update_package_jsons
 
 from tests.http_mocks import patch_get
+from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
-from tests.update_time.io.log_fields import not_run
+from tests.update_time.io.log_fields import dependencies_not_updated, manager_too_old, not_run
 from tests.update_time.updaters.scanning import PACKAGE_JSON
 
 from .package_json_test_cases import (
@@ -98,14 +108,18 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_pnpm_called()
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(member, 3), changes="Changelog")
 
-    def write_pnpm_workspace(self, member: str, catalogs: str = "", root: str | None = '{"name": "root"}') -> Path:
-        """Write a locked workspace for the scan to find, and return the path of its member's package.json."""
+    def write_pnpm_workspace(
+        self, member: str | None, catalogs: str = "", root: str | None = '{"name": "root"}'
+    ) -> Path:
+        """Write a locked workspace for the scan to find, and return the path of its member's package.json, if any."""
         workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
         self.files.replace_all(
             {workspace_file: f"packages:\n  - a\n{catalogs}", SCAN_ROOT / "pnpm-lock.yaml": "lockfileVersion: '9.0'\n"}
         )
         package_jsons = [] if root is None else [self.write_package_json(root)]
-        package_jsons.append(path := self.write_package_json(member, SCAN_ROOT / "a"))
+        path = SCAN_ROOT / "a" / "package.json"
+        if member is not None:
+            package_jsons.append(self.write_package_json(member, path.parent))
         scanned = {"package.json": package_jsons, "pnpm-workspace.yaml": [workspace_file]}
         self.mock_glob.side_effect = lambda pattern, **_kwargs: scanned.get(pattern, [])
         return path
@@ -123,17 +137,58 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(member, 3), changes="Changelog")
         self.assert_updated_by_the_workspace_root_logged(member, "pnpm", SCAN_ROOT / "pnpm-workspace.yaml")
 
-    @kills.force_true(update_pnpm_workspace, "is_installed(PNPM.update.executable)")
-    def test_a_missing_pnpm_is_reported_once_at_a_member_of_a_root_without_a_package_json(self):
-        """Test that pnpm, not on the path, is reported at the member alone, and not run at the root."""
-        self.leave_off_the_path("pnpm")
-        self.mock_run.side_effect = FileNotFoundError
-        member = self.write_pnpm_workspace(PACKAGE_RANGE, root=None)
-        _update_package_jsons()
-        self.mock_run.assert_not_called()
-        self.assert_tool_not_on_path_logged(member, "pnpm")
+    @kills.replace(
+        _can_update,
+        "workspace.root_file(), _LOG)",
+        'workspace.root / "package.json", _LOG)',
+        case="not on the path, a member",
+    )
+    @kills.replace(
+        rules_out_the_update,
+        "ToolFailure.NOT_ON_PATH)\n        return True",
+        "ToolFailure.NOT_ON_PATH)\n        return False",
+        case="not on the path, no member",
+        raises="StopIteration",
+    )
+    @kills.replace(manager_version, "(10, 23)", "(10, 22)", case="too old, a member", raises="StopIteration")
+    @kills.replace(
+        update_pnpm_workspace,
+        "if not workspace.can_update():\n        return False",
+        "if not workspace.can_update():\n        return True",
+        case="too old, no member",
+    )
+    @patch_get()
+    def test_a_pnpm_that_cannot_run_is_reported_once_at_a_root_without_a_package_json(self, mock_get: Mock):
+        """Test that a pnpm missing or too old is reported at the pnpm-workspace.yaml alone, and nothing is checked."""
+        workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
+        type Error = tuple[_LogMethod[...], _Fields]
+        not_on_path: Error = (
+            Logger.tool_failed,
+            dependencies_not_updated(workspace_file, "pnpm", ToolFailure.NOT_ON_PATH),
+        )
+        too_old: Error = (Logger.manager_too_old, manager_too_old(workspace_file, "pnpm", "10.22.0", "10.23"))
+        version = [Command("pnpm", "--version")]
+        cases = {
+            "not on the path, a member": (PACKAGE_RANGE, ("pnpm",), [], not_on_path),
+            "not on the path, no member": (None, ("pnpm",), [], not_on_path),
+            "too old, a member": (PACKAGE_RANGE, (), version, too_old),
+            "too old, no member": (None, (), version, too_old),
+        }
+        # A catalog pinning one dependency, which the yank check looks up on the registry.
+        catalog = "catalog:\n  package: 1.0.0\n"
+        for case, (member, missing, commands, error) in cases.items():
+            with self.subTest(case):
+                self.leave_off_the_path(*missing)
+                self.mock_run.reset_mock()
+                self.mock_run.side_effect = [Mock(stdout="10.22.0\n")]
+                self.write_pnpm_workspace(member, catalog, root=None)
+                _update_package_jsons()
+                self.assertEqual(executed_commands(self.mock_run), commands)
+                self.assert_errors_logged(error)
+                mock_get.assert_not_called()
+                self.assert_no_warnings_logged()
 
-    @kills.delete(update_pnpm_workspace, "workspace.has_a_lock() and ", case="no lock file")
+    @kills.delete(update_pnpm_workspace, "not workspace.has_a_lock() or ", case="no lock file")
     @kills.force_false(update_pnpm_workspace, "choice.names_more_than_one_manager()", case="the locks of two managers")
     def test_pnpm_not_run_at_a_workspace_root_without_a_package_json(self):
         """Test that pnpm does not run at a pnpm-workspace.yaml without a lock, or beside the locks of two managers."""
@@ -245,7 +300,9 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         """Test that no cooldown option is added where the project's pnpm config sets one, and the setting is named."""
         package_json = self.create_package_json()
         # The cooldown probe returns a value, so Update-time adds no cooldown of its own:
-        self.mock_run.side_effect = [Mock(stdout="4320\n"), *listed_update(Mock(stdout="{}"), Mock(stdout="[]"))]
+        self.mock_run.side_effect = pnpm_runs(
+            *listed_update(Mock(stdout="{}"), Mock(stdout="[]")), probe=Mock(stdout="4320\n")
+        )
         _update_package_jsons()
         self.assert_pnpm_called(cooldown=False)
         self.assert_project_cooldown_logged(package_json, "pnpm minimumReleaseAge")

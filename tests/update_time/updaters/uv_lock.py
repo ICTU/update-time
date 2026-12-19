@@ -7,7 +7,8 @@ from unittest.mock import DEFAULT, Mock, patch
 lazy from collections.abc import Callable, Mapping, Sequence
 lazy from pathlib import Path
 
-lazy from update_time.primitives.command import Command
+from update_time.io.log import Logger
+from update_time.primitives.command import Command
 
 from tests.file_mocks import FakeFiles
 from tests.http_mocks import patch_get
@@ -28,6 +29,8 @@ NO_SOLUTION: Final[str] = "error: No solution found when resolving dependencies"
 
 # What the log renders for version 1.1, whose changelog PyPI does not name in `files_after_update`.
 NEW_VERSION: Final[str] = published_version("1.1", UPLOAD_TIME_WITHOUT_CHANGELOG)
+# The command that asks uv for its version.
+UV_VERSION: Final[Command] = Command("uv", "--version")
 
 
 class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
@@ -39,6 +42,7 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
     upgrade_word: ClassVar[str] = "--upgrade"
     locks: list[tuple[Command, dict[Path, str]]]
     configured_exclude_newer = UNSET_EXCLUDE_NEWER
+    printed_uv_version = "uv 0.14.0 (5fa93ac02 2026-12-17 aarch64-apple-darwin)"  # What `uv --version` prints
 
     @override
     def setUp(self) -> None:
@@ -50,6 +54,14 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
     def flag_passed_per_lock(self, flag: str) -> list[bool]:
         """Return, for each uv lock the run started, in order, whether it passed the flag."""
         return [flag in command for command in uv_locks(self.mock_run)]
+
+    def assert_not_checked(self, files: Mapping[Path, str]) -> FakeFiles:
+        """Assert that a run over the files neither checks their marked pin nor reports its marker, and return them."""
+        self.mock_get.reset_mock()
+        left = self.files_after_update(files, None)
+        self.mock_get.assert_not_called()
+        self.assert_none_logged(Logger.recognised_marker, "recognised marker")
+        return left
 
     def files_after_update(
         self,
@@ -103,15 +115,17 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
 
     def answer_to_query(self, command: Command) -> Mock | None:
         """Return what the manager answers to a command that asks about it rather than locking, or else None."""
+        if command == UV_VERSION:
+            return Mock(stdout=f"{self.printed_uv_version}\n", stderr="")
         return uv_settings_answer(self.configured_exclude_newer) if _asks_for_settings(command) else None
 
     def update(self) -> None:
         """Run the updater."""
         raise NotImplementedError
 
-    def updated_with_failing_lock(self, contents: str) -> FakeFiles:
-        """Update the manifest holding the contents, with every uv lock failing, and return the files."""
-        files = FakeFiles({self.manifest: contents})
+    def updated_with_failing_lock(self, contents: str, lock: str | None = None) -> FakeFiles:
+        """Update the manifest holding the contents, beside the lock if any, with every uv lock failing."""
+        files = FakeFiles({self.manifest: contents} | ({} if lock is None else {self.lock_file: lock}))
         self.mock_run.side_effect = self._answering_queries(failing_uv_lock)
         self.mock_glob.return_value = [self.manifest]
         with files.patched():

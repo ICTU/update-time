@@ -486,8 +486,6 @@ WARNING Not running bun for package.json: it locks its dependencies in the binar
 Update-time cannot run a package manager for a file until you fix what the line names. It still checks the file's dependencies, except in a `package.json` that a package manager Update-time does not support manages. The reasons:
 
 - The project locks its dependencies in the binary `bun.lockb` bun wrote before version 1.2, which Update-time cannot read. Convert the lock with the command the line names. See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1).
-- The yarn that runs at the workspace root is older than 4.10 and cannot apply a cooldown. Switch the project with the command the line names.
-- The Poetry on the path is older than 2.4.0, or the PDM older than 2.21, and cannot apply a cooldown. Update it with the command the line names.
 - The files of a directory name more than one package manager, as a `pnpm-lock.yaml` beside a `bun.lockb` does. Set the `packageManager` field to the one to run.
 - A `pyproject.toml`'s workspace names more than one package manager in the lock files beside its root, or else in the root's `[tool.*]` tables. A `uv.lock` beside a `poetry.lock` is an example. Remove the lock file or the table of the package manager the project no longer uses. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
 - The `packageManager` field of a `package.json` names a package manager Update-time does not support. Update-time skips such a `package.json`. The line names the ones Update-time supports.
@@ -564,7 +562,7 @@ A tool did not report its settings, so Update-time cannot tell whether they set 
 WARNING Could not determine the version of yarn in .: Usage Error: Parse error when loading .yarnrc.yml; please check it's proper Yaml (tool-version-unknown)
 ```
 
-A tool did not report its version in a directory, such as a yarn whose `.yarnrc.yml` does not parse, so Update-time does not run it there. The line gives the tool's reason.
+A tool did not report a version Update-time can read in a directory, such as a yarn whose `.yarnrc.yml` does not parse. The line gives the reason. Update-time still runs the tool. For a package manager, Update-time then runs it without checking that it reaches the version Update-time needs.
 
 ### uv-cooldown-not-set
 
@@ -706,6 +704,14 @@ ERROR Could not read uv.lock ([Errno 13] Permission denied: 'uv.lock'), so the d
 
 Update-time could not read the lock of a workspace or a project, such as a `uv.lock`, a `poetry.lock`, or a `pdm.lock`, or the lock of a script, so it left the workspace, the project, or the script as it was. The line names the error.
 
+### manager-too-old
+
+```console
+ERROR Not running yarn for web/package.json: the yarn that runs in web is version 1.22.22, and Update-time needs version 4.10 or later (manager-too-old)
+```
+
+The package manager that runs in the directory the line names is older than the version Update-time needs, so Update-time does not run it for the file. It does not check the file's dependencies either. Switch to the version the line names, or a later one, and run Update-time again. See [Package managers](../README.md#package-managers).
+
 ### pom-unreadable-after-update
 
 ```console
@@ -749,7 +755,7 @@ A tool did not do its task for a file, and the line says how it failed:
 - The tool failed, and Update-time logs the tool's own error above this line, where the tool printed one. npm can fail without printing anything.
   - Where npm, pnpm, yarn, or bun could not update a `package.json`, Update-time does not report a new version for it.
   - Where uv could not lock a `pyproject.toml` or a script, Update-time left its pins and its lock as they were. A pin on a version younger than the cooldown, or a registry uv cannot reach, causes this.
-  - Where uv or pip-compile could not recompile a requirements file, Update-time left the file as it was.
-- The tool is not on the path, so Update-time did not run it. Where the tool is a package manager, such as uv, npm, or Maven, Update-time still checks the dependencies. Where it is the tool that compiled a requirements file, uv or pip-compile, Update-time did not recompile the file. Install the tool and run Update-time again.
+  - Where uv or pip-compile could not recompile a requirements file, Update-time left the file as it was. pip-compile fails this way with a pip before 26.1.
+- The tool is not on the path, so Update-time did not run it, and did not check the dependencies of the file. Where the tool compiled a requirements file, Update-time did not check the file's sources either, except a source that is a requirements file of its own, such as `requirements/base.txt`. Install the tool and run Update-time again.
 
-See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1) and [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).
+See [Package managers](../README.md#package-managers).

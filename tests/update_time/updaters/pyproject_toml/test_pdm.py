@@ -11,14 +11,15 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.cooldown import COOLDOWN
-from update_time.io.log import Logger, NotRunCause, _bound_reason, _old_manager_reason
+from update_time.io.log import Logger, NotRunCause, _bound_reason
 from update_time.manifests.pyproject_config import _resolved_arrays
-from update_time.package_managers import pdm, python_manager_choice
+from update_time.package_managers import manager_version, pdm, python_manager_choice
 from update_time.package_managers.configured_cooldown import ConfiguredCooldown
+from update_time.package_managers.manager_version import _admits, _numbers, rules_out_the_update
 from update_time.package_managers.pdm import (
+    _cutoff_setting,
+    _duration,
     _package_cutoffs,
-    _run_cutoff,
-    _takes_package_cutoffs,
     _with_cooldown,
     update_pdm_projects,
 )
@@ -99,7 +100,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         """Return each command that had PDM lock, in the order of the commands."""
         return [command for command in executed_commands(self.mock_run) if command[:2] == ("pdm", "lock")]
 
-    @kills.delete_statement(_run_cutoff, 'log.project_cooldown(file, "pdm resolution.exclude-newer")')
+    @kills.replace(_cutoff_setting, '"resolution.exclude-newer"', '"resolution"')
     def test_pdm_keeps_the_cutoff_the_resolution_table_of_the_project_holds(self):
         """Test that PDM upgrades without the run's cooldown where `[tool.pdm.resolution]` sets a cutoff."""
         contents = f'{pyproject("package==1.0")}[tool.pdm.resolution]\nexclude-newer = "3d"\n'
@@ -107,7 +108,6 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(self.pdm_locks(), [_LOCK, _UPGRADE_WITHOUT_CUTOFF, _LOCK])
         self.assert_project_cooldown_logged(PYPROJECT_TOML, "pdm resolution.exclude-newer")
 
-    @kills.replace(_run_cutoff, "_COOLDOWN.setting(file.parent)", "_COOLDOWN.setting(file)")
     def test_pdm_keeps_the_cutoff_its_config_holds(self):
         """Test that PDM upgrades without the run's cooldown where its config sets a cutoff, which is logged."""
         self.configured_pdm_cutoff = "2026-12-12 17:31:49+00:00"
@@ -131,15 +131,13 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
             reason="[PermissionError]: Permission denied",
         )
 
-    @kills.replace(_run_cutoff, 'f"{COOLDOWN.get()}d"', '"7d"', case="a cooldown of 14 days")
-    @kills.replace(_run_cutoff, 'f"{COOLDOWN.get()}d"', 'f"{COOLDOWN.get() or 7}d"', case="no cooldown")
+    @kills.replace(_duration, 'f"{days}d"', 'f"{days or 7}d"')
     def test_pdm_upgrades_the_lock_under_the_cooldown_in_days(self):
-        """Test that PDM gets the cooldown as a cutoff in days where its settings hold none, without a warning."""
-        for case, days in {"a cooldown of 14 days": "14", "no cooldown": "0"}.items():
-            with self.subTest(case), patch_environ({COOLDOWN.name: days}):
-                self.files_after_update(_PINNED_PROJECT, locked_package("package", "1.1"))
-                self.assertIn(_upgrade(f"{days}d"), self.pdm_locks())
-                self.assert_no_warnings_logged()
+        """Test that PDM gets a cooldown of 0 days as the cutoff `0d`, without a warning."""
+        with patch_environ({COOLDOWN.name: "0"}):
+            self.files_after_update(_PINNED_PROJECT, locked_package("package", "1.1"))
+        self.assertIn(_upgrade("0d"), self.pdm_locks())
+        self.assert_no_warnings_logged()
 
     @kills.delete(pdm, 'environment=frozendict({"PDM_PYTHON": sys.executable, "PDM_USE_VENV": "false"}),')
     def test_pdm_runs_on_the_python_update_time_runs_on_without_a_virtualenv(self):
@@ -195,25 +193,39 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(left[PYPROJECT_TOML], pyproject("package==1.0"))
         self.assert_errors_logged((Logger.lock_not_read, {"location": Location(PDM_LOCK), "error": str(error)}))
 
-    @kills.replace(pdm, '"pdm", (2, 21)', '"pdm", (2, 20)')
-    def test_a_pdm_before_2_21_does_not_update_the_project_which_is_warned_about(self):
-        """Test that a PDM before 2.21, which cannot take a cutoff, does not run, and that this is warned about."""
-        self.printed_pdm_version = "PDM, version 2.20.1"
-        left = self.files_after_update(_PINNED_PROJECT, locked_package("package", "1.1"))
-        self.assertEqual(executed_commands(self.mock_run), [PDM_VERSION])
-        self.assertEqual(dict(left), _PINNED_PROJECT)
-        reason = _old_manager_reason("pdm", SCAN_ROOT, "2.20.1", "pdm self update to switch to a version that can")
-        self.assert_logged(Logger.manager_cannot_run, location=Location(PYPROJECT_TOML), manager="pdm", reason=reason)
-
-    @kills.replace(pdm, '"pdm", (2, 21)', '"pdm", (2, 22)')
-    def test_pdm_runs_from_the_first_version_that_takes_a_cutoff(self):
-        """Test that PDM 2.21.0, the first PDM that takes a cutoff, updates the project."""
-        self.printed_pdm_version = "PDM, version 2.21.0"
+    @kills.replace(manager_version, "(2, 29, 1)", "(2, 29, 2)")
+    def test_pdm_runs_from_its_minimum_version(self):
+        """Test that PDM 2.29.1, its minimum version, updates the project."""
+        self.printed_pdm_version = "PDM, version 2.29.1"
         self.files_after_update(_PINNED_PROJECT, locked_package("package", "1.1"))
         self.assertEqual(self.pdm_locks(), [_LOCK, _UPGRADE, _LOCK])
 
-    def test_a_pdm_whose_version_cannot_be_read_does_not_update_the_project(self):
-        """Test that PDM does not run where Update-time cannot read the version it prints, which is warned about."""
+    @kills.replace(
+        rules_out_the_update,
+        "UnknownVersion):\n        return False",
+        "UnknownVersion):\n        return True",
+        case="prints nothing",
+    )
+    @kills.replace(
+        _admits,
+        'version")\n        return True',
+        'version")\n        return False',
+        case="prints its version in another form",
+    )
+    @kills.delete(
+        _admits,
+        'log.tool_version_unknown(manager, directory, f"it printed {version}, which is not a version")',
+        case="prints its version in another form",
+    )
+    @kills.replace(
+        _numbers,
+        "all(number.isdigit() for number in numbers)",
+        "numbers",
+        raises="ValueError: invalid literal for int() with base 10: 'PDM 2'",
+        case="prints its version in another form",
+    )
+    def test_a_pdm_whose_version_cannot_be_read_updates_the_project(self):
+        """Test that PDM runs where Update-time cannot read the version it prints, which is warned about."""
         cases = {
             "prints nothing": ("", "it did not print a version"),
             "prints its version in another form": ("PDM 2.29.8", "it printed PDM 2.29.8, which is not a version"),
@@ -223,20 +235,10 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
                 self.mock_run.reset_mock()
                 self.printed_pdm_version = printed
                 self.files_after_update(_PINNED_PROJECT, locked_package("package", "1.1"))
-                self.assertEqual(executed_commands(self.mock_run), [PDM_VERSION])
+                self.assertEqual(self.pdm_locks(), [_LOCK, _UPGRADE, _LOCK])
                 self.assert_logged(
                     Logger.tool_version_unknown, executable="pdm", directory=Location(SCAN_ROOT), reason=reason
                 )
-
-    @kills.delete(_run_cutoff, "is_installed(_PDM.name) and ")
-    def test_without_pdm_on_the_path_the_project_is_reported_and_left_as_it_is(self):
-        """Test that a project PDM manages is reported, and left as it is, where PDM is not on the path."""
-        self.leave_off_the_path("pdm")
-        self.assertEqual(
-            dict(self.files_after_update(_PINNED_PROJECT, locked_package("package", "1.1"))), _PINNED_PROJECT
-        )
-        self.mock_run.assert_not_called()
-        self.assert_tool_not_on_path_logged(PYPROJECT_TOML, "pdm")
 
     def test_a_failed_lock_is_reported_and_the_files_get_their_text_back(self):
         """Test that a failed upgrade of the lock is reported, and that the files get back the text they held."""
@@ -280,16 +282,15 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(self.pdm_locks(), [_LOCK, _UPGRADE, _LOCK])
 
     @kills.delete(python_manager_choice, "@cache\n")
-    def test_pdm_is_asked_its_version_and_warned_about_once_per_workspace_at_its_root(self):
-        """Test that PDM's version is asked in the workspace root alone, and a version too old warned about there."""
-        self.printed_pdm_version = "PDM, version 2.20.1"
+    def test_pdm_is_asked_its_version_and_reported_once_per_workspace_at_its_root(self):
+        """Test that PDM's version is asked in the workspace root alone, and a version too old reported there."""
+        self.printed_pdm_version = "PDM, version 2.29.0"
         self.files_after_update(
             _PINNING_WORKSPACE, locked_package("package", "1.1"), discovered=[PYPROJECT_TOML, MEMBER]
         )
         version = [call.kwargs["cwd"] for call in self.mock_run.call_args_list if call.args[0] == PDM_VERSION]
         self.assertEqual(version, [SCAN_ROOT])
-        reason = _old_manager_reason("pdm", SCAN_ROOT, "2.20.1", "pdm self update to switch to a version that can")
-        self.assert_logged(Logger.manager_cannot_run, location=Location(PYPROJECT_TOML), manager="pdm", reason=reason)
+        self.assert_manager_too_old_logged(PYPROJECT_TOML, "pdm", "2.29.0", "2.29.1")
 
     def test_pdm_does_not_run_for_a_member_of_a_uv_workspace_whose_root_alone_has_a_pdm_lock(self):
         """Test that PDM does not run for a member outside a PDM workspace, whatever lock its uv workspace root has."""
@@ -410,19 +411,6 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         }
         self.files_after_update(files, locked_package("package", "1.1"), discovered=[PYPROJECT_TOML, MEMBER])
         self.assertIn(Command(*_UPGRADE[:-1], "--exclude-newer-override", "package=7d", "--quiet"), self.pdm_locks())
-
-    @kills.replace(_takes_package_cutoffs, "(2, 29, 1)", "(2, 29, 0)", case="2.29.0")
-    @kills.replace(_takes_package_cutoffs, "(2, 29, 1)", "(2, 29, 2)", case="2.29.1")
-    def test_pdm_gets_a_cutoff_per_package_from_2_29_1_on(self):
-        """Test that PDM gets a cutoff for a package whose marker sets a cooldown from 2.29.1 on, and not before."""
-        contents = pyproject("package==1.0", marker="set[cooldown=30]")
-        override = Command(*_UPGRADE[:-1], "--exclude-newer-override", "package=30d", "--quiet")
-        for version, upgrade in {"2.29.0": _UPGRADE, "2.29.1": override}.items():
-            with self.subTest(version):
-                self.mock_run.reset_mock()
-                self.printed_pdm_version = f"PDM, version {version}"
-                self.files_after_update(_PINNED_PROJECT | {PYPROJECT_TOML: contents}, locked_package("package", "1.1"))
-                self.assertEqual(self.pdm_locks(), [_LOCK, upgrade, _LOCK])
 
     def test_a_cooldown_marker_sets_the_cutoff_of_its_package_beside_the_cutoff_pdms_settings_hold(self):
         """Test that a `set[cooldown=…]` gives PDM a cutoff for its package where PDM's settings hold a cutoff."""

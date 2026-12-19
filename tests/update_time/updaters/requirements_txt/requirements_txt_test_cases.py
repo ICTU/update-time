@@ -7,10 +7,11 @@ lazy from pathlib import Path
 
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
 from update_time.updaters.update_requirements_txt import _update_requirements_txts
+lazy from update_time.primitives.command import Command
 
 from tests.file_mocks import FakeFiles
 from tests.http_mocks import patch_get, requested_urls
-from tests.update_time.base_test_cases import LoggingTestCase
+from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
 from tests.update_time.io.log_fields import published_version
 from tests.update_time.lock_files.lock_file_contents import (
     COMPILED_FILE,
@@ -18,6 +19,7 @@ from tests.update_time.lock_files.lock_file_contents import (
     requirements_compiled_by_uv,
 )
 from tests.update_time.manifests.manifest_contents import requirements_file
+from tests.update_time.package_managers.uv_settings import PRINTED_MINIMUM_VERSIONS
 from tests.update_time.sources.pypi_answers import PYPI_OLD_UPLOAD, dated_pypi_index, pypi_index, pypi_release
 from tests.update_time.updaters.fixtures import PYPI_PAST_COOLDOWN_UPLOAD
 from tests.update_time.updaters.scanning import ScanTestCase
@@ -37,10 +39,12 @@ def uv_workspace_root(members: str) -> dict[Path, str]:
     }
 
 
-class RequirementsTxtTestCase(ScanTestCase, LoggingTestCase):
+class RequirementsTxtTestCase(ScanTestCase, ExecutablesOnPathTestCase):
     """Base for the tests that run the requirements.txt updater, with PyPI patched."""
 
     working_directory = WORKING_DIRECTORY
+    # What each tool prints when asked for its version: its minimum, unless a test sets another.
+    printed_versions: Mapping[str, str] = PRINTED_MINIMUM_VERSIONS
 
     @override
     def setUp(self) -> None:
@@ -48,6 +52,11 @@ class RequirementsTxtTestCase(ScanTestCase, LoggingTestCase):
         super().setUp()
         self.mock_get = self.enterContext(patch_get())
         self.mock_recompile = self.enterContext(patch.object(RequirementsCompiler, "recompile", autospec=True))
+        self.mock_run = self.enterContext(patch("subprocess.run", side_effect=self.printed_version))
+
+    def printed_version(self, command: Command, /, **_options: object) -> Mock:
+        """Answer the tool's version query with the version the test has it print."""
+        return Mock(stdout=f"{self.printed_versions[command[0]]}\n", stderr="")
 
     def updated(self, contents: str, answers: list[Mock]) -> Mock:
         """Return the requirements file holding the contents, once the run updated it against the PyPI answers."""

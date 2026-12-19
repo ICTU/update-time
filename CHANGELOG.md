@@ -8,11 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Added
 
-- Have PDM 2.21 or later update the lock of a `pyproject.toml` that PDM manages, under the cooldown, and report the versions the lock moves. Closes [#608](https://github.com/ICTU/update-time/issues/608).
+- Have PDM update the lock of a `pyproject.toml` that PDM manages, under the cooldown, and report the versions the lock moves. Closes [#608](https://github.com/ICTU/update-time/issues/608).
 
 ### Changed
 
 - Log a file the run created and cannot remove as `file-not-removed`, which was `lock-not-removed`.
+- Require a minimum version of each package manager: report an older one at `ERROR` as `manager-too-old`, and check none of the dependencies that an older or missing package manager manages. Closes [#632](https://github.com/ICTU/update-time/issues/632).
 
 ## 0.0.70 - 2026-12-18
 

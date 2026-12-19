@@ -8,15 +8,18 @@ from update_time.io.file import readable_text
 from update_time.io.filesystem import glob_for
 from update_time.io.log import FileContent, Logger, get_logger
 from update_time.manifests.inline_script import InlineScript
-from update_time.package_managers.uv.lock import update_scripts
+from update_time.package_managers.uv.lock import updatable_scripts, update_scripts
 from update_time.updaters.uv_pins import warn_about_pins
 
 _LOG: Final[Logger] = get_logger("python inline script metadata")
 
 
 def _update_python_inline_script_metadatas() -> None:
-    """Find all .py files with inline script metadata and update the exact pins in their `# /// script` blocks."""
-    scripts = _scripts()
+    """Find all .py files with inline script metadata and update the exact pins in their `# /// script` blocks.
+
+    A script whose uv is not on the path or too old is not checked.
+    """
+    scripts = updatable_scripts(_scripts(), _LOG)
     warn_about_pins(scripts, _LOG, update_scripts(scripts, _LOG))
 
 
