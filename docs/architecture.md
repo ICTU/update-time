@@ -147,9 +147,11 @@ flowchart TD
 ```mermaid
 flowchart TD
   bun_lock --> node_lock
+  flat_lock --> python_lock
   package_lock_json --> node_lock
+  pdm_lock --> flat_lock
   pnpm_lock_yaml --> node_lock
-  poetry_lock --> python_lock
+  poetry_lock --> flat_lock
   uv_lock --> python_lock
   yarn_lock --> node_lock
   compiled_requirements_txt
@@ -200,11 +202,18 @@ flowchart TD
   node --> configured_cooldown
   node --> moved_versions
   node --> manager_version
+  pdm --> configured_cooldown
+  pdm --> cooldown_arguments
+  pdm --> lock_update
+  pdm --> manager_version
+  pdm --> python_marker_policy
+  pdm --> python_workspace
   pip_tools --> requirements_compiler
   poetry --> configured_cooldown
   poetry --> cooldown_arguments
   poetry --> lock_update
   poetry --> manager_version
+  python_manager_choice --> pdm
   python_manager_choice --> poetry
   python_manager_choice --> python_marker_policy
   python_manager_choice --> uv
@@ -216,6 +225,7 @@ flowchart TD
   uv --> cooldown_arguments
   uv --> lock_update
   uv --> requirements_compiler
+  uv --> python_workspace
   maven
 ```
 

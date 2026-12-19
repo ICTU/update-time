@@ -66,9 +66,6 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
     @kills.replace(poetry, 'upgrade=("update", "--lock")', 'upgrade=("lock",)')
     @kills.replace(poetry, 'options=("--no-interaction", "--quiet")', "options=()")
     @kills.replace(poetry._with_cooldown, "str(COOLDOWN.get())", '"7"')
-    @kills.force_true(
-        poetry._with_cooldown, "holds_a_cooldown(_COOLDOWN.setting(file.parent), file, _POETRY.name, log)"
-    )
     @patch_environ({COOLDOWN.name: _COOLDOWN})
     def test_poetry_updates_the_lock_of_a_project_beside_a_poetry_lock_in_its_directory_under_the_cooldown(self):
         """Test that Poetry, rather than uv, updates the lock of a project beside a poetry.lock, under the cooldown."""
@@ -101,9 +98,6 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(self.upgrade_environments(), [None])
         self.assert_project_cooldown_logged(PYPROJECT_TOML, "poetry solver.min-release-age")
 
-    @kills.delete_statement(
-        _poetry_choice, '_LOG.manager_not_run(pyproject_toml, "poetry", NotRunCause.NO_LOCK_FILE, poetry_lock)'
-    )
     def test_poetry_does_not_run_for_a_project_without_a_poetry_lock(self):
         """Test that Poetry does not run for a project its table alone names, and that the log says why at debug."""
         contents = pyproject("package==1.0") + POETRY_TABLE
@@ -225,13 +219,6 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         self.files_after_update(_PROJECT, _LOCKED)
         self.assertEqual(len(self.upgrade_environments()), 1)
 
-    @kills.replace(
-        poetry.poetry_can_update,
-        "is None:\n        return False",
-        "is None:\n        return True",
-        case="prints nothing",
-    )
-    @kills.replace(poetry.poetry_can_update, "else printed", 'else ""', case="prints its version in another form")
     def test_a_poetry_whose_version_cannot_be_read_does_not_update_the_project(self):
         """Test that Poetry does not run where Update-time cannot read the version it prints, which is warned about."""
         cases = {
@@ -250,7 +237,6 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
 
     @kills.replace(LockBeforeUpdate._lock_as_written, "manager = self.target.manager.name", 'manager = "uv"')
     @kills.delete(poetry._with_cooldown, "is_installed(_POETRY.name) and ")
-    @kills.force_false(poetry.poetry_can_update, "not is_installed(_POETRY.name)")
     def test_without_poetry_on_the_path_the_project_is_reported_and_left_as_it_is(self):
         """Test that a project Poetry manages is reported, and left as it is, where Poetry is not on the path."""
         self.leave_off_the_path("poetry")

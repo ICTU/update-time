@@ -1,10 +1,11 @@
-"""Unit tests for the lock Poetry writes, with file I/O mocked."""
+"""Unit tests for the locks that list their packages without the projects that depend on them, with file I/O mocked."""
 
 import unittest
 
 from mutation_time.mutation import kills
 
-from update_time.lock_files.poetry_lock import PoetryLock, _Lock, _package
+from update_time.lock_files.flat_lock import FlatLock, _package
+from update_time.lock_files.python_lock import package_tables
 
 from tests.file_mocks import mock_path
 
@@ -12,23 +13,21 @@ from .lock_file_contents import locked_package
 
 
 class RecordedVersionsTest(unittest.TestCase):
-    """Unit tests for the versions a poetry.lock records for the packages it locks."""
+    """Unit tests for the versions a lock records for the packages it lists."""
 
     def test_a_lock_records_each_version_of_each_package_it_locks(self):
         """Test that the lock records the version of each package, and each version of a package it locks per Python."""
-        poetry_lock = (
-            locked_package("humanize", "4.9.0") + locked_package("idna", "3.9") + locked_package("idna", "3.22")
-        )
-        self.assertEqual(self.recorded(poetry_lock), {"humanize": ["4.9.0"], "idna": ["3.9", "3.22"]})
+        lock = locked_package("humanize", "4.9.0") + locked_package("idna", "3.9") + locked_package("idna", "3.22")
+        self.assertEqual(self.recorded(lock), {"humanize": ["4.9.0"], "idna": ["3.9", "3.22"]})
 
     @staticmethod
-    def recorded(poetry_lock: str) -> dict[str, list[str]] | None:
-        """Return the versions the poetry.lock records."""
-        return PoetryLock(mock_path(poetry_lock, name="poetry.lock")).recorded_versions(None)
+    def recorded(lock: str) -> dict[str, list[str]] | None:
+        """Return the versions the lock records."""
+        return FlatLock(mock_path(lock)).recorded_versions(None)
 
-    @kills.force_false(
-        _package,
-        "not is_table(value)",
+    @kills.force_true(
+        package_tables,
+        "is_table(package)",
         case="a package that is not a table",
         raises="AttributeError: 'int' object has no attribute 'get'",
     )
@@ -47,7 +46,7 @@ class RecordedVersionsTest(unittest.TestCase):
             with self.subTest(case):
                 self.assertIsNone(self.recorded(f"package = [{packages}, {unreadable_package}]\n"))
 
-    @kills.force_true(_Lock.read, "is_array(packages)", raises="TypeError: 'int' object is not iterable")
+    @kills.force_true(package_tables, "is_array(packages)", raises="TypeError: 'int' object is not iterable")
     def test_a_lock_whose_packages_are_not_an_array_records_no_versions(self):
         """Test that the lock records no versions where its packages are a number rather than an array of tables."""
         self.assertIsNone(self.recorded("package = 5\n"))

@@ -11,6 +11,7 @@ from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.markers.report import report_markers
+from update_time.package_managers.pdm import update_pdm_projects
 from update_time.package_managers.poetry import update_poetry_projects
 from update_time.package_managers.python_manager_choice import PythonManager, manager_choice
 from update_time.package_managers.requirements_txt_files import requirements_txt_files
@@ -50,6 +51,7 @@ def _update_pyproject_tomls() -> None:
     updated = {
         **update_workspaces(projects_to_update[PythonManager.UV], _LOG),
         **update_poetry_projects(projects_to_update[PythonManager.POETRY], _LOG),
+        **update_pdm_projects(projects_to_update[PythonManager.PDM], _LOG),
     }
     policies = {
         file: requirements_txts.source_policy(file.path, policy)

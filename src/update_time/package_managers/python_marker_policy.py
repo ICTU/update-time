@@ -59,6 +59,16 @@ def _bound_redundancy(declaration: Declaration) -> Reason | None:
     return bound_decides_nothing(Cause.UPDATE_HELD_BACK) if declaration.marker.ignores(Scope.UPDATE) else None
 
 
+def package_cooldown_redundancy(declaration: Declaration) -> Cause | None:
+    """Return why a cooldown of its own holds nothing back for the declaration, where the manager takes one per package.
+
+    The manager does not lock a build requirement, and PyPI does not serve a release for every dependency.
+    """
+    if declaration.build_requirement:
+        return Cause.BUILD_REQUIREMENT_NOT_LOCKED
+    return None if declaration.names_a_release else Cause.NO_PYPI_RELEASE
+
+
 # The policy for the markers of a pyproject.toml and of an inline script metadata block, judged without a lock. The
 # manager resolves the version an exact pin names, so a pin Update-time leaves as the file writes it stays where it
 # is. A bound narrows the lock.

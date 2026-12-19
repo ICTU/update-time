@@ -6,7 +6,10 @@ from mutation_time.mutation import kills
 
 from update_time.manifests.pyproject_config import (
     PyprojectConfig,
+    WorkspaceTable,
     _PathSource,
+    _pdm_table,
+    _pdm_workspace,
     _poetry_dependency_tables,
     _UvTable,
     parse,
@@ -77,3 +80,42 @@ class PoetryTablesTest(unittest.TestCase):
         """Test that the `python` key of a Poetry table, whatever its case, does not name a package, as for Poetry."""
         config = parse('[tool.poetry.dependencies]\nPython = "^3.12"\n') or PyprojectConfig()
         self.assertFalse(config.declares_a_poetry_dependency)
+
+
+class PdmTableTest(unittest.TestCase):
+    """Unit tests for PDM's `[tool.pdm]` table: the keys of its resolution table, and the workspace it roots."""
+
+    @kills.force_true(_pdm_table, "is_table(resolution)", raises="TypeError: 'int' object is not iterable")
+    def test_a_resolution_table_of_another_type_names_no_resolution_key(self):
+        """Test that the keys of the resolution table are read, and a resolution of another type is passed over."""
+        resolution = parse('[tool.pdm.resolution]\nexclude-newer = "7d"\n') or PyprojectConfig()
+        self.assertEqual(resolution.pdm.resolution, frozenset({"exclude-newer"}))
+        config = parse("[tool.pdm]\nresolution = 5\n")
+        self.assertIsNotNone(config)
+        self.assertEqual((config or PyprojectConfig()).pdm.resolution, frozenset())
+
+    @kills.force_true(
+        _pdm_table,
+        "is_table(workspace)",
+        case="the workspace table",
+        raises="AttributeError: 'int' object has no attribute 'get'",
+    )
+    @kills.force_true(
+        _pdm_workspace,
+        "_is_array_of_strings(members)",
+        case="the members",
+        raises="TypeError: 'int' object is not iterable",
+    )
+    def test_a_pdm_workspace_of_another_type_names_no_member(self):
+        """Test that the members of the workspace table are read, and a workspace or members of another type are not."""
+        workspace = parse('[tool.pdm.workspace]\nmembers = ["packages/*"]\n') or PyprojectConfig()
+        self.assertEqual(workspace.pdm.workspace, WorkspaceTable(members=("packages/*",)))
+        cases = {
+            "the workspace table": ("[tool.pdm]\nworkspace = 5\n", None),
+            "the members": ("[tool.pdm.workspace]\nmembers = 5\n", WorkspaceTable()),
+        }
+        for case, (contents, expected) in cases.items():
+            with self.subTest(case):
+                config = parse(contents)
+                self.assertIsNotNone(config)
+                self.assertEqual((config or PyprojectConfig()).pdm.workspace, expected)

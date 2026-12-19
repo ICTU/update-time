@@ -1,5 +1,6 @@
 """The base test cases, fixtures, and helpers the tests of the pyproject.toml updater share."""
 
+import subprocess  # nosec
 from typing import Final, override
 from unittest.mock import Mock, patch
 lazy from contextlib import AbstractContextManager
@@ -17,6 +18,9 @@ lazy from tests.file_mocks import FakeFiles
 
 # The command that asks Poetry for its version.
 POETRY_VERSION: Final[Command] = Command("poetry", "--version")
+# The commands that ask PDM for its version, and for the cutoff its config holds.
+PDM_VERSION: Final[Command] = Command("pdm", "--version")
+PDM_CONFIG: Final[Command] = Command("pdm", "config", "strategy.exclude-newer")
 
 # An empty `[tool.uv]` table, which marks a pyproject.toml without a uv.lock beside it as a uv project.
 UV_TABLE: Final[str] = "[tool.uv]\n"
@@ -24,12 +28,16 @@ UV_TABLE: Final[str] = "[tool.uv]\n"
 # A `[tool.pdm]` table, which pdm-backend reads its settings from.
 PDM_TABLE: Final[str] = "[tool.pdm]\ndistribution = true\n"
 
+# The root of a PDM workspace at the scan root, which includes `member` and only names itself.
+PDM_ROOT: Final[str] = '[project]\nname = "root"\n[tool.pdm.workspace]\nmembers = ["member"]\n'
+
 # A `[tool.poetry]` table, which poetry-core reads its settings from.
 POETRY_TABLE: Final[str] = '[tool.poetry]\nname = "x"\n'
 
-# The lock files of uv and Poetry beside the pyproject.toml at the root of the scan.
+# The lock files of uv, Poetry, and PDM beside the pyproject.toml at the root of the scan.
 UV_LOCK: Final[Path] = SCAN_ROOT / "uv.lock"
 POETRY_LOCK: Final[Path] = SCAN_ROOT / "poetry.lock"
+PDM_LOCK: Final[Path] = SCAN_ROOT / "pdm.lock"
 
 # A workspace root at the root of the scan includes `member`, which declares its dependencies in this pyproject.toml.
 MEMBER: Final[Path] = SCAN_ROOT / "member/pyproject.toml"
@@ -96,6 +104,10 @@ class PyprojectTomlTestCase(UvLockTestCase):
     # What `poetry config solver.min-release-age` prints: 0 where nothing sets a cooldown.
     configured_cooldown = "0"
     printed_poetry_version = "Poetry (version 2.5.3)"  # What `poetry --version` prints
+    printed_pdm_version = "PDM, version 2.29.8"  # What `pdm --version` prints
+    configured_pdm_cutoff: str | None = None  # What `pdm config strategy.exclude-newer` prints, or None where it fails
+    # What `pdm config strategy.exclude-newer` fails with, where `configured_pdm_cutoff` is None.
+    pdm_config_error = "[NoConfigError]: No such config key: 'strategy.exclude-newer'"
 
     @override
     def setUp(self) -> None:
@@ -105,9 +117,15 @@ class PyprojectTomlTestCase(UvLockTestCase):
 
     @override
     def answer_to_query(self, command: Command) -> Mock | None:
-        """Return what Poetry answers when asked for its cooldown or its version, and else what uv answers."""
+        """Return what Poetry or PDM answers when asked for its cooldown or its version, and else what uv answers."""
         if command[-2:] == ("config", "solver.min-release-age"):
             return Mock(stdout=f"{self.configured_cooldown}\n", stderr="")
+        if command == PDM_VERSION:
+            return Mock(stdout=f"{self.printed_pdm_version}\n", stderr="")
+        if command == PDM_CONFIG:
+            if self.configured_pdm_cutoff is None:
+                raise subprocess.CalledProcessError(1, command, "", self.pdm_config_error)
+            return Mock(stdout=f"{self.configured_pdm_cutoff}\n", stderr="")
         if command == POETRY_VERSION:
             return Mock(stdout=f"{self.printed_poetry_version}\n", stderr="")
         return super().answer_to_query(command)

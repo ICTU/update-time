@@ -3,14 +3,15 @@
 import os
 from dataclasses import replace
 from graphlib import CycleError, TopologicalSorter
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Final
 lazy from collections.abc import Collection, Iterable, Mapping
 
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.io.log import Logger, get_logger
-from update_time.manifests.pyproject_config import UvWorkspace, read
+from update_time.manifests.pyproject_config import WorkspaceTable, read
 from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.package_managers.python_workspace import nearest_workspace_root
 lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
@@ -26,40 +27,19 @@ def workspace_pyproject_tomls(pyproject_toml: Path) -> list[Path]:
         member / "pyproject.toml"
         for pattern in workspace.members
         for member in root_dir.glob(pattern)
-        if (member / "pyproject.toml").exists() and _workspace_includes(root_dir, workspace, member)
+        if (member / "pyproject.toml").exists() and workspace.includes(root_dir, member)
     }
     return [root, *sorted(members - {root})]
 
 
 def workspace_root(pyproject_toml: Path) -> Path:
     """Return the pyproject.toml of the uv workspace root governing the project, or the project itself."""
-    project_dir = pyproject_toml.parent
-    for ancestor in (project_dir, *project_dir.parents):
-        candidate = ancestor / "pyproject.toml"
-        workspace = _workspace_table(candidate)
-        if workspace is not None and _workspace_includes(ancestor, workspace, project_dir):
-            return candidate
-    return pyproject_toml
+    return nearest_workspace_root(pyproject_toml, _workspace_table)
 
 
-def _workspace_table(pyproject_toml: Path) -> UvWorkspace | None:
+def _workspace_table(pyproject_toml: Path) -> WorkspaceTable | None:
     """Return the `[tool.uv.workspace]` table of the pyproject.toml, or None if it has none or can't be read."""
     return read(pyproject_toml).uv.workspace
-
-
-def _workspace_includes(root_dir: Path, workspace: UvWorkspace, project_dir: Path) -> bool:
-    """Return whether the workspace rooted at `root_dir` includes the project in `project_dir`.
-
-    uv treats the root project as a member of its own workspace, and every other project matched by a `members`
-    glob and not excluded by an `exclude` glob (both relative to the root).
-    """
-    if project_dir == root_dir:
-        return True
-    # `root_dir` is always an ancestor of `project_dir` here (see `workspace_root`), so this never raises.
-    relative = PurePosixPath(project_dir.relative_to(root_dir).as_posix())
-    if any(relative.full_match(pattern) for pattern in workspace.exclude):
-        return False
-    return any(relative.full_match(pattern) for pattern in workspace.members)
 
 
 def by_workspace(pyproject_tomls: Iterable[PyprojectToml]) -> list[dict[Path, list[PyprojectToml]]]:

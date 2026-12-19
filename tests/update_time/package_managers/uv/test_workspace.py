@@ -8,7 +8,7 @@ from mutation_time.mutation import kills
 
 from update_time.io.log import Logger
 from update_time.manifests import pyproject_config
-from update_time.manifests.pyproject_config import UvWorkspace
+from update_time.manifests.pyproject_config import WorkspaceTable
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers.uv.workspace import (
     _ordered_workspaces,
@@ -32,7 +32,7 @@ class WorkspaceRootTest(unittest.TestCase):
     def test_a_project_resolves_to_the_root_of_the_workspace_that_includes_it(self):
         """Test that a project resolves to the root of the workspace including it, and to itself outside one."""
         root = Path("/ws/pyproject.toml")
-        workspace = UvWorkspace(members=("packages/*",), exclude=("packages/vendor",))
+        workspace = WorkspaceTable(members=("packages/*",), exclude=("packages/vendor",))
         for case, (project, expected) in {
             "a member": (Path("/ws/packages/lib/pyproject.toml"), root),
             "the root": (root, root),
@@ -56,7 +56,7 @@ class WorkspaceTableTest(unittest.TestCase):
     def test_returns_the_workspace_table(self):
         """Test that a declared `[tool.uv.workspace]` table is returned."""
         contents = '[project]\nname = "root"\n\n[tool.uv.workspace]\nmembers = ["packages/*"]\n'
-        self.assertEqual(_workspace_table(mock_path(contents)), UvWorkspace(members=("packages/*",)))
+        self.assertEqual(_workspace_table(mock_path(contents)), WorkspaceTable(members=("packages/*",)))
 
     def test_no_workspace_table(self):
         """Test that a pyproject.toml without a workspace table yields None."""

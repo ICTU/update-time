@@ -40,8 +40,8 @@ class RunShardTest(unittest.TestCase):
         result = _run_shard("tests.a.test_x", loader)
         loader.loadTestsFromName.assert_called_once_with("tests.a.test_x")
         self.assertEqual((result.tests_run, result.failures, result.errors), (3, 1, 1))
-        self.assertIn("AssertionError: the assertion does not hold", result.report)
-        self.assertIn("ValueError: the test breaks", result.report)
+        self.assertRegex(result.report, _exception_line("AssertionError", "the assertion does not hold"))
+        self.assertRegex(result.report, _exception_line("ValueError", "the test breaks"))
         self.assertTrue(result.report.startswith("=" * 70), "the report writes a progress line before the failures")
 
     @kills.replace(
@@ -70,6 +70,12 @@ def _errs() -> None:
     """Raise an error other than a failed assertion, as a test that breaks does."""
     message = "the test breaks"
     raise ValueError(message)
+
+
+def _exception_line(exception: str, message: str) -> str:
+    """Return the pattern of the traceback's last line, which Python colours where `FORCE_COLOR` is set."""
+    colour = r"(\x1b\[[\d;]*m)*"
+    return f"{exception}{colour}: {colour}{message}"
 
 
 class MainTest(unittest.TestCase):

@@ -6,6 +6,7 @@ from update_time.domain.redundancy import Cause
 from update_time.io.log import FileContent, Logger, WriteFailureConsequence
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
 from update_time.markers.parser import parse_directives
+from update_time.package_managers import python_manager_choice
 from update_time.package_managers.python_manager_choice import names_no_manager
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
 from update_time.package_managers.requirements_txt_files import _is_updated_pin, requirements_txt_files
@@ -205,12 +206,14 @@ class CompiledFileTest(RequirementsTxtTestCase):
         case="a workspace member uv locks",
     )
     @kills.replace(names_no_manager, ".managers()", ".name_uv_alone", case="a pyproject.toml Poetry locks")
+    @kills.delete(python_manager_choice, ', PdmLock.file_name: "pdm"', case="a pyproject.toml PDM locks")
     def test_a_compiled_file_whose_pyproject_toml_source_a_manager_locks_is_recompiled_and_its_pins_left_alone(self):
-        """Test that a file compiled from a pyproject.toml that uv or Poetry locks is recompiled, its pin kept."""
+        """Test that a file compiled from a pyproject.toml that uv, Poetry, or PDM locks is recompiled, its pin kept."""
         member = WORKING_DIRECTORY / "packages" / "a"
         cases = {
             "a workspace member uv locks": (member, uv_workspace_root("packages/*")),
             "a pyproject.toml Poetry locks": (WORKING_DIRECTORY, {WORKING_DIRECTORY / "poetry.lock": ""}),
+            "a pyproject.toml PDM locks": (WORKING_DIRECTORY, {WORKING_DIRECTORY / "pdm.lock": ""}),
         }
         source = pyproject("flask==1.0")
         for case, (directory, lock_files) in cases.items():

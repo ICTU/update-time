@@ -2,19 +2,22 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import cache
 from typing import Final
 lazy from pathlib import Path
 
 from update_time.io.filesystem import is_scanned
 from update_time.io.log import Logger, NotRunCause, get_logger
+from update_time.lock_files.pdm_lock import PdmLock
 from update_time.lock_files.poetry_lock import PoetryLock
 from update_time.lock_files.uv_lock import UvLock
 from update_time.manifests.pyproject_config import PyprojectConfig, read
-from update_time.primitives.text import prose_list
 lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.lock_files.python_lock import PythonLock
 lazy from update_time.manifests.python_dependency_toml import Declaration
 
-from .poetry import poetry_can_update
+from .pdm import FIRST_PDM_WITH_A_COOLDOWN, pdm_workspace_root
+from .poetry import FIRST_POETRY_WITH_A_COOLDOWN
 from .python_marker_policy import (
     LATER_RUN_POLICY,
     MARKER_POLICY,
@@ -29,7 +32,7 @@ _LOG: Final[Logger] = get_logger("pyproject.toml")
 # `[tool]`, which carries the manager's name. A build backend reads its settings from the tool's table as well, so the
 # lock file decides before the table, and uv's table before the others.
 _LOCK_FILES: Final[frozendict[str, str]] = frozendict(
-    {UvLock.file_name: "uv", PoetryLock.file_name: "poetry", "pdm.lock": "pdm"}
+    {UvLock.file_name: "uv", PoetryLock.file_name: "poetry", PdmLock.file_name: "pdm"}
 )
 _MANAGERS: Final[tuple[str, ...]] = tuple(_LOCK_FILES.values())
 
@@ -37,16 +40,13 @@ _MANAGERS: Final[tuple[str, ...]] = tuple(_LOCK_FILES.values())
 def manager_choice(pyproject_toml: Path, config: PyprojectConfig) -> PythonManager | MarkerPolicy[Declaration]:
     """Return the manager that runs for a pyproject.toml, or else the policy for the markers of a project left as it is.
 
-    Where the lock files or the tables name Poetry alone, Poetry decides. Elsewhere, it logs why uv does not run. A
-    project that another manager manages, or more than one, gets its warning whether or not it declares a dependency.
+    Where the lock files or the tables name a manager other than uv alone, the choice among the others decides.
+    Elsewhere, it logs why uv does not run.
     """
     root, root_config = _workspace_root_config(pyproject_toml, config)
     names = _manager_names(root, root_config)
-    if (managers := names.managers()) and not names.name_uv_alone:
-        if managers == ("poetry",):
-            return _poetry_choice(pyproject_toml, config)
-        _warn_about_the_managers(pyproject_toml, root, names)
-        return LATER_RUN_POLICY if "uv" in managers else UNMANAGED_FILE_POLICY
+    if names.managers() and not names.name_uv_alone:
+        return _other_manager_choice(pyproject_toml, config, root, names)
     if not config.declares_a_dependency:
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
         return MARKER_POLICY
@@ -63,8 +63,9 @@ def manager_choice(pyproject_toml: Path, config: PyprojectConfig) -> PythonManag
 
 
 def _workspace_root_config(pyproject_toml: Path, config: PyprojectConfig) -> tuple[Path, PyprojectConfig]:
-    """Return the root of the project's workspace and its config, which is the project's own where it is the root."""
-    root = workspace_root(pyproject_toml)
+    """Return the root of the project's uv or PDM workspace and its config, the project's own where it is the root."""
+    if (root := workspace_root(pyproject_toml)) == pyproject_toml:
+        root = pdm_workspace_root(pyproject_toml)
     return root, config if root == pyproject_toml else read(root)
 
 
@@ -104,6 +105,27 @@ class _ManagerNames:
         return ("uv",) if "uv" in self.tables else self.tables
 
 
+def _other_manager_choice(
+    pyproject_toml: Path, config: PyprojectConfig, root: Path, names: _ManagerNames
+) -> PythonManager | MarkerPolicy[Declaration]:
+    """Return the choice where the lock files or the tables of the project's root name a manager other than uv alone.
+
+    Where they name Poetry alone or PDM alone, that manager decides. Where they name more than one manager, they are
+    warned about, whether or not the project declares a dependency. A member is pointed at its root's warning. A
+    member whose workspace root lies outside the scan gets the warning itself, since the root gets none.
+    """
+    managers = names.managers()
+    if managers == ("poetry",):
+        return _poetry_choice(pyproject_toml, config)
+    if managers == ("pdm",):
+        return _pdm_choice(pyproject_toml, config)
+    if pyproject_toml != root and is_scanned(root):
+        _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, root)
+    else:
+        _LOG.signals_of_more_than_one_manager(pyproject_toml, names.lock_files, names.tables)
+    return LATER_RUN_POLICY if "uv" in managers else UNMANAGED_FILE_POLICY
+
+
 def _poetry_choice(pyproject_toml: Path, config: PyprojectConfig) -> PythonManager | MarkerPolicy[Declaration]:
     """Return Poetry where the project declares a dependency and has a poetry.lock of its own, or else the policy.
 
@@ -113,25 +135,46 @@ def _poetry_choice(pyproject_toml: Path, config: PyprojectConfig) -> PythonManag
     if not (config.declares_a_dependency or config.declares_a_poetry_dependency):
         _LOG.manager_not_run(pyproject_toml, "poetry", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
         return MARKER_POLICY
-    poetry_lock = PoetryLock.beside(pyproject_toml).path
-    if not poetry_lock.is_file():
-        _LOG.manager_not_run(pyproject_toml, "poetry", NotRunCause.NO_LOCK_FILE, poetry_lock)
+    if not _has_its_lock(pyproject_toml, PythonManager.POETRY, PoetryLock.beside(pyproject_toml)):
         return UNMANAGED_FILE_POLICY
-    return PythonManager.POETRY if poetry_can_update(pyproject_toml, _LOG) else LATER_RUN_POLICY
+    return (
+        LATER_RUN_POLICY
+        if FIRST_POETRY_WITH_A_COOLDOWN.rules_out_the_update(pyproject_toml, _LOG)
+        else PythonManager.POETRY
+    )
 
 
-def _warn_about_the_managers(pyproject_toml: Path, root: Path, names: _ManagerNames) -> None:
-    """Warn where the lock files and tables name a manager Update-time does not run, or more than one.
+def _has_its_lock(pyproject_toml: Path, manager: PythonManager, lock: PythonLock) -> bool:
+    """Return whether the manager's lock for the project exists, and log where it does not."""
+    path = lock.path
+    if path.is_file():
+        return True
+    _LOG.manager_not_run(pyproject_toml, manager, NotRunCause.NO_LOCK_FILE, path)
+    return False
 
-    A member is pointed at its root's warning. A member whose workspace root lies outside the scan gets the warning
-    itself, since the root gets none.
+
+def _pdm_choice(pyproject_toml: Path, config: PyprojectConfig) -> PythonManager | MarkerPolicy[Declaration]:
+    """Return PDM where the project declares a dependency and PDM locks its PDM workspace root, or else the policy.
+
+    It logs why PDM does not run: the project does not declare a dependency, PDM would write the lock, the root lies
+    outside the scan, or PDM cannot apply a cooldown.
     """
-    if pyproject_toml != root and is_scanned(root):
-        _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, root)
-    elif len(managers := names.managers()) > 1:
-        _LOG.signals_of_more_than_one_manager(pyproject_toml, names.lock_files, names.tables)
-    else:
-        _LOG.unsupported_package_manager(pyproject_toml, managers[0], prose_list(PythonManager))
+    if not config.declares_a_dependency:
+        _LOG.manager_not_run(pyproject_toml, "pdm", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
+        return MARKER_POLICY
+    root = pdm_workspace_root(pyproject_toml)
+    if not _has_its_lock(pyproject_toml, PythonManager.PDM, PdmLock.beside(root)):
+        return UNMANAGED_FILE_POLICY
+    if not is_scanned(root):
+        _LOG.manager_not_run(pyproject_toml, "pdm", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)
+        return LATER_RUN_POLICY
+    return LATER_RUN_POLICY if _pdm_rules_out_the_update(root) else PythonManager.PDM
+
+
+@cache
+def _pdm_rules_out_the_update(root: Path) -> bool:
+    """Return whether the installed PDM's version rules out updating the workspace, warning once at its root."""
+    return FIRST_PDM_WITH_A_COOLDOWN.rules_out_the_update(root, _LOG)
 
 
 class PythonManager(StrEnum):
@@ -139,6 +182,7 @@ class PythonManager(StrEnum):
 
     UV = "uv"
     POETRY = "poetry"
+    PDM = "pdm"
 
 
 def names_no_manager(pyproject_toml: Path) -> bool:
