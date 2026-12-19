@@ -335,6 +335,17 @@ class LoggerTests(LoggingTestCase):
             "header records as it is",
         )
 
+    def test_an_unwritten_file_locked_together_with_others_names_no_manager(self):
+        """Test that a file locked together with others that cannot be written leaves those to its package manager."""
+        error = PermissionError(13, "Permission denied")
+        _new_logger().file_not_written(Path.cwd() / "pyproject.toml", error, WriteFailureConsequence.LOCKED_TOGETHER)
+        self.assert_message(
+            Logger.file_not_written,
+            logging.ERROR,
+            f"Could not write {at('pyproject.toml')} ({error}), so the dependencies its package manager locks together "
+            "with it are not updated",
+        )
+
     @kills.replace(_unscanned_source, 'f"its source {_delimited(source)}"', "_delimited(source)", case="source")
     @kills.replace(
         Logger.source_workspace_root_outside_the_scan,

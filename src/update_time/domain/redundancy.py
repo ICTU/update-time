@@ -23,7 +23,7 @@ class Cause(StrEnum):
     NO_YANK_CONCEPT = "this dependency's source does not record a yank"
     NO_ARCHIVAL_SIGNAL = "this dependency's source does not publish an archival signal"
     NO_VERSION_TO_UPDATE = "this requirement does not pin a version to update"
-    BUILD_REQUIREMENT_NOT_LOCKED = "uv does not lock a build requirement"
+    BUILD_REQUIREMENT_NOT_LOCKED = "the package manager does not lock a build requirement"
     BUILD_REQUIREMENT_KEPT = "Update-time leaves a build requirement as it is"
     URL_RATHER_THAN_VERSION = "this requirement names a URL rather than a version"
     ENVIRONMENT_MARKER_PIN = "Update-time leaves a pin with an environment marker as it is"

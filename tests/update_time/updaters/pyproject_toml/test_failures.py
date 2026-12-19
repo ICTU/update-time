@@ -147,18 +147,6 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(left[PYPROJECT_TOML], contents + cooldown)
 
     @kills.force_true(
-        _Lock.read,
-        "is_array(packages)",
-        raises="TypeError: 'int' object is not iterable",
-        case="packages that are a number",
-    )
-    @kills.force_false(
-        _package,
-        "not is_table(value)",
-        raises="AttributeError: 'int' object has no attribute 'get'",
-        case="a package that is a number",
-    )
-    @kills.force_true(
         _package,
         "is_table(source)",
         raises="AttributeError: 'int' object has no attribute 'values'",
@@ -192,8 +180,6 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
         """Test that a uv.lock of another shape than uv writes is locked by uv, whose failure is reported."""
         contents = pyproject("package==1.0")
         for case, uv_lock in {
-            "packages that are a number": "package = 5\n",
-            "a package that is a number": "package = [1]\n",
             "a package whose source is a number": '[[package]]\nname = "project"\nsource = 5\n',
             "a manifest that is a number": "manifest = 5\n",
             "a package whose dependencies are a number": '[[package]]\nname = "project"\ndependencies = 5\n',
@@ -262,16 +248,18 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
     @_kills_table_check('("dependency-groups",)', "dependency-groups", _ARRAYS_NOT_IN_A_TABLE)
     @_kills_table_check('("tool",)', "tool", _KEYS_NOT_IN_A_TABLE)
     @_kills_table_check('("tool", "uv")', "tool.uv", _KEYS_NOT_IN_A_TABLE)
+    @_kills_table_check('("tool", "pdm")', "tool.pdm", _KEYS_NOT_IN_A_TABLE)
+    @_kills_table_check('("tool", "pdm", "dev-dependencies")', "tool.pdm.dev-dependencies", _ARRAYS_NOT_IN_A_TABLE)
     @_kills_table_check('("build-system",)', "build-system", _KEYS_NOT_IN_A_TABLE)
     @kills.force_true(
         pyproject_config._is_well_formed,
-        "all(isinstance(array, list) for _, array in [*_uv_arrays(table), *_build_requirements(table)])",
+        "all(isinstance(array, list) for _, array in [*_resolved_arrays(table), *_build_requirements(table)])",
         case="project.dependencies",
     )
     @kills.delete(pyproject_config._is_well_formed, ", *_build_requirements(table)", case="build-system.requires")
     @kills.replace(
         pyproject_config._is_well_formed,
-        "[*_uv_arrays(table), *_build_requirements(table)]",
+        "[*_resolved_arrays(table), *_build_requirements(table)]",
         "[*_build_requirements(table)]",
         case="project.dependencies",
     )
@@ -280,6 +268,8 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
         cases = {
             "tool": 'tool = "x"\n',
             "tool.uv": '[tool]\nuv = "x"\n',
+            "tool.pdm": '[tool]\npdm = "x"\n',
+            "tool.pdm.dev-dependencies": '[tool.pdm]\ndev-dependencies = "x"\n',
             "project.optional-dependencies": '[project]\noptional-dependencies = "x"\n',
             "dependency-groups": 'dependency-groups = "x"\n',
             "build-system": 'build-system = "x"\n',

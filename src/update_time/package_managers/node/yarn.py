@@ -7,7 +7,7 @@ from typing import Final
 lazy from collections.abc import Mapping
 
 from update_time.io.log import Logger, get_logger
-from update_time.io.process import run, run_reporting_on_stdout, tool_version
+from update_time.io.process import run, run_reporting_on_stdout
 from update_time.lock_files.yarn_lock import YARN_LOCK, read_lock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.package_managers.configured_cooldown import UnreadableSettings
@@ -112,15 +112,13 @@ def _setting_sources(config: Result) -> dict[str, str]:
     return {setting["key"]: setting["source"] for setting in map(json.loads, config.stdout.splitlines())}
 
 
-def _yarn_can_update(path: Path, root: Path) -> bool:
-    """Return whether yarn can update the package.json, warning why where it cannot.
+def _yarn_can_update(root_file: Path) -> bool:
+    """Return whether yarn can update the workspace whose root holds the file, warning why where it cannot.
 
     yarn classic hands a run over to the yarn that the `yarnPath` of a .yarnrc.yml names, so the version that runs
-    is the one yarn reports at the workspace root. Where yarn does not report a version, yarn does not run.
+    is the one yarn reports at the workspace root.
     """
-    if (version := tool_version("yarn", root)) is None:
-        return False
-    return _FIRST_YARN_WITH_A_COOLDOWN.admits(version, path, root, _LOG)
+    return not _FIRST_YARN_WITH_A_COOLDOWN.rules_out_the_update(root_file, _LOG)
 
 
 YARN: Final[PackageManager] = PackageManager(

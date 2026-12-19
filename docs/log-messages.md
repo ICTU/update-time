@@ -93,7 +93,7 @@ DEBUG Not running uv for pyproject.toml: it does not declare dependencies for uv
 Update-time does not run a package manager for a file, and the line says why. It still checks the file's dependencies. The causes:
 
 - The file does not declare dependencies for the package manager to install or resolve.
-- The project does not have a lock file, and the package manager would write one. Run the package manager's install once, or `poetry lock` for a project Poetry manages, to have Update-time update the project.
+- The project does not have a lock file, and the package manager would write one. Run the package manager's install once, or `poetry lock` or `pdm lock` for a project Poetry or PDM manages, to have Update-time update the project.
 - A `pyproject.toml` has neither a `[tool.uv]` table nor a `uv.lock` beside its workspace root. Run `uv lock` once to have Update-time update the project.
 - The `[tool.uv]` table of the workspace root sets `managed = false`.
 - The workspace root of the project lies outside the scan root, and the package manager would write its lock there.
@@ -487,10 +487,10 @@ Update-time cannot run a package manager for a file until you fix what the line 
 
 - The project locks its dependencies in the binary `bun.lockb` bun wrote before version 1.2, which Update-time cannot read. Convert the lock with the command the line names. See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1).
 - The yarn that runs at the workspace root is older than 4.10 and cannot apply a cooldown. Switch the project with the command the line names.
-- The Poetry on the path is older than 2.4.0 and cannot apply a cooldown. Update Poetry with the command the line names.
+- The Poetry on the path is older than 2.4.0, or the PDM older than 2.21, and cannot apply a cooldown. Update it with the command the line names.
 - The files of a directory name more than one package manager, as a `pnpm-lock.yaml` beside a `bun.lockb` does. Set the `packageManager` field to the one to run.
-- A `pyproject.toml`'s uv workspace names more than one package manager in the lock files beside its root, or else in the root's `[tool.*]` tables. A `uv.lock` beside a `poetry.lock` is an example. Remove the lock file or the table of the package manager the project no longer uses. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
-- A package manager Update-time does not support manages the file, as pdm can manage a `pyproject.toml`. So Update-time does not update the file's dependencies. It skips a `package.json` such a manager manages. The line names the ones Update-time supports.
+- A `pyproject.toml`'s workspace names more than one package manager in the lock files beside its root, or else in the root's `[tool.*]` tables. A `uv.lock` beside a `poetry.lock` is an example. Remove the lock file or the table of the package manager the project no longer uses. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
+- The `packageManager` field of a `package.json` names a package manager Update-time does not support. Update-time skips such a `package.json`. The line names the ones Update-time supports.
 
 ### pinned-version-unreadable
 
@@ -556,7 +556,7 @@ The dependency's newest release is older than the staleness threshold, which may
 WARNING Could not read from pip's settings whether they set uploaded-prior-to for docs/requirements.txt ([Errno 2] No such file or directory: 'pip'); applying the cooldown (tool-settings-unreadable)
 ```
 
-A tool did not report its settings, so Update-time cannot tell whether they set a cooldown, and applies its own. The tool is npm, pip, pnpm, Poetry, uv, or yarn. The line gives the error the tool printed. For uv, the line can also say that uv lists its settings in a form Update-time does not read. The uv on the path is then a version Update-time does not support.
+A tool did not report its settings, so Update-time cannot tell whether they set a cooldown, and applies its own. The tool is npm, PDM, pip, pnpm, Poetry, uv, or yarn. The line gives the error the tool printed. For uv, the line can also say that uv lists its settings in a form Update-time does not read. The uv on the path is then a version Update-time does not support.
 
 ### tool-version-unknown
 
@@ -662,6 +662,14 @@ ERROR Could not update the dependencies in lib/pyproject.toml: they move togethe
 
 The project sources another project by path, or that project sources it, so uv locks them together. uv could not lock another of those projects, so Update-time left this project's pins and lock as they were. The error about that project says why uv could not lock it.
 
+### file-not-removed
+
+```console
+ERROR Could not remove tool.py.lock, which the run created ([Errno 13] Permission denied: 'tool.py.lock') (file-not-removed)
+```
+
+Update-time could not remove a file the run created: a lock for a script or for a `pyproject.toml` without a `uv.lock`, or a `.pdm-python` that PDM wrote. The line names the error. Remove the file yourself.
+
 ### file-not-restored
 
 ```console
@@ -679,7 +687,7 @@ ERROR Could not write docs/requirements.txt ([Errno 28] No space left on device)
 Update-time could not write a file, so the file keeps the text it held. The line names the error, such as a missing permission or a full disk. What else that means depends on the file:
 
 - For a file whose references Update-time updates itself, such as a Dockerfile or a workflow, the new versions and pins logged for the file before this line did not land in it.
-- For a `pyproject.toml` or a script, Update-time leaves the dependencies uv locks together with it as they were.
+- For a `pyproject.toml` or a script, Update-time leaves the dependencies its package manager locks together with it as they were.
 - For the source of a compiled requirements file, the source lacks the line saying that Update-time manages the cooldown. Later runs then leave the cooldown in the compiled file's header as it is, as they do for a cooldown you set. Add the line yourself to have Update-time manage the cooldown again. See [Python dependencies › Cooldown](../README.md#cooldown).
 
 ### github-rate-limit-used-up
@@ -696,15 +704,7 @@ The run used up the rate limit GitHub gives a client, so Update-time cannot ask 
 ERROR Could not read uv.lock ([Errno 13] Permission denied: 'uv.lock'), so the dependencies it locks are not updated (lock-not-read)
 ```
 
-Update-time could not read the `uv.lock` of a workspace, or the lock of a script, so it left the workspace or the script as it was. The line names the error.
-
-### lock-not-removed
-
-```console
-ERROR Could not remove tool.py.lock, which the run created ([Errno 13] Permission denied: 'tool.py.lock') (lock-not-removed)
-```
-
-The run created a lock for a script, or for a `pyproject.toml` without a `uv.lock`, and Update-time could not remove that lock afterwards. The line names the error. Remove the lock yourself.
+Update-time could not read the lock of a workspace or a project, such as a `uv.lock`, a `poetry.lock`, or a `pdm.lock`, or the lock of a script, so it left the workspace, the project, or the script as it was. The line names the error.
 
 ### pom-unreadable-after-update
 

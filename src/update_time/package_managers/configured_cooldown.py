@@ -10,11 +10,12 @@ lazy from update_time.io.log import Logger
 
 @dataclass(frozen=True)
 class ConfiguredCooldown:
-    """The config keys that hold a manager's cooldown, and the command that reads them."""
+    """The config keys that hold a manager's cooldown, the command that reads them, and how it reports them unset."""
 
     config_command: Command
     keys: tuple[str, ...]
-    unset: str  # What the command reports for a key that is not set
+    unset: str  # What the command prints for a key that is not set
+    unset_failure: str | None = None  # What the command fails with for a key that is not set, if it fails
 
     def setting(self, directory: Path) -> str | UnreadableSettings | None:
         """Return the first of the keys that the config in the directory sets, if any, or why the manager cannot say.
@@ -25,6 +26,8 @@ class ConfiguredCooldown:
         for key in self.keys:
             result = result_or_failure(Command(*self.config_command, key), directory)
             if isinstance(result, str):
+                if self.unset_failure and self.unset_failure in result:
+                    continue
                 return UnreadableSettings(key, result)
             if result.stdout.strip() != self.unset:
                 return key

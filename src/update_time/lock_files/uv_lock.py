@@ -10,7 +10,7 @@ from update_time.io.file import File, read_text
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.version import VersionString
 
-from .python_lock import UNREADABLE_VALUE, PythonLock, RecordedVersions, all_read, grouped
+from .python_lock import UNREADABLE_VALUE, PythonLock, RecordedVersions, all_read, grouped, package_tables
 
 
 @dataclass(frozen=True)
@@ -60,20 +60,18 @@ class _Lock(File):
     def read(cls, path: Path) -> Self:
         """Return the lock at the path, raising a `ValueError` where it holds a value Update-time cannot read."""
         lock = load(read_text(path))
-        packages, manifest = lock.get("package", []), lock.get("manifest", {})
-        read_packages = all_read(_package(package) for package in packages) if is_array(packages) else None
+        tables, manifest = package_tables(lock), lock.get("manifest", {})
+        read_packages = None if tables is None else all_read(_package(table) for table in tables)
         manifest_dependencies = _dependencies(manifest) if is_table(manifest) else None
         if read_packages is None or manifest_dependencies is None:
             raise ValueError(UNREADABLE_VALUE)
         return cls(path=path, packages=read_packages, manifest=manifest_dependencies)
 
 
-def _package(value: TOML) -> _Package | None:
+def _package(table: TOMLTable) -> _Package | None:
     """Return the package a `[[package]]` table of a lock holds, or None where the table cannot be read."""
-    if not is_table(value):
-        return None
-    name, version, source = value.get("name"), value.get("version"), value.get("source", {})
-    dependencies = _dependencies(value)
+    name, version, source = table.get("name"), table.get("version"), table.get("source", {})
+    dependencies = _dependencies(table)
     if not (_is_name(name) and _is_version(version) and is_table(source) and dependencies is not None):
         return None
     return _Package(name=name, version=version, source=tuple(source.values()), dependencies=dependencies)

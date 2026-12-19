@@ -139,8 +139,6 @@ class DeclarationsTest(unittest.TestCase):
         """Return the reference each dependency the file declares makes."""
         return list(kind(path).declarations())
 
-    @kills.replace(PythonDependencyToml.declarations, "poetry_table=position > in_arrays", "poetry_table=False")
-    @kills.replace(PythonDependencyToml.declarations, "uv_resolved < position <= in_arrays", "uv_resolved < position")
     def test_reads_the_dependencies_poetrys_own_tables_declare(self):
         """Test that each dependency Poetry's own tables declare is read at its line, without the Python version."""
         contents = (
@@ -158,7 +156,6 @@ class DeclarationsTest(unittest.TestCase):
             ],
         )
 
-    @kills.force_false(replace_value, "isinstance(value, tomlkit.items.Table)")
     @kills.replace(replace_value, "{value.trivia.comment} {text}", " {text}")
     def test_reads_a_dependency_poetrys_table_declares_in_a_table_of_its_own_at_its_header(self):
         """Test that a dependency Poetry declares in a table of its own is read at the table's header, with its marker.

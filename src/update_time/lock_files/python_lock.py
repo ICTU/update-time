@@ -8,6 +8,7 @@ lazy from pathlib import Path
 
 from update_time.domain.dependency import PinnedDependency
 from update_time.domain.version import PEP_440, VersionString
+from update_time.formats.toml import TOMLTable, is_array, is_table
 from update_time.io.file import read_text, write_text
 lazy from update_time.domain.name import DependencyName
 
@@ -46,9 +47,8 @@ class PythonLock(ABC):
 
         Return None where there is no lock, or it cannot be read.
         """
-        if (recorded := self.recorded_versions(project_directory)) is None:
-            return None
-        return [PinnedDependency(name, PEP_440.lowest(versions)) for name, versions in recorded.items()]
+        recorded = self.recorded_versions(project_directory)
+        return None if recorded is None else lowest_versions(recorded)
 
     @abstractmethod
     def recorded_versions(self, project_directory: str | None) -> RecordedVersions | None:
@@ -56,6 +56,17 @@ class PythonLock(ABC):
 
         Return None where there is no lock, or it cannot be read.
         """
+
+
+def lowest_versions(recorded: RecordedVersions) -> list[PinnedDependency]:
+    """Return the lowest of the versions recorded for each dependency."""
+    return [PinnedDependency(name, PEP_440.lowest(versions)) for name, versions in recorded.items()]
+
+
+def package_tables(lock: TOMLTable) -> tuple[TOMLTable, ...] | None:
+    """Return the lock's `[[package]]` tables, or None where its packages are not an array of tables."""
+    packages = lock.get("package", [])
+    return all_read(package if is_table(package) else None for package in packages) if is_array(packages) else None
 
 
 def all_read[T](values: Iterable[T | None]) -> tuple[T, ...] | None:

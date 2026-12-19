@@ -123,14 +123,14 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertEqual(self.files_after_update(files, _script_lock("1.1"))[_SCRIPT], script("package==1.1"))
         self.assert_new_version_logged("package", NEW_VERSION, Location(_SCRIPT, 4))
 
-    @kills.delete(_LockUpdate._restore_lock, "log.lock_not_removed if target.lock_text is None else ")
+    @kills.delete(_LockUpdate._restore_lock, "log.file_not_removed if target.lock_text is None else ")
     def test_a_lock_the_run_cannot_remove_is_reported(self):
         """Test that a lock the run created and cannot remove is reported, and the script keeps its new pins."""
         files = FakeFiles({_SCRIPT: script("package==1.0")})
         error = PermissionError(13, "Permission denied", str(_SCRIPT_LOCK))
         files.remove_errors[_SCRIPT_LOCK] = error
         self.assertEqual(self.files_after_update(files, _script_lock("1.1"))[_SCRIPT], script("package==1.1"))
-        self.assert_error_logged(Logger.lock_not_removed, location=Location(_SCRIPT_LOCK), error=str(error))
+        self.assert_error_logged(Logger.file_not_removed, location=Location(_SCRIPT_LOCK), error=str(error))
 
     def test_a_lock_that_cannot_be_read_is_reported_and_its_script_is_left_as_it_is(self):
         """Test that a script's lock the run cannot read is reported, and that uv locks the other scripts alone."""

@@ -68,8 +68,9 @@ class PackageManager:
     catalogs: Callable[[Path], Catalogs] | None  # Read the catalogs that the file at the workspace root holds
     # Name the packages to update, or return None where there are none. An update that names none updates them all.
     updated_packages: Callable[[LockedVersions], tuple[DependencyName, ...] | None] = lambda _locked: ()
-    # Whether the manager, at the version that runs at the workspace root, can update a package.json, warning where not.
-    can_update: Callable[[Path, Path], bool] = lambda _path, _root: True
+    # Whether the manager, at the version that runs at the workspace root, can update the workspace whose root holds
+    # the file, warning where not.
+    can_update: Callable[[Path], bool] = lambda _root_file: True
     # Run a command of the manager in a directory, with the variables added to its environment.
     run_command: Callable[[Command, Path, Mapping[str, str]], Result] = run
 
@@ -231,7 +232,7 @@ class _Workspace:
 @cache
 def _can_update(workspace: _Workspace) -> bool:
     """Return whether the manager's version can update the workspace, warning at its root once where it cannot."""
-    return workspace.manager.can_update(workspace.root_file(), workspace.root)
+    return workspace.manager.can_update(workspace.root_file())
 
 
 @cache

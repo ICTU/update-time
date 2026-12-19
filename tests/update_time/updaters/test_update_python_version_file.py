@@ -91,7 +91,7 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         )
         version_file.write_text.assert_called_once_with("3.11.9\n")
 
-    @kills.delete(workspace_pyproject_tomls, " and _workspace_includes(root_dir, workspace, member)")
+    @kills.delete(workspace_pyproject_tomls, " and workspace.includes(root_dir, member)")
     def test_an_excluded_workspace_member_does_not_bound_the_entry(self):
         """Test that the `requires-python` of a member the workspace excludes does not bound the entry."""
         self.write_workspace({"old": "<3.11"}, exclude="old")

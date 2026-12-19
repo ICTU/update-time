@@ -20,7 +20,7 @@ from update_time.manifests.python_dependency_toml import (
 from update_time.markers.report import report_markers, warn_if_the_bound_is_redundant
 from update_time.primitives.command import Command
 lazy from update_time.domain.marker_policy import MarkerPolicy
-lazy from update_time.lock_files.python_lock import PythonLock, RecordedVersions
+lazy from update_time.lock_files.python_lock import PythonLock, RecordedVersions, lowest_versions
 lazy from update_time.primitives.location import Location
 
 from .cooldown_arguments import NO_COOLDOWN, CooldownArguments
@@ -30,6 +30,7 @@ from .python_marker_policy import (
     current_version,
     is_narrowable,
     kept_lock_policy,
+    package_cooldown_redundancy,
 )
 
 
@@ -38,7 +39,8 @@ class LockingManager:
     """A package manager that locks: its command, the arguments that lock as written or upgrade, and their options.
 
     A command names its target first, then holds the arguments, and ends in the options every command takes. The
-    declarations are those of a file as the manager reads them.
+    declarations are those of a file as the manager reads them. A manager whose cooldown makes it re-resolve every
+    package locks the files as written without the cooldown. Each command runs with the variables in `environment`.
     """
 
     command: Command
@@ -46,6 +48,8 @@ class LockingManager:
     upgrade: tuple[str, ...]
     options: tuple[str, ...]
     declarations: Callable[[PythonDependencyToml], list[Declaration]]
+    cooldown_re_resolves: bool = False
+    environment: Mapping[str, str] = frozendict()
 
     @property
     def name(self) -> str:
@@ -57,7 +61,9 @@ class LockingManager:
 class LockTarget:
     """What a manager locks: the options that name it to the manager, and the lock file the manager writes for it.
 
-    The cooldown arguments pass Update-time's cooldown to the locks that resolve versions.
+    The cooldown arguments pass Update-time's cooldown to the locks that resolve versions. `cooldown_per_package` says
+    whether they pass a cooldown per package as well. `locks_as_written_afresh` says whether the manager re-resolves
+    every package when it locks the files as written.
     """
 
     manager: LockingManager
@@ -65,6 +71,8 @@ class LockTarget:
     lock_file: PythonLock
     lock_text: str | None
     cooldown: CooldownArguments = NO_COOLDOWN
+    cooldown_per_package: bool = False
+    locks_as_written_afresh: bool = False
 
     @classmethod
     def read(
@@ -97,8 +105,10 @@ class LockTarget:
         return self.lock_text is not None
 
     def lock_as_written(self, files: Iterable[PythonDependencyToml], log: Logger) -> bool:
-        """Lock the files as written under the cooldown, and return whether the manager locked."""
-        return self._run(self.manager.lock, self.cooldown, files, log)
+        """Lock the files as written, without a cooldown that upgrades, and return whether the manager locked."""
+        return self._run(
+            self.manager.lock, NO_COOLDOWN if self.manager.cooldown_re_resolves else self.cooldown, files, log
+        )
 
     def _run(
         self,
@@ -109,7 +119,7 @@ class LockTarget:
     ) -> bool:
         """Run the manager for the target with the arguments and the cooldown, and return whether the manager locked."""
         command = Command(*self.command, *arguments, *cooldown.options, *self.manager.options)
-        if run(command, environment=cooldown.environment).succeeded:
+        if run(command, environment={**self.manager.environment, **cooldown.environment}).succeeded:
             return True
         for file in files:
             log.tool_failed(file.path, ToolTask.UPDATE, str(self.manager.command), ToolFailure.FAILED)
@@ -193,7 +203,7 @@ class LockBeforeUpdate:
                 file=file,
                 project_directory=project_directory,
                 text=file.text(),
-                locked=target.lock_file.locked_versions(project_directory),
+                recorded=target.lock_file.recorded_versions(project_directory),
             )
             for file, project_directory in project_directories.items()
         ]
@@ -202,14 +212,16 @@ class LockBeforeUpdate:
     def steered_update(self) -> _LockUpdate:
         """Lock the files as written, report the markers and redundant bounds, and return the update of the pins.
 
-        A declaration without an exact pin takes its current version from the versions locked for the files as written.
+        A declaration without an exact pin takes its current version from the versions locked for the files as written,
+        or from the lock before the run where the manager re-resolves every package when it locks as written.
         """
         locked = self._lock_as_written()
-        # Where the manager did not lock the files as written, the lock on disk says nothing about them as they are.
         members = []
         for before in self.members:
-            locked_as_written = self.target.lock_file.recorded_versions(before.project_directory) if locked else None
+            locked_as_written = self._versions_to_anchor_at(before, locked=locked)
             policy = kept_lock_policy(locked_as_written) if self.target.keeps_the_lock else UNKEPT_LOCK_POLICY
+            if self.target.cooldown_per_package:
+                policy = replace(policy, cooldown_redundancy=package_cooldown_redundancy)
             declarations = self.target.manager.declarations(before.file)
             report_markers(declarations, self.log, policy)
             member = _Member(
@@ -232,19 +244,34 @@ class LockBeforeUpdate:
             return False
         return self.target.lock_as_written(files, self.log)
 
+    def _versions_to_anchor_at(self, before: _MemberBeforeUpdate, *, locked: bool) -> RecordedVersions | None:
+        """Return the versions the member's declarations without an exact pin take their current version from.
+
+        Those are the versions the lock records before the run where the manager locked afresh. Elsewhere they are the
+        versions locked for the files as written, of which there are none where the manager did not lock them.
+        """
+        if self.target.locks_as_written_afresh:
+            return before.recorded
+        return self.target.lock_file.recorded_versions(before.project_directory) if locked else None
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _MemberBeforeUpdate:
     """One of the files a manager locks, as it was before the manager ran: a pyproject.toml, or the script.
 
-    The member holds what its file held, and what the lock recorded for it.
+    The member holds what its file held, and every version the lock recorded for it.
     """
 
     file: PythonDependencyToml
     # The member's directory relative to the uv workspace root, as the uv.lock names it, or else None.
     project_directory: str | None
     text: str
-    locked: list[PinnedDependency] | None
+    recorded: RecordedVersions | None
+
+    @property
+    def locked(self) -> list[PinnedDependency] | None:
+        """Return the lowest version the lock recorded for each dependency, or None where there was no lock."""
+        return None if self.recorded is None else lowest_versions(self.recorded)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -434,7 +461,7 @@ class _LockUpdate:
     def _restore_lock(self) -> None:
         """Give the lock back the text it held before the run, removing a lock that held none, and log a failure."""
         target, log = self.before.target, self.before.log
-        failure = log.lock_not_removed if target.lock_text is None else log.file_not_restored
+        failure = log.file_not_removed if target.lock_text is None else log.file_not_restored
         self._give_back(target.lock_file.path, partial(target.lock_file.restore, target.lock_text), failure)
 
     @staticmethod

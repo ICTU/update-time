@@ -291,7 +291,7 @@ class FileContent(StrEnum):
 class WriteFailureConsequence(StrEnum):
     """What follows where Update-time cannot write a file, as the error names it after the file."""
 
-    LOCKED_TOGETHER = "the dependencies uv locks together with it are not updated"
+    LOCKED_TOGETHER = "the dependencies its package manager locks together with it are not updated"
     COMPILED_PINS = "it keeps the pins it held before the recompile"
     COMPILED_COOLDOWN = "later runs leave the cooldown the compiled file's header records as it is"
     REFERENCES = "it keeps the references it held before the run"
@@ -991,9 +991,9 @@ class Logger:
         """Log that a lock cannot be read, so the files it locks keep the dependencies they had."""
         return self._file_fields(path, error=str(error))
 
-    @_error("Could not remove %(location)s, which the run created (%(error)s)", "lock-not-removed")
-    def lock_not_removed(self, path: Path, error: OSError) -> _Fields:
-        """Log that a lock the run created cannot be removed."""
+    @_error("Could not remove %(location)s, which the run created (%(error)s)", "file-not-removed")
+    def file_not_removed(self, path: Path, error: OSError) -> _Fields:
+        """Log that a file the run created cannot be removed."""
         return self._file_fields(path, error=str(error))
 
     @_info(

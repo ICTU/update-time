@@ -465,7 +465,7 @@ def _uv_failures(log: Logger) -> None:
     error = PermissionError(13, "Permission denied", "pyproject.toml")
     log.file_not_written(Path("pyproject.toml"), error, WriteFailureConsequence.LOCKED_TOGETHER)
     log.file_not_restored(Path("uv.lock"), PermissionError(13, "Permission denied", "uv.lock"))
-    log.lock_not_removed(Path("tool.py.lock"), PermissionError(13, "Permission denied", "tool.py.lock"))
+    log.file_not_removed(Path("tool.py.lock"), PermissionError(13, "Permission denied", "tool.py.lock"))
 
 
 def _error_maven_samples(log: Logger) -> None:

@@ -41,9 +41,16 @@ _MODULE_RANKS: Final[frozendict[str, tuple[tuple[str, ...], ...]]] = frozendict(
     {
         "sources/github": (("api",), ("commits",), ("tags",), ("changelog", "project", "refs", "versions")),
         "package_managers": (
-            ("configured_cooldown", "cooldown_arguments", "manager_version", "moved_versions", "python_marker_policy"),
+            (
+                "configured_cooldown",
+                "cooldown_arguments",
+                "manager_version",
+                "moved_versions",
+                "python_marker_policy",
+                "python_workspace",
+            ),
             ("lock_update", "requirements_compiler"),
-            ("pip_tools", "poetry"),
+            ("pdm", "pip_tools", "poetry"),
             ("python_manager_choice",),
             ("requirements_txt_files",),
         ),
@@ -105,9 +112,9 @@ class DependenciesTest(unittest.TestCase):
         assert_passes(manifests.should_not().depend_on_files().with_name("redundancy.py"))
         assert_passes(manifests.should_not().depend_on_files().in_path(_package_init("domain")))
 
-    def test_the_lock_flow_uv_and_poetry_share_depends_on_no_module_of_uv(self):
-        """Test that the lock flow, the policies for the markers it reports, and Poetry import nothing from uv."""
-        for module in ("lock_update", "python_marker_policy", "poetry"):
+    def test_the_lock_flow_uv_poetry_and_pdm_share_depends_on_no_module_of_uv(self):
+        """Test that the lock flow, the policies for the markers it reports, Poetry, and PDM import nothing from uv."""
+        for module in ("lock_update", "python_marker_policy", "poetry", "pdm"):
             with self.subTest(module):
                 files = project_files("src/").in_path(f"*/package_managers/{module}.py")
                 assert_passes(files.should_not().depend_on_files().in_path("*/package_managers/uv/*"))
@@ -196,6 +203,12 @@ class LayeringTest(unittest.TestCase):
                     with self.subTest(package=package, module=module, outer_module=outer_module):
                         files = project_files("src/").in_path(f"*/{package}/{module}.py")
                         assert_passes(files.should_not().depend_on_files().in_path(f"*/{package}/{outer_module}.py"))
+
+    def test_no_module_imports_a_ranked_package_through_its_init(self):
+        """Test that no module imports a ranked package's module through the package, which the ranks cannot see."""
+        for package in _MODULE_RANKS:
+            with self.subTest(package=package):
+                assert_passes(project_files("src/").should_not().depend_on_files().in_path(_package_init(package)))
 
     def test_the_ranks_of_a_package_name_every_module_of_the_package(self):
         """Test that every module of a ranked package is ranked, so a module added later is checked as well."""

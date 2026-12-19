@@ -69,8 +69,8 @@ class PythonDependencyToml:
         if (rewrite := self._replaced_specs(contents, place)) is None:
             return []
         placed, config = rewrite
-        # The arrays uv resolves come before the build requirements, and Poetry's tables come last, in their positions.
-        uv_resolved = sum(len(array.specs) for array in config.uv_dependency_arrays)
+        # Positions run through the resolved arrays first, then the build requirements, and Poetry's tables last.
+        resolved = sum(len(array.specs) for array in config.resolved_dependency_arrays)
         in_arrays = sum(len(array.specs) for array in config.dependency_arrays)
         sourced = config.uv.sources | config.poetry_sourced
         requirements = {
@@ -89,7 +89,7 @@ class PythonDependencyToml:
                 locations[position],
                 sourced=normalized_python_name(requirement.name) in sourced,
                 direct_url=bool(requirement.url),
-                build_requirement=uv_resolved < position <= in_arrays,
+                build_requirement=resolved < position <= in_arrays,
                 poetry_table=position > in_arrays,
                 environment_marker=str(requirement.marker or ""),
                 position=position,
@@ -204,10 +204,10 @@ class Declaration(Reference):
 
     `sourced` says the file names a source of its own for this dependency, in uv's `[tool.uv] sources` table or in
     Poetry's own table, so the manager resolves it from a path, a workspace member, a git repository, a URL, or an
-    index of its own. `direct_url` says the declaration points
-    at a URL or a git repository rather than at a release. `build_requirement` says the declaration sits in the
-    `[build-system] requires` array, which uv does not lock. `environment_marker` is the condition after the `;`,
-    such as `python_version < "3.13"`, or the empty string where the declaration has none.
+    index of its own. `direct_url` says the declaration points at a URL or a git repository rather than at a release.
+    `build_requirement` says the declaration sits in the `[build-system] requires` array, which no package manager
+    locks. `environment_marker` is the condition after the `;`, such as `python_version < "3.13"`, or the empty string
+    where the declaration has none.
 
     `position` says which spec of the file this declaration is, counting from one. `poetry_table` says the declaration
     sits in one of Poetry's own dependency tables, which Update-time reads the name of the package from alone.

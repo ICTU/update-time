@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Added
+
+- Have PDM 2.21 or later update the lock of a `pyproject.toml` that PDM manages, under the cooldown, and report the versions the lock moves. Closes [#608](https://github.com/ICTU/update-time/issues/608).
+
+### Changed
+
+- Log a file the run created and cannot remove as `file-not-removed`, which was `lock-not-removed`.
 
 ## 0.0.70 - 2026-12-18
 

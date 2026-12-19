@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Final, Self, cast
 lazy from collections.abc import Callable, Mapping
-lazy from pathlib import Path
+lazy from pathlib import Path, PurePosixPath
 
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.formats import toml
@@ -32,6 +32,8 @@ _SHAPE: Final[tuple[tuple[_Keys, Callable[[TOML], bool]], ...]] = (
     (("tool", "uv", "workspace"), is_table),
     (("tool", "uv", "workspace", "members"), _is_array_of_strings),
     (("tool", "uv", "workspace", "exclude"), _is_array_of_strings),
+    (("tool", "pdm"), is_table),
+    (("tool", "pdm", "dev-dependencies"), is_table),
     (("build-system",), is_table),
 )
 
@@ -41,11 +43,25 @@ _DYNAMIC_DEPENDENCY_FIELDS: Final[tuple[str, ...]] = ("dependencies", "optional-
 
 
 @dataclass(frozen=True)
-class UvWorkspace:
-    """A `[tool.uv.workspace]` table, which names the globs of the projects it includes and of the ones it excludes."""
+class WorkspaceTable:
+    """A workspace table, which names the globs of the projects it includes and of the ones it excludes."""
 
     members: tuple[str, ...] = ()
     exclude: tuple[str, ...] = ()
+
+    def includes(self, root_dir: Path, project_dir: Path) -> bool:
+        """Return whether the workspace rooted at `root_dir` includes the project in `project_dir`.
+
+        The root project is a member of its own workspace, and so is every other project matched by a `members` glob
+        and not excluded by an `exclude` glob, both relative to the root.
+        """
+        if project_dir == root_dir:
+            return True
+        # `root_dir` is an ancestor of `project_dir`, so this never raises.
+        relative = PurePosixPath(project_dir.relative_to(root_dir).as_posix())
+        if any(relative.full_match(pattern) for pattern in self.exclude):
+            return False
+        return any(relative.full_match(pattern) for pattern in self.members)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -67,7 +83,7 @@ class _UvTable:
     managed: bool = True
     sources: frozenset[DependencyName] = frozenset()
     path_sources: tuple[_PathSource, ...] = ()
-    workspace: UvWorkspace | None = None
+    workspace: WorkspaceTable | None = None
 
     @classmethod
     def from_mapping(cls, uv: Mapping) -> Self:
@@ -92,8 +108,16 @@ class _UvTable:
             ),
             workspace=None
             if workspace is None
-            else UvWorkspace(tuple(workspace.get("members", [])), tuple(workspace.get("exclude", []))),
+            else WorkspaceTable(tuple(workspace.get("members", [])), tuple(workspace.get("exclude", []))),
         )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _PdmTable:
+    """A `[tool.pdm]` table, which holds the keys of its `resolution` table and the workspace it roots."""
+
+    resolution: frozenset[str] = frozenset()
+    workspace: WorkspaceTable | None = None
 
 
 def read(path: Path) -> PyprojectConfig:
@@ -109,18 +133,20 @@ def read(path: Path) -> PyprojectConfig:
 class PyprojectConfig:
     """The config of a pyproject.toml or of inline script metadata.
 
-    `uv_dependency_arrays` are the arrays of dependency specs that uv resolves, in the order the config is read in.
+    `resolved_dependency_arrays` are the arrays of dependency specs a package manager resolves, in the order the config
+    is read in.
     `build_requirements` holds the `[build-system] requires` array, where the config declares one. `tools` names the
     tables under `[tool]`. `poetry_dependency_tables` are Poetry's own tables of dependencies, of the project and of
     each group.
     """
 
-    uv_dependency_arrays: tuple[_DependencyArray, ...] = ()
+    resolved_dependency_arrays: tuple[_DependencyArray, ...] = ()
     build_requirements: tuple[_DependencyArray, ...] = ()
     requires_python: str | None = None
     dynamic: tuple[str, ...] = ()
     tools: frozenset[str] = frozenset()
     poetry_dependency_tables: tuple[_DependencyTable, ...] = ()
+    pdm: _PdmTable = field(default_factory=_PdmTable)
     uv: _UvTable = field(default_factory=_UvTable)
 
     @property
@@ -137,13 +163,13 @@ class PyprojectConfig:
 
     @property
     def dependency_arrays(self) -> tuple[_DependencyArray, ...]:
-        """Return every array of dependency specs: the ones uv resolves, and then the build requirements."""
-        return (*self.uv_dependency_arrays, *self.build_requirements)
+        """Return every array of dependency specs: the ones a package manager resolves, then the build requirements."""
+        return (*self.resolved_dependency_arrays, *self.build_requirements)
 
     @property
     def declares_a_dependency(self) -> bool:
         """Return whether the config declares a dependency to resolve, in an array or through the build backend."""
-        in_an_array = any(array.items for array in self.uv_dependency_arrays)
+        in_an_array = any(array.items for array in self.resolved_dependency_arrays)
         return in_an_array or any(name in self.dynamic for name in _DYNAMIC_DEPENDENCY_FIELDS)
 
 
@@ -153,13 +179,14 @@ def from_table(table: Mapping) -> PyprojectConfig | None:
         return None
     project = table.get("project", {})
     return PyprojectConfig(
-        uv_dependency_arrays=_dependency_arrays(_uv_arrays(table)),
+        resolved_dependency_arrays=_dependency_arrays(_resolved_arrays(table)),
         build_requirements=_dependency_arrays(_build_requirements(table)),
         # A value that is not a string, such as the number 3.10, is turned into one, and is not a specifier either.
         requires_python=None if (specifier := project.get("requires-python")) is None else str(specifier),
         dynamic=tuple(project.get("dynamic", [])),
         tools=frozenset(table.get("tool", {})),
         poetry_dependency_tables=_poetry_dependency_tables(table),
+        pdm=_pdm_table(table),
         uv=_UvTable.from_mapping(table.get("tool", {}).get("uv", {})),
     )
 
@@ -168,7 +195,7 @@ def _is_well_formed(table: Mapping) -> bool:
     """Return whether each table and each array the config is read from holds a value of its type, where declared."""
     if not all(is_valid(value) for keys, is_valid in _SHAPE for _, value in _declared(table, keys)):
         return False
-    return all(isinstance(array, list) for _, array in [*_uv_arrays(table), *_build_requirements(table)])
+    return all(isinstance(array, list) for _, array in [*_resolved_arrays(table), *_build_requirements(table)])
 
 
 def _declared(table: Mapping, keys: _Keys) -> list[tuple[_Keys, TOML]]:
@@ -197,11 +224,12 @@ class _DependencyArray:
         return [item for item in self.items if isinstance(item, str)]
 
 
-def _uv_arrays(table: Mapping) -> list[tuple[_Keys, TOML]]:
-    """Return each array of dependency specs that uv resolves, with the keys leading to it.
+def _resolved_arrays(table: Mapping) -> list[tuple[_Keys, TOML]]:
+    """Return each array of dependency specs that a package manager resolves, with the keys leading to it.
 
     A pyproject.toml declares them in the project's own array, in an array per extra, in an array per dependency
-    group, and in uv's legacy `[tool.uv] dev-dependencies`. uv still resolves that legacy array, so it is read like
+    group, in uv's legacy `[tool.uv] dev-dependencies`, and in an array per group of PDM's legacy
+    `[tool.pdm.dev-dependencies]`. uv and PDM still resolve those legacy arrays, so they are read like
     the rest. Inline script metadata declares them in one array of its own.
     """
     return [
@@ -209,6 +237,7 @@ def _uv_arrays(table: Mapping) -> list[tuple[_Keys, TOML]]:
         *_declared_per_key(table, ("project", "optional-dependencies")),
         *_declared_per_key(table, ("dependency-groups",)),
         *_declared(table, ("tool", "uv", "dev-dependencies")),
+        *_declared_per_key(table, ("tool", "pdm", "dev-dependencies")),
         *_declared(table, ("dependencies",)),
     ]
 
@@ -277,6 +306,22 @@ def _names_a_source(value: TOML) -> bool:
     constraints = value if is_array(value) else [value]
     sources = ("git", "path", "url", "source")
     return any(is_table(constraint) and any(key in constraint for key in sources) for constraint in constraints)
+
+
+def _pdm_table(table: Mapping) -> _PdmTable:
+    """Return the `[tool.pdm]` table, passing over a resolution or workspace table of another type."""
+    pdm = table.get("tool", {}).get("pdm", {})
+    resolution, workspace = pdm.get("resolution", {}), pdm.get("workspace")
+    return _PdmTable(
+        resolution=frozenset(resolution) if is_table(resolution) else frozenset(),
+        workspace=_pdm_workspace(workspace) if workspace is not None and is_table(workspace) else None,
+    )
+
+
+def _pdm_workspace(workspace: Mapping[str, TOML]) -> WorkspaceTable:
+    """Return the `[tool.pdm.workspace]` table, without members where they are not an array of strings."""
+    members = workspace.get("members", [])
+    return WorkspaceTable(members=tuple(cast("list[str]", members)) if _is_array_of_strings(members) else ())
 
 
 def parse(toml_text: str) -> PyprojectConfig | None:

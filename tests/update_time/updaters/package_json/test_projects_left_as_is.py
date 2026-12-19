@@ -16,7 +16,7 @@ from update_time.io.log import (
     _node_managers_reason,
     _old_manager_reason,
 )
-from update_time.package_managers.manager_version import FirstVersionWithACooldown
+from update_time.package_managers.manager_version import FirstVersionWithACooldown, _numbers
 from update_time.package_managers.node import npm, yarn
 from update_time.package_managers.node.manager_choice import manager_choice
 from update_time.package_managers.node.package_manager import (
@@ -331,11 +331,7 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         self.assertEqual(self.mock_run.call_args_list, [yarn_call(YARN_VERSION)])
         return package_json
 
-    @kills.replace(
-        yarn._yarn_can_update,
-        'if (version := tool_version("yarn", root)) is None:\n        return False',
-        'if (version := tool_version("yarn", root)) is None:\n        return True',
-    )
+    @kills.replace(FirstVersionWithACooldown.rules_out_the_update, "return True", "return False")
     def test_a_yarn_the_system_cannot_run_is_reported_once(self):
         """Test that a yarn whose interpreter is missing is reported once for the root and member it would run for."""
         root_contents = self.clipboard_contents().replace('"name": "app"', '"name": "app", "workspaces": ["a"]')
@@ -372,13 +368,13 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         )
 
     @kills.replace(
-        FirstVersionWithACooldown.admits,
+        _numbers,
         "all(number.isdigit() for number in numbers)",
         "numbers",
         raises="ValueError: invalid literal for int() with base 10: 'yarn'",
     )
     @kills.delete(
-        FirstVersionWithACooldown.admits,
+        FirstVersionWithACooldown._admits,
         'log.tool_version_unknown(self.manager, directory, f"it printed {version}, which is not a version")',
     )
     def test_yarn_not_run_where_it_prints_what_is_not_a_version(self):
