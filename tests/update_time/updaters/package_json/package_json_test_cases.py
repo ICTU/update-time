@@ -271,7 +271,7 @@ def declared_twice(name: str, spec: str, dev_spec: str | None = None) -> str:
 
 
 # What `bun --version` prints for bun's minimum version.
-_BUN_MINIMUM: Final[str] = "1.3.0\n"
+_BUN_MINIMUM: Final[str] = "1.4.0\n"
 
 
 def bun_runs(*results: RunAnswer) -> list[RunAnswer]:

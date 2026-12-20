@@ -262,7 +262,7 @@ Where Update-time cannot read the version, it runs the package manager anyway, a
 
 | Package manager | Minimum version | The first version that |
 | :--- | :--- | :--- |
-| `bun` | 1.3 | takes `--minimum-release-age` |
+| `bun` | 1.4 | updates the entries of a workspace's catalogs |
 | `npm` | 11.10 | knows `min-release-age` |
 | `pdm` | 2.29.1 | takes `--exclude-newer-override` |
 | `pip-compile` | 7.6 | takes `--uploaded-prior-to` |

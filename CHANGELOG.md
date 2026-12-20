@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Changed
+
+- Require bun 1.4 or later, the first bun that updates the entries of a workspace's catalogs. Closes [#634](https://github.com/ICTU/update-time/issues/634).
 
 ## 0.0.71 - 2026-12-20
 
