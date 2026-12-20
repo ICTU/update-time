@@ -15,6 +15,7 @@ from tools.markdown import anchor, headings
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
 from update_time.domain.staleness import STALE_AFTER
 from update_time.io.filesystem import ALWAYS_IGNORED_DIRECTORIES
+from update_time.package_managers.manager_version import MINIMUM_VERSIONS
 from update_time.primitives.text import prose_list
 lazy from update_time.domain.file_type import FileType
 
@@ -80,6 +81,14 @@ def _render() -> dict[Path, str]:
     ]
     header = ["| Files | Globs | Folder | Recursive |", "| :---- | :---- | :----- | :-------: |"]
     readme = readme.replace("@@DOCKER_IMAGE_FILES_TABLE@@", "\n".join([*header, *docker_image_files]))
+    minimum_versions = [
+        f"| `{manager}` | {minimum.version} | {minimum.feature} |" for manager, minimum in MINIMUM_VERSIONS.items()
+    ]
+    minimum_versions_header = [
+        "| Package manager | Minimum version | The first version that |",
+        "| :--- | :--- | :--- |",
+    ]
+    readme = readme.replace("@@MINIMUM_VERSIONS_TABLE@@", "\n".join([*minimum_versions_header, *minimum_versions]))
     samples = sample_log_lines()
     for placeholder, log_lines in samples.blocks.items():
         readme = readme.replace(placeholder, log_lines)

@@ -195,7 +195,7 @@ Update-time logs at four levels. `--log-level` sets the lowest one shown, which 
 | 🔍 | `DEBUG` | what Update-time is doing: its version and command-line arguments, the environment it runs in, which [credentials](#increasing-rate-limits) are set, the files it checks, the commands it runs, the [markers](#️-controlling-updates-and-warnings-per-reference) it recognises, the updates it holds back, the warnings it silences, and more |
 | ℹ️ | `INFO` | what Update-time changed, such as a version updated, a [hash pinned](#-pinning), or a version a package manager moved back to honour the [cooldown](#-cooldown), and what it leaves for you to change, such as a pin with an environment marker |
 | ⚠️ | `WARNING` | what needs your attention: a [stale](#️-stale-dependencies), [yanked](#-yanked-dependencies), [vulnerable](#️-vulnerable-dependencies), or [archived](#️-archived-dependencies) dependency, [hash drift](#hash-drift), a [`.python-version` or `.nvmrc` naming a version the project does not support](#what-versions-are-updated-4), something Update-time cannot reach or read, and a marker that is [invalid](#invalid-markers) or [redundant](#redundant-markers) |
-| ❌ | `ERROR` | failures that stop an update, such as a package manager that is not on the path or a [GitHub rate limit](#increasing-rate-limits) that is used up, and a signal such as Ctrl-C that stops the run |
+| ❌ | `ERROR` | failures that stop an update, such as a package manager that is not on the path or older than its [minimum version](#package-managers), or a [GitHub rate limit](#increasing-rate-limits) that is used up, and a signal such as Ctrl-C that stops the run |
 
 Update-time ends each message it logs in the message's name, such as `(new-version)`. A message of several lines, such as a command's output, carries the name at the end of its first line. The [index of the log messages](https://github.com/ICTU/update-time/blob/main/docs/log-messages.md) explains each message under its name. In a terminal, the name links to the message's entry in the index.
 
@@ -247,6 +247,31 @@ Update-time updates the following types of dependencies, found in the listed fil
 | [jsDelivr npm URLs](#jsdelivr-npm-urls) | Sphinx config | [npm registry](https://registry.npmjs.org) | Update-time |
 
 Update-time skips hidden directories and files, such as `.git/` and `.venv/`, except the ones Update-time looks for, such as `.github/`, `.circleci/`, and `.nvmrc`. It also skips the directories `build`, `target`, `node_modules`, and `__pycache__`, and the directories `--exclude-path` names.
+
+#### Package managers
+
+Where Update-time would run a package manager, the package manager has to be on the path and reach its minimum version. Otherwise, Update-time neither runs the package manager nor checks the dependencies it manages, and reports why at `ERROR`. Maven also runs from the project's own `./mvnw`, without a `mvn` on the path.
+
+The minimum version is the first version that has every feature Update-time uses, such as the option that takes the [cooldown](#-cooldown). Update-time asks the package manager for its version in the directory it runs the package manager in. A corepack shim, a yarn `yarnPath`, or a pyenv shim can hand the run over to another version there. Update-time reports a package manager below its minimum as:
+
+```console
+ERROR Not running yarn for web/package.json: the yarn that runs in web is version 1.22.22, and Update-time needs version 4.10 or later (manager-too-old)
+```
+
+Where Update-time cannot read the version, it runs the package manager anyway, and warns, since a version it cannot read is more likely new than old. The minimum versions are:
+
+| Package manager | Minimum version | The first version that |
+| :--- | :--- | :--- |
+| `bun` | 1.3 | takes `--minimum-release-age` |
+| `npm` | 11.10 | knows `min-release-age` |
+| `pdm` | 2.29.1 | takes `--exclude-newer-override` |
+| `pip-compile` | 7.6 | takes `--uploaded-prior-to` |
+| `pnpm` | 10.23 | takes `--lockfile-only` for `pnpm list` |
+| `poetry` | 2.4 | knows `solver.min-release-age` |
+| `uv` | 0.9.17 | reads a relative `exclude-newer`, such as `7 days` |
+| `yarn` | 4.10 | knows `npmMinimalAgeGate` |
+
+pip-compile also needs pip 26.1 or later to apply the cooldown. Update-time does not check pip's version, so with an older pip the recompile fails. Update-time does not require a minimum version of Maven, since it applies the cooldown of a Maven dependency itself.
 
 ### 📌 Pinning
 
@@ -316,9 +341,9 @@ To avoid adopting releases that are too fresh to trust, Update-time honours a co
 | [Pre-commit hooks](#github-actions-and-pre-commit-hooks) | Update-time | the release's publication date, or the date of the commit a tag or branch points at |
 | [jsDelivr npm URLs](#jsdelivr-npm-urls) | Update-time | the release's publication date on the npm registry |
 
-Where a package manager applies the cooldown, Update-time hands it the value. Each package manager takes the value per run rather than per dependency, except uv when it recompiles a requirements file, and PDM from version 2.29.1 on. Update-time does not hand the value over where the package manager's own settings already hold a cooldown.
+Where a package manager applies the cooldown, Update-time hands it the value. Each package manager takes the value per run rather than per dependency, except uv when it recompiles a requirements file, and PDM. Update-time does not hand the value over where the package manager's own settings already hold a cooldown.
 
-A lock file or a compiled requirements file can hold a version younger than the cooldown, for example on the first run that applies one. uv, pip-compile, Poetry, PDM, npm, yarn, and bun then move that version back, and Update-time reports that at `INFO`.
+A lock file or a compiled requirements file can hold a version younger than the cooldown, for example on the first run that applies one. uv, pip-compile, Poetry, PDM, npm, and yarn then move that version back, and Update-time reports that at `INFO`. bun moves it back only where the declared range admits an older version. pnpm refuses to update, and names each version it rejects.
 
 > [!NOTE]
 > The cooldown holds back updates and the adoption of [hash drift](#hash-drift). Pinning does not change what the reference resolves to, so the cooldown does not hold back a [pin](#-pinning).
@@ -566,7 +591,7 @@ some-flaky-lib==2.1.0  # update-time: set[cooldown=30] (burned by 2.0.0)
 
 To adopt new releases for one reference as soon as they ship, write `set[cooldown=0]`.
 
-The override reaches the dependencies whose cooldown Update-time enforces itself, the packages of a requirements file uv recompiles, and the dependencies of a project PDM 2.29.1 or later locks (see [Python dependencies](#cooldown)). It does nothing for the other dependencies handed to uv, Poetry, PDM, pip-compile, npm, pnpm, yarn, or bun, which take a cooldown per run rather than per dependency (see [Cooldown](#-cooldown)).
+The override reaches the dependencies whose cooldown Update-time enforces itself, the packages of a requirements file uv recompiles, and the dependencies of a project PDM locks (see [Python dependencies](#cooldown)). It does nothing for the dependencies of a package manager that takes the cooldown per run rather than per dependency (see [Cooldown](#-cooldown)).
 
 #### Setting a risk level
 
@@ -836,13 +861,21 @@ Then, it has uv or pip-compile, whichever compiled the file, recompile it with t
 
 Update-time runs uv for a `pyproject.toml` that uv manages and that declares dependencies. uv manages a project where the root of its workspace holds a `uv.lock` or a `[tool.uv]` table, unless that table sets `managed = false`. A project outside a workspace is its own root.
 
-Update-time runs Poetry for a `pyproject.toml` that declares dependencies and has a `poetry.lock` beside it. Poetry runs in the project's own directory, for each project on its own. Where the `[tool.poetry]` table names Poetry but no `poetry.lock` sits beside the project, Update-time does not run Poetry, since Poetry would write the lock. To have Update-time update such a project, run `poetry lock` once. A Poetry before 2.4.0 cannot apply a cooldown, so Update-time does not run it and warns.
+Update-time runs Poetry for a `pyproject.toml` that declares dependencies and has a `poetry.lock` beside it. Poetry runs in the project's own directory, for each project on its own.
 
-Update-time runs PDM for a `pyproject.toml` that declares dependencies and has a `pdm.lock` beside the root of its PDM workspace. A project outside a workspace is its own root. PDM locks a workspace once, at its root. Where the `[tool.pdm]` table names PDM but no `pdm.lock` sits beside the root, Update-time does not run PDM, since PDM would write the lock. To have Update-time update such a project, run `pdm lock` once. Update-time does not run PDM either where the root lies outside the scan. A PDM before 2.21 cannot apply a cooldown, so Update-time does not run it and warns. PDM runs on the Python Update-time runs on, and does not create a virtualenv. Update-time removes the `.pdm-python` file PDM writes during the run.
+Update-time runs PDM for a `pyproject.toml` that declares dependencies and has a `pdm.lock` beside the root of its PDM workspace. A project outside a workspace is its own root. PDM locks a workspace once, at its root. PDM runs on the Python Update-time runs on, and does not create a virtualenv. Update-time removes the `.pdm-python` file PDM writes during the run.
 
-A lock file decides over the table of another package manager, so a `pdm.lock` beside a `[tool.poetry]` table has PDM run. Where the lock files or the tables name more than one package manager, Update-time runs none of them, and warns once per workspace.
+A lock file decides over the table of another package manager, so a `pdm.lock` beside a `[tool.poetry]` table has PDM run.
 
-Update-time leaves every other `pyproject.toml` as it is, such as one that only configures tools, unless it is the source of a compiled file. To have Update-time update a project that uses uv but has neither a `uv.lock` nor a `[tool.uv]` table, run `uv lock` once.
+Update-time does not run the package manager in the cases below. It still checks the dependencies, and says why it did not run the package manager:
+
+- The `[tool.poetry]` table names Poetry, but the project does not have a `poetry.lock` beside it. Or the `[tool.pdm]` table names PDM, but the root of its PDM workspace does not have a `pdm.lock`. The package manager would write one. Run `poetry lock` or `pdm lock` once to have Update-time update the project.
+- The project uses uv but has neither a `uv.lock` nor a `[tool.uv]` table. Run `uv lock` once to have Update-time update the project.
+- The root of the project's workspace lies outside the scan root.
+- The lock files or the tables name more than one package manager. Update-time warns about that once per workspace.
+- The `[tool.uv]` table sets `managed = false`.
+
+Update-time leaves every other `pyproject.toml` as it is, such as one that only configures tools, unless it is the source of a compiled file.
 
 Update-time keeps the lock of a script, of a uv or PDM workspace, or of a Poetry project up to date with the new pins.
 
@@ -888,9 +921,7 @@ For pip-compile, the line names the `uploaded-prior-to` instead. Where uv recomp
 
 While a source carries that line, Update-time keeps the header's cooldown in step with `--cooldown`. Where the sources lack the line, the header keeps the cooldown it records, since that cooldown is yours. Remove the line to take ownership of the cooldown.
 
-pip-compile takes a cooldown from pip-tools 7.6.0 on, and needs pip 26.1 or later to apply it. With an older pip-tools or pip, the recompile fails.
-
-Where uv's or pip's settings outside the project hold a cooldown, such as `UV_EXCLUDE_NEWER` or your own `uv.toml`, Update-time leaves the cooldown to them. That cooldown does not reach the compiled file's header, so a recompile on another machine, such as in CI, may give a different result.
+A cooldown that uv's or pip's settings outside the project hold does not reach the compiled file's header. So a recompile on another machine, such as in CI, may give a different result.
 
 Where uv recompiles the file, a marker in a source sets the cooldown of its package, such as `set[cooldown=30]`. Update-time drops each package cooldown the header records, so set one you want to keep with a marker. pip-compile takes one cooldown for the whole file. So in its sources, a marker's cooldown reaches only an exact pin, which Update-time updates itself.
 
@@ -898,11 +929,20 @@ For the dependencies of a `pyproject.toml` that uv locks, Update-time applies th
 
 Update-time keeps its own tagged value in step with `--cooldown`. An `exclude-newer` without the `managed by Update-time` comment stays as it is. Remove the comment to take ownership of the line.
 
-For inline script metadata, and for a `pyproject.toml` without a lock, Update-time also applies the cooldown through uv's `exclude-newer`. It passes the cutoff to uv on the command line, so the `# /// script` block, the `pyproject.toml`, and the lock do not record it. Update-time does not pass a cutoff where uv's settings, the `# /// script` block, or the workspace root already hold an `exclude-newer`.
+For inline script metadata, and for a `pyproject.toml` without a lock, Update-time also applies the cooldown through uv's `exclude-newer`. It passes the cutoff to uv on the command line, so the `# /// script` block, the `pyproject.toml`, and the lock do not record it.
 
-For a `pyproject.toml` that Poetry manages, Update-time passes the cooldown to Poetry in the `POETRY_SOLVER_MIN_RELEASE_AGE` environment variable. The variable sets Poetry's `solver.min-release-age` for the run alone, so the project's files do not record it. Where the project's `poetry.toml`, Poetry's own config, or the environment already hold a `solver.min-release-age`, Update-time leaves the cooldown to that setting. Poetry reports a setting of 0 the same way as an unset one. So where a setting of 0 turns Poetry's cooldown off, Update-time still hands its own cooldown over.
+For a `pyproject.toml` that Poetry manages, Update-time passes the cooldown to Poetry in the `POETRY_SOLVER_MIN_RELEASE_AGE` environment variable. The variable sets Poetry's `solver.min-release-age` for the run alone, so the project's files do not record it. Poetry reports a setting of 0 the same way as an unset one. So where a setting of 0 turns Poetry's cooldown off, Update-time still hands its own cooldown over.
 
-For a `pyproject.toml` that PDM manages, Update-time passes the cooldown to PDM as a cutoff on the command line, such as `--exclude-newer 7d`, so the project's files do not record it. Where the `[tool.pdm.resolution]` table of the workspace root or PDM's config already hold an `exclude-newer`, Update-time leaves the cooldown to that setting. From PDM 2.29.1 on, a marker sets the cooldown of its package, such as `set[cooldown=30]`, except on a build requirement, which PDM does not lock. Where the workspace declares a package more than once, the longest cooldown among the declarations applies, and a declaration whose marker does not set one has the run's cooldown.
+For a `pyproject.toml` that PDM manages, Update-time passes the cooldown to PDM as a cutoff on the command line, such as `--exclude-newer 7d`, so the project's files do not record it. A marker sets the cooldown of its package, such as `set[cooldown=30]`, except on a build requirement, which PDM does not lock. Where the workspace declares a package more than once, the longest cooldown among the declarations applies, and a declaration whose marker does not set one has the run's cooldown.
+
+Update-time looks for a cooldown of your own in these settings (see [Cooldown](#-cooldown)):
+
+| Package manager | Your setting |
+| :-------------- | :----------- |
+| uv | an `exclude-newer` in uv's settings, such as `UV_EXCLUDE_NEWER` or your own `uv.toml`, in a `# /// script` block, or in the workspace root's `pyproject.toml` without the `managed by Update-time` comment |
+| pip-compile | an `uploaded-prior-to` in pip's settings |
+| Poetry | a `solver.min-release-age` in the project's `poetry.toml`, in Poetry's own config, or in the environment |
+| PDM | an `exclude-newer` in the `[tool.pdm.resolution]` table of the workspace root, or in PDM's config |
 
 #### Stale dependencies
 
@@ -954,10 +994,8 @@ Update-time does not run the package manager in the cases below. It still checks
 
 - No lock file sits beside the root of the project's workspace, or beside the `package.json` of a project outside a workspace. The package manager would write one. Run `npm install`, `pnpm install`, `yarn install`, or `bun install` once to have Update-time update the project.
 - The project is locked in a binary `bun.lockb`, which bun wrote before version 1.2 and Update-time cannot read.
-- The project uses a yarn before 4.10, which cannot apply a cooldown.
 - The files of a directory name more than one package manager, as a `pnpm-lock.yaml` beside a `bun.lockb` does.
 - The root of the project's workspace lies outside the scan root, as when the scan starts in a member of the workspace. The package manager would write the lock file outside the scan.
-- The package manager is not on the path.
 
 A workspace can name the versions of its dependencies once, in a catalog at its root. bun keeps its catalogs in the root's `package.json`: the unnamed catalog under `workspaces.catalog` and a named one under `workspaces.catalogs.<name>`, or else at the top level, as `catalog` and `catalogs`. pnpm keeps them in `pnpm-workspace.yaml`, under `catalog` and `catalogs.<name>`, and yarn keeps them in `.yarnrc.yml`, under the same keys.
 
@@ -987,15 +1025,14 @@ Update-time does not add a hash pin to an npm, pnpm, yarn, or bun dependency. Th
 
 #### Cooldown
 
-For npm, Update-time passes the cooldown via npm's `min-release-age` option, measured in days, which npm added in 11.10.0. Older npm versions ignore the option, so updates still run but without a cooldown. If your project already configures a cooldown in its `.npmrc` (`min-release-age` or `before`), Update-time leaves that in place instead of overriding it.
+Update-time passes the cooldown to each package manager as the table says. The last column names the settings where Update-time looks for a cooldown of your own (see [Cooldown](#-cooldown)):
 
-For pnpm, Update-time passes the cooldown via pnpm's `minimumReleaseAge` setting. If your project already configures `minimumReleaseAge` (in `pnpm-workspace.yaml`), Update-time leaves that in place instead of overriding it.
-
-For bun, Update-time passes the cooldown via bun's `--minimum-release-age` option, measured in seconds. If the `bunfig.toml` of the workspace root, or your global `.bunfig.toml`, sets `minimumReleaseAge` under `[install]`, Update-time leaves that in place instead of overriding it.
-
-For yarn, Update-time passes the cooldown via yarn's `npmMinimalAgeGate` setting, in the `YARN_NPM_MINIMAL_AGE_GATE` environment variable, measured in minutes. If a `.yarnrc.yml` of the project or of your home directory sets `npmMinimalAgeGate`, or the environment does, Update-time leaves that in place instead of overriding it.
-
-Where the lock file holds a version younger than the cooldown, pnpm refuses to update, and names each version it rejects. bun leaves such a version as it is where the declared range does not admit an older version.
+| Package manager | Passed as | Unit | Your setting |
+| :-------------- | :-------- | :--- | :----------- |
+| npm | the `min-release-age` option | days | `min-release-age` or `before` in npm's config, such as the project's `.npmrc` or the environment |
+| pnpm | the `minimumReleaseAge` setting, as a `--config` option | minutes | `minimumReleaseAge` in `pnpm-workspace.yaml` |
+| yarn | the `npmMinimalAgeGate` setting, in the `YARN_NPM_MINIMAL_AGE_GATE` environment variable | minutes | `npmMinimalAgeGate` in a `.yarnrc.yml` of the project or of your home directory, or in the environment |
+| bun | the `--minimum-release-age` option | seconds | `minimumReleaseAge` under `[install]` in the `bunfig.toml` of the workspace root, or in your global `.bunfig.toml` |
 
 #### Stale dependencies
 
@@ -1066,8 +1103,6 @@ WARNING Redundant update-time directive set[stale-after=0] for semver in package
 Update-time looks for `pom.xml` files recursively from the starting path.
 
 Update-time delegates updating Maven dependencies to Maven. Maven runs over each pom in turn, as a module of its reactor: the poms that the topmost pom's `<modules>` reach. The Maven it runs is the project's own `./mvnw` wrapper when one sits beside the topmost pom, and the `mvn` on your path where the project ships none.
-
-Where the project does not ship a wrapper and `mvn` is not on the path, Update-time still checks each pom.
 
 Once Maven cannot read a pom of the reactor, Update-time runs Maven over none of the reactor's poms, but still checks them. An update can break the reactor. For example, a new version of a BOM can drop a dependency that a module declares without a version.
 

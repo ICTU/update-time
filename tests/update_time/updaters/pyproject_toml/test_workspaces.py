@@ -147,7 +147,9 @@ class WorkspaceTest(UpdatedPyprojectTomlTestCase):
         """
         files = FakeFiles({**_LIB_AND_APP, **changed})
         self.locks = []
-        self.mock_run.side_effect = _uv_lock_resolving_path_sources(files, self.locks, unreachable_index)
+        self.mock_run.side_effect = self._answering_queries(
+            _uv_lock_resolving_path_sources(files, self.locks, unreachable_index)
+        )
         self.mock_get.side_effect = pypi_answer
         self.mock_glob.return_value = discovered
         with files.patched():

@@ -10,7 +10,6 @@ from update_time.domain.yank import Yank
 from update_time.io.log import FileContent, Logger, NotRunCause
 from update_time.manifests.npm_declaration import declaration
 from update_time.manifests.package_json import PackageJson
-from update_time.package_managers.node.package_manager import PackageManager
 from update_time.primitives.location import Location
 from update_time.updaters.update_package_json import _checked_workspace_files, _update_package_jsons
 
@@ -240,17 +239,13 @@ class MissingPackageManagerTest(PackageJsonFilesTestCase, NoUpdateTestCase):
     lock_file_name = "package-lock.json"
     run_side_effect = FileNotFoundError
 
-    @kills.replace(
-        PackageManager.update_package_json,
-        "_LOG.tool_failed(path, ToolTask.UPDATE, executable, ToolFailure.NOT_ON_PATH)\n            return package_json",
-        "_LOG.tool_failed(path, ToolTask.UPDATE, executable, ToolFailure.NOT_ON_PATH)",
-    )
-    def test_a_missing_manager_is_reported_once_and_the_checks_still_run(self):
-        """Test that a missing npm is reported in one line naming the file, and that the checks still run."""
+    def test_a_missing_manager_is_reported_once_and_nothing_is_checked(self):
+        """Test that a missing npm is reported in one line naming the file, and that nothing is checked."""
         self.leave_off_the_path("npm")
         self.serve_clipboard(STALE_DATE)
         package_json = self.write_package_json(self.clipboard_contents())
         _update_package_jsons()
         self.assert_tool_not_on_path_logged(package_json, "npm")
         self.mock_run.assert_not_called()
-        self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(package_json, 4))
+        self.get.assert_not_called()
+        self.assert_no_warnings_logged()

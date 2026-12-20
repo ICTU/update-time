@@ -33,12 +33,15 @@ def _update_package_jsons() -> None:
 
     The package manager runs only for a package.json that declares a dependency or roots a workspace, since it writes
     a lockfile beside any package.json it runs for. pnpm also runs for a workspace root that does not hold a
-    package.json. A manager runs only where the project's files name one manager.
+    package.json. A manager runs only where the project's files name one manager. Where it would run but is not on the
+    path, or too old, nothing of its workspace is checked.
     """
     # The run for a workspace root updates its members, so the roots go first, and a member is read as that run left it:
+    unchecked_roots: set[Path] = set()
     pnpm_workspace_files = list(glob_for(PNPM_WORKSPACE_YAML))
     for path in pnpm_workspace_files:
-        update_pnpm_workspace(path)
+        if not update_pnpm_workspace(path):
+            unchecked_roots.add(path.parent)
     supported: list[CheckedFile[PackageJson]] = []
     for package_json in sorted(glob_for(PACKAGE_JSON), key=lambda path: len(path.parts)):
         _LOG.path(package_json)
@@ -56,7 +59,9 @@ def _update_package_jsons() -> None:
             file_to_check = file
         else:
             file_to_check = manager.update_package_json(file)
-        if file_to_check is not None:
+        if file_to_check is None:
+            unchecked_roots.add(manager.workspace_of(package_json.parent).root)
+        else:
             checked_package_json = CheckedFile(file_to_check, MARKER_POLICY).judged_by(
                 manager.checked_catalogs(file_to_check)
             )
@@ -64,7 +69,7 @@ def _update_package_jsons() -> None:
             supported.append(checked_package_json.linked_to(links))
     checked_files: list[CheckedFile[PackageJson] | CheckedFile[CatalogsYaml]] = [
         *supported,
-        *_checked_workspace_files([*pnpm_workspace_files, *glob_for(YARNRC_YML)]),
+        *_checked_workspace_files([*pnpm_workspace_files, *glob_for(YARNRC_YML)], unchecked_roots),
     ]
     for checked_file in checked_files:
         report_markers(checked_file.declarations, _LOG, checked_file.policy)
@@ -73,11 +78,13 @@ def _update_package_jsons() -> None:
     _report_undeclared_references([each.file for each in supported])
 
 
-def _checked_workspace_files(paths: list[Path]) -> list[CheckedFile[CatalogsYaml]]:
-    """Return each file holding catalogs to check, warning about each that cannot be read."""
+def _checked_workspace_files(paths: list[Path], unchecked_roots: set[Path]) -> list[CheckedFile[CatalogsYaml]]:
+    """Return each file holding catalogs outside the unchecked roots, warning about each that cannot be read."""
     files: list[CheckedFile[CatalogsYaml]] = []
     for path in paths:
         _LOG.path(path)
+        if path.parent in unchecked_roots:
+            continue
         if (workspace_file := CatalogsYaml.readable(path, _UNREADABLE_CATALOGS)) is not None:
             files.append(CheckedFile(workspace_file, MARKER_POLICY))
     return files

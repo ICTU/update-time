@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess  # nosec
 from contextlib import suppress
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from signal import Signals
@@ -72,8 +73,8 @@ def _log_version(executable: str, directory: Path) -> None:
 
 
 @cache
-def _tool_version(executable: str, directory: Path) -> str | OSError | None:
-    """Return the version the executable reports, the error keeping the system from running it, or else None.
+def _tool_version(executable: str, directory: Path) -> str | OSError | UnknownVersion:
+    """Return the version the executable reports, the error keeping the system from running it, or why it reports none.
 
     Warn why the version is unknown where the executable runs. The query runs without color, which a tool such as
     yarn prints into a pipe as well, so the version and the reason why it is unknown are plain text.
@@ -82,13 +83,20 @@ def _tool_version(executable: str, directory: Path) -> str | OSError | None:
     if isinstance(outcome, OSError):
         return outcome
     if not outcome.succeeded:
-        reason = outcome.error or "it failed without saying why"
+        unknown = UnknownVersion(reason=outcome.error or "it failed without saying why")
     elif version := outcome.stdout.strip():
         return version
     else:
-        reason = "it did not print a version"
-    _LOG.tool_version_unknown(executable, directory, reason)
-    return None
+        unknown = UnknownVersion(reason="it did not print a version")
+    _LOG.tool_version_unknown(executable, directory, unknown.reason)
+    return unknown
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UnknownVersion:
+    """Why an executable that runs did not report its version."""
+
+    reason: str
 
 
 def _run_unlogged(command: Command, cwd: Path | None, environment: Mapping[str, str] | None = None) -> Result | OSError:
@@ -133,8 +141,11 @@ def result_or_failure(command: Command, cwd: Path) -> Result | str:
     return outcome
 
 
-def tool_version(executable: str, directory: Path) -> str | None:
-    """Return the version the executable reports in the directory, or report why it is unknown and return None."""
+def tool_version(executable: str, directory: Path) -> str | UnknownVersion | None:
+    """Return the version the executable reports in the directory, or why it reports none, having warned about it.
+
+    Where the system cannot run the executable, report that and return None.
+    """
     if isinstance(outcome := _tool_version(executable, directory), OSError):
         _report_unrunnable(Command(executable, "--version"), outcome)
         return None

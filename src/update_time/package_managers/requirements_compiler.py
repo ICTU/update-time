@@ -14,7 +14,7 @@ from update_time.domain.reference import Reference, combined_marker
 from update_time.domain.version import is_valid
 from update_time.io.file import WriteResult, overwrite, read_text
 from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, WriteFailureConsequence, get_logger
-from update_time.io.process import is_installed, run
+from update_time.io.process import run
 from update_time.lock_files import compiled_requirements_txt
 from update_time.manifests.requirements_txt_source import declarations
 from update_time.markers.report import warn_if_the_bound_is_redundant
@@ -47,11 +47,7 @@ class RequirementsCompiler(ABC):
         Where the tool takes the cooldown of a package, the markers alone set it, in place of each package cooldown the
         header records.
         """
-        if not (command := self.compiled.recompile_command):
-            return
-        if not is_installed(command.executable):
-            self.log.tool_failed(self.compiled.path, ToolTask.RECOMPILE, command.executable, ToolFailure.NOT_ON_PATH)
-        elif not self._recompiled(command):
+        if (command := self.compiled.recompile_command) and not self._recompiled(command):
             self.log.tool_failed(self.compiled.path, ToolTask.RECOMPILE, self.tool, ToolFailure.FAILED)
 
     def _recompiled(self, command: Command) -> bool:

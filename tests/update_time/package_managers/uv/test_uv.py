@@ -98,13 +98,6 @@ class ConfigureCooldownTest(UvSettingsTestCase):
                     (Logger.settings_unreadable, {"location": ANY, **unreadable_settings_fields(reason)})
                 )
 
-    @kills.force_false(uv.configure_cooldown, 'not is_installed("uv")')
-    def test_writes_nothing_where_uv_is_not_on_the_path(self):
-        """Test that Update-time neither asks a missing uv for its settings nor writes a cooldown for it."""
-        self.leave_off_the_path("uv")
-        self.configure(pyproject("a==1.0")).write_text.assert_not_called()
-        self.mock_run.assert_not_called()
-
     def test_does_not_rewrite_when_already_current(self):
         """Test that Update-time's own value is not rewritten where it already matches the cooldown."""
         self.configure(pyproject("a==1.0") + _managed(f"{COOLDOWN.default} days")).write_text.assert_not_called()

@@ -10,11 +10,11 @@ from update_time.lock_files.node_lock import ROOT_PROJECT, LockedVersions
 from update_time.lock_files.package_lock_json import PACKAGE_LOCK, SHRINKWRAP, PackageLock
 from update_time.package_managers.configured_cooldown import ConfiguredCooldown
 from update_time.package_managers.cooldown_arguments import CooldownArguments
+from update_time.package_managers.manager_cooldown import ManagerCooldown
 from update_time.primitives.command import Command
 
 from .list_output import listed_dependencies, listed_versions
 from .package_manager import (
-    ManagerCooldown,
     ManagerLock,
     PackageManager,
     package_json_workspace_root,

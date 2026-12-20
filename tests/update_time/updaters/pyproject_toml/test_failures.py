@@ -14,7 +14,6 @@ from update_time.lock_files.uv_lock import UvLock, _dependencies, _dependency, _
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers.lock_update import LockTarget, _LockUpdate
-from update_time.package_managers.uv.uv import settings_hold_exclude_newer
 from update_time.primitives.location import Location
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
 
@@ -210,16 +209,6 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
             (Logger.tool_failed, dependencies_not_updated(MEMBER, "uv lock")),
         )
         self.assert_no_new_version_logged()
-
-    @kills.delete_statement(settings_hold_exclude_newer, 'if not is_installed("uv"):\n        return False')
-    def test_a_uv_missing_from_the_path_is_reported_in_one_line(self):
-        """Test that a missing uv is reported in one line naming the file, and that Update-time does not run it."""
-        self.leave_off_the_path("uv")
-        self.mock_run.side_effect = FileNotFoundError("uv")
-        mock_pyproject_toml = discovered_file(self.mock_glob, pyproject("package==1.0") + UV_TABLE)
-        self.update()
-        self.assert_left_alone(mock_pyproject_toml)
-        self.assert_tool_not_on_path_logged(mock_pyproject_toml, "uv")
 
     def test_skip_invalid_pyproject_toml(self):
         """Test that an unparsable pyproject.toml is logged as checked, then skipped with a warning, and uv not run."""

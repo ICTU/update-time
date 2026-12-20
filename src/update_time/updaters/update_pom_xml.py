@@ -46,12 +46,14 @@ def _update_pom_xml(pom_xml: Path, scanned_poms: Mapping[str, Path], reactor: Re
     """Update the dependencies and plugins the pom declares, and report the ones Maven moved.
 
     Which those are is read off the pom before and after the run, rather than from Maven's own report, which names
-    no line to report a change at.
+    no line to report a change at. Without a Maven to run, the pom is not checked.
     """
     if (pom := PomXml.readable(pom_xml, _report_unreadable_pom)) is None:
         return  # Maven is not run on a pom that cannot be read or does not parse either.
     before = pom.declarations()
-    effective_pom = reactor.update(pom_xml)
+    if (maven_run := reactor.update(pom_xml)) is None:
+        return
+    effective_pom = maven_run.effective_pom
     report_options_the_pom_overrides(pom_xml, effective_pom)
     if (updated_pom := PomXml.readable(pom_xml, _LOG.pom_unreadable_after_update)) is None:
         return

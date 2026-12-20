@@ -8,10 +8,11 @@ lazy from pathlib import Path
 from mutation_time.mutation import kills
 
 from update_time.domain.cooldown import COOLDOWN
-from update_time.io.log import Logger, NotRunCause, _old_manager_reason
+from update_time.io.log import Logger, NotRunCause
 from update_time.manifests.pyproject_config import _poetry_dependency_tables
-from update_time.package_managers import poetry
-from update_time.package_managers.lock_update import LockBeforeUpdate, _LockUpdate
+from update_time.package_managers import manager_version, poetry
+from update_time.package_managers.lock_update import _LockUpdate
+from update_time.package_managers.manager_cooldown import ManagerCooldown
 from update_time.package_managers.python_manager_choice import _poetry_choice
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
@@ -65,7 +66,7 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
 
     @kills.replace(poetry, 'upgrade=("update", "--lock")', 'upgrade=("lock",)')
     @kills.replace(poetry, 'options=("--no-interaction", "--quiet")', "options=()")
-    @kills.replace(poetry._with_cooldown, "str(COOLDOWN.get())", '"7"')
+    @kills.replace(poetry, "str(days)", '"7"')
     @patch_environ({COOLDOWN.name: _COOLDOWN})
     def test_poetry_updates_the_lock_of_a_project_beside_a_poetry_lock_in_its_directory_under_the_cooldown(self):
         """Test that Poetry, rather than uv, updates the lock of a project beside a poetry.lock, under the cooldown."""
@@ -83,10 +84,8 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         calls = self.mock_run.call_args_list
         return [(call.args[0], call.kwargs["env"]) for call in calls if "--directory" in call.args[0]]
 
-    @kills.force_false(
-        poetry._with_cooldown, "holds_a_cooldown(_COOLDOWN.setting(file.parent), file, _POETRY.name, log)"
-    )
-    @kills.replace(poetry._with_cooldown, "_COOLDOWN.setting(file.parent)", "_COOLDOWN.setting(file)")
+    @kills.force_false(ManagerCooldown.arguments_for, "holds_a_cooldown(self.setting(path.parent), path, manager, log)")
+    @kills.replace(ManagerCooldown.arguments_for, "self.setting(path.parent)", "self.setting(path)")
     def test_poetry_keeps_the_cooldown_its_settings_hold(self):
         """Test that Poetry runs without the run's cooldown where its settings hold one, which is logged."""
         self.configured_cooldown = "3"
@@ -190,59 +189,18 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(dict(self.files_after_update(_PINNED_PROJECT, LOCK_FAILS)), _PINNED_PROJECT)
         self.assert_errors_logged((Logger.tool_failed, dependencies_not_updated(PYPROJECT_TOML, "poetry")))
 
-    @kills.replace(poetry, '"poetry", (2, 4)', '"poetry", (2, 3)')
-    def test_a_poetry_before_2_4_does_not_update_the_project_which_is_warned_about(self):
-        """Test that a Poetry before 2.4, which cannot apply a cooldown, does not run, and that this is warned about."""
-        self.printed_poetry_version = "Poetry (version 2.3.0)"
-        left = self.files_after_update(_PINNED_PROJECT, _LOCKED)
-        self.assertEqual(executed_commands(self.mock_run), [POETRY_VERSION])
-        self.assertEqual(dict(left), _PINNED_PROJECT)
-        self.assert_old_poetry_logged("2.3.0")
-
-    def assert_old_poetry_logged(self, version: str) -> None:
-        """Assert that the run warned that the Poetry at the version cannot apply a cooldown, so it does not run."""
-        reason = _old_manager_reason("poetry", SCAN_ROOT, version, "poetry self update to switch to a version that can")
-        self.assert_logged(
-            Logger.manager_cannot_run, location=Location(PYPROJECT_TOML), manager="poetry", reason=reason
-        )
-
-    def test_a_poetry_1_1_which_reports_its_version_without_parentheses_is_warned_about_as_too_old(self):
-        """Test that Poetry 1.1, which prints `Poetry version 1.1.15`, is warned about as too old for a cooldown."""
+    def test_a_poetry_1_1_which_reports_its_version_without_parentheses_is_reported_as_too_old(self):
+        """Test that Poetry 1.1, which prints `Poetry version 1.1.15`, is reported as too old."""
         self.printed_poetry_version = "Poetry version 1.1.15"
         self.files_after_update(_PROJECT, _LOCKED)
-        self.assert_old_poetry_logged("1.1.15")
+        self.assert_manager_too_old_logged(PYPROJECT_TOML, "poetry", "1.1.15", "2.4")
 
-    @kills.replace(poetry, '"poetry", (2, 4)', '"poetry", (2, 5)')
+    @kills.replace(manager_version, "(2, 4)", "(2, 5)")
     def test_poetry_runs_from_the_first_version_that_applies_a_cooldown(self):
         """Test that Poetry 2.4.0, the first Poetry that applies a cooldown, updates the project."""
         self.printed_poetry_version = "Poetry (version 2.4.0)"
         self.files_after_update(_PROJECT, _LOCKED)
         self.assertEqual(len(self.upgrade_environments()), 1)
-
-    def test_a_poetry_whose_version_cannot_be_read_does_not_update_the_project(self):
-        """Test that Poetry does not run where Update-time cannot read the version it prints, which is warned about."""
-        cases = {
-            "prints nothing": ("", "it did not print a version"),
-            "prints its version in another form": ("Poetry 2.5.3", "it printed Poetry 2.5.3, which is not a version"),
-        }
-        for case, (printed, reason) in cases.items():
-            with self.subTest(case):
-                self.mock_run.reset_mock()
-                self.printed_poetry_version = printed
-                self.files_after_update(_PROJECT, _LOCKED)
-                self.assertEqual(executed_commands(self.mock_run), [POETRY_VERSION])
-                self.assert_logged(
-                    Logger.tool_version_unknown, executable="poetry", directory=Location(SCAN_ROOT), reason=reason
-                )
-
-    @kills.replace(LockBeforeUpdate._lock_as_written, "manager = self.target.manager.name", 'manager = "uv"')
-    @kills.delete(poetry._with_cooldown, "is_installed(_POETRY.name) and ")
-    def test_without_poetry_on_the_path_the_project_is_reported_and_left_as_it_is(self):
-        """Test that a project Poetry manages is reported, and left as it is, where Poetry is not on the path."""
-        self.leave_off_the_path("poetry")
-        self.assertEqual(dict(self.files_after_update(_PINNED_PROJECT, _LOCKED)), _PINNED_PROJECT)
-        self.mock_run.assert_not_called()
-        self.assert_tool_not_on_path_logged(PYPROJECT_TOML, "poetry")
 
     def test_poetry_updates_each_project_on_its_own_in_its_directory(self):
         """Test that Poetry updates the lock of each project it manages once, in the project's own directory."""

@@ -10,6 +10,7 @@ from update_time.io.log import SILENT_LOGGER, FileContent, Logger, get_logger
 from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
 from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.manifests.requirements_txt_source import is_pyproject_toml
 from update_time.markers.report import report_markers
 from update_time.package_managers.pdm import update_pdm_projects
 from update_time.package_managers.poetry import update_poetry_projects
@@ -25,15 +26,21 @@ _LOG: Final[Logger] = get_logger("pyproject.toml")
 
 
 def _update_pyproject_tomls() -> None:
-    """Find the pyproject.toml files, check their pins, and update the pins and lock of each that uv or Poetry manages.
+    """Find the pyproject.toml files, check their pins, and update the pins and lock of each that a manager manages.
 
-    Where uv or Poetry cannot lock the new pins, each pyproject.toml the run rewrote gets back the pins it held before.
+    Where uv, Poetry, or PDM cannot lock the new pins, each pyproject.toml the run rewrote gets back the pins it held
+    before. A file whose manager is not on the path or too old is not checked, and neither is a file without a manager
+    whose compiled file's tool is not on the path or too old.
     """
     pyproject_tomls: list[PyprojectToml] = []
     projects_to_update: dict[PythonManager, list[PyprojectToml]] = {manager: [] for manager in PythonManager}
     projects_left_as_they_are: dict[PythonDependencyToml, MarkerPolicy[Declaration]] = {}
-    requirements_txts = requirements_txt_files(glob_for(REQUIREMENTS_TXT), SILENT_LOGGER)
+    requirements_txts = requirements_txt_files(
+        glob_for(REQUIREMENTS_TXT), SILENT_LOGGER, compiled_from=is_pyproject_toml
+    )
     for path in glob_for(PYPROJECT_TOML):
+        if path in requirements_txts.pyproject_tomls_left_alone:
+            continue
         _LOG.path(path)
         if (text := readable_text(path, _LOG, FileContent.DEPENDENCIES)) is None:
             continue
@@ -41,10 +48,10 @@ def _update_pyproject_tomls() -> None:
             _LOG.invalid_file(path, FORMAT)  # Exists but isn't valid TOML: skip rather than crash on it.
         elif (config := from_table(table)) is None:
             _LOG.invalid_file(path, pyproject_toml_manifest.FORMAT)
-        else:
+        elif (choice := manager_choice(path, config)) is not None:
             pyproject_toml = PyprojectToml(path)
             pyproject_tomls.append(pyproject_toml)
-            if isinstance(choice := manager_choice(path, config), PythonManager):
+            if isinstance(choice, PythonManager):
                 projects_to_update[choice].append(pyproject_toml)
             else:
                 projects_left_as_they_are[pyproject_toml] = choice

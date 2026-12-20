@@ -23,6 +23,7 @@ lazy from update_time.primitives.command import Command
 
 from tests.environment import patch_environ
 from tests.http_mocks import patch_get
+from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.lock_files.lock_file_contents import bun_lock_contents
 from tests.update_time.updaters.scanning import PACKAGE_JSON
@@ -33,7 +34,9 @@ from .package_json_test_cases import (
     PUBLISHED_1_1,
     WORKSPACE_ROOT_WITHOUT_DEPENDENCIES,
     UpdatedPackageJsonTestCase,
+    bun_answer,
     bun_lock_at,
+    bun_runs,
     package_lookup_responses,
 )
 
@@ -49,7 +52,7 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
         lock = SCAN_ROOT / self.lock_file_name
         package_json = self.write_package_json(PACKAGE_RANGE)
         self.files[lock] = bun_lock_at(package="1.0")
-        self.mock_run.side_effect = self.update_stub(lock, bun_lock_at(package="1.1"), [Mock(stdout="")])
+        self.mock_run.side_effect = self.update_stub(lock, bun_lock_at(package="1.1"), bun_runs(Mock(stdout="")))
         _update_package_jsons()
         self.assert_bun_updated()
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(package_json, 3), changes="Changelog")
@@ -64,7 +67,7 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
         root = self.write_package_json(WORKSPACE_ROOT_WITHOUT_DEPENDENCIES)
         member = self.write_package_json(PACKAGE_RANGE, SCAN_ROOT / "packages/a")
         after = bun_lock_contents(workspaces, {"package": "package@1.1"})
-        self.mock_run.side_effect = self.update_stub(lock, after, [Mock(stdout=""), Mock(stdout="")])
+        self.mock_run.side_effect = self.update_stub(lock, after, bun_runs(Mock(stdout=""), Mock(stdout="")))
         _update_package_jsons()
         self.assert_bun_updated()
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(member, 3), changes="Changelog")
@@ -83,7 +86,9 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
                 root = self.write_package_json(WORKSPACE_ROOT_WITHOUT_DEPENDENCIES.replace("packages/*", pattern))
                 member = self.write_package_json(PACKAGE_RANGE, SCAN_ROOT / "packages/a")
                 self.mock_run.reset_mock()
-                self.mock_run.side_effect = self.update_stub(lock, self.files[lock], [Mock(stdout=""), Mock(stdout="")])
+                self.mock_run.side_effect = self.update_stub(
+                    lock, self.files[lock], bun_runs(Mock(stdout=""), Mock(stdout=""))
+                )
                 _update_package_jsons()
                 self.assert_bun_updated()
                 self.assert_updated_by_the_workspace_root_logged(member, "bun", root)
@@ -96,7 +101,7 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
         root, workspaces = self.write_catalog_workspace("catalog:testing", catalogs, "1.0")
         after = bun_lock_contents(workspaces, {"package": "package@1.1"})
         lock = SCAN_ROOT / self.lock_file_name
-        self.mock_run.side_effect = self.update_stub(lock, after, [Mock(stdout=""), Mock(stdout="")])
+        self.mock_run.side_effect = self.update_stub(lock, after, bun_runs(Mock(stdout=""), Mock(stdout="")))
         _update_package_jsons()
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(root, 8), changes="Changelog")
 
@@ -125,7 +130,7 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
         """Test that a catalog's range bun rewrote, with the version it locks unmoved, is logged at the catalog once."""
         root, _workspaces = self.write_catalog_workspace("catalog:", {"catalog": {"package": "^1.0.0"}}, "1.1")
         rewritten = self.files[root].replace("^1.0.0", "^1.1.0")
-        self.mock_run.side_effect = self.update_stub(root, rewritten, [Mock(stdout=""), Mock(stdout="")])
+        self.mock_run.side_effect = self.update_stub(root, rewritten, bun_runs(Mock(stdout=""), Mock(stdout="")))
         _update_package_jsons()
         self.assert_range_rewrite_logged(manager="bun", location=Location(root, 7), **PACKAGE_REWRITE)
 
@@ -136,10 +141,11 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
         denied = PermissionError(13, "Permission denied", str(lock))
         self.files.replace_all({lock: bun_lock_at(package="1.0")})
 
-        def update(_command: Command, **_kwargs: object) -> Mock:
-            """Leave the lock unreadable."""
-            self.files.read_errors = {lock: denied}
-            return Mock(stdout="")
+        def update(command: Command, **_kwargs: object) -> Mock:
+            """Answer bun's version, and leave the lock unreadable after the update."""
+            if command[1:] != ("--version",):
+                self.files.read_errors = {lock: denied}
+            return bun_answer(command)
 
         self.mock_run.side_effect = update
         self.write_package_json(PACKAGE_RANGE)
@@ -198,7 +204,7 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
             self.mock_run.reset_mock()
             self.files.replace_all({bunfig: contents, SCAN_ROOT / self.lock_file_name: bun_lock_at(package="1.0")})
             self.write_package_json(PACKAGE_RANGE)
-            self.mock_run.return_value = Mock(stdout="")
+            self.mock_run.side_effect = bun_answer
             _update_package_jsons()
 
     @kills.uncache(_global_bunfig_sets_a_cooldown)
@@ -212,9 +218,10 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
                 {global_bunfig: "[install\n"} | {project / self.lock_file_name: bun_lock_at() for project in projects}
             )
             self.mock_glob.return_value = [self.write_package_json(PACKAGE_RANGE, project) for project in projects]
-            self.mock_run.return_value = Mock(stdout="")
+            self.mock_run.side_effect = bun_answer
             _update_package_jsons()
-        self.assertEqual(len(self.mock_run.call_args_list), len(projects))
+        updates = [command for command in executed_commands(self.mock_run) if command[1] == "update"]
+        self.assertEqual(len(updates), len(projects))
         unclosed_error = "Expected ']' at the end of a table declaration (at line 1, column 9)"
         self.assert_unreadable_file_logged(global_bunfig, FileContent.BUN_COOLDOWN, unclosed_error)
 

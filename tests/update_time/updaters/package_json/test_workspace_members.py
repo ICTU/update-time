@@ -10,12 +10,12 @@ from mutation_time.mutation import kills
 
 from update_time.domain.redundancy import Cause
 from update_time.formats.yaml import parse_last
-from update_time.io.log import FileContent, Logger
+from update_time.io.log import FileContent
 from update_time.lock_files.bun_lock import BunLock
 from update_time.lock_files.node_lock import yaml_lock
 from update_time.lock_files.package_lock_json import PackageLock
 from update_time.lock_files.pnpm_lock_yaml import PnpmLock
-from update_time.lock_files.yarn_lock import _ClassicYarnLock, _is_classic, _YarnLock
+from update_time.lock_files.yarn_lock import _YarnLock
 from update_time.package_managers.node.marker_policy import CheckedFile
 from update_time.package_managers.node.package_manager import ManagerLock, _linking_lock, _Workspace
 from update_time.primitives.location import Location
@@ -35,6 +35,7 @@ from .package_json_test_cases import (
     WORKSPACE_ROOT_WITHOUT_DEPENDENCIES,
     NoUpdateTestCase,
     PackageJsonFilesTestCase,
+    bun_runs,
     npm_unmoved,
     pnpm_unmoved,
     yarn_runs,
@@ -149,7 +150,6 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         package_json = self.run_in_workspace(_A_AND_CLIPBOARD, locks)
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(package_json, 4))
 
-    @kills.replace(PnpmLock.links, '.startswith("link:")', '.startswith("file:")', case="link")
     @kills.replace(
         PnpmLock.links,
         'if (importer[section][name]["version"].string() or "").startswith("link:")',
@@ -169,7 +169,6 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         # The document pnpm 12 writes ahead of the lock where the package.json names pnpm as its package manager.
         env = "---\nlockfileVersion: '9.0'\nimporters:\n  .:\n    configDependencies: {}\n---\n"
         cases = {
-            "link": (_pnpm_lock_yaml("link:../a"), [clipboard]),
             "link after pnpm's env document": (env + _pnpm_lock_yaml("link:../a"), [clipboard]),
             "registry release": (_pnpm_lock_yaml("0.1.0"), [("a", "0.1.0"), clipboard]),
         }
@@ -213,57 +212,20 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         for case, (packages, looked_up) in cases.items():
             with self.subTest(case):
                 locks = {SCAN_ROOT / "bun.lock": bun_lock_contents(workspaces, packages)}
-                assert_osv_asked_about(self.run_checked_by_osv(locks, [Mock(stdout="")]), *looked_up, ecosystem="npm")
+                assert_osv_asked_about(
+                    self.run_checked_by_osv(locks, bun_runs(Mock(stdout=""))), *looked_up, ecosystem="npm"
+                )
 
-    @kills.replace(
-        _is_classic,
-        "OSError",
-        "FileNotFoundError",
-        raises="PermissionError: [Errno 13] Permission denied: '/yarn.lock'",
-        case="a yarn.lock without read permission",
-    )
-    @kills.delete(
-        _is_classic,
-        ", ValueError",
-        raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
-        case="a yarn.lock that is not UTF-8",
-    )
+    @kills.delete_statement(_YarnLock.read, "raise ValueError(yarn_1)")
     @staleness_disabled()
-    def test_an_unreadable_yarn_lock_is_warned_about_and_a_pin_on_a_member_looked_up(self):
-        """Test that a yarn lock that cannot be read is warned about, and a pin on a member's name is looked up."""
+    def test_a_yarn_1_lock_is_warned_about_and_a_pin_on_a_member_looked_up(self):
+        """Test that a yarn lock that yarn 1 wrote is warned about, and a pin on a member's name is looked up."""
         lock = SCAN_ROOT / "yarn.lock"
-        for case, error in {
-            "a yarn.lock without read permission": PermissionError(13, "Permission denied", str(lock)),
-            "a yarn.lock that is not UTF-8": UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
-        }.items():
-            with self.subTest(case):
-                self.files.read_errors[lock] = error
-                mock_post = self.run_checked_by_osv({lock: ""}, yarn_runs(Mock(stdout="")))
-                self.assert_unreadable_file_logged(lock, FileContent.WORKSPACE_LINKS, error)
-                assert_osv_asked_about(mock_post, ("a", "0.1.0"), ("clipboard", "2.0.11"), ecosystem="npm")
-
-    @kills.replace(
-        _Workspace.links,
-        "WorkspaceLinks(lock.links(checked.file).names & members)",
-        "lock.links(checked.file)",
-        case="link",
-    )
-    @kills.delete(_ClassicYarnLock.read, ".strip('\"')", case="registry release")
-    @staleness_disabled()
-    def test_classic_yarn_links_a_member_where_its_lock_lacks_the_range(self):
-        """Test that a pin missing from yarn 1's lock is linked where it names a member, and looked up otherwise."""
-        clipboard = ("clipboard", "2.0.11")
-        # yarn 1 quotes a key that starts with a scope, as it writes `"@acme/a@0.1.0":`.
-        fetched = '"@acme/a@0.1.0":\n  version "0.1.0"\n'
-        cases = {"link": ("", [clipboard]), "registry release": (fetched, [("@acme/a", "0.1.0"), clipboard])}
-        dependent = '{"dependencies": {"@acme/a": "0.1.0", "clipboard": "2.0.11"}}'
-        for case, (entries, looked_up) in cases.items():
-            with self.subTest(case):
-                locks = {SCAN_ROOT / "yarn.lock": f"# yarn lockfile v1\n\n\n{entries}"}
-                runs = [Mock(stdout="1.22.22\n")]
-                mock_post = self.run_checked_by_osv(locks, runs, dependent=dependent, member="@acme/a")
-                assert_osv_asked_about(mock_post, *looked_up, ecosystem="npm")
-                self.assert_none_logged(Logger.unreadable_file, "unreadable lock")
+        yarn_1_lock = '# yarn lockfile v1\n\n\n"a@0.1.0":\n  version "0.1.0"\n'
+        mock_post = self.run_checked_by_osv({lock: yarn_1_lock}, yarn_runs(Mock(stdout="")))
+        error = "it is the lock of yarn 1, which Update-time does not read"
+        self.assert_unreadable_file_logged(lock, FileContent.WORKSPACE_LINKS, error)
+        assert_osv_asked_about(mock_post, ("a", "0.1.0"), ("clipboard", "2.0.11"), ecosystem="npm")
 
     @kills.replace(_YarnLock.links, '.startswith(f"{name}@workspace:")', '.startswith(f"{name}@file:")', case="link")
     @kills.delete(_YarnLock._resolved, ".endswith(locator_end)", case="link")
@@ -286,8 +248,8 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
 
     @kills.replace(
         yaml_lock,
-        "(document := parse_last(read_text(path))) is None",
-        "(document := parse_last(read_text(path))) is False",
+        "(document := parse_last(text)) is None",
+        "(document := parse_last(text)) is False",
         raises="TypeError: 'NoneType' object is not subscriptable",
     )
     @staleness_disabled()
@@ -304,6 +266,26 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         dependent = {"dependencies": {"a": "*"}, "update-time": {"dependencies": {"a": "ignore[yanked]"}}}
         package_json = self.run_in_workspace(json.dumps(dependent, indent=2))
         self.assert_redundant_directive_logged(Cause.WORKSPACE_MEMBER, "a", Location(package_json, 3), "ignore[yanked]")
+
+    @kills.delete(_Workspace.links, " & members")
+    def test_a_warning_scope_on_a_link_outside_the_workspace_is_reported_as_not_a_registry_release(self):
+        """Test that a dependency pnpm's lock links to a folder outside the workspace is not reported as a member."""
+        dependent = {
+            "dependencies": {"a": "*", "outside": "link:../../outside"},
+            "update-time": {"dependencies": {"outside": "ignore[yanked]"}},
+        }
+        importer = (
+            "  packages/b:\n    dependencies:\n"
+            "      a:\n        specifier: '*'\n        version: link:../a\n"
+            "      outside:\n        specifier: link:../../outside\n        version: link:../../outside\n"
+        )
+        locks = {
+            SCAN_ROOT / "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+            SCAN_ROOT / "pnpm-lock.yaml": f"lockfileVersion: '9.0'\nimporters:\n{importer}",
+        }
+        package_json = self.run_in_workspace(json.dumps(dependent, indent=2), locks, pnpm_unmoved(Mock(stdout="[]")))
+        location = Location(package_json, 4)
+        self.assert_redundant_directive_logged(Cause.NO_NPM_RELEASE, "outside", location, "ignore[yanked]")
 
 
 def _npm_package_lock(registry_copies: dict[str, JSON], name: str = "package-lock.json") -> dict[Path, str]:

@@ -12,12 +12,14 @@ from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import pyproject
+from tests.update_time.package_managers.uv_settings import PRINTED_MINIMUM_VERSIONS
 from tests.update_time.updaters.scanning import PYPROJECT_TOML
 from tests.update_time.updaters.uv_lock import UvLockTestCase
 lazy from tests.file_mocks import FakeFiles
 
-# The command that asks Poetry for its version.
+# The commands that ask Poetry and pip-compile for their version.
 POETRY_VERSION: Final[Command] = Command("poetry", "--version")
+_PIP_COMPILE_VERSION: Final[Command] = Command("pip-compile", "--version")
 # The commands that ask PDM for its version, and for the cutoff its config holds.
 PDM_VERSION: Final[Command] = Command("pdm", "--version")
 PDM_CONFIG: Final[Command] = Command("pdm", "config", "strategy.exclude-newer")
@@ -113,7 +115,7 @@ class PyprojectTomlTestCase(UvLockTestCase):
     def setUp(self) -> None:
         """Start each test with `configure_cooldown` stubbed out: the uv package manager's tests pin what it writes."""
         super().setUp()
-        self.enterContext(patch("update_time.package_managers.uv.lock.configure_cooldown", Mock()))
+        self.configure_cooldown = self.enterContext(patch("update_time.package_managers.uv.lock.configure_cooldown"))
 
     @override
     def answer_to_query(self, command: Command) -> Mock | None:
@@ -128,6 +130,8 @@ class PyprojectTomlTestCase(UvLockTestCase):
             return Mock(stdout=f"{self.configured_pdm_cutoff}\n", stderr="")
         if command == POETRY_VERSION:
             return Mock(stdout=f"{self.printed_poetry_version}\n", stderr="")
+        if command == _PIP_COMPILE_VERSION:
+            return Mock(stdout=f"{PRINTED_MINIMUM_VERSIONS['pip-compile']}\n", stderr="")
         return super().answer_to_query(command)
 
     @override

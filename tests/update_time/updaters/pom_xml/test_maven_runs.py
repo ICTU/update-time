@@ -27,6 +27,7 @@ from .pom_xml_test_cases import (
     maven_failed,
     maven_run,
     maven_succeeded,
+    pom_marking_guava,
 )
 
 # What a Maven run writes where it cannot read a pom of its reactor.
@@ -239,11 +240,6 @@ class MavenRunTest(PomXmlTestCase):
         self.assert_unreadable_file_logged(app, FileContent.DEPENDENCIES, denied)
         self.assert_maven_not_run_logged(root, lib)
 
-    @kills.replace(
-        reactor_module.Reactor.update,
-        "_LOG.tool_failed(pom_xml, ToolTask.UPDATE, _MVN, ToolFailure.NOT_ON_PATH)\n            return None",
-        "_LOG.tool_failed(pom_xml, ToolTask.UPDATE, _MVN, ToolFailure.NOT_ON_PATH)",
-    )
     def test_a_missing_maven_is_reported_once_for_each_pom_that_parses(self):
         """Test that a missing mvn is reported once for each pom that parses, where another pom does not parse."""
         self.leave_off_the_path("mvn")
@@ -254,6 +250,22 @@ class MavenRunTest(PomXmlTestCase):
             (Logger.tool_failed, dependencies_not_updated(lib, "mvn", ToolFailure.NOT_ON_PATH)),
         )
         self.assert_maven_not_run_logged()
+
+    @kills.replace(
+        reactor_module.Reactor.update,
+        "ToolFailure.NOT_ON_PATH)\n            return None",
+        "ToolFailure.NOT_ON_PATH)\n            return _MavenRun(effective_pom=None)",
+    )
+    def test_a_pom_without_a_maven_to_run_is_not_checked(self):
+        """Test that a pom without a wrapper or mvn on the path gets the error, and its dependency is not checked."""
+        self.leave_off_the_path("mvn")
+        pom = self.find_pom(pom_marking_guava("ignore[archived]"))
+        with osv() as mock_post:
+            _update_pom_xmls()
+        mock_post.assert_not_called()
+        self.mock_project.assert_not_called()
+        self.assert_none_logged(Logger.recognised_marker, "recognised marker")
+        self.assert_errors_logged((Logger.tool_failed, dependencies_not_updated(pom, "mvn", ToolFailure.NOT_ON_PATH)))
 
     def test_a_single_pom_maven_cannot_read_gets_mavens_error_alone(self):
         """Test that a pom forming a reactor of its own, which Maven cannot read, gets Maven's error alone."""

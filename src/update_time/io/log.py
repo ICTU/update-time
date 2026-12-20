@@ -945,9 +945,14 @@ class Logger:
         """Warn that Update-time cannot run the package manager for the file until the reason is fixed."""
         return self._file_fields(path, manager=manager, reason=reason)
 
-    def manager_without_a_cooldown(self, path: Path, manager: str, directory: Path, version: str, upgrade: str) -> None:
-        """Warn that the manager running in the directory cannot apply a cooldown, so it does not run for the file."""
-        self.manager_cannot_run(path, manager, _old_manager_reason(manager, directory, version, upgrade))
+    @_error(
+        "Not running %(manager)s for %(location)s: the %(manager)s that runs in %(directory)s is version %(version)s, "
+        "and Update-time needs version %(minimum)s or later",
+        "manager-too-old",
+    )
+    def manager_too_old(self, path: Path, manager: str, directory: Path, version: str, *, minimum: str) -> _Fields:
+        """Log that the manager running in the directory is older than its minimum, so it does not run for the file."""
+        return self._file_fields(path, manager=manager, directory=Location(directory), version=version, minimum=minimum)
 
     def files_of_more_than_one_manager(self, path: Path, files: Iterable[Path]) -> None:
         """Warn that no package manager runs for a file whose project holds the files of more than one."""
@@ -1296,14 +1301,6 @@ def _binary_lock_reason(lock: Path, text_lock: Path) -> str:
     return (
         f"it locks its dependencies in the binary {_delimited(lock)}, which Update-time cannot read; run bun install "
         f"--save-text-lockfile to convert it to {_delimited(text_lock)}"
-    )
-
-
-def _old_manager_reason(manager: str, directory: Path, version: str, upgrade: str) -> str:
-    """Return why a package manager that cannot apply a cooldown does not run, and how to switch to one that can."""
-    return (
-        f"the {manager} that runs in {_delimited(directory)} is version {version}, which cannot apply a cooldown; run "
-        f"{upgrade}"
     )
 
 

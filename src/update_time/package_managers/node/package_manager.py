@@ -7,18 +7,17 @@ from typing import Final
 lazy from collections.abc import Callable, Mapping
 lazy from pathlib import Path
 
-from update_time.domain.cooldown import COOLDOWN
 from update_time.io.filesystem import is_scanned
 from update_time.io.log import FileContent, Logger, NotRunCause, ToolFailure, ToolTask, get_logger
-from update_time.io.process import is_installed, run
+from update_time.io.process import run
 from update_time.lock_files.node_lock import ROOT_PROJECT, LinkingLock, LockedVersions, WorkspaceLinks
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.npm_declaration import Catalogs
 from update_time.manifests.package_json import PackageJson
-from update_time.package_managers.configured_cooldown import UnreadableSettings, holds_a_cooldown
-from update_time.package_managers.cooldown_arguments import NO_COOLDOWN, CooldownArguments
+from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.primitives.command import Command, Result
 lazy from update_time.domain.name import DependencyName
+lazy from update_time.package_managers.manager_cooldown import ManagerCooldown
 
 from .project_update import ProjectBeforeUpdate, ProjectUpdate, log_updates
 lazy from .marker_policy import CheckedFile
@@ -28,15 +27,6 @@ _LOG: Final[Logger] = get_logger("package.json")
 _UNREADABLE_LOCK: Final[partial[None]] = partial(_LOG.unreadable_file, content=FileContent.WORKSPACE_LINKS)
 # The innermost braces of a workspace pattern, and the choices between them.
 _BRACES: Final[re.Pattern[str]] = re.compile(r"\{(?P<choices>[^{}]*)\}")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ManagerCooldown:
-    """How a manager takes Update-time's cooldown, and where a project sets a cooldown of its own."""
-
-    # The setting that holds the project's own cooldown, None where none does, or why the settings cannot say
-    setting: Callable[[Path], str | UnreadableSettings | None]
-    arguments: Callable[[int], CooldownArguments]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -68,9 +58,6 @@ class PackageManager:
     catalogs: Callable[[Path], Catalogs] | None  # Read the catalogs that the file at the workspace root holds
     # Name the packages to update, or return None where there are none. An update that names none updates them all.
     updated_packages: Callable[[LockedVersions], tuple[DependencyName, ...] | None] = lambda _locked: ()
-    # Whether the manager, at the version that runs at the workspace root, can update the workspace whose root holds
-    # the file, warning where not.
-    can_update: Callable[[Path], bool] = lambda _root_file: True
     # Run a command of the manager in a directory, with the variables added to its environment.
     run_command: Callable[[Command, Path, Mapping[str, str]], Result] = run
 
@@ -99,28 +86,18 @@ class PackageManager:
         """Return the workspace that the project in the directory belongs to."""
         return _Workspace(manager=self, root=self.find_workspace_root(directory))
 
-    def cooldown_for(self, path: Path) -> CooldownArguments:
-        """Return the arguments that apply Update-time's cooldown, or log the project's own and return none.
-
-        Where the settings cannot say whether they hold a cooldown, Update-time warns and applies its own.
-        """
-        if holds_a_cooldown(self.cooldown.setting(path.parent), path, self.name, _LOG):
-            return NO_COOLDOWN
-        return self.cooldown.arguments(COOLDOWN.get())
-
     def update_package_json(self, package_json: PackageJson) -> PackageJson | None:
         """Update the package.json with this manager, log what it moved and rewrote, and return the file as left.
 
         The update moves the dependencies of the workspace's members as well, so a member is left to the run for its
-        workspace root.
+        workspace root. Where the manager is not on the path, or too old to update the workspace, return None.
         """
         path = package_json.path
-        if not is_installed(executable := self.update.executable):
-            _LOG.tool_failed(path, ToolTask.UPDATE, executable, ToolFailure.NOT_ON_PATH)
-            return package_json
         workspace = self.workspace_of(path.parent)
         if not workspace.runs_for(path):
             return package_json
+        if not workspace.can_update():
+            return None
         if not workspace.is_root_of(path):
             _LOG.updated_by_the_workspace_root(path, self.name, workspace.root_file())
             return package_json
@@ -141,29 +118,28 @@ class _Workspace:
         """Return whether the manager runs for the package.json at the path, logging why where it does not.
 
         The manager runs only where the scan reaches the root and a lock file that Update-time reads sits there,
-        since the update would otherwise write one, or leave its versions unread. It also runs only where the version
-        of the manager that runs at the root can update the project. The warning about a lock Update-time cannot read,
-        or about the manager's version, names the root, so a member points at it.
+        since the update would otherwise write one, or leave its versions unread. The warning about a lock Update-time
+        cannot read names the root, so a member points at it.
         """
         manager = self.manager
         if not is_scanned(self.root):
             _LOG.manager_not_run(path, manager.name, NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, self.root_file())
             return False
         if self.has_a_lock():
-            runs = _can_update(self)
-        elif manager.lock.binary is not None and (binary_lock := self.root / manager.lock.binary).exists():
+            return True
+        if manager.lock.binary is not None and (binary_lock := self.root / manager.lock.binary).exists():
             _warn_about_the_binary_lock(self, binary_lock)
-            runs = False
-        else:
-            _LOG.manager_not_run(path, manager.name, NotRunCause.NO_LOCK_FILE, self.root / manager.lock.files[0])
+            if not self.is_root_of(path):
+                _LOG.manager_not_run(path, manager.name, NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, self.root_file())
             return False
-        if not runs and not self.is_root_of(path):
-            _LOG.manager_not_run(path, manager.name, NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, self.root_file())
-        return runs
+        _LOG.manager_not_run(path, manager.name, NotRunCause.NO_LOCK_FILE, self.root / manager.lock.files[0])
+        return False
 
     def root_file(self) -> Path:
-        """Return the file at the root that names the members: the manager's workspace file, else the package.json."""
-        return self.root / (self.manager.workspace_file or "package.json")
+        """Return the file naming the members: the workspace file where the root holds one, else the package.json."""
+        if self.manager.workspace_file and (workspace_file := self.root / self.manager.workspace_file).exists():
+            return workspace_file
+        return self.root / "package.json"
 
     def has_a_lock(self) -> bool:
         """Return whether a lock file that Update-time reads sits at the root."""
@@ -172,6 +148,10 @@ class _Workspace:
     def is_root_of(self, path: Path) -> bool:
         """Return whether the package.json at the path sits at the workspace's root."""
         return path.parent.resolve() == self.root.resolve()
+
+    def can_update(self) -> bool:
+        """Return whether the version of the manager that runs at the root can update the workspace."""
+        return _can_update(self)
 
     def links(self, checked: CheckedFile[PackageJson]) -> WorkspaceLinks:
         """Return the dependencies of the package.json that the lock at the root links to a member."""
@@ -202,7 +182,7 @@ class _Workspace:
         manager = self.manager
         path = self.root_file() if package_json is None else package_json.path
         directory = path.parent
-        cooldown = manager.cooldown_for(path)
+        cooldown = manager.cooldown.arguments_for(path, manager.name, _LOG)
         listed_before = manager.lock.versions(directory)
         catalogs_before = self.catalogs()
         root_path = directory / "package.json"
@@ -230,15 +210,19 @@ class _Workspace:
 
 # Functions rather than methods of `_Workspace`, so one cache serves the equal workspace that each member builds.
 @cache
-def _can_update(workspace: _Workspace) -> bool:
-    """Return whether the manager's version can update the workspace, warning at its root once where it cannot."""
-    return workspace.manager.can_update(workspace.root_file())
-
-
-@cache
 def _warn_about_the_binary_lock(workspace: _Workspace, binary_lock: Path) -> None:
     """Warn at the root of a workspace locked in a binary lock, once, how to convert the lock."""
     _LOG.binary_lock(workspace.root_file(), binary_lock, workspace.root / workspace.manager.lock.files[0])
+
+
+@cache
+def _can_update(workspace: _Workspace) -> bool:
+    """Return whether the manager is on the path and can update the workspace, reporting at its root once where not.
+
+    A corepack shim, or the `yarnPath` of a .yarnrc.yml, hands a run over to another version of the manager, so the
+    version that runs is the one the manager reports at the workspace root.
+    """
+    return not rules_out_the_update(workspace.manager.name, workspace.root_file(), _LOG)
 
 
 @cache

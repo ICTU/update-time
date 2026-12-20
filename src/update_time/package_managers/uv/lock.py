@@ -9,6 +9,7 @@ from update_time.domain.cooldown import COOLDOWN, cooldown_cutoff
 from update_time.lock_files.uv_lock import UvLock
 from update_time.package_managers.cooldown_arguments import CooldownArguments
 from update_time.package_managers.lock_update import LockBeforeUpdate, LockingManager, LockTarget, update
+from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.primitives.command import Command
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.io.log import Logger
@@ -75,6 +76,11 @@ def _with_cutoff(target: LockTarget, file: Path, log: Logger) -> LockTarget:
         log.project_cooldown(file, EXCLUDE_NEWER_SETTING)
         return target
     return replace(target, cooldown=CooldownArguments((EXCLUDE_NEWER_OPTION, cooldown_cutoff(COOLDOWN.get()))))
+
+
+def updatable_scripts(scripts: Iterable[InlineScript], log: Logger) -> list[InlineScript]:
+    """Return the scripts that uv is on the path for and new enough to update, and log why it is not for the others."""
+    return [script for script in scripts if not rules_out_the_update(_UV.name, script.path, log)]
 
 
 def update_scripts(

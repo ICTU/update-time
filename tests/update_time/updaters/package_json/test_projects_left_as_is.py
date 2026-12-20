@@ -14,10 +14,10 @@ from update_time.io.log import (
     _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
     _node_managers_reason,
-    _old_manager_reason,
 )
-from update_time.package_managers.manager_version import FirstVersionWithACooldown, _numbers
-from update_time.package_managers.node import npm, yarn
+from update_time.package_managers import manager_version
+from update_time.package_managers.manager_version import rules_out_the_update
+from update_time.package_managers.node import npm
 from update_time.package_managers.node.manager_choice import manager_choice
 from update_time.package_managers.node.package_manager import (
     PackageManager,
@@ -25,23 +25,23 @@ from update_time.package_managers.node.package_manager import (
     _warn_about_the_binary_lock,
     _Workspace,
 )
+from update_time.primitives.command import Command
 from update_time.primitives.location import Location
-from update_time.updaters.update_package_json import _update_package_jsons
+from update_time.updaters.update_package_json import _checked_workspace_files, _update_package_jsons
 
+from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT, STALE_DATE
 from tests.update_time.io.log_fields import not_run
-lazy from tests.process_mocks import RunAnswer
 
 from .package_json_test_cases import (
     YARN_VERSION,
     NoUpdateTestCase,
     PackageJsonFilesTestCase,
     bun_lock_at,
+    bun_runs,
+    find_workspace_files,
     yarn_call,
 )
-
-# What the warning about a yarn that cannot apply a cooldown advises.
-_YARN_UPGRADE: Final[str] = "yarn set version stable to switch the project to a yarn that can"
 
 # A package.json naming pnpm as its package manager, and declaring clipboard with the range ^2.0.11, on line 4.
 _PNPM_CLIPBOARD: Final[str] = (
@@ -77,21 +77,36 @@ class _ProjectLeftAsItIsTestCase(PackageJsonFilesTestCase, NoUpdateTestCase):
         self.assert_debug_logged_after_path(package_json, log_method, **fields)
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(package_json, 4))
 
+    def assert_too_old_manager_left_alone(self, manager: str, version: str, minimum: str) -> None:
+        """Assert that the manager at the version runs only its version query, is reported, and checks nothing."""
+        package_json = self.write_package_json(self.clipboard_contents())
+        self.mock_run.reset_mock()
+        self.mock_run.side_effect = [Mock(stdout=f"{version}\n")]
+        self.serve_clipboard(STALE_DATE)
+        _update_package_jsons()
+        self.assertEqual(executed_commands(self.mock_run), [Command(manager, "--version")])
+        self.assert_manager_too_old_logged(package_json, manager, version, minimum)
+        self.get.assert_not_called()
+        self.assert_no_warnings_logged()
+
 
 class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
     """Unit tests for a package.json whose workspace root does not hold a lock file that Update-time reads."""
 
     def test_npm_not_run(self):
-        """Test that npm does not update a project whose workspace root does not hold a lock, and the checks run."""
+        """Test that npm, on the path or not, leaves a project without a lock at its root, and the checks run."""
         cases = {
-            "no lock file": ({}, _MEMBER),
+            "no lock file": ({}, _MEMBER, ()),
+            "no lock file, npm not on the path": ({}, _MEMBER, ("npm",)),
             "a lock file beside a workspace member alone": (
                 {**self.lock_file(_MEMBER), _MEMBER.parent / "package.json": '{"workspaces": ["a"]}'},
                 _MEMBER.parent,
+                (),
             ),
         }
-        for case, (files, workspace_root) in cases.items():
+        for case, (files, workspace_root, missing) in cases.items():
             with self.subTest(case):
+                self.leave_off_the_path(*missing)
                 self.assert_left_as_it_is(
                     files=files,
                     contents=self.clipboard_contents(),
@@ -252,7 +267,7 @@ class FilesOfMoreThanOneManagerTest(_ProjectLeftAsItIsTestCase):
                 self.files.replace_all(files)
                 self.write_package_json(self.clipboard_contents().replace('"name": "app"', name_field), _MEMBER)
                 self.mock_run.reset_mock()
-                self.mock_run.return_value = Mock(stdout="")
+                self.mock_run.side_effect = bun_runs(Mock(stdout=""))
                 self.serve_clipboard()
                 _update_package_jsons()
                 self.assert_bun_updated(directory=_MEMBER)
@@ -299,39 +314,28 @@ class WorkspaceRootOutsideTheScanTest(_ProjectLeftAsItIsTestCase):
         )
 
 
-class YarnVersionTest(_ProjectLeftAsItIsTestCase):
-    """Unit tests for a package.json whose workspace root runs a yarn that cannot update it, or does not say which."""
+class ManagerVersionTest(_ProjectLeftAsItIsTestCase):
+    """Unit tests for a package.json whose workspace root runs a manager too old to update it, or that cannot run."""
 
-    lock_file_name = "yarn.lock"
+    @kills.replace(manager_version, "(11, 10)", "(11, 9)", raises="StopIteration", case="npm")
+    @kills.replace(manager_version, "(10, 23)", "(10, 22)", raises="StopIteration", case="pnpm")
+    @kills.delete(_Workspace.root_file, ".exists()", case="pnpm")
+    @kills.replace(manager_version, "(4, 10)", "(2,)", raises="StopIteration", case="yarn")
+    @kills.replace(manager_version, "(1, 3)", "(1, 2)", raises="StopIteration", case="bun")
+    def test_a_manager_before_its_minimum_neither_updates_nor_checks_the_project(self):
+        """Test that a manager before its minimum neither updates nor checks the project, which is an error."""
+        cases = {
+            "npm": ("package-lock.json", "11.9.0", "11.10"),
+            "pnpm": ("pnpm-lock.yaml", "10.22.0", "10.23"),
+            "yarn": ("yarn.lock", "4.9.0", "4.10"),
+            "bun": ("bun.lock", "1.2.23", "1.3"),
+        }
+        for manager, (lock, version, minimum) in cases.items():
+            with self.subTest(manager):
+                self.files.replace_all({SCAN_ROOT / lock: ""})
+                self.assert_too_old_manager_left_alone(manager, version, minimum)
 
-    @kills.replace(
-        yarn,
-        '"yarn", (4, 10),',
-        '"yarn", (2,),',
-        raises="StopIteration",
-    )
-    def test_yarn_not_run(self):
-        """Test that a yarn before 4.10 does not update the project, which is warned about, and checks run."""
-        package_json = self.run_with_yarn_version(self.clipboard_contents(), Mock(stdout="4.9.0\n"))
-        self.assert_logged_among_others(
-            Logger.manager_cannot_run,
-            location=Location(package_json),
-            manager="yarn",
-            reason=_old_manager_reason("yarn", SCAN_ROOT, "4.9.0", _YARN_UPGRADE),
-        )
-        self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(package_json, 4), among_others=True)
-
-    def run_with_yarn_version(self, contents: str, version: RunAnswer | None = None) -> Path:
-        """Run the update of a package.json beside a yarn.lock, where `yarn --version` gives the answer."""
-        package_json = self.write_package_json(contents)
-        self.mock_run.reset_mock()
-        self.mock_run.side_effect = [Mock(stdout="1.22.22\n") if version is None else version]
-        self.serve_clipboard(STALE_DATE)
-        _update_package_jsons()
-        self.assertEqual(self.mock_run.call_args_list, [yarn_call(YARN_VERSION)])
-        return package_json
-
-    @kills.replace(FirstVersionWithACooldown.rules_out_the_update, "return True", "return False")
+    @kills.replace(rules_out_the_update, "is None:\n        return True", "is None:\n        return False")
     def test_a_yarn_the_system_cannot_run_is_reported_once(self):
         """Test that a yarn whose interpreter is missing is reported once for the root and member it would run for."""
         root_contents = self.clipboard_contents().replace('"name": "app"', '"name": "app", "workspaces": ["a"]')
@@ -343,47 +347,20 @@ class YarnVersionTest(_ProjectLeftAsItIsTestCase):
         _update_package_jsons()
         self.assertEqual(self.mock_run.call_args_list, [yarn_call(YARN_VERSION)])
         self.assert_error_logged(Logger.command_not_run, command=YARN_VERSION, reason="is yarn installed?")
+        self.get.assert_not_called()
+        self.assert_no_warnings_logged()
 
-    def test_a_workspace_is_warned_about_once_at_its_root(self):
-        """Test that a workspace of a yarn without a cooldown is warned about at its root, which each member names."""
-        self.files.replace_all({SCAN_ROOT / "yarn.lock": ""})
+    @kills.force_false(_checked_workspace_files, "path.parent in unchecked_roots")
+    def test_a_workspace_is_reported_once_at_its_root(self):
+        """Test that a workspace of a yarn too old to run is reported once, at its root, and none of it is checked."""
+        yarnrc = SCAN_ROOT / ".yarnrc.yml"
+        self.files.replace_all({SCAN_ROOT / "yarn.lock": "", yarnrc: "catalog:\n  clipboard: 2.0.11\n"})
         root = self.write_package_json(self.clipboard_contents().replace('"name": "app"', '"workspaces": ["a"]'))
         member = self.write_package_json(self.clipboard_contents(), SCAN_ROOT / "a")
+        find_workspace_files(self.mock_glob, root, member, yarnrc)
         self.mock_run.side_effect = [Mock(stdout="1.22.22\n")]
         self.serve_clipboard(STALE_DATE)
         _update_package_jsons()
-        warning = Logger.manager_cannot_run
-        at_the_root = self.records_of(
-            warning,
-            location=Location(root),
-            manager="yarn",
-            reason=_old_manager_reason("yarn", SCAN_ROOT, "1.22.22", _YARN_UPGRADE),
-        )
-        self.assertEqual(self.records_of(warning), at_the_root)
-        self.assertEqual(len(at_the_root), 1)
-        self.assert_logged_among_others(
-            Logger.manager_not_run,
-            location=Location(member),
-            **not_run("yarn", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, root),
-        )
-
-    @kills.replace(
-        _numbers,
-        "all(number.isdigit() for number in numbers)",
-        "numbers",
-        raises="ValueError: invalid literal for int() with base 10: 'yarn'",
-    )
-    @kills.delete(
-        FirstVersionWithACooldown._admits,
-        'log.tool_version_unknown(self.manager, directory, f"it printed {version}, which is not a version")',
-    )
-    def test_yarn_not_run_where_it_prints_what_is_not_a_version(self):
-        """Test that yarn does not run where it prints what is not a version, which is warned about."""
-        package_json = self.run_with_yarn_version(self.clipboard_contents(), Mock(stdout="yarn\n"))
-        self.assert_logged_among_others(
-            Logger.tool_version_unknown,
-            executable="yarn",
-            directory=Location(SCAN_ROOT),
-            reason="it printed yarn, which is not a version",
-        )
-        self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(package_json, 4), among_others=True)
+        self.assert_manager_too_old_logged(root, "yarn", "1.22.22", "4.10")
+        self.get.assert_not_called()
+        self.assert_no_warnings_logged()

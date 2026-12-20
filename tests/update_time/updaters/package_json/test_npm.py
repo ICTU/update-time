@@ -399,8 +399,8 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
     def test_project_cooldown_respected_and_named(self):
         """Test that no cooldown option is added where the project's npm config sets `before`, and that it is named."""
         package_json = self.create_package_json()
-        probes = [Mock(stdout="null\n"), Mock(stdout="2026-11-01\n")]  # min-release-age is unset, before is set
-        self.mock_run.side_effect = [*probes, *listed_update(Mock(stdout="{}"))]
+        probes = (Mock(stdout="null\n"), Mock(stdout="2026-11-01\n"))  # min-release-age is unset, before is set
+        self.mock_run.side_effect = npm_runs(*listed_update(Mock(stdout="{}")), probes=probes)
         _update_package_jsons()
         self.assert_npm_called(cooldown=False)
         self.assert_project_cooldown_logged(package_json, "npm before")
@@ -412,7 +412,7 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         """Test that settings `npm config get` does not report are warned about, and that the cooldown is applied."""
         self.create_package_json()
         failed = subprocess.CalledProcessError(cmd="", returncode=1, output="", stderr="npm error code EACCES\n")
-        self.mock_run.side_effect = [failed, *listed_update(Mock(stdout="{}"))]
+        self.mock_run.side_effect = npm_runs(*listed_update(Mock(stdout="{}")), probes=(failed,))
         _update_package_jsons()
         self.assert_npm_called()
         self.assert_logged(

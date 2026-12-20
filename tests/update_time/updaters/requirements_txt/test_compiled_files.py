@@ -3,17 +3,23 @@
 from mutation_time.mutation import kills
 
 from update_time.domain.redundancy import Cause
-from update_time.io.log import FileContent, Logger, WriteFailureConsequence
+from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, WriteFailureConsequence
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
 from update_time.markers.parser import parse_directives
-from update_time.package_managers import python_manager_choice
+from update_time.package_managers import manager_version, python_manager_choice
+from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.package_managers.python_manager_choice import names_no_manager
 from update_time.package_managers.requirements_compiler import RequirementsCompiler
-from update_time.package_managers.requirements_txt_files import _is_updated_pin, requirements_txt_files
+from update_time.package_managers.requirements_txt_files import (
+    _is_updated_pin,
+    _rules_out_the_recompile,
+    requirements_txt_files,
+)
 from update_time.primitives.location import Location
 from update_time.updaters.update_requirements_txt import _update_pyproject_toml_pins
 
 from tests.file_mocks import FULL_DISK
+from tests.update_time.io.log_fields import dependencies_not_updated, manager_too_old
 from tests.update_time.lock_files.lock_file_contents import (
     COMPILED_FILE,
     SOURCE_FILE,
@@ -23,6 +29,7 @@ from tests.update_time.lock_files.lock_file_contents import (
     requirements_compiled_by_uv,
 )
 from tests.update_time.manifests.manifest_contents import pyproject, uv_path_source
+from tests.update_time.package_managers.uv_settings import PRINTED_MINIMUM_VERSIONS, UV_BEFORE_ITS_MINIMUM
 from tests.update_time.sources.osv_answers import osv
 from tests.update_time.updaters.fixtures import DJANGO_ADVISORY, DJANGO_VULNERABILITY
 
@@ -59,6 +66,48 @@ class CompiledFileTest(RequirementsTxtTestCase):
         left = self.run_update(files, discovered=[other, plain], read_errors={other: error})
         self.assertEqual((left[plain], left[other]), ("flask==1.1\n", "flask==1.0\n"))
         self.assert_unreadable_file_logged(other, FileContent.DEPENDENCIES, error)
+
+    @kills.replace(
+        _rules_out_the_recompile, "task=ToolTask.RECOMPILE", "task=ToolTask.UPDATE", case="uv not on the path"
+    )
+    @kills.replace(manager_version, "(7, 6)", "(7, 5)", case="pip-compile older than its minimum")
+    def test_a_compiled_file_whose_tool_cannot_run_is_left_as_it_is_with_its_sources(self):
+        """Test that a compiled file whose tool is missing or too old gets the error, and its source is left alone."""
+        recompile = {"task": ToolTask.RECOMPILE}
+        not_on_path = (
+            Logger.tool_failed,
+            dependencies_not_updated(COMPILED_FILE, "uv", ToolFailure.NOT_ON_PATH) | recompile,
+        )
+        too_old = (Logger.manager_too_old, manager_too_old(COMPILED_FILE, "pip-compile", "7.5.3", "7.6"))
+        cases = {
+            "uv not on the path": (requirements_compiled_by_uv("base.in"), ("uv",), {}, not_on_path),
+            "pip-compile older than its minimum": (
+                requirements_compiled_by_pip_compile("base.in"),
+                (),
+                {"pip-compile": "pip-compile, version 7.5.3"},
+                too_old,
+            ),
+        }
+        for case, (compiled, missing, printed, error) in cases.items():
+            with self.subTest(case):
+                self.leave_off_the_path(*missing)
+                self.printed_versions = PRINTED_MINIMUM_VERSIONS | printed
+                self.assertEqual(self.run_update(compiled_from(compiled=compiled))[SOURCE_FILE], "flask==1.0\n")
+                self.mock_get.assert_not_called()
+                self.assert_recompiled()
+                self.assert_errors_logged(error)
+
+    @kills.delete(_rules_out_the_recompile, ", directory=compiled.compile_directory")
+    @kills.replace(rules_out_the_update, "file.parent if directory is None else directory", "file.parent")
+    def test_the_tool_is_asked_its_version_in_the_directory_the_file_was_compiled_in(self):
+        """Test that the version of the tool that recompiles is asked, and reported, where the tool runs."""
+        self.printed_versions = PRINTED_MINIMUM_VERSIONS | {"uv": UV_BEFORE_ITS_MINIMUM}
+        compiled = WORKING_DIRECTORY / "docs" / "requirements.txt"
+        contents = requirements_compiled_by_uv("docs/requirements.in", output="docs/requirements.txt")
+        source = WORKING_DIRECTORY / "docs" / "requirements.in"
+        self.run_update({compiled: contents, source: "flask==1.0\n"}, discovered=[compiled])
+        fields = manager_too_old(compiled, "uv", "0.9.16", "0.9.17") | {"directory": Location(WORKING_DIRECTORY)}
+        self.assert_errors_logged((Logger.manager_too_old, fields))
 
     def test_a_compiled_file_update_time_cannot_recompile_is_left_as_it_is_with_the_reason(self):
         """Test that the line about a compiled file Update-time does not recompile says why."""

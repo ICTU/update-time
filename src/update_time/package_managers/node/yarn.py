@@ -12,14 +12,13 @@ from update_time.lock_files.yarn_lock import YARN_LOCK, read_lock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.package_managers.configured_cooldown import UnreadableSettings
 from update_time.package_managers.cooldown_arguments import CooldownArguments
-from update_time.package_managers.manager_version import FirstVersionWithACooldown
+from update_time.package_managers.manager_cooldown import ManagerCooldown
 from update_time.primitives.command import Command, Result
 from update_time.primitives.timestamp import MINUTES_PER_DAY
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.lock_files.node_lock import LockedVersions
 
 from .package_manager import (
-    ManagerCooldown,
     ManagerLock,
     PackageManager,
     catalogs_of,
@@ -30,10 +29,6 @@ _LOG: Final[Logger] = get_logger("package.json")
 _YARN_INFO: Final[Command] = Command("yarn", "info", "--all", "--json")
 _YARNRC: Final[str] = ".yarnrc.yml"  # The file at the workspace root that holds yarn's catalogs
 _YARN_CONFIG: Final[Command] = Command("yarn", "config", "--json")
-# The first version of yarn that knows npmMinimalAgeGate
-_FIRST_YARN_WITH_A_COOLDOWN: Final[FirstVersionWithACooldown] = FirstVersionWithACooldown(
-    "yarn", (4, 10), "yarn set version stable to switch the project to a yarn that can"
-)
 # yarn colors its output wherever COLORTERM is set, even where its output goes to a pipe.
 _NO_COLOR: Final[frozendict[str, str]] = frozendict({"NO_COLOR": "1"})
 _YARN_COOLDOWN: Final[str] = "npmMinimalAgeGate"  # The setting that holds yarn's cooldown
@@ -112,15 +107,6 @@ def _setting_sources(config: Result) -> dict[str, str]:
     return {setting["key"]: setting["source"] for setting in map(json.loads, config.stdout.splitlines())}
 
 
-def _yarn_can_update(root_file: Path) -> bool:
-    """Return whether yarn can update the workspace whose root holds the file, warning why where it cannot.
-
-    yarn classic hands a run over to the yarn that the `yarnPath` of a .yarnrc.yml names, so the version that runs
-    is the one yarn reports at the workspace root.
-    """
-    return not _FIRST_YARN_WITH_A_COOLDOWN.rules_out_the_update(root_file, _LOG)
-
-
 YARN: Final[PackageManager] = PackageManager(
     name="yarn",
     # `-R` resolves each package named again, within the ranges the workspaces declare, and leaves the ranges as they
@@ -138,6 +124,5 @@ YARN: Final[PackageManager] = PackageManager(
     ),
     catalogs=lambda root: catalogs_of(CatalogsYaml.readable(root / _YARNRC)),
     updated_packages=_every_locked_package,
-    can_update=_yarn_can_update,
     run_command=_run_yarn,
 )

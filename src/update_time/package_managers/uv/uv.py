@@ -7,7 +7,7 @@ lazy from pathlib import Path
 
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import Logger, get_logger
-from update_time.io.process import is_installed, result_or_failure
+from update_time.io.process import result_or_failure
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.primitives.command import Command
 lazy from update_time.formats.toml import CommentedValue
@@ -37,8 +37,6 @@ def configure_cooldown(pyproject_toml: Path) -> None:
     if os.environ.get("UV_EXCLUDE_NEWER"):
         _LOG.project_cooldown(pyproject_toml, "UV_EXCLUDE_NEWER")
         return
-    if not is_installed("uv"):
-        return
     file = PyprojectToml(pyproject_toml)
     existing = file.tool_key("uv", "exclude-newer")
     if _user_sets_exclude_newer(pyproject_toml, existing):
@@ -64,12 +62,9 @@ def _user_sets_exclude_newer(pyproject_toml: Path, existing: CommentedValue | No
 def settings_hold_exclude_newer(command: Command, file: Path, log: Logger, directory: Path | None = None) -> bool:
     """Return whether uv's settings for the file's command, run in the directory or the file's, hold an `exclude-newer`.
 
-    The settings include an `exclude-newer` in the file itself. Without uv on the path, uv is not asked, and its
-    settings hold none. Where Update-time cannot read from uv's settings whether they hold one, it warns and treats
-    them as holding none.
+    The settings include an `exclude-newer` in the file itself. Where Update-time cannot read from uv's settings
+    whether they hold one, it warns and treats them as holding none.
     """
-    if not is_installed("uv"):
-        return False
     settings = result_or_failure(Command(*command, "--show-settings"), directory or file.parent)
     if isinstance(settings, str):
         reason = settings

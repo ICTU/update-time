@@ -1,4 +1,4 @@
-"""PDM: the commands that lock a PDM project, its cooldown, its version, and the update of its pins."""
+"""PDM: the commands that lock a PDM project, its cooldown, and the update of its pins."""
 
 import sys
 from dataclasses import replace
@@ -6,10 +6,8 @@ from typing import Final
 lazy from collections.abc import Iterable
 lazy from pathlib import Path
 
-from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.reference import combined_marker
-from update_time.io.process import is_installed
 from update_time.lock_files.pdm_lock import PdmLock
 from update_time.manifests.pyproject_config import WorkspaceTable, read
 from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
@@ -18,10 +16,10 @@ lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
 
-from .configured_cooldown import ConfiguredCooldown, holds_a_cooldown
+from .configured_cooldown import ConfiguredCooldown, UnreadableSettings
 from .cooldown_arguments import CooldownArguments
 from .lock_update import LockBeforeUpdate, LockingManager, LockTarget, update
-from .manager_version import FirstVersionWithACooldown, reaches, reported_version
+from .manager_cooldown import ManagerCooldown
 from .python_marker_policy import package_cooldown_redundancy
 from .python_workspace import nearest_workspace_root
 
@@ -34,15 +32,12 @@ _PDM: Final[LockingManager] = LockingManager(
     options=("--quiet",),
     declarations=PythonDependencyToml.declarations,
     cooldown_re_resolves=True,
+    cooldown_per_package=True,
     environment=frozendict({"PDM_PYTHON": sys.executable, "PDM_USE_VENV": "false"}),
 )
 
-# The first version of PDM that takes a cutoff.
-FIRST_PDM_WITH_A_COOLDOWN: Final[FirstVersionWithACooldown] = FirstVersionWithACooldown(
-    "pdm", (2, 21), "pdm self update to switch to a version that can"
-)
 # The setting of PDM's config that holds a cutoff. PDM fails to report it where nothing sets it.
-_COOLDOWN: Final[ConfiguredCooldown] = ConfiguredCooldown(
+_CONFIGURED_CUTOFF: Final[ConfiguredCooldown] = ConfiguredCooldown(
     config_command=Command("pdm", "config"),
     keys=("strategy.exclude-newer",),
     unset="",
@@ -89,18 +84,8 @@ def _read_pdm_workspace(root: Path, pyproject_tomls: Iterable[PyprojectToml], lo
     if target is None:
         return None
     projects = list(pyproject_tomls)
-    target = replace(target, cooldown_per_package=_takes_package_cutoffs(root))
-    package_cutoffs = _package_cutoffs(projects) if target.cooldown_per_package else ()
+    package_cutoffs = _package_cutoffs(projects)
     return LockBeforeUpdate.read(_with_cooldown(target, root, package_cutoffs, log), dict.fromkeys(projects), log)
-
-
-def _takes_package_cutoffs(root: Path) -> bool:
-    """Return whether the PDM that locks the workspace takes a cutoff per package, as PDM does from 2.29.1 on."""
-    return (
-        is_installed(_PDM.name)
-        and (version := reported_version(_PDM.name, root.parent)) is not None
-        and reaches(version, (2, 29, 1))
-    )
 
 
 def _package_cutoffs(pyproject_tomls: Iterable[PyprojectToml]) -> tuple[str, ...]:
@@ -121,7 +106,7 @@ def _package_cutoffs(pyproject_tomls: Iterable[PyprojectToml]) -> tuple[str, ...
 
 def _package_cutoff(name: DependencyName, days: int) -> tuple[str, str]:
     """Return the option that gives PDM the cutoff of the package."""
-    return "--exclude-newer-override", f"{name}={days}d"
+    return "--exclude-newer-override", f"{name}={_duration(days)}"
 
 
 def _with_cooldown(target: LockTarget, file: Path, package_cutoffs: tuple[str, ...], log: Logger) -> LockTarget:
@@ -129,20 +114,23 @@ def _with_cooldown(target: LockTarget, file: Path, package_cutoffs: tuple[str, .
 
     Where PDM's settings hold a cutoff, PDM re-resolves every package, even when it locks the files as written.
     """
-    run_cutoff = _run_cutoff(file, log)
+    run_cutoff = _COOLDOWN.arguments_for(file, _PDM.name, log).options
     cooldown = CooldownArguments((*run_cutoff, *package_cutoffs))
     return replace(target, cooldown=cooldown, locks_as_written_afresh=not run_cutoff)
 
 
-def _run_cutoff(file: Path, log: Logger) -> tuple[str, ...]:
-    """Return the run's cooldown as PDM's cutoff, or nothing where PDM's settings hold a cutoff already.
+def _cutoff_setting(directory: Path) -> str | UnreadableSettings | None:
+    """Return the setting that holds the workspace's cutoff, where one does: the root's table, or else PDM's config."""
+    if "exclude-newer" in read(directory / "pyproject.toml").pdm.resolution:
+        return "resolution.exclude-newer"
+    return _CONFIGURED_CUTOFF.setting(directory)
 
-    The file's `[tool.pdm.resolution]` overrules PDM's config, which PDM is not asked about without PDM on the path.
-    PDM takes the cutoff as a number of days followed by `d`.
-    """
-    if "exclude-newer" in read(file).pdm.resolution:
-        log.project_cooldown(file, "pdm resolution.exclude-newer")
-        return ()
-    if is_installed(_PDM.name) and holds_a_cooldown(_COOLDOWN.setting(file.parent), file, _PDM.name, log):
-        return ()
-    return "--exclude-newer", f"{COOLDOWN.get()}d"
+
+def _duration(days: int) -> str:
+    """Return the number of days as PDM reads a cutoff relative to now."""
+    return f"{days}d"
+
+
+_COOLDOWN: Final[ManagerCooldown] = ManagerCooldown(
+    setting=_cutoff_setting, arguments=lambda days: CooldownArguments(("--exclude-newer", _duration(days)))
+)

@@ -15,48 +15,9 @@ from .node_lock import WorkspaceLinks, project_folder, yaml_lock
 YARN_LOCK: Final[str] = "yarn.lock"
 
 
-def read_lock(lock: Path, report: Callable[[Path, OSError | ValueError], None]) -> _YarnLock | _ClassicYarnLock | None:
+def read_lock(lock: Path, report: Callable[[Path, OSError | ValueError], None]) -> _YarnLock | None:
     """Return the yarn.lock at the path, or None where it cannot be read, after reporting why."""
-    return (_ClassicYarnLock if _is_classic(lock) else _YarnLock).readable(lock, report)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _ClassicYarnLock(File):
-    """A yarn.lock of yarn 1 and the descriptors it resolves to a release, such as `left-pad@^1.3.0`."""
-
-    descriptors: frozenset[str]
-
-    @override
-    @classmethod
-    def read(cls, path: Path) -> Self:
-        """Return the yarn.lock at the path, which names the descriptors of each entry on a line that starts it."""
-        entry_lines = [line for line in read_text(path).splitlines() if line[:1] not in ("", " ", "#")]
-        descriptors = (each.strip().strip('"') for line in entry_lines for each in line.removesuffix(":").split(","))
-        return cls(path=path, descriptors=frozenset(descriptors))
-
-    def links(self, package_json: PackageJson) -> WorkspaceLinks:
-        """Return the dependencies of the package.json whose range the lock does not resolve to a release.
-
-        yarn 1 does not record a dependency it links to a member, so the lock leaves out the range it declares.
-        """
-        ranges = package_json.declared_ranges().values()
-        return WorkspaceLinks(
-            frozenset(
-                each.dependency
-                for each in ranges
-                if f"{each.dependency}@{each.current_version}" not in self.descriptors
-            )
-        )
-
-
-def _is_classic(path: Path) -> bool:
-    """Return whether yarn 1 wrote the lock at the path."""
-    # The line yarn 1 writes at the top of its lock. Modern yarn writes YAML instead, which yarn 1's lock is not.
-    classic_header: str = "# yarn lockfile v1"
-    try:
-        return classic_header in read_text(path)
-    except OSError, ValueError:
-        return False  # Reading the lock as modern yarn's meets the same error and reports it
+    return _YarnLock.readable(lock, report)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -68,8 +29,11 @@ class _YarnLock(File):
     @override
     @classmethod
     def read(cls, path: Path) -> Self:
-        """Return the yarn.lock at the path, raising a `ValueError` where its YAML does not parse."""
-        return cls(path=path, entries=yaml_lock(path, "yarn"))
+        """Return the yarn.lock at the path, raising a `ValueError` where yarn 1 wrote it or its YAML does not parse."""
+        if (text := read_text(path)).startswith("# yarn lockfile v1"):
+            yarn_1 = "it is the lock of yarn 1, which Update-time does not read"
+            raise ValueError(yarn_1)
+        return cls(path=path, entries=yaml_lock(text, "yarn"))
 
     def links(self, package_json: PackageJson) -> WorkspaceLinks:
         """Return the dependencies of the package.json that the lock links to a member.
