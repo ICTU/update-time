@@ -299,11 +299,15 @@ class CheckedPinsTest(PyprojectTomlTestCase):
                 self.configure_cooldown.assert_not_called()
                 self.assert_manager_too_old_logged(PYPROJECT_TOML, manager, version, minimum)
 
-    @kills.replace(rules_out_the_update, "NOT_ON_PATH)\n        return True", "NOT_ON_PATH)\n        return False")
+    @kills.replace(
+        rules_out_the_update,
+        "manager_not_on_path(file, manager)\n        return True",
+        "manager_not_on_path(file, manager)\n        return False",
+    )
     def test_a_project_whose_manager_is_not_on_the_path_is_not_checked(self):
         """Test that a project whose uv is not on the path gets the error, and is left unchanged and unchecked."""
         self.leave_off_the_path("uv")
         left = self.assert_not_checked(files := _LOCKED_PROJECTS["uv"])
         self.mock_run.assert_not_called()
         self.assertEqual(dict(left), dict(files))
-        self.assert_tool_not_on_path_logged(PYPROJECT_TOML, "uv")
+        self.assert_manager_not_on_path_logged(PYPROJECT_TOML, "uv")

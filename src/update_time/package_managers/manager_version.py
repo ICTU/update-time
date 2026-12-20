@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from typing import Final
 lazy from pathlib import Path
 
-from update_time.io.log import Logger, ToolFailure, ToolTask
 from update_time.io.process import UnknownVersion, is_installed, tool_version
+lazy from update_time.io.log import Logger
 
 # The version a manager prints, as `Poetry (version 2.5.3)`, `Poetry version 1.1.15`, `PDM, version 2.29.8`, or
 # `uv 0.14.0 (5fa93ac02 2026-12-17 aarch64-apple-darwin)`.
@@ -47,16 +47,14 @@ MINIMUM_VERSIONS: Final[frozendict[str, _MinimumVersion]] = frozendict(
 )
 
 
-def rules_out_the_update(
-    manager: str, file: Path, log: Logger, *, directory: Path | None = None, task: ToolTask = ToolTask.UPDATE
-) -> bool:
-    """Return whether the manager is not on the path, or its version in the directory rules out the task for the file.
+def rules_out_the_update(manager: str, file: Path, log: Logger, *, directory: Path | None = None) -> bool:
+    """Return whether the manager is not on the path, or its version in the directory rules out running it for the file.
 
-    Where either rules the task out, report why. A version Update-time cannot read does not rule the task out, since
-    it is more likely a new version than an old one.
+    Where either rules the run out, report why. A version Update-time cannot read does not rule the run out, since it
+    is more likely a new version than an old one.
     """
     if not is_installed(manager):
-        log.tool_failed(file, task, manager, ToolFailure.NOT_ON_PATH)
+        log.manager_not_on_path(file, manager)
         return True
     directory = file.parent if directory is None else directory
     if (printed := tool_version(manager, directory)) is None:

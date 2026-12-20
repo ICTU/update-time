@@ -47,7 +47,7 @@ $ update-time -h
 </details>
 
 > [!WARNING]
-> As long as Update-time is alpha (version `0.0.X`), its command-line options and [markers](#️-controlling-updates-and-warnings-per-reference) are subject to change without deprecation notice or migration support.
+> As long as Update-time is alpha (version `0.0.X`), its command-line options, log messages, and [markers](#️-controlling-updates-and-warnings-per-reference) are subject to change without deprecation notice or migration support.
 
 ### Log levels
 

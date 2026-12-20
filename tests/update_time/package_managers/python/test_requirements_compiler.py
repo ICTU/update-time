@@ -13,7 +13,7 @@ from update_time.domain.bound import BoundRedundancy, UpdateLevel
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.reference import combined_marker
 from update_time.domain.version import VersionScheme
-from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, WriteFailureConsequence, _bound_reason
+from update_time.io.log import FileContent, Logger, ToolTask, WriteFailureConsequence, _bound_reason
 from update_time.lock_files import compiled_requirements_txt
 from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 from update_time.manifests.requirements_txt_source import declarations
@@ -641,7 +641,6 @@ class RecompileTest(UvSettingsTestCase):
                     location=Location(COMPILED_FILE),
                     task=ToolTask.RECOMPILE,
                     tool=tool,
-                    failure=ToolFailure.FAILED,
                 )
                 self.assertEqual((files[SOURCE_FILE], files[COMPILED_FILE]), ("flask==1.0\n", compiled))
                 self.assert_none_logged(Logger.configured_cooldown, "configured cooldown")

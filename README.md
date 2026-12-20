@@ -184,7 +184,7 @@ that.
 </details>
 
 > [!WARNING]
-> As long as Update-time is alpha (version `0.0.X`), its command-line options and [markers](#️-controlling-updates-and-warnings-per-reference) are subject to change without deprecation notice or migration support.
+> As long as Update-time is alpha (version `0.0.X`), its command-line options, log messages, and [markers](#️-controlling-updates-and-warnings-per-reference) are subject to change without deprecation notice or migration support.
 
 ### Log levels
 
@@ -255,7 +255,7 @@ Where Update-time would run a package manager, the package manager has to be on 
 The minimum version is the first version that has every feature Update-time uses, such as the option that takes the [cooldown](#-cooldown). Update-time asks the package manager for its version in the directory it runs the package manager in. Update-time reports a package manager below its minimum as:
 
 ```console
-ERROR Not running yarn for web/package.json: the yarn that runs in web is version 1.22.22, and Update-time needs version 4.10 or later (manager-too-old)
+ERROR Not running yarn for web/package.json: the yarn that runs in web is version 1.22.22, and Update-time needs version 4.10 or later (manager-unavailable)
 ```
 
 Where Update-time cannot read the version, it runs the package manager anyway, and warns, since a version it cannot read is more likely new than old. The minimum versions are:

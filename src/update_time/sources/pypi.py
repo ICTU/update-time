@@ -25,7 +25,7 @@ from update_time.domain.version import is_valid, parsed_version
 from update_time.domain.vulnerability import Ecosystem
 from update_time.domain.yank import Yank
 from update_time.formats.markdown import is_content_type, is_file
-from update_time.io.fetch import fetch, fetch_json
+from update_time.io.fetch import failure_reason, fetch, fetch_json
 from update_time.io.log import Logger, get_logger
 from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import newest_timestamp, parse_timestamp
@@ -288,7 +288,7 @@ def _changelog_from_url(url: str, version: str) -> Changes:
     if changelog_response is None:
         return NO_CHANGES
     if not changelog_response.ok:
-        _LOG.unserved_changelog(changelog_response)
+        _LOG.unserved_changelog(changelog_response.url, failure_reason(changelog_response))
         return NO_CHANGES
     content_type = changelog_response.headers.get("Content-Type", "")
     if content_type.startswith("text/html"):

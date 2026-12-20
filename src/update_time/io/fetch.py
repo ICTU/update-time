@@ -122,12 +122,12 @@ def _looked_up(sent: _SentRequest) -> LookedUp[Response]:
     """Return the sent request's OK response, or why the request failed, logged unless its status means absent."""
     response = fetch(sent.url, sent.logger, method=sent.method, on_response=sent.on_response, **sent.request)
     if response is None:
-        return LookedUp(None, _failure_reason(None))
+        return LookedUp(None, failure_reason(None))
     if response.status_code in sent.statuses_meaning_absent:
-        return LookedUp(None, _failure_reason(response), absent=True)
+        return LookedUp(None, failure_reason(response), absent=True)
     if not response.ok:
-        sent.logger.request_failed(response.url, response)
-        return LookedUp(None, _failure_reason(response))
+        sent.logger.request_failed(response.url, reason := failure_reason(response))
+        return LookedUp(None, reason)
     return LookedUp(response)
 
 
@@ -154,22 +154,26 @@ def _fetched(sent: _SentRequest) -> _Fetched:
     try:
         response = getattr(_SESSIONS.session, sent.method)(sent.url, timeout=10, **sent.request)
     except requests.exceptions.RequestException as error:
-        sent.logger.request_failed(sent.url, error)
+        sent.logger.request_failed(sent.url, failure_reason(error))
         return None
     if sent.on_response is not None:
         sent.on_response(response)
     return response
 
 
-def _failure_reason(response: _Fetched) -> str:
-    """Return why a request failed: at the transport level, or with the status code and message of its response."""
+def failure_reason(response: _Fetched | Exception) -> str:
+    """Return why a request failed: a timeout, another error, or the status of its response and any message."""
+    if isinstance(response, requests.exceptions.Timeout):
+        return "the request timed out"
+    if isinstance(response, Exception):
+        return str(response)
     if response is None:
         return "the request failed"
     body = None
     with suppress(ValueError):  # A body that isn't JSON has no message to include
         body = response.json()
     message = body.get("message", "") if isinstance(body, dict) else ""
-    return f"HTTP {response.status_code}{f', {message}' if message else ''}"
+    return f"HTTP {response.status_code} {response.reason}{f', {message}' if message else ''}"
 
 
 def look_up(

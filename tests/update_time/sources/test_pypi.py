@@ -15,7 +15,7 @@ from update_time.domain.dependency import DependencyVersion, PinnedDependency
 from update_time.domain.release import Release
 from update_time.domain.yank import Yank
 from update_time.formats.markdown import is_file as is_markdown_file
-from update_time.io.log import Logger
+from update_time.io.log import _CHANGELOG
 from update_time.sources.github import changelog as changelog_module
 from update_time.sources.github.changelog import (
     _changes_from_files,
@@ -51,6 +51,7 @@ from tests.http_mocks import (
 )
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, days_ago
+from tests.update_time.io.log_messages import url_not_served
 from tests.update_time.updaters.fixtures import PYPI_RECENT_UPLOAD
 
 from .github_answers import (
@@ -606,7 +607,10 @@ class GetChangesTest(LoggingTestCase):
         self.assert_releases_requested(mock_get)
         self.assert_could_not_fetch_logged(status=HTTPStatus.NOT_FOUND)
 
-    @kills.delete_statement(_changelog_from_url, "_LOG.unserved_changelog(changelog_response)")
+    @kills.delete_statement(
+        _changelog_from_url, "_LOG.unserved_changelog(changelog_response.url, failure_reason(changelog_response))"
+    )
+    @kills.replace(_changelog_from_url, "failure_reason(changelog_response))", "changelog_response.reason)")
     def test_changelog_url_not_served(self, mock_get: Mock):
         """Test that a changelog URL the source does not serve yields no changes, and is reported at debug level."""
         mock_get.return_value = error_response(
@@ -616,12 +620,8 @@ class GetChangesTest(LoggingTestCase):
             headers={"Content-Type": "text/text"},
         )
         self.assertEqual(_changelog_from_url("https://changes", "1.0"), "")
-        self.assert_logged(
-            Logger.unserved_changelog,
-            url="https://changes",
-            status=HTTPStatus.NOT_FOUND,
-            reason="Not Found",
-        )
+        log_method, fields = url_not_served("https://changes", "HTTP 404 Not Found", _CHANGELOG)
+        self.assert_logged(log_method, **fields)
         self.assert_no_warnings_logged()
 
     @kills.delete(

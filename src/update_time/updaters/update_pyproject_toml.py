@@ -3,6 +3,7 @@
 from typing import Final
 
 from update_time.domain.file_type import PYPROJECT_TOML, REQUIREMENTS_TXT
+from update_time.formats.parse_error import parse_error
 from update_time.formats.toml import FORMAT, parse
 from update_time.io.file import readable_text
 from update_time.io.filesystem import glob_for
@@ -45,9 +46,9 @@ def _update_pyproject_tomls() -> None:
         if (text := readable_text(path, _LOG, FileContent.DEPENDENCIES)) is None:
             continue
         if (table := parse(text)) is None:
-            _LOG.invalid_file(path, FORMAT)  # Exists but isn't valid TOML: skip rather than crash on it.
+            _LOG.unreadable_file(path, parse_error(FORMAT), FileContent.DEPENDENCIES)
         elif (config := from_table(table)) is None:
-            _LOG.invalid_file(path, pyproject_toml_manifest.FORMAT)
+            _LOG.unreadable_file(path, parse_error(pyproject_toml_manifest.FORMAT), FileContent.DEPENDENCIES)
         elif (choice := manager_choice(path, config)) is not None:
             pyproject_toml = PyprojectToml(path)
             pyproject_tomls.append(pyproject_toml)

@@ -107,7 +107,7 @@ class GetLatestVersionTest(LoggingTestCase):
         """Test that the current version is kept when the commit SHA can't be fetched for the eligible release."""
         self.assert_version(get_latest_version("owner/no sha", "1.0"), "1.0", "", "")
         inquiry = _release_commit_inquiry("owner/no sha", "1.1", "https://github.com/owner/no sha/releases/tag/1.1")
-        log_method, fields = commit_not_fetched(inquiry, "HTTP 404")
+        log_method, fields = commit_not_fetched(inquiry, "HTTP 404 Not Found")
         self.assert_error_logged(log_method, **fields)
 
     @patch_github(
@@ -212,7 +212,7 @@ class GetLatestVersionTest(LoggingTestCase):
     def test_skip_tag_whose_commit_cannot_be_fetched(self):
         """Test that a tag whose commit can't be fetched is skipped, its skip logged once, however often asked."""
         get_latest_version("owner/no date", "1.0")
-        self.assert_tag_skipped("owner/no date", "HTTP 404")
+        self.assert_tag_skipped("owner/no date", "HTTP 404 Not Found")
 
     def assert_tag_skipped(self, dependency: str, reason: str) -> None:
         """Assert that the dependency's v1.1 tag was skipped for the reason, leaving it on version 1.0."""

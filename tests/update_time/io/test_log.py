@@ -12,9 +12,7 @@ from unittest import TestCase
 from unittest.mock import ANY, Mock, patch
 lazy from collections.abc import Callable
 
-import requests
 from mutation_time.mutation import kills
-from requests import Response
 from rich.logging import RichHandler
 
 from update_time.domain.archival import Archival, ArchivedSubject
@@ -39,16 +37,20 @@ from update_time.io.log import (
     Logger,
     NotRunCause,
     ReactorCause,
-    ToolFailure,
     ToolTask,
     WriteFailureConsequence,
     _binary_lock_reason,
     _branch_drift_inquiry,
+    _changed_declaration_count_reason,
+    _compiled_source_reason,
     _cooldown_cause,
     _hold_back_cause,
     _locked_version,
     _LogMessage,
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
+    _manager_not_on_path_reason,
+    _manager_too_old_reason,
+    _missing_source_reason,
     _node_managers_reason,
     _not_run_reason,
     _python_managers_reason,
@@ -57,7 +59,8 @@ from update_time.io.log import (
     _release_commit_inquiry,
     _undated_drift_inquiry,
     _unreadable_effective_pom,
-    _unscanned_source,
+    _unreadable_updated_pom_reason,
+    _unscanned_source_reason,
     _unsupported_manager_reason,
     get_logger,
     set_log_level,
@@ -131,7 +134,6 @@ class LogMessageTests(TestCase):
             BoundRedundancy,
             FileContent,
             ToolTask,
-            ToolFailure,
             ReactorCause,
             NotRunCause,
             NotLookedUp,
@@ -279,16 +281,31 @@ class LoggerTests(LoggingTestCase):
                     "so the marker holds nothing back",
                 )
 
-    @kills.replace(Logger.pom_unreadable_after_update, "error=str(error)", 'error="it is not valid XML"')
-    def test_a_pom_unreadable_after_the_update_is_reported_with_the_error(self):
-        """Test that a pom that cannot be read after Maven rewrote it is reported with the error that kept it unread."""
-        error = PermissionError(13, "Permission denied")
-        _new_logger().pom_unreadable_after_update(Path.cwd() / "pom.xml", error)
-        self.assert_message(
-            Logger.pom_unreadable_after_update,
-            logging.ERROR,
-            f"Could not read {at('pom.xml')} after updating it: {error}",
-        )
+    @kills.delete(_unreadable_updated_pom_reason, " ({error})", case="unreadable")
+    @kills.replace(
+        _changed_declaration_count_reason, "{before} dependencies", "{after} dependencies", case="declaration count"
+    )
+    def test_a_pom_whose_changes_are_unknown_is_reported_with_the_reason(self):
+        """Test that a pom unreadable after the update, or whose declaration count changed, is one message."""
+        pom, error = Path.cwd() / "pom.xml", PermissionError(13, "Permission denied")
+        cases = {
+            "unreadable": (
+                lambda logger: logger.pom_unreadable_after_update(pom, error),
+                f"Update-time cannot read it after the update ({error})",
+            ),
+            "declaration count": (
+                lambda logger: logger.declarations_changed(pom, 12, 11),
+                "it declared 12 dependencies and plugins before the update and 11 after it",
+            ),
+        }
+        for case, (report, reason) in cases.items():
+            with self.subTest(case):
+                report(_new_logger())
+                self.assert_message(
+                    Logger._pom_changes_unknown,
+                    logging.ERROR,
+                    f"Could not tell what changed in {at('pom.xml')}: {reason}",
+                )
 
     @kills.delete(_unreadable_effective_pom, "Could not read the effective pom of ", case="unreadable")
     @kills.replace(
@@ -345,34 +362,66 @@ class LoggerTests(LoggingTestCase):
             "with it are not updated",
         )
 
-    @kills.replace(_unscanned_source, 'f"its source {_delimited(source)}"', "_delimited(source)", case="source")
+    @kills.replace(_unscanned_source_reason, "its source {_delimited(source)}", "{_delimited(source)}", case="source")
     @kills.replace(
         Logger.source_workspace_root_outside_the_scan,
-        "_unscanned_workspace_root(source, root)",
-        "_unscanned_source(source)",
+        "_unscanned_workspace_root_reason(source, root)",
+        "_unscanned_source_reason(source)",
         case="workspace root",
     )
-    def test_a_compiled_file_whose_source_the_scan_leaves_out_names_what_the_scan_leaves_out(self):
-        """Test that a compiled file left as it is names the source, or its workspace root, that the scan leaves out."""
+    @kills.force_empty_string(Logger.compiled_file_without_a_source, '"it does not name a source"', case="no source")
+    def test_a_skipped_compiled_file_names_the_missing_source_or_what_the_scan_leaves_out(self):
+        """Test that a compiled file without a source, or whose source or its root the scan leaves out, says why."""
         compiled, source = Path.cwd() / "requirements.txt", Path.cwd() / "pyproject.toml"
         root = Path.cwd().parent / "pyproject.toml"
         cases = {
+            "no source": (
+                lambda logger: logger.compiled_file_without_a_source(compiled),
+                "it does not name a source",
+            ),
             "source": (
                 lambda logger: logger.source_outside_the_scan(compiled, source),
-                f"its source {at('pyproject.toml')}",
+                f"the scan leaves out its source {at('pyproject.toml')}",
             ),
             "workspace root": (
                 lambda logger: logger.source_workspace_root_outside_the_scan(compiled, source, root),
-                f"{at('../pyproject.toml')}, the root of the uv workspace of its source {at('pyproject.toml')}",
+                (
+                    f"the scan leaves out {at('../pyproject.toml')}, the root of the uv workspace of its source "
+                    f"{at('pyproject.toml')}"
+                ),
             ),
         }
-        for case, (leave, unscanned_file) in cases.items():
+        for case, (leave, reason) in cases.items():
             with self.subTest(case):
                 leave(_new_logger())
                 self.assert_message(
-                    Logger._source_outside_the_scan,
-                    logging.DEBUG,
-                    f"Leaving {at('requirements.txt')} as it is: the scan leaves out {unscanned_file}",
+                    Logger._compiled_file_skipped, logging.DEBUG, f"Leaving {at('requirements.txt')} as it is: {reason}"
+                )
+
+    @kills.delete(_missing_source_reason, " does not exist", case="missing source")
+    @kills.delete(
+        _compiled_source_reason, " is itself compiled, which Update-time does not support", case="compiled source"
+    )
+    def test_a_compiled_file_with_an_unusable_source_names_the_source_and_what_is_wrong_with_it(self):
+        """Test that a compiled file whose source is missing, or is itself compiled, is warned about as one message."""
+        compiled, source = Path.cwd() / "requirements.txt", Path.cwd() / "requirements.in"
+        cases = {
+            "missing source": (
+                lambda logger: logger.source_not_found(compiled, source),
+                f"its source {at('requirements.in')} does not exist",
+            ),
+            "compiled source": (
+                lambda logger: logger.compiled_source_unsupported(compiled, source),
+                f"its source {at('requirements.in')} is itself compiled, which Update-time does not support",
+            ),
+        }
+        for case, (warn, reason) in cases.items():
+            with self.subTest(case):
+                warn(_new_logger())
+                self.assert_message(
+                    Logger._compiled_source_unusable,
+                    logging.WARNING,
+                    f"Leaving {at('requirements.txt')} as it is: {reason}",
                 )
 
     def test_pinned(self):
@@ -503,6 +552,7 @@ class LoggerTests(LoggingTestCase):
     @kills.delete(NotRunCause, " of %(file)s", case="marked unmanaged")
     @kills.replace(_not_run_reason, "_delimited(file)", "str(file)", case="workspace root outside the scan")
     @kills.delete(NotRunCause, " %(file)s says why", case="left with the workspace root")
+    @kills.delete(NotRunCause, " %(file)s updates it", case="updated by the workspace root")
     @kills.delete(NotRunCause, " this pom is part of", case="reactor unreadable")
     def test_manager_not_run(self):
         """Test that a package manager not run for a file names the file, the manager, and the cause."""
@@ -557,6 +607,13 @@ class LoggerTests(LoggingTestCase):
                 Path("package.json"),
                 f"the warning about its workspace root {at('package.json')} says why",
             ),
+            "updated by the workspace root": (
+                package_json,
+                "bun",
+                NotRunCause.UPDATED_BY_THE_WORKSPACE_ROOT,
+                Path("package.json"),
+                f"the bun run for its workspace root {at('package.json')} updates it",
+            ),
             "reactor unreadable": (
                 Path("sub/pom.xml"),
                 "Maven",
@@ -572,20 +629,12 @@ class LoggerTests(LoggingTestCase):
                     Logger.manager_not_run, logging.DEBUG, f"Not running {manager} for {at(str(path))}: {reason}"
                 )
 
-    @kills.replace(ToolFailure, '"failed"', '"stopped"', case="failed")
-    @kills.replace(ToolFailure, '"is not on the path"', '"failed"', case="not on the path")
     def test_tool_failed(self):
-        """Test that a tool that did not do its task names the task, the file, the tool, and how it failed."""
-        cases = {
-            "failed": (ToolFailure.FAILED, "uv pip compile", "uv pip compile failed"),
-            "not on the path": (ToolFailure.NOT_ON_PATH, "uv", "uv is not on the path"),
-        }
-        for case, (failure, tool, ending) in cases.items():
-            with self.subTest(case):
-                _new_logger().tool_failed(Path("requirements.txt"), ToolTask.RECOMPILE, tool, failure)
-                self.assert_message(
-                    Logger.tool_failed, logging.ERROR, f"Could not recompile {at('requirements.txt')}: {ending}"
-                )
+        """Test that a tool that failed to do its task names the task, the file, and the tool."""
+        _new_logger().tool_failed(Path("requirements.txt"), ToolTask.RECOMPILE, "uv pip compile")
+        self.assert_message(
+            Logger.tool_failed, logging.ERROR, f"Could not recompile {at('requirements.txt')}: uv pip compile failed"
+        )
 
     @kills.replace(Logger.comment_naming_no_ref, 'replace(reference, current_version="")', "reference")
     def test_comment_naming_no_ref(self):
@@ -865,6 +914,30 @@ class LoggerTests(LoggingTestCase):
                 warn(_new_logger())
                 self.assert_message(Logger._version_range_ignored, logging.WARNING, f"Ignoring {ending}")
 
+    @kills.replace(Logger.malformed_cvss_vector, "_CVSS_VECTOR)", "_AFFECTED_VERSIONS)", case="CVSS vector")
+    @kills.replace(
+        Logger.unreadable_affected_versions, "_AFFECTED_VERSIONS)", "_CVSS_VECTOR)", case="affected versions"
+    )
+    def test_an_unreadable_part_of_an_advisory_is_warned_about_naming_the_part_and_what_follows(self):
+        """Test that an unreadable CVSS vector and unreadable affected versions are warned about as one message."""
+        cases = {
+            "CVSS vector": (
+                lambda logger: logger.malformed_cvss_vector("GHSA-1", ValueError("unknown metric 'XX'")),
+                "the CVSS vector of advisory GHSA-1 (unknown metric 'XX'), so its risk level is unknown",
+            ),
+            "affected versions": (
+                lambda logger: logger.unreadable_affected_versions("GHSA-1", ValueError("Invalid version: 'x'")),
+                (
+                    "the affected versions of advisory GHSA-1 (Invalid version: 'x'), so the vulnerability check "
+                    "passes over that part of the advisory"
+                ),
+            ),
+        }
+        for case, (warn, ending) in cases.items():
+            with self.subTest(case):
+                warn(_new_logger())
+                self.assert_message(Logger._advisory_unreadable, logging.WARNING, f"Could not read {ending}")
+
     def test_yanked_dependency_warning(self):
         """Test that the warning quotes the maintainer's reason, and says so where they gave none."""
         location = create_location("requirements.txt", 9)
@@ -1126,18 +1199,29 @@ class LoggerTests(LoggingTestCase):
             "remove the lock file or the table of the one the project no longer uses",
         )
 
-    @kills.replace(Logger.manager_too_old, "minimum=minimum", "minimum=version")
-    def test_manager_too_old(self):
-        """Test that a package manager older than its minimum is an error naming the version found and the minimum."""
-        _new_logger().manager_too_old(
-            Path.cwd() / "package.json", "yarn", Path.cwd() / "web", "1.22.22", minimum="4.10"
-        )
-        self.assert_message(
-            Logger.manager_too_old,
-            logging.ERROR,
-            f"Not running yarn for {at('package.json')}: the yarn that runs in {at('web')} is version 1.22.22, and "
-            "Update-time needs version 4.10 or later",
-        )
+    @kills.replace(_manager_too_old_reason, 'f"{minimum} or later"', 'f"{version} or later"', case="too old")
+    @kills.delete(_manager_not_on_path_reason, " is not on the path", case="not on the path")
+    def test_an_unavailable_manager_is_an_error_naming_why(self):
+        """Test that a package manager not on the path, or older than its minimum, is one error saying which."""
+        package_json = Path.cwd() / "package.json"
+        cases = {
+            "too old": (
+                lambda logger: logger.manager_too_old(
+                    package_json, "yarn", Path.cwd() / "web", "1.22.22", minimum="4.10"
+                ),
+                f"the yarn that runs in {at('web')} is version 1.22.22, and Update-time needs version 4.10 or later",
+            ),
+            "not on the path": (
+                lambda logger: logger.manager_not_on_path(package_json, "yarn"),
+                "yarn is not on the path",
+            ),
+        }
+        for case, (report, reason) in cases.items():
+            with self.subTest(case):
+                report(_new_logger())
+                self.assert_message(
+                    Logger._manager_unavailable, logging.ERROR, f"Not running yarn for {at('package.json')}: {reason}"
+                )
 
     def test_redundant_directive(self):
         """Test that a directive holding nothing back is reported with the directive and the reason, as given."""
@@ -1178,17 +1262,6 @@ class LoggerTests(LoggingTestCase):
             "that Update-time manages it",
         )
 
-    def test_invalid_file(self):
-        """Test that a file that does not parse is warned about, naming the format given rather than its suffix."""
-        for file_name, file_format in (("pom.xml", "XML"), ("compose.yml", "YAML")):
-            with self.subTest(format=file_format):
-                _new_logger().invalid_file(Path.cwd() / file_name, file_format)
-                self.assert_message(
-                    Logger.invalid_file,
-                    logging.WARNING,
-                    f"Skipping {at(file_name)}: it is not valid {file_format}",
-                )
-
     def test_excluded_path_logged_at_debug(self):
         """Test that a directory held back by --exclude-path is logged at debug level, with its path undelimited."""
         _new_logger().excluded_path(Path("vendor"))
@@ -1204,19 +1277,29 @@ class LoggerTests(LoggingTestCase):
         )
 
     def test_request_failed(self):
-        """Test that a failed request is warned about with its URL and why it failed, the HTTP error if it got one."""
-        response = Response()
+        """Test that a failed request is warned about with its URL and why it failed."""
         url = "https://pypi.org/pypi/humanize/json"
-        response.url, response.status_code, response.reason = url, 404, "Not Found"
-        cases: dict[str, tuple[Response | Exception, str]] = {
-            "an HTTP error": (response, "HTTP 404 Not Found"),
-            "a timeout": (requests.exceptions.ReadTimeout("read timed out"), "the request timed out"),
-            "a failed connection": (requests.exceptions.ConnectionError("connection refused"), "connection refused"),
+        _new_logger().request_failed(url, "HTTP 404 Not Found")
+        self.assert_message(Logger.request_failed, logging.WARNING, f"Could not fetch {url}: HTTP 404 Not Found")
+
+    @kills.replace(Logger.unserved_changelog, "_CHANGELOG)", "_VERSION_LISTING)", case="changelog")
+    @kills.replace(Logger.unserved_listing, "_VERSION_LISTING)", "_CHANGELOG)", case="version listing")
+    def test_an_unserved_url_is_logged_at_debug_naming_what_was_not_served(self):
+        """Test that an unserved changelog and an unserved version listing are logged as one message."""
+        cases = {
+            "changelog": (
+                lambda logger: logger.unserved_changelog("https://changes", "HTTP 404"),
+                "the changelog at https://changes: HTTP 404",
+            ),
+            "version listing": (
+                lambda logger: logger.unserved_listing("https://listing/", "HTTP 404"),
+                "the version listing at https://listing/: HTTP 404",
+            ),
         }
-        for case, (failure, worded) in cases.items():
+        for case, (log_unserved, ending) in cases.items():
             with self.subTest(case):
-                _new_logger().request_failed(url, failure)
-                self.assert_message(Logger.request_failed, logging.WARNING, f"Could not fetch {url}: {worded}")
+                log_unserved(_new_logger())
+                self.assert_message(Logger._url_not_served, logging.DEBUG, f"Could not fetch {ending}")
 
     def test_running_logged_at_debug(self):
         """Test that the version of Update-time, and the OS and Python version it runs on, are logged at debug level."""

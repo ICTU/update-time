@@ -6,7 +6,7 @@ lazy from pathlib import Path
 
 from update_time.io.file import readable_text
 from update_time.io.filesystem import is_scanned
-from update_time.io.log import FileContent, Logger, ToolTask
+from update_time.io.log import FileContent, Logger
 from update_time.lock_files.compiled_requirements_txt import CompiledBy, CompiledRequirementsTxt, is_compiled
 from update_time.manifests.requirements_txt_source import is_pyproject_toml
 from update_time.package_managers.manager_version import rules_out_the_update
@@ -75,9 +75,7 @@ def _rules_out_the_recompile(compiled: CompiledRequirementsTxt, log: Logger) -> 
     """Return whether the tool that recompiles the file is not on the path or too old, and log why."""
     if not (command := compiled.recompile_command):
         return False
-    return rules_out_the_update(
-        command.executable, compiled.path, log, directory=compiled.compile_directory, task=ToolTask.RECOMPILE
-    )
+    return rules_out_the_update(command.executable, compiled.path, log, directory=compiled.compile_directory)
 
 
 def _sources(compiled: CompiledRequirementsTxt, log: Logger) -> tuple[list[Path], list[str]]:

@@ -18,6 +18,7 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import (
     FileContent,
     Logger,
+    NotRunCause,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
     _locked_version,
@@ -32,7 +33,7 @@ from tests.http_mocks import mock_response, patch_get
 from tests.process_mocks import SUBPROCESS_RUN_OPTIONS, RunAnswer, RunStub, executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
 from tests.update_time.fixtures import FRESH_DATE, SCAN_ROOT
-from tests.update_time.io.log_fields import published_version
+from tests.update_time.io.log_fields import not_run, published_version
 from tests.update_time.lock_files.lock_file_contents import bun_lock_contents
 from tests.update_time.run_settings import staleness_disabled
 from tests.update_time.sources.github_answers import github_release_json
@@ -231,10 +232,9 @@ class UpdatedPackageJsonTestCase(PatchedScanTestCase, PackageJsonFilesTestCase):
     def assert_updated_by_the_workspace_root_logged(self, member: Path, manager: str, root: Path) -> None:
         """Assert that the member was logged as left to the manager's run at the root of its workspace."""
         self.assert_logged_among_others(
-            Logger.updated_by_the_workspace_root,
+            Logger.manager_not_run,
             location=Location(member),
-            manager=manager,
-            root=Location(root),
+            **not_run(manager, NotRunCause.UPDATED_BY_THE_WORKSPACE_ROOT, root),
         )
 
 

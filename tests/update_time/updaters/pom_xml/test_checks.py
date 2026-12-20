@@ -7,7 +7,11 @@ from unittest.mock import Mock, patch
 from mutation_time.mutation import kills
 
 from update_time.domain.redundancy import Cause
-from update_time.io.log import Logger, _effective_pom_without_input_locations, _unreadable_effective_pom
+from update_time.io.log import (
+    _effective_pom_without_input_locations,
+    _unreadable_effective_pom,
+    _unreadable_updated_pom_reason,
+)
 from update_time.manifests.pom_xml import _input_location, _managed_versions, has_input_locations
 from update_time.package_managers.maven import marker_policy
 from update_time.package_managers.maven.reactor import _ReactorModule
@@ -16,7 +20,7 @@ from update_time.sources import maven_central
 from update_time.updaters.update_pom_xml import _update_pom_xml, _update_pom_xmls
 
 from tests.mock_calls import first_arguments
-from tests.update_time.io.log_messages import effective_pom_unused
+from tests.update_time.io.log_messages import effective_pom_unused, pom_changes_unknown
 from tests.update_time.manifests.manifest_contents import (
     EFFECTIVE_GUAVA,
     GUAVA,
@@ -339,8 +343,8 @@ class CheckTest(PomXmlTestCase):
         self.let_the_versions_goals_rewrite(parent_pom, _PARENT_MANAGING_GUAVA, "<project><broken>")
         with stale_maven_central_release():
             _update_pom_xmls()
-        self.assert_error_logged(
-            Logger.pom_unreadable_after_update, location=Location(parent_pom), error="it is not valid XML"
+        self.assert_errors_logged(
+            pom_changes_unknown(parent_pom, _unreadable_updated_pom_reason(ValueError("it is not valid XML")))
         )
         self.assert_stale_dependency_logged(GUAVA, "33.0.0-jre", Location(child_pom, 5))
 

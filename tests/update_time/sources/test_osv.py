@@ -4,14 +4,14 @@ import unittest
 from http import HTTPStatus
 from pathlib import Path
 from typing import Final
-from unittest.mock import ANY, Mock
 lazy from collections.abc import Sequence
+lazy from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 
 from update_time.domain.reference import Reference
 from update_time.domain.vulnerability import RISK_LEVELS, Ecosystem, Vulnerability
-from update_time.io.log import Logger
+from update_time.io.log import _AFFECTED_VERSIONS, _CVSS_VECTOR
 from update_time.primitives.location import Location
 from update_time.sources.osv import (
     _BATCH_SIZE,
@@ -31,6 +31,7 @@ lazy from update_time.formats.json import JSON
 from tests.http_mocks import RequestStub, error_response, mock_response, patch_post, unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import vulnerability
+from tests.update_time.io.log_messages import advisory_unreadable
 
 from .osv_answers import osv_action_entry, osv_action_package, osv_advisory, osv_api
 
@@ -98,7 +99,8 @@ class GetVulnerabilitiesTest(LoggingTestCase):
     def test_malformed_cvss_vector(self, mock_post: Mock):
         """Test that an advisory whose CVSS vector cannot be scored is read at no level, and warned about."""
         self.assert_level(mock_post, osv_advisory(_ADVISORY, _SUMMARY, vectors={"CVSS_V3": _MALFORMED_VECTOR}), "")
-        self.assert_logged(Logger.malformed_cvss_vector, advisory=_ADVISORY, error=ANY)
+        log_method, fields = advisory_unreadable(_ADVISORY, _CVSS_VECTOR)
+        self.assert_logged(log_method, **fields)
 
     def test_advisory_without_a_severity(self, mock_post: Mock):
         """Test that an advisory reporting no risk level is read as a vulnerability of no level, rather than failing."""
@@ -424,11 +426,12 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
                 _ACTION_VULNERABILITIES,
             ),
         }
+        log_method, fields = advisory_unreadable(_GHSA, _AFFECTED_VERSIONS)
         for case, (advisory, expected) in cases.items():
             with self.subTest(case=case):
                 mock_post.side_effect = osv_api(advisory)
                 self.assertEqual(_action_vulnerabilities("v1"), [expected])
-                self.assert_logged(Logger.unreadable_affected_versions, advisory=_GHSA, error=ANY)
+                self.assert_logged(log_method, **fields)
 
     def test_an_unreadable_version_is_warned_about_once_however_many_references_meet_it(self, mock_post: Mock):
         """Test that two references to one action, whose advisory states a version that does not parse, warn once."""
@@ -436,12 +439,13 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
             "a listed version": _action_advisory(_GHSA, versions=["latest", "1"]),
             "a range's version": _action_advisory(_GHSA, {"introduced": "0"}, {"fixed": "unknown"}),
         }
+        log_method, fields = advisory_unreadable(_GHSA, _AFFECTED_VERSIONS)
         for case, advisory in advisories.items():
             with self.subTest(case=case):
                 mock_post.side_effect = osv_api(advisory)
                 for version in ("v1", "v2"):
                     _action_vulnerabilities(version)
-                self.assert_logged(Logger.unreadable_affected_versions, advisory=_GHSA, error=ANY)
+                self.assert_logged(log_method, **fields)
 
     @kills.uncache(_advisory_records)
     def test_an_advisory_of_another_shape_is_warned_about_once_however_many_references_meet_it(self, mock_post: Mock):

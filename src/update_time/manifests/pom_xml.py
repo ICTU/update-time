@@ -9,6 +9,7 @@ lazy from collections.abc import Mapping
 
 from update_time.domain.dependency import PinnedDependency
 from update_time.domain.reference import Reference
+from update_time.formats.parse_error import parse_error
 from update_time.formats.xml import FORMAT, XmlDocument, XmlElement, parse_document
 from update_time.io.file import File, read_bytes
 from update_time.markers.parser import parse_marker
@@ -160,8 +161,7 @@ class PomXml(File):
     def read(cls, path: Path) -> Self:
         """Return the pom at the path, raising a `ValueError` where its XML does not parse."""
         if (document := parse_document(read_bytes(path))) is None:
-            msg = f"it is not valid {FORMAT}"
-            raise ValueError(msg)
+            raise parse_error(FORMAT)
         return cls(path=path, document=document)
 
     def declarations(self, effective_pom: XmlElement | None = None) -> list[Declaration]:

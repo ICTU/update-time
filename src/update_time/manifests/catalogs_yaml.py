@@ -6,7 +6,8 @@ lazy from collections.abc import Iterator
 lazy from pathlib import Path
 
 from update_time.domain.reference import Reference
-from update_time.formats.yaml import Document, KeyedValue, parse
+from update_time.formats.parse_error import parse_error
+from update_time.formats.yaml import FORMAT, Document, KeyedValue, parse
 from update_time.io.file import File, read_text
 from update_time.markers.parser import parse_marker
 from update_time.primitives.line import Line, located_lines
@@ -27,10 +28,8 @@ class CatalogsYaml(File):
     def read(cls, path: Path) -> Self:
         """Return the file at the path, raising a `ValueError` where it is not valid YAML."""
         text = read_text(path)
-        # Why a file that does not parse cannot be read.
         if (document := parse(text)) is None:
-            msg = "it is not valid YAML"
-            raise ValueError(msg)
+            raise parse_error(FORMAT)
         return cls(path, located_lines(path, text.splitlines()), document)
 
     def workspace_patterns(self) -> list[str]:

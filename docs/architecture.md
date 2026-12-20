@@ -120,6 +120,7 @@ flowchart TD
   inline_script_metadata
   json
   markdown
+  parse_error
   restructured_text
   toml
   xml

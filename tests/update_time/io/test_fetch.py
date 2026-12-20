@@ -9,11 +9,11 @@ import requests
 from mutation_time.mutation import kills
 
 from update_time.io.fetch import (
-    _failure_reason,
     _fetched_json,
     _frozen,
     _looked_up,
     _SentRequest,
+    failure_reason,
     fetch,
     fetch_json,
     look_up,
@@ -80,7 +80,7 @@ class FetchTest(LoggingTestCase):
         error = requests.exceptions.ConnectionError("connection refused")
         mock_get.side_effect = error
         self.assertIsNone(fetch("https://example.org", _LOG))
-        self.assert_logged(Logger.request_failed, url="https://example.org", failure=str(error))
+        self.assert_logged(Logger.request_failed, url="https://example.org", reason=str(error))
 
 
 class FetchJsonTest(LoggingTestCase):
@@ -144,7 +144,8 @@ class FetchJsonTest(LoggingTestCase):
         mock_get.return_value = error_response(404, url="https://example.com")
         refused = fetch_json("https://example.com", _LOG, body=dict[str, str])
         absent = fetch_json("https://example.com", _LOG, body=dict[str, str], statuses_meaning_absent=(404,))
-        self.assertEqual((refused, absent), (LookedUp(None, "HTTP 404"), LookedUp(None, "HTTP 404", absent=True)))
+        not_found = "HTTP 404 Not Found"
+        self.assertEqual((refused, absent), (LookedUp(None, not_found), LookedUp(None, not_found, absent=True)))
         self.assertEqual(fetch("https://example.com", _LOG), mock_get.return_value)
         self.assertEqual(mock_get.call_count, 2)
 
@@ -170,9 +171,9 @@ class FetchJsonTest(LoggingTestCase):
             fetch_json(
                 "https://example.org", _LOG, body=dict[str, str], statuses_meaning_absent=(HTTPStatus.NOT_FOUND,)
             ),
-            LookedUp(None, "HTTP 503"),
+            LookedUp(None, "HTTP 503 Service Unavailable"),
         )
-        self.assert_logged(Logger.request_failed, url="https://example.org", failure="HTTP 503 Service Unavailable")
+        self.assert_logged(Logger.request_failed, url="https://example.org", reason="HTTP 503 Service Unavailable")
 
     @patch_get_response(ok=False, status_code=404)
     def test_a_status_meaning_absent_gives_an_absent_lookup_and_logs_nothing(self):
@@ -181,7 +182,7 @@ class FetchJsonTest(LoggingTestCase):
             fetch_json(
                 "https://example.org", _LOG, body=dict[str, str], statuses_meaning_absent=(HTTPStatus.NOT_FOUND,)
             ),
-            LookedUp(None, "HTTP 404", absent=True),
+            LookedUp(None, "HTTP 404 Not Found", absent=True),
         )
         self.mock_log.assert_not_called()
 
@@ -209,9 +210,10 @@ class LookUpTest(LoggingTestCase):
     def test_a_second_look_up_of_the_same_request_sends_no_request_and_logs_its_failure_once(self, mock_get: Mock):
         """Test that looking up a refused request twice sends one request, and logs the refusal once."""
         mock_get.return_value = error_response(503, url="https://example.org")
-        self.assertEqual([look_up("https://example.org", _LOG) for _ in range(2)], [LookedUp(None, "HTTP 503")] * 2)
+        unavailable: LookedUp[requests.Response] = LookedUp(None, "HTTP 503 Service Unavailable")
+        self.assertEqual([look_up("https://example.org", _LOG) for _ in range(2)], [unavailable] * 2)
         mock_get.assert_called_once()
-        self.assert_logged(Logger.request_failed, url="https://example.org", failure="HTTP 503 Service Unavailable")
+        self.assert_logged(Logger.request_failed, url="https://example.org", reason="HTTP 503 Service Unavailable")
 
     @kills.replace(_SentRequest, "default=None, compare=False", "default=None")
     @patch_get()
@@ -231,23 +233,23 @@ class FailureReasonTest(unittest.TestCase):
     """Unit tests for the reason a failed request is reported with."""
 
     @kills.replace(
-        _failure_reason,
+        failure_reason,
         'message = body.get("message", "") if isinstance(body, dict) else ""',
         'message = (body or {}).get("message", "")',
         raises="AttributeError: 'list' object has no attribute 'get'",
     )
     def test_a_json_body_other_than_an_object_gives_the_status_alone(self):
-        """Test that a JSON body that is a list rather than an object gives the status code alone."""
-        self.assertEqual(_failure_reason(error_response(429, ["x"])), "HTTP 429")
+        """Test that a JSON body that is a list rather than an object gives the status code and its phrase alone."""
+        self.assertEqual(failure_reason(error_response(429, ["x"])), "HTTP 429 Too Many Requests")
 
     @kills.delete(
-        _failure_reason,
+        failure_reason,
         "ValueError",
         raises="requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
     )
     def test_a_body_that_is_not_json_gives_the_status_alone(self):
-        """Test that a body that is not JSON, such as plain text, gives the status code alone."""
-        self.assertEqual(_failure_reason(unparsable_response(ok=False, status_code=429)), "HTTP 429")
+        """Test that a body that is not JSON, such as plain text, gives the status code and its phrase alone."""
+        self.assertEqual(failure_reason(unparsable_response(ok=False, status_code=429)), "HTTP 429 Too Many Requests")
 
 
 class NextPageUrlTest(unittest.TestCase):

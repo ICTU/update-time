@@ -31,7 +31,7 @@ from update_time.domain.project import Project, ProjectGetter
 from update_time.domain.reference import VARIABLE
 from update_time.domain.release import Release
 from update_time.domain.source import NotLookedUp, Source, every_dependency_looked_up
-from update_time.io.fetch import Response, fetch, fetch_json, json_body, look_up, next_page_url
+from update_time.io.fetch import Response, failure_reason, fetch, fetch_json, json_body, look_up, next_page_url
 from update_time.io.log import Logger, get_logger
 from update_time.primitives.lookup import DeferredLookup, LookedUp, Lookup
 lazy from update_time.domain.name import DependencyName
@@ -294,7 +294,7 @@ def _tag_names(image: Image) -> LookedUp[list[str]]:
         if _refuses_the_repository(response):
             return LookedUp(None, absent=True)
         if not response.ok:
-            _LOG.request_failed(response.url, response)
+            _LOG.request_failed(response.url, failure_reason(response))
             break
         if (page := json_body(LookedUp(response), _LOG, body=_TagListJSON).value) is None:
             break

@@ -122,7 +122,7 @@ def github_tag_json(name: str, sha: str = COMMIT_SHA) -> dict[str, JSON]:
 
 
 # The reason Update-time reports for a GitHub request refused because the rate limit is exceeded.
-GITHUB_RATE_LIMITED_REASON: Final[str] = "HTTP 403, API rate limit exceeded"
+GITHUB_RATE_LIMITED_REASON: Final[str] = "HTTP 403 Forbidden, API rate limit exceeded"
 
 
 def github_rate_limited() -> Mock:

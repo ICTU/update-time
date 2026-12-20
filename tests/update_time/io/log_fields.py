@@ -7,7 +7,6 @@ from update_time.domain.dependency import DependencyVersion
 from update_time.io.console import delimit_dependency, delimit_location
 from update_time.io.log import (
     NotRunCause,
-    ToolFailure,
     ToolTask,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _not_run_reason,
@@ -26,20 +25,9 @@ def not_run(manager: str, cause: NotRunCause, file: Path | None = None) -> dict[
     return {"manager": manager, "reason": _not_run_reason(cause, manager, file)}
 
 
-def dependencies_not_updated(path: Path, tool: str, failure: ToolFailure = ToolFailure.FAILED) -> _Fields:
-    """Return the fields of the error saying the file's dependencies were not updated, for the tool's failure."""
-    return {"location": Location(path), "task": ToolTask.UPDATE, "tool": tool, "failure": failure}
-
-
-def manager_too_old(path: Path, manager: str, version: str, minimum: str) -> _Fields:
-    """Return the fields of the error saying the manager running beside the file is older than the minimum."""
-    return {
-        "location": Location(path),
-        "manager": manager,
-        "directory": Location(path.parent),
-        "version": version,
-        "minimum": minimum,
-    }
+def dependencies_not_updated(path: Path, tool: str) -> _Fields:
+    """Return the fields of the error saying the tool failed to update the file's dependencies."""
+    return {"location": Location(path), "task": ToolTask.UPDATE, "tool": tool}
 
 
 def dependency(name: str) -> str:
