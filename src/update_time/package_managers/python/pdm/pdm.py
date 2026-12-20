@@ -9,19 +9,18 @@ lazy from pathlib import Path
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.reference import combined_marker
 from update_time.lock_files.pdm_lock import PdmLock
-from update_time.manifests.pyproject_config import WorkspaceTable, read
+from update_time.manifests.pyproject_config import read
 from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
+from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
+from update_time.package_managers.manager_settings import ConfigKeys, UnreadableSettings
+from update_time.package_managers.python.lock_update import LockBeforeUpdate, LockingManager, LockTarget, update
+from update_time.package_managers.python.marker_policy import package_cooldown_redundancy
 from update_time.primitives.command import Command
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
 
-from .configured_cooldown import ConfiguredCooldown, UnreadableSettings
-from .cooldown_arguments import CooldownArguments
-from .lock_update import LockBeforeUpdate, LockingManager, LockTarget, update
-from .manager_cooldown import ManagerCooldown
-from .python_marker_policy import package_cooldown_redundancy
-from .python_workspace import nearest_workspace_root
+from .workspace import pdm_workspace_root
 
 # A plain `pdm lock` re-resolves every package. With `--update-reuse`, PDM keeps the versions the lock records. PDM
 # runs on the Python Update-time runs on, without a virtualenv, so it does not write a `.venv` into the project.
@@ -37,7 +36,7 @@ _PDM: Final[LockingManager] = LockingManager(
 )
 
 # The setting of PDM's config that holds a cutoff. PDM fails to report it where nothing sets it.
-_CONFIGURED_CUTOFF: Final[ConfiguredCooldown] = ConfiguredCooldown(
+_CONFIGURED_CUTOFF: Final[ConfigKeys] = ConfigKeys(
     config_command=Command("pdm", "config"),
     keys=("strategy.exclude-newer",),
     unset="",
@@ -66,16 +65,6 @@ def update_pdm_projects(
         except OSError as error:
             log.file_not_removed(python_choice, error)
     return policies
-
-
-def pdm_workspace_root(pyproject_toml: Path) -> Path:
-    """Return the pyproject.toml of the PDM workspace root governing the project, or the project itself."""
-    return nearest_workspace_root(pyproject_toml, _workspace_table)
-
-
-def _workspace_table(pyproject_toml: Path) -> WorkspaceTable | None:
-    """Return the `[tool.pdm.workspace]` table of the pyproject.toml, or None if it has none or can't be read."""
-    return read(pyproject_toml).pdm.workspace
 
 
 def _read_pdm_workspace(root: Path, pyproject_tomls: Iterable[PyprojectToml], log: Logger) -> LockBeforeUpdate | None:

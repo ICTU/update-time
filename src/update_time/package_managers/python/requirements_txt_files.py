@@ -9,13 +9,13 @@ from update_time.io.filesystem import is_scanned
 from update_time.io.log import FileContent, Logger, ToolTask
 from update_time.lock_files.compiled_requirements_txt import CompiledBy, CompiledRequirementsTxt, is_compiled
 from update_time.manifests.requirements_txt_source import is_pyproject_toml
+from update_time.package_managers.manager_version import rules_out_the_update
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.domain.reference import Reference
 lazy from update_time.manifests.python_dependency_toml import Declaration
 
-from .manager_version import rules_out_the_update
+from .manager_choice import names_no_manager, unscanned_uv_workspace_root
 from .pip_tools import PipCompile
-from .python_manager_choice import names_no_manager, unscanned_uv_workspace_root
 from .uv.requirements_compiler import UvPipCompile
 lazy from .requirements_compiler import RequirementsCompiler
 

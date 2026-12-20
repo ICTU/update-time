@@ -1,4 +1,4 @@
-"""The config of a pyproject.toml or of PEP 723 inline script metadata, and the parse that checks its shape."""
+"""The config of a pyproject.toml or of PEP 723 inline script metadata, its parse, and the root of its workspace."""
 
 from dataclasses import dataclass, field
 from typing import Final, Self, cast
@@ -62,6 +62,19 @@ class WorkspaceTable:
         if any(relative.full_match(pattern) for pattern in self.exclude):
             return False
         return any(relative.full_match(pattern) for pattern in self.members)
+
+
+def nearest_workspace_root(pyproject_toml: Path, workspace_table: Callable[[Path], WorkspaceTable | None]) -> Path:
+    """Return the pyproject.toml of the workspace root governing the project, or the project itself.
+
+    The root is the nearest pyproject.toml, from the project's own upwards, whose workspace table includes the project.
+    """
+    project_dir = pyproject_toml.parent
+    for ancestor in (project_dir, *project_dir.parents):
+        candidate = ancestor / "pyproject.toml"
+        if (workspace := workspace_table(candidate)) is not None and workspace.includes(ancestor, project_dir):
+            return candidate
+    return pyproject_toml
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -16,11 +16,6 @@ MANAGED_BY_COMMENT: Final[str] = "managed by Update-time — remove this comment
 CONFIGURED_EXCLUDE_NEWER: Final[str] = "Some(Absolute(2024-06-01T22:00:00Z))"
 UNSET_EXCLUDE_NEWER: Final[str] = "None"
 
-# What each tool that recompiles a requirements file prints when asked for its version, at its minimum version.
-PRINTED_MINIMUM_VERSIONS: Final[frozendict[str, str]] = frozendict(
-    {"uv": "uv 0.9.17 (fb9ce1e5b 2025-12-10 aarch64-apple-darwin)", "pip-compile": "pip-compile, version 7.6.0"}
-)
-
 # What `uv --version` prints for the last uv before Update-time's minimum version.
 UV_BEFORE_ITS_MINIMUM: Final[str] = "uv 0.9.16 (2bd27b5f8 2025-12-08 aarch64-apple-darwin)"
 

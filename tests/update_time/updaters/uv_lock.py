@@ -15,7 +15,7 @@ from tests.http_mocks import patch_get
 from tests.process_mocks import RunStub, executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
 from tests.update_time.io.log_fields import published_version
-from tests.update_time.package_managers.uv_settings import UNSET_EXCLUDE_NEWER, uv_settings_answer
+from tests.update_time.package_managers.python.uv.uv_settings import UNSET_EXCLUDE_NEWER, uv_settings_answer
 from tests.update_time.sources.pypi_answers import UPLOAD_TIME_WITHOUT_CHANGELOG, pypi_answer
 
 from .scanning import ScanTestCase

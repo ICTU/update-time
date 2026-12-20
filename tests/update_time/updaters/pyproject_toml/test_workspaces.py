@@ -11,7 +11,7 @@ from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
 from update_time.io.log import Logger
-from update_time.package_managers.lock_update import _LockUpdate, _update_together
+from update_time.package_managers.python.lock_update import _LockUpdate, _update_together
 from update_time.primitives.location import Location
 lazy from update_time.primitives.command import Command
 
@@ -19,7 +19,7 @@ from tests.file_mocks import FakeFiles
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import dependencies_not_updated, published_version
 from tests.update_time.manifests.manifest_contents import pyproject, uv_path_source
-from tests.update_time.package_managers.uv_settings import CONFIGURED_EXCLUDE_NEWER
+from tests.update_time.package_managers.python.uv.uv_settings import CONFIGURED_EXCLUDE_NEWER
 from tests.update_time.sources.pypi_answers import UPLOAD_TIME_WITHOUT_CHANGELOG, pypi_answer
 from tests.update_time.updaters.scanning import PYPROJECT_TOML
 from tests.update_time.updaters.uv_lock import NEW_VERSION, failing_uv_lock, uv_locks
@@ -57,8 +57,8 @@ class WorkspaceTest(UpdatedPyprojectTomlTestCase):
             f"{UV_TABLE}"
         )
         with (
-            patch("update_time.package_managers.uv.lock.cooldown_cutoff", Mock(return_value="cutoff")),
-            patch("update_time.package_managers.uv.lock.configure_cooldown") as configure_cooldown,
+            patch("update_time.package_managers.python.uv.lock.cooldown_cutoff", Mock(return_value="cutoff")),
+            patch("update_time.package_managers.python.uv.lock.configure_cooldown") as configure_cooldown,
         ):
             left = self.files_after_update({PYPROJECT_TOML: contents}, uv_lock_contents("1.2"))
         configure_cooldown.assert_not_called()
@@ -117,7 +117,7 @@ class WorkspaceTest(UpdatedPyprojectTomlTestCase):
             with self.subTest(case):
                 self.mock_run.reset_mock()
                 discovered = [path for path in files if path.name == "pyproject.toml"]
-                with patch("update_time.package_managers.uv.lock.configure_cooldown") as configure_cooldown:
+                with patch("update_time.package_managers.python.uv.lock.configure_cooldown") as configure_cooldown:
                     self.files_after_update(files, uv_lock_contents("1.0"), discovered=discovered)
                 self.assertEqual(configure_cooldown.call_args_list, [call(root / "pyproject.toml") for root in roots])
                 upgrades = [command for command in uv_locks(self.mock_run) if "--upgrade" in command]

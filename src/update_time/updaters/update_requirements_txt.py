@@ -11,7 +11,7 @@ lazy from pathlib import Path
 from update_time.domain.file_type import REQUIREMENTS_TXT
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.name import DependencyName, normalized_python_name
-from update_time.domain.redundancy import Cause
+from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.io.file import WriteResult, overwrite
 from update_time.io.filesystem import glob_for
 from update_time.io.log import Logger, WriteFailureConsequence, get_logger
@@ -25,7 +25,7 @@ from update_time.markers.report import (
     warn_about_redundant_update_directives,
     warn_about_redundant_warning_directives,
 )
-from update_time.package_managers.requirements_txt_files import requirements_txt_files
+from update_time.package_managers.python.requirements_txt_files import requirements_txt_files
 from update_time.references.delegated import warn_about_pinned_versions
 from update_time.references.file import update_file
 from update_time.references.match import matched_references
@@ -34,7 +34,7 @@ from update_time.references.vulnerability import warn_about_vulnerable_dependenc
 from update_time.sources.pypi import SOURCE, project
 lazy from update_time.domain.reference import Reference
 lazy from update_time.domain.version import VersionString
-lazy from update_time.package_managers.requirements_compiler import RequirementsCompiler
+lazy from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 lazy from update_time.primitives.line import Line
 
 _LOG: Final[Logger] = get_logger("requirements.txt")
@@ -44,7 +44,7 @@ _LOG: Final[Logger] = get_logger("requirements.txt")
 # policy finds that the requirement's marker steers nothing.
 _UNCOMPILED_POLICY: Final[MarkerPolicy[Reference]] = MarkerPolicy(
     hold_back_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
-    bound_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
+    bound_redundancy=lambda _reference: bound_decides_nothing(Cause.NO_VERSION_TO_UPDATE),
     cooldown_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
 )
 

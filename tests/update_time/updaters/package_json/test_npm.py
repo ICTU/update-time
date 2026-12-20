@@ -12,7 +12,7 @@ from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import FileContent, Logger, NotRunCause
 from update_time.io.process import json_output
-from update_time.package_managers.configured_cooldown import ConfiguredCooldown
+from update_time.package_managers.manager_settings import ConfigKeys
 from update_time.package_managers.moved_versions import log_moved_version
 from update_time.package_managers.node import npm
 from update_time.package_managers.node.list_output import listed_dependencies
@@ -395,7 +395,7 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_command_stderr_logged(stderr="npm error network")
         self.assert_dependencies_not_updated_logged(package_json, "npm")
 
-    @kills.replace(ConfiguredCooldown.setting, "return key", "return self.keys[0]")
+    @kills.replace(ConfigKeys.setting, "return key", "return self.keys[0]")
     def test_project_cooldown_respected_and_named(self):
         """Test that no cooldown option is added where the project's npm config sets `before`, and that it is named."""
         package_json = self.create_package_json()
@@ -407,7 +407,7 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()
 
-    @kills.force_none(ConfiguredCooldown.setting, "UnreadableSettings(key, result)")
+    @kills.force_none(ConfigKeys.setting, "UnreadableSettings(key, result)")
     def test_unreadable_settings_are_warned_about_and_the_cooldown_applied(self):
         """Test that settings `npm config get` does not report are warned about, and that the cooldown is applied."""
         self.create_package_json()

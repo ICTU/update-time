@@ -5,20 +5,16 @@ lazy from collections.abc import Mapping
 lazy from pathlib import Path
 
 from update_time.domain.file_type import POM_XML
-from update_time.domain.marker import Scope
-from update_time.domain.redundancy import Cause
 from update_time.formats.xml import FORMAT
 from update_time.io.filesystem import glob_for
 from update_time.io.log import FileContent, Logger, get_logger
 from update_time.manifests.pom_xml import (
-    Declaration,
     PomXml,
-    fully_resolved,
     pom_name,
     with_resolved_coordinates,
     without_versions_left_to,
 )
-from update_time.package_managers.maven.marker_policy import report_markers, report_redundant_scopes
+from update_time.package_managers.maven.marker_policy import has_a_version_osv_can_match, report_markers
 from update_time.package_managers.maven.reactor import Reactor, reactors
 from update_time.package_managers.maven.versions_plugin import (
     names_rules_of_its_own,
@@ -64,13 +60,12 @@ def _update_pom_xml(pom_xml: Path, scanned_poms: Mapping[str, Path], reactor: Re
         return
     # Two declarations of one artefact naming one property share that property's line, which makes them equal.
     distinct = unique(resolved)
-    report_markers(distinct, pom_names_rules=names_rules_of_its_own(effective_pom))
+    declared = without_versions_left_to(with_resolved_coordinates(distinct), scanned_poms)
+    report_markers(distinct, declared, pom_names_rules=names_rules_of_its_own(effective_pom))
     report_new_versions(before, after, resolved)
-    resolvable = with_resolved_coordinates(distinct)
-    declared = without_versions_left_to(resolvable, scanned_poms)
-    report_redundant_scopes(declared, [declaration for declaration in resolvable if declaration not in declared])
     warn_about_projects(declared, maven_central.project, _LOG)
-    _warn_about_vulnerabilities(declared)
+    declarations_to_check = [declaration for declaration in declared if has_a_version_osv_can_match(declaration)]
+    warn_about_pinned_versions(declarations_to_check, _LOG, maven_central.SOURCE)
 
 
 def _report_unreadable_pom(pom_xml: Path, error: OSError | ValueError) -> None:
@@ -79,23 +74,6 @@ def _report_unreadable_pom(pom_xml: Path, error: OSError | ValueError) -> None:
         _LOG.unreadable_file(pom_xml, error, FileContent.DEPENDENCIES)
     else:
         _LOG.invalid_file(pom_xml, FORMAT)
-
-
-def _warn_about_vulnerabilities(declared: list[Declaration]) -> None:
-    """Warn about each dependency and plugin the run leaves on a version an advisory names.
-
-    OSV needs a version to match an advisory to, so a `vulnerable` scope on a version that Maven's effective pom
-    lists unresolved is redundant.
-    """
-    resolved = []
-    for declaration in declared:
-        if fully_resolved(declaration.pinned):
-            resolved.append(declaration)
-        elif declaration.resolved_by_effective_pom and (
-            vulnerable := declaration.marker.directive_for(Scope.VULNERABLE)
-        ):
-            _LOG.redundant_directive(declaration, vulnerable, Cause.NO_RESOLVED_VERSION_TO_CHECK_FOR_A_VULNERABILITY)
-    warn_about_pinned_versions(resolved, _LOG, maven_central.SOURCE)
 
 
 if __name__ == "__main__":

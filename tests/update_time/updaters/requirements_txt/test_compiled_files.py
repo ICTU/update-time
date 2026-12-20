@@ -6,11 +6,12 @@ from update_time.domain.redundancy import Cause
 from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, WriteFailureConsequence
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
 from update_time.markers.parser import parse_directives
-from update_time.package_managers import manager_version, python_manager_choice
+from update_time.package_managers import manager_version
 from update_time.package_managers.manager_version import rules_out_the_update
-from update_time.package_managers.python_manager_choice import names_no_manager
-from update_time.package_managers.requirements_compiler import RequirementsCompiler
-from update_time.package_managers.requirements_txt_files import (
+from update_time.package_managers.python import manager_choice
+from update_time.package_managers.python.manager_choice import names_no_manager
+from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
+from update_time.package_managers.python.requirements_txt_files import (
     _is_updated_pin,
     _rules_out_the_recompile,
     requirements_txt_files,
@@ -29,7 +30,8 @@ from tests.update_time.lock_files.lock_file_contents import (
     requirements_compiled_by_uv,
 )
 from tests.update_time.manifests.manifest_contents import pyproject, uv_path_source
-from tests.update_time.package_managers.uv_settings import PRINTED_MINIMUM_VERSIONS, UV_BEFORE_ITS_MINIMUM
+from tests.update_time.package_managers.python.printed_versions import PRINTED_MINIMUM_VERSIONS
+from tests.update_time.package_managers.python.uv.uv_settings import UV_BEFORE_ITS_MINIMUM
 from tests.update_time.sources.osv_answers import osv
 from tests.update_time.updaters.fixtures import DJANGO_ADVISORY, DJANGO_VULNERABILITY
 
@@ -38,7 +40,7 @@ from .requirements_txt_test_cases import (
     PUBLISHED,
     PYPROJECT_TOML_SOURCE,
     RequirementsTxtTestCase,
-    uv_workspace_root,
+    uv_workspace_root_files,
 )
 
 
@@ -255,12 +257,12 @@ class CompiledFileTest(RequirementsTxtTestCase):
         case="a workspace member uv locks",
     )
     @kills.replace(names_no_manager, ".managers()", ".name_uv_alone", case="a pyproject.toml Poetry locks")
-    @kills.delete(python_manager_choice, ', PdmLock.file_name: "pdm"', case="a pyproject.toml PDM locks")
+    @kills.delete(manager_choice, ', PdmLock.file_name: "pdm"', case="a pyproject.toml PDM locks")
     def test_a_compiled_file_whose_pyproject_toml_source_a_manager_locks_is_recompiled_and_its_pins_left_alone(self):
         """Test that a file compiled from a pyproject.toml that uv, Poetry, or PDM locks is recompiled, its pin kept."""
         member = WORKING_DIRECTORY / "packages" / "a"
         cases = {
-            "a workspace member uv locks": (member, uv_workspace_root("packages/*")),
+            "a workspace member uv locks": (member, uv_workspace_root_files("packages/*")),
             "a pyproject.toml Poetry locks": (WORKING_DIRECTORY, {WORKING_DIRECTORY / "poetry.lock": ""}),
             "a pyproject.toml PDM locks": (WORKING_DIRECTORY, {WORKING_DIRECTORY / "pdm.lock": ""}),
         }

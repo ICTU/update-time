@@ -8,7 +8,7 @@ from update_time.io.file import readable_text
 from update_time.io.filesystem import glob_for
 from update_time.io.log import FileContent, Logger, get_logger
 from update_time.manifests.inline_script import InlineScript
-from update_time.package_managers.uv.lock import updatable_scripts, update_scripts
+from update_time.package_managers.python.uv.lock import updatable_scripts, update_scripts
 from update_time.updaters.uv_pins import warn_about_pins
 
 _LOG: Final[Logger] = get_logger("python inline script metadata")

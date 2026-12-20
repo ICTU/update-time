@@ -13,18 +13,20 @@ from update_time.domain.bound import BoundRedundancy
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import Logger, NotRunCause, _bound_reason
 from update_time.manifests.pyproject_config import _resolved_arrays
-from update_time.package_managers import manager_version, pdm, python_manager_choice
-from update_time.package_managers.configured_cooldown import ConfiguredCooldown
+from update_time.package_managers import manager_version
+from update_time.package_managers.manager_settings import ConfigKeys
 from update_time.package_managers.manager_version import _admits, _numbers, rules_out_the_update
-from update_time.package_managers.pdm import (
+from update_time.package_managers.python import manager_choice
+from update_time.package_managers.python.manager_choice import _pdm_choice
+from update_time.package_managers.python.marker_policy import _bound_redundancy, package_cooldown_redundancy
+from update_time.package_managers.python.pdm import pdm
+from update_time.package_managers.python.pdm.pdm import (
     _cutoff_setting,
     _duration,
     _package_cutoffs,
     _with_cooldown,
     update_pdm_projects,
 )
-from update_time.package_managers.python_manager_choice import _pdm_choice
-from update_time.package_managers.python_marker_policy import _bound_redundancy, package_cooldown_redundancy
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 
@@ -117,7 +119,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(config, [SCAN_ROOT])
         self.assert_project_cooldown_logged(PYPROJECT_TOML, "pdm strategy.exclude-newer")
 
-    @kills.delete(ConfiguredCooldown.setting, " and self.unset_failure in result")
+    @kills.delete(ConfigKeys.setting, " and self.unset_failure in result")
     def test_a_config_pdm_cannot_report_is_warned_about_and_the_cooldown_applied(self):
         """Test that a `pdm config` failure other than an unset key is warned about, and the run's cutoff applies."""
         self.pdm_config_error = "[PermissionError]: Permission denied"
@@ -281,7 +283,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         self.assert_new_version_logged("package", NEW_VERSION, Location(MEMBER, 2))
         self.assertEqual(self.pdm_locks(), [_LOCK, _UPGRADE, _LOCK])
 
-    @kills.delete(python_manager_choice, "@cache\n")
+    @kills.delete(manager_choice, "@cache\n")
     def test_pdm_is_asked_its_version_and_reported_once_per_workspace_at_its_root(self):
         """Test that PDM's version is asked in the workspace root alone, and a version too old reported there."""
         self.printed_pdm_version = "PDM, version 2.29.0"

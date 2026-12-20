@@ -10,9 +10,8 @@ from update_time.io.log import Logger, get_logger
 from update_time.io.process import run, run_reporting_on_stdout
 from update_time.lock_files.yarn_lock import YARN_LOCK, read_lock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
-from update_time.package_managers.configured_cooldown import UnreadableSettings
-from update_time.package_managers.cooldown_arguments import CooldownArguments
-from update_time.package_managers.manager_cooldown import ManagerCooldown
+from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
+from update_time.package_managers.manager_settings import UnreadableSettings
 from update_time.primitives.command import Command, Result
 from update_time.primitives.timestamp import MINUTES_PER_DAY
 lazy from update_time.domain.name import DependencyName
@@ -22,8 +21,8 @@ from .package_manager import (
     ManagerLock,
     PackageManager,
     catalogs_of,
-    package_json_workspace_root,
 )
+from .workspace import package_json_workspace_root
 
 _LOG: Final[Logger] = get_logger("package.json")
 _YARN_INFO: Final[Command] = Command("yarn", "info", "--all", "--json")

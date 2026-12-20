@@ -13,13 +13,13 @@ from update_time.io.log import Logger, _bound_reason
 from update_time.markers.parser import parse_directives
 from update_time.markers.report import _redundant_hold_back_directives, _redundant_warning_directives
 from update_time.package_managers import manager_version
-from update_time.package_managers.lock_update import LockBeforeUpdate, _Member
-from update_time.package_managers.python_manager_choice import (
+from update_time.package_managers.python.lock_update import LockBeforeUpdate, _Member
+from update_time.package_managers.python.manager_choice import (
     _other_manager_choice,
     _pdm_choice,
     manager_choice,
 )
-from update_time.package_managers.python_marker_policy import (
+from update_time.package_managers.python.marker_policy import (
     _bound_redundancy,
     _current_version_redundancy,
     _hold_back_redundancy,
@@ -29,8 +29,8 @@ from update_time.package_managers.python_marker_policy import (
     kept_lock_policy,
     package_cooldown_redundancy,
 )
-from update_time.package_managers.requirements_compiler import RequirementsCompiler
-from update_time.package_managers.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
+from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
+from update_time.package_managers.python.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
@@ -44,7 +44,7 @@ from tests.update_time.lock_files.lock_file_contents import (
     requirements_compiled_by_uv,
 )
 from tests.update_time.manifests.manifest_contents import pyproject, pyproject_per_line
-from tests.update_time.package_managers.uv_settings import UV_BEFORE_ITS_MINIMUM
+from tests.update_time.package_managers.python.uv.uv_settings import UV_BEFORE_ITS_MINIMUM
 from tests.update_time.updaters.scanning import PYPROJECT_TOML
 from tests.update_time.updaters.uv_lock import NEW_VERSION, UV_VERSION, uv_locks
 

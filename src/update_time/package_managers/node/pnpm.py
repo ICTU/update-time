@@ -12,9 +12,8 @@ from update_time.lock_files.node_lock import ROOT_PROJECT, LockedVersions
 from update_time.lock_files.pnpm_lock_yaml import PNPM_LOCK, PnpmLock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.package_json import DEPENDENCY_SECTIONS
-from update_time.package_managers.configured_cooldown import ConfiguredCooldown
-from update_time.package_managers.cooldown_arguments import CooldownArguments
-from update_time.package_managers.manager_cooldown import ManagerCooldown
+from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
+from update_time.package_managers.manager_settings import ConfigKeys
 from update_time.primitives.command import Command
 from update_time.primitives.timestamp import MINUTES_PER_DAY
 lazy from update_time.domain.name import DependencyName
@@ -84,7 +83,7 @@ PNPM: Final[PackageManager] = PackageManager(
     ),
     workspace_file=_PNPM_WORKSPACE_FILE,
     cooldown=ManagerCooldown(
-        setting=ConfiguredCooldown(
+        setting=ConfigKeys(
             Command("pnpm", "config", "get"),
             keys=("minimumReleaseAge",),
             unset="undefined",  # Rather than pnpm's built-in default

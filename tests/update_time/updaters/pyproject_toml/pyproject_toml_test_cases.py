@@ -12,7 +12,7 @@ from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import pyproject
-from tests.update_time.package_managers.uv_settings import PRINTED_MINIMUM_VERSIONS
+from tests.update_time.package_managers.python.printed_versions import PRINTED_MINIMUM_VERSIONS
 from tests.update_time.updaters.scanning import PYPROJECT_TOML
 from tests.update_time.updaters.uv_lock import UvLockTestCase
 lazy from tests.file_mocks import FakeFiles
@@ -115,7 +115,9 @@ class PyprojectTomlTestCase(UvLockTestCase):
     def setUp(self) -> None:
         """Start each test with `configure_cooldown` stubbed out: the uv package manager's tests pin what it writes."""
         super().setUp()
-        self.configure_cooldown = self.enterContext(patch("update_time.package_managers.uv.lock.configure_cooldown"))
+        self.configure_cooldown = self.enterContext(
+            patch("update_time.package_managers.python.uv.lock.configure_cooldown")
+        )
 
     @override
     def answer_to_query(self, command: Command) -> Mock | None:

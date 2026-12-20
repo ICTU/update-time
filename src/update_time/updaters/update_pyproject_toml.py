@@ -12,12 +12,12 @@ from update_time.manifests.pyproject_config import from_table
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.requirements_txt_source import is_pyproject_toml
 from update_time.markers.report import report_markers
-from update_time.package_managers.pdm import update_pdm_projects
-from update_time.package_managers.poetry import update_poetry_projects
-from update_time.package_managers.python_manager_choice import PythonManager, manager_choice
-from update_time.package_managers.requirements_txt_files import requirements_txt_files
-from update_time.package_managers.uv.lock import update_workspaces
-from update_time.package_managers.uv.workspace import declarations_of
+from update_time.package_managers.python.manager_choice import PythonManager, manager_choice
+from update_time.package_managers.python.pdm.pdm import update_pdm_projects
+from update_time.package_managers.python.poetry import update_poetry_projects
+from update_time.package_managers.python.requirements_txt_files import requirements_txt_files
+from update_time.package_managers.python.uv.lock import update_workspaces
+from update_time.package_managers.python.uv.workspace import declarations_of
 from update_time.updaters.uv_pins import warn_about_pins
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml

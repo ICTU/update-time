@@ -7,7 +7,6 @@ from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.reference import Reference
 from update_time.manifests.pom_xml import versioned_declarations, with_resolved_coordinates
-from update_time.package_managers.maven.marker_policy import _not_on_maven_central
 from update_time.package_managers.maven.reactor import _ReactorModule
 from update_time.package_managers.maven.versions_plugin import _cooldown_versions, _new_version
 from update_time.primitives.command import Command
@@ -59,7 +58,6 @@ class CooldownTest(PomXmlTestCase):
     @kills.force_false(_new_version, "not fully_resolved(update.effective.pinned)")
     @kills.replace(_ReactorModule.update, "if result.succeeded:", "if effective_pom is not None:")
     @kills.delete(versioned_declarations, " and is_resolved(declaration.dependency)")
-    @kills.delete(_not_on_maven_central, "is_resolved(declaration.dependency) and ")
     def test_coordinates_without_an_effective_pom_are_not_asked_about(self):
         """Test that every check passes over a dependency whose group the parent declares, without an effective pom."""
         # A pom can spell a dependency's group as a property its parent declares, which this pom does not hold. Maven

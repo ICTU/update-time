@@ -9,7 +9,7 @@ from mutation_time.mutation import kills
 from update_time.domain.redundancy import Cause
 from update_time.io.log import Logger, _effective_pom_without_input_locations, _unreadable_effective_pom
 from update_time.manifests.pom_xml import _input_location, _managed_versions, has_input_locations
-from update_time.package_managers.maven.marker_policy import _report_scopes_checked_at_the_managing_declaration
+from update_time.package_managers.maven import marker_policy
 from update_time.package_managers.maven.reactor import _ReactorModule
 from update_time.primitives.location import Location
 from update_time.sources import maven_central
@@ -265,14 +265,14 @@ class CheckTest(PomXmlTestCase):
 
     @kills.replace(
         _update_pom_xml,
-        "report_redundant_scopes(declared,",
-        "report_redundant_scopes(resolvable,",
+        "report_markers(distinct, declared,",
+        "report_markers(distinct, distinct,",
         case="set[stale-after=90]",
     )
-    @kills.delete(_report_scopes_checked_at_the_managing_declaration, "Scope.STALE, ", case="set[stale-after=90]")
-    @kills.delete(_report_scopes_checked_at_the_managing_declaration, "Scope.ARCHIVED, ", case="ignore[archived]")
-    @kills.delete(
-        _report_scopes_checked_at_the_managing_declaration, ", Scope.VULNERABLE", case="set[vulnerability-level=high]"
+    @kills.replace(marker_policy, "(Scope.STALE, Scope.ARCHIVED, ", "(Scope.ARCHIVED, ", case="set[stale-after=90]")
+    @kills.replace(marker_policy, "(Scope.STALE, Scope.ARCHIVED, ", "(Scope.STALE, ", case="ignore[archived]")
+    @kills.replace(
+        marker_policy, "Scope.ARCHIVED, Scope.VULNERABLE)", "Scope.ARCHIVED)", case="set[vulnerability-level=high]"
     )
     def test_a_check_scope_on_a_version_a_scanned_pom_manages_is_redundant(self):
         """Test that a scope steering a check of a child leaving its version to a scanned parent is redundant."""

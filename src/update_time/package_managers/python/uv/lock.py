@@ -5,11 +5,11 @@ from typing import Final
 lazy from collections.abc import Iterable
 lazy from pathlib import Path
 
-from update_time.domain.cooldown import COOLDOWN, cooldown_cutoff
+from update_time.domain.cooldown import cooldown_cutoff
 from update_time.lock_files.uv_lock import UvLock
-from update_time.package_managers.cooldown_arguments import CooldownArguments
-from update_time.package_managers.lock_update import LockBeforeUpdate, LockingManager, LockTarget, update
+from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_version import rules_out_the_update
+from update_time.package_managers.python.lock_update import LockBeforeUpdate, LockingManager, LockTarget, update
 from update_time.primitives.command import Command
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.io.log import Logger
@@ -17,12 +17,7 @@ lazy from update_time.manifests.inline_script import InlineScript
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
 lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
-from .uv import (
-    EXCLUDE_NEWER_OPTION,
-    EXCLUDE_NEWER_SETTING,
-    configure_cooldown,
-    settings_hold_exclude_newer,
-)
+from .uv import EXCLUDE_NEWER_OPTION, configure_cooldown, exclude_newer_setting
 from .workspace import by_workspace, declarations_of
 
 _UV: Final[LockingManager] = LockingManager(
@@ -72,10 +67,11 @@ def _read_workspace(root: Path, pyproject_tomls: Iterable[PyprojectToml], log: L
 
 def _with_cutoff(target: LockTarget, file: Path, log: Logger) -> LockTarget:
     """Return what uv locks with the cooldown as a cutoff, unless uv's settings hold an `exclude-newer` already."""
-    if settings_hold_exclude_newer(target.command, file, log):
-        log.project_cooldown(file, EXCLUDE_NEWER_SETTING)
-        return target
-    return replace(target, cooldown=CooldownArguments((EXCLUDE_NEWER_OPTION, cooldown_cutoff(COOLDOWN.get()))))
+    cooldown = ManagerCooldown(
+        setting=lambda directory: exclude_newer_setting(target.command, directory),
+        arguments=lambda days: CooldownArguments((EXCLUDE_NEWER_OPTION, cooldown_cutoff(days))),
+    )
+    return replace(target, cooldown=cooldown.arguments_for(file, "uv", log))
 
 
 def updatable_scripts(scripts: Iterable[InlineScript], log: Logger) -> list[InlineScript]:

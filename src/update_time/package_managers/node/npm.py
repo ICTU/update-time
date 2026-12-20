@@ -8,17 +8,16 @@ from update_time.formats.json import JSON, is_object
 from update_time.io.process import json_output
 from update_time.lock_files.node_lock import ROOT_PROJECT, LockedVersions
 from update_time.lock_files.package_lock_json import PACKAGE_LOCK, SHRINKWRAP, PackageLock
-from update_time.package_managers.configured_cooldown import ConfiguredCooldown
-from update_time.package_managers.cooldown_arguments import CooldownArguments
-from update_time.package_managers.manager_cooldown import ManagerCooldown
+from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
+from update_time.package_managers.manager_settings import ConfigKeys
 from update_time.primitives.command import Command
 
 from .list_output import listed_dependencies, listed_versions
 from .package_manager import (
     ManagerLock,
     PackageManager,
-    package_json_workspace_root,
 )
+from .workspace import package_json_workspace_root
 
 _COMMON_NPM_OPTIONS: Final[tuple[str, ...]] = ("--include=dev", "--silent")
 _NPM_LIST: Final[Command] = Command("npm", "list", "--json", "--depth=0", *_COMMON_NPM_OPTIONS, "--package-lock-only")
@@ -58,7 +57,7 @@ NPM: Final[PackageManager] = PackageManager(
     ),
     workspace_file=None,
     cooldown=ManagerCooldown(
-        setting=ConfiguredCooldown(
+        setting=ConfigKeys(
             Command("npm", "config", "get"),
             # npm config keys that hold back fresh releases. If the project sets either, we leave its cooldown alone
             # (and `min-release-age` can't be combined with `before`, so a project-level `before` also means we add

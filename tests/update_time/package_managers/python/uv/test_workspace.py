@@ -10,13 +10,13 @@ from update_time.io.log import Logger
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_config import WorkspaceTable
 from update_time.manifests.pyproject_toml import PyprojectToml
-from update_time.package_managers.uv.workspace import (
+from update_time.package_managers.python.uv.workspace import (
     _ordered_workspaces,
     _path_sourced_projects,
     _path_sourced_roots,
-    _workspace_table,
+    _uv_workspace_table,
     by_workspace,
-    workspace_root,
+    uv_workspace_root,
 )
 from update_time.primitives.location import Location
 
@@ -43,11 +43,11 @@ class WorkspaceRootTest(unittest.TestCase):
             with (
                 self.subTest(case=case),
                 patch(
-                    "update_time.package_managers.uv.workspace._workspace_table",
+                    "update_time.package_managers.python.uv.workspace._uv_workspace_table",
                     side_effect=lambda pyproject_toml: workspace if pyproject_toml == root else None,
                 ),
             ):
-                self.assertEqual(workspace_root(project), expected)
+                self.assertEqual(uv_workspace_root(project), expected)
 
 
 class WorkspaceTableTest(unittest.TestCase):
@@ -56,15 +56,15 @@ class WorkspaceTableTest(unittest.TestCase):
     def test_returns_the_workspace_table(self):
         """Test that a declared `[tool.uv.workspace]` table is returned."""
         contents = '[project]\nname = "root"\n\n[tool.uv.workspace]\nmembers = ["packages/*"]\n'
-        self.assertEqual(_workspace_table(mock_path(contents)), WorkspaceTable(members=("packages/*",)))
+        self.assertEqual(_uv_workspace_table(mock_path(contents)), WorkspaceTable(members=("packages/*",)))
 
     def test_no_workspace_table(self):
         """Test that a pyproject.toml without a workspace table yields None."""
-        self.assertIsNone(_workspace_table(mock_path('[project]\nname = "solo"\n')))
+        self.assertIsNone(_uv_workspace_table(mock_path('[project]\nname = "solo"\n')))
 
     def test_unreadable_file(self):
         """Test that a missing/unreadable pyproject.toml (e.g. an ancestor with none) yields None, not an error."""
-        self.assertIsNone(_workspace_table(Mock(read_text=Mock(side_effect=OSError))))
+        self.assertIsNone(_uv_workspace_table(Mock(read_text=Mock(side_effect=OSError))))
 
     @kills.replace(
         pyproject_config,
@@ -86,7 +86,7 @@ class WorkspaceTableTest(unittest.TestCase):
             ("a workspace that is not a table", '[tool.uv]\nworkspace = "x"\n'),
         ):
             with self.subTest(case):
-                self.assertIsNone(_workspace_table(mock_path(contents)))
+                self.assertIsNone(_uv_workspace_table(mock_path(contents)))
 
 
 class ByWorkspaceTest(LoggingTestCase):

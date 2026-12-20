@@ -17,11 +17,11 @@ from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, Write
 from update_time.lock_files import compiled_requirements_txt
 from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 from update_time.manifests.requirements_txt_source import declarations
-from update_time.package_managers import pip_tools
 from update_time.package_managers.moved_versions import log_moved_versions, moved_versions
-from update_time.package_managers.requirements_compiler import RequirementsCompiler, _upgrade
-from update_time.package_managers.requirements_txt_files import _compiler_for
-from update_time.package_managers.uv.requirements_compiler import UvPipCompile
+from update_time.package_managers.python import pip_tools
+from update_time.package_managers.python.requirements_compiler import RequirementsCompiler, _upgrade
+from update_time.package_managers.python.requirements_txt_files import _compiler_for
+from update_time.package_managers.python.uv.requirements_compiler import UvPipCompile
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 
@@ -46,7 +46,7 @@ from tests.update_time.sources.pypi_answers import (
     pypi_release,
 )
 
-from .uv_settings import (
+from .uv.uv_settings import (
     CONFIGURED_EXCLUDE_NEWER,
     UNREADABLE_SETTINGS,
     UvSettingsTestCase,

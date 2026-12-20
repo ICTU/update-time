@@ -10,8 +10,7 @@ from update_time.io.file import read_text
 from update_time.io.log import FileContent, Logger, get_logger
 from update_time.lock_files.bun_lock import BUN_LOCK, BunLock
 from update_time.manifests.package_json import PackageJson
-from update_time.package_managers.cooldown_arguments import CooldownArguments
-from update_time.package_managers.manager_cooldown import ManagerCooldown
+from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.primitives.command import Command
 from update_time.primitives.timestamp import SECONDS_PER_DAY
 lazy from update_time.lock_files.node_lock import LockedVersions
@@ -20,8 +19,8 @@ from .package_manager import (
     ManagerLock,
     PackageManager,
     catalogs_of,
-    package_json_workspace_root,
 )
+from .workspace import package_json_workspace_root
 
 _LOG: Final[Logger] = get_logger("package.json")
 _BUN_BINARY_LOCK: Final[str] = (

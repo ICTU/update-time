@@ -8,8 +8,8 @@ from mutation_time.mutation import kills
 from update_time.io.filesystem import _EXCLUDE_PATHS
 from update_time.io.log import FileContent, Logger, _unscanned_source, _unscanned_workspace_root
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
-from update_time.package_managers.python_manager_choice import unscanned_uv_workspace_root
-from update_time.package_managers.requirements_txt_files import _sources
+from update_time.package_managers.python.manager_choice import unscanned_uv_workspace_root
+from update_time.package_managers.python.requirements_txt_files import _sources
 from update_time.primitives.location import Location
 from update_time.updaters.update_requirements_txt import _check_loose_requirements
 
@@ -29,7 +29,7 @@ from .requirements_txt_test_cases import (
     PUBLISHED,
     PYPROJECT_TOML_SOURCE,
     RequirementsTxtTestCase,
-    uv_workspace_root,
+    uv_workspace_root_files,
 )
 
 
@@ -206,7 +206,11 @@ class SourceTest(RequirementsTxtTestCase):
         """Test that a file compiled from a member uv manages is left as it is where the scan leaves out the root."""
         member = WORKING_DIRECTORY / "member"
         compiled_file, source = member / "requirements.txt", member / "pyproject.toml"
-        files = {compiled_file: COMPILED_FROM_PYPROJECT, source: pyproject("flask>=1"), **uv_workspace_root("member")}
+        files = {
+            compiled_file: COMPILED_FROM_PYPROJECT,
+            source: pyproject("flask>=1"),
+            **uv_workspace_root_files("member"),
+        }
         with patch("pathlib.Path.cwd", return_value=member):
             self.run_update(files, discovered=[compiled_file])
             self.assert_recompiled()

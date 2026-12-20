@@ -8,14 +8,14 @@ from unittest.mock import Mock
 from mutation_time.mutation import kills
 
 from update_time.io.log import FileContent, Logger
-from update_time.package_managers.node import package_manager
+from update_time.package_managers.node import workspace
 from update_time.package_managers.node.bun import (
     _bun_locked_versions,
     _bunfig_sets_a_cooldown,
     _global_bunfig_sets_a_cooldown,
 )
-from update_time.package_managers.node.package_manager import _matches
 from update_time.package_managers.node.project_update import ProjectUpdate
+from update_time.package_managers.node.workspace import _matches
 from update_time.primitives.location import Location
 from update_time.updaters.update_package_json import _update_package_jsons
 lazy from update_time.formats.json import JSON
@@ -74,7 +74,7 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_updated_by_the_workspace_root_logged(member, "bun", root)
 
     @kills.replace(_matches, "_without_braces(pattern)", "[pattern]", case="braces")
-    @kills.replace(package_manager, "(?P<choices>[^{}]*)", "(?P<choices>[^}]*)", case="nested braces")
+    @kills.replace(workspace, "(?P<choices>[^{}]*)", "(?P<choices>[^}]*)", case="nested braces")
     @patch_get(package_lookup_responses())
     def test_a_member_a_brace_pattern_names_is_updated_by_the_root(self):
         """Test that bun runs at the root alone for a member that a brace pattern of the root's workspaces names."""

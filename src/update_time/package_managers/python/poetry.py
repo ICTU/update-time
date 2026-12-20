@@ -6,21 +6,18 @@ lazy from collections.abc import Iterable
 
 from update_time.lock_files.poetry_lock import PoetryLock
 from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
+from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
+from update_time.package_managers.manager_settings import ConfigKeys
 from update_time.primitives.command import Command
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
 
-from .configured_cooldown import ConfiguredCooldown
-from .cooldown_arguments import CooldownArguments
 from .lock_update import LockBeforeUpdate, LockingManager, LockTarget, update
-from .manager_cooldown import ManagerCooldown
 
 # Poetry takes the cooldown in its environment, as a number of days. It reports its setting as 0 where nothing sets it.
 _COOLDOWN: Final[ManagerCooldown] = ManagerCooldown(
-    setting=ConfiguredCooldown(
-        config_command=Command("poetry", "config"), keys=("solver.min-release-age",), unset="0"
-    ).setting,
+    setting=ConfigKeys(config_command=Command("poetry", "config"), keys=("solver.min-release-age",), unset="0").setting,
     arguments=lambda days: CooldownArguments(environment={"POETRY_SOLVER_MIN_RELEASE_AGE": str(days)}),
 )
 
