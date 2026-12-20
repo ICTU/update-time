@@ -317,14 +317,14 @@ class ManagerVersionTest(_ProjectLeftAsItIsTestCase):
     @kills.replace(manager_version, "(10, 23)", "(10, 22)", raises="StopIteration", case="pnpm")
     @kills.delete(_Workspace.root_file, ".exists()", case="pnpm")
     @kills.replace(manager_version, "(4, 10)", "(2,)", raises="StopIteration", case="yarn")
-    @kills.replace(manager_version, "(1, 3)", "(1, 2)", raises="StopIteration", case="bun")
+    @kills.replace(manager_version, "(1, 4)", "(1, 3)", raises="StopIteration", case="bun")
     def test_a_manager_before_its_minimum_neither_updates_nor_checks_the_project(self):
         """Test that a manager before its minimum neither updates nor checks the project, which is an error."""
         cases = {
             "npm": ("package-lock.json", "11.9.0", "11.10"),
             "pnpm": ("pnpm-lock.yaml", "10.22.0", "10.23"),
             "yarn": ("yarn.lock", "4.9.0", "4.10"),
-            "bun": ("bun.lock", "1.2.23", "1.3"),
+            "bun": ("bun.lock", "1.3.14", "1.4"),
         }
         for manager, (lock, version, minimum) in cases.items():
             with self.subTest(manager):

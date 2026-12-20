@@ -35,7 +35,7 @@ class _MinimumVersion:
 # The minimum version of each package manager whose version Update-time checks, by the manager's executable.
 MINIMUM_VERSIONS: Final[frozendict[str, _MinimumVersion]] = frozendict(
     {
-        "bun": _MinimumVersion(numbers=(1, 3), feature="takes `--minimum-release-age`"),
+        "bun": _MinimumVersion(numbers=(1, 4), feature="updates the entries of a workspace's catalogs"),
         "npm": _MinimumVersion(numbers=(11, 10), feature="knows `min-release-age`"),
         "pdm": _MinimumVersion(numbers=(2, 29, 1), feature="takes `--exclude-newer-override`"),
         "pip-compile": _MinimumVersion(numbers=(7, 6), feature="takes `--uploaded-prior-to`"),
