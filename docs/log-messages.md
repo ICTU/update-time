@@ -702,7 +702,7 @@ The run used up the rate limit GitHub gives a client, so Update-time cannot ask 
 ERROR Could not read uv.lock ([Errno 13] Permission denied: 'uv.lock'), so the dependencies it locks are not updated (lock-not-read)
 ```
 
-Update-time could not read the lock of a workspace or a project, such as a `uv.lock`, a `poetry.lock`, or a `pdm.lock`, or the lock of a script, so it left the workspace, the project, or the script as it was. The line names the error.
+Update-time could not read the lock of a workspace or a project, such as a `uv.lock`, a `poetry.lock`, or a `pdm.lock`, or the lock of a script, so it left the workspace, the project, or the script as it was. The line names the error. Update-time still checks the dependencies and reports the markers of the files the lock locks.
 
 ### manager-too-old
 

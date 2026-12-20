@@ -13,7 +13,7 @@ from update_time.io.log import Logger, _bound_reason
 from update_time.markers.parser import parse_directives
 from update_time.markers.report import _redundant_hold_back_directives, _redundant_warning_directives
 from update_time.package_managers import manager_version
-from update_time.package_managers.python.lock_update import LockBeforeUpdate, _Member
+from update_time.package_managers.python.lock_update import LockBeforeUpdate, LockNotRead, _Member
 from update_time.package_managers.python.manager_choice import (
     _other_manager_choice,
     _pdm_choice,
@@ -29,13 +29,17 @@ from update_time.package_managers.python.marker_policy import (
     kept_lock_policy,
     package_cooldown_redundancy,
 )
+from update_time.package_managers.python.pdm.pdm import _read_pdm_workspace
+from update_time.package_managers.python.poetry import _read_poetry_project
 from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 from update_time.package_managers.python.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
+from update_time.package_managers.python.uv.lock import _read_workspace
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
 from update_time.updaters.uv_pins import warn_about_pins
 
+from tests.file_mocks import FakeFiles
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.lock_files.lock_file_contents import (
@@ -603,6 +607,23 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 self.files_after_update(files, None, discovered=[path])
                 self.assert_recognised_marker_logged("package", Location(path, 2), Marker(ignored_scopes=Scope.UPDATE))
                 self.assert_no_redundant_directive_logged()
+
+    @kills.replace(_read_workspace, "files=tuple(members)", "files=()", case="uv")
+    @kills.replace(
+        LockNotRead.report_markers_for_a_later_run, "dict.fromkeys(self.files, LATER_RUN_POLICY)", "{}", case="uv"
+    )
+    @kills.replace(_read_poetry_project, "files=(pyproject_toml,)", "files=()", case="Poetry")
+    @kills.replace(_read_pdm_workspace, "files=tuple(projects)", "files=()", case="PDM")
+    def test_the_markers_of_a_project_whose_lock_cannot_be_read_are_reported_as_for_a_later_run(self):
+        """Test that an invalid item warns beside an unreadable lock, while an `ignore[update]` on a range does not."""
+        for case, lock in {"uv": UV_LOCK, "Poetry": POETRY_LOCK, "PDM": PDM_LOCK}.items():
+            with self.subTest(case):
+                files = FakeFiles({PYPROJECT_TOML: pyproject("package>=1", marker="ignore[update, yankd]"), lock: ""})
+                error = PermissionError(13, "Permission denied", str(lock))
+                files.read_errors[lock] = error
+                self.files_after_update(files, None)
+                self.assert_invalid_bracket_item_logged("package", Location(PYPROJECT_TOML, 2), "yankd")
+                self.assert_errors_logged((Logger.lock_not_read, {"location": Location(lock), "error": str(error)}))
 
     @kills.force_true(manager_choice, "UvLock.beside(root).path.is_file()")
     def test_an_ignore_update_on_a_range_in_a_member_of_a_workspace_without_a_lock_is_reported(self):

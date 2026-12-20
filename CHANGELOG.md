@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 - Require bun 1.4 or later, the first bun that updates the entries of a workspace's catalogs. Closes [#634](https://github.com/ICTU/update-time/issues/634).
 
+### Fixed
+
+- Report the markers of a script or a `pyproject.toml` whose lock Update-time cannot read, as it reports those of any other file it leaves as it is. Fixes [#635](https://github.com/ICTU/update-time/issues/635).
+
 ## 0.0.71 - 2026-12-20
 
 ### Added
