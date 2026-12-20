@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.71 - 2026-12-20
+
 ### Added
 
 - Have PDM update the lock of a `pyproject.toml` that PDM manages, under the cooldown, and report the versions the lock moves. Closes [#608](https://github.com/ICTU/update-time/issues/608).
