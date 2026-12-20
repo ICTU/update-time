@@ -6,8 +6,8 @@ from mutation_time.mutation import kills
 
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import Logger
-from update_time.package_managers.uv import uv
-from update_time.package_managers.uv.uv import (
+from update_time.package_managers.python.uv import uv
+from update_time.package_managers.python.uv.uv import (
     _user_sets_exclude_newer,
     configure_cooldown,
     settings_hold_exclude_newer,
@@ -18,7 +18,8 @@ from tests.environment import patch_environ
 from tests.file_mocks import mock_path
 from tests.process_mocks import SUBPROCESS_RUN_OPTIONS
 from tests.update_time.manifests.manifest_contents import pyproject
-from tests.update_time.package_managers.uv_settings import (
+
+from .uv_settings import (
     CONFIGURED_EXCLUDE_NEWER,
     MANAGED_BY_COMMENT,
     UNREADABLE_SETTINGS,

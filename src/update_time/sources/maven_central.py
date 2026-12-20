@@ -17,7 +17,7 @@ from update_time.domain.cooldown import within_cooldown
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.domain.release import Release
-from update_time.domain.source import Source
+from update_time.domain.source import Source, every_dependency
 from update_time.domain.vulnerability import Ecosystem
 from update_time.formats.xml import FORMAT, XmlElement, parse
 from update_time.io.fetch import look_up, parse_failure
@@ -249,4 +249,10 @@ def _published(published: str) -> datetime | None:
         return None
 
 
-SOURCE = Source(project=project, changes=_get_changes, publication_date=publication, ecosystem=Ecosystem.MAVEN)
+SOURCE = Source(
+    project=project,
+    changes=_get_changes,
+    publication_date=publication,
+    ecosystem=Ecosystem.MAVEN,
+    dates_versions_of=every_dependency,
+)

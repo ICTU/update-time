@@ -175,6 +175,10 @@ def _redundant_directives(log: Logger, capture: _Capture) -> None:
     log.redundant_directive(internal_lib, "set[cooldown=30]", Cause.NOT_ON_MAVEN_CENTRAL)
     capture.block("@@REDUNDANT_UNSERVED_MAVEN_ARTEFACT_WARNING@@")
 
+    unresolved = reference("${spring.group}:spring-core", Location(Path("pom.xml"), 18))
+    log.redundant_directive(unresolved, "set[stale-after=0]", Cause.UNRESOLVED_COORDINATES)
+    capture.block("@@REDUNDANT_UNRESOLVED_MAVEN_ARTEFACT_WARNING@@")
+
     held_elsewhere = reference("commons-io:commons-io", Location(Path("child/pom.xml"), 5))
     log.redundant_directive(held_elsewhere, "set[stale-after=0]", Cause.CHECKED_AT_THE_MANAGING_DECLARATION)
     capture.block("@@REDUNDANT_SCOPE_ON_A_MANAGED_VERSION_WARNING@@")
@@ -188,7 +192,7 @@ def _redundant_update_directives(log: Logger, capture: _Capture) -> None:
     """Log a sample per redundant update directive, cooldown, drift opt-in, and bound, under the block's placeholder."""
     loose = reference("humanize", _REQUIREMENTS)
     under_rules = reference("com.google.guava:guava", Location(Path("pom.xml"), 6))
-    log.redundant_directive(loose, "allow[update<5]", Cause.NO_VERSION_TO_UPDATE)
+    log.redundant_directive(loose, "allow[update<5]", bound_decides_nothing(Cause.NO_VERSION_TO_UPDATE))
     log.redundant_directive(under_rules, "ignore[update]", Cause.RULES_OF_THE_POM)
     capture.block("@@REDUNDANT_UPDATE_DIRECTIVE_WARNINGS@@")
 

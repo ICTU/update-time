@@ -1,16 +1,15 @@
-"""Read whether the settings of a package manager hold a cooldown of its own."""
+"""The settings of a package manager that Update-time reads."""
 
 from dataclasses import dataclass
 lazy from pathlib import Path
 
 from update_time.io.process import result_or_failure
 from update_time.primitives.command import Command
-lazy from update_time.io.log import Logger
 
 
 @dataclass(frozen=True)
-class ConfiguredCooldown:
-    """The config keys that hold a manager's cooldown, the command that reads them, and how it reports them unset."""
+class ConfigKeys:
+    """Keys of a manager's config, the command that reads them, and how it reports a key unset."""
 
     config_command: Command
     keys: tuple[str, ...]
@@ -36,18 +35,7 @@ class ConfiguredCooldown:
 
 @dataclass(frozen=True, slots=True)
 class UnreadableSettings:
-    """A manager's settings that do not say whether they hold a cooldown, and why."""
+    """A manager's settings that Update-time cannot read, and why."""
 
-    setting: str  # The setting that would hold the cooldown
+    setting: str  # The setting Update-time tried to read
     reason: str
-
-
-def holds_a_cooldown(configured: str | UnreadableSettings | None, path: Path, manager: str, log: Logger) -> bool:
-    """Return whether the manager's settings hold the file's cooldown, logging the setting or why they cannot say."""
-    match configured:
-        case str():
-            log.project_cooldown(path, f"{manager} {configured}")
-            return True
-        case UnreadableSettings(key, reason):
-            log.settings_unreadable(path, manager, key, reason)
-    return False

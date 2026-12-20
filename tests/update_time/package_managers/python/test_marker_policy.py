@@ -6,26 +6,24 @@ from unittest.mock import Mock
 from mutation_time.mutation import kills
 
 from update_time.domain.redundancy import Cause, bound_decides_nothing
-from update_time.package_managers import python_marker_policy
-from update_time.package_managers.python_marker_policy import UNMANAGED_FILE_POLICY
+from update_time.package_managers.python import marker_policy
+from update_time.package_managers.python.marker_policy import UNMANAGED_FILE_POLICY
 
 from tests.update_time.domain_objects import declaration
 
 
 class UnmanagedFilePolicyTest(unittest.TestCase):
-    """Unit tests for the policy for the markers of a pyproject.toml that uv does not manage."""
+    """Unit tests for the policy for the markers of a pyproject.toml that no package manager runs for."""
 
     @kills.replace(
-        python_marker_policy,
+        marker_policy,
         "hold_back_redundancy=lambda _declaration: Cause.UNMANAGED_FILE",
         "hold_back_redundancy=lambda _declaration: None",
         case="ignore[update]",
     )
+    @kills.replace(marker_policy, "bound_decides_nothing(Cause.UNMANAGED_FILE)", "Cause.UNMANAGED_FILE", case="bound")
     @kills.replace(
-        python_marker_policy, "bound_decides_nothing(Cause.UNMANAGED_FILE)", "Cause.UNMANAGED_FILE", case="bound"
-    )
-    @kills.replace(
-        python_marker_policy,
+        marker_policy,
         "cooldown_redundancy=lambda _declaration: Cause.UNMANAGED_FILE",
         "cooldown_redundancy=lambda _declaration: None",
         case="cooldown",

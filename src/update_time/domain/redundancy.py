@@ -48,6 +48,7 @@ class Cause(StrEnum):
     WORKSPACE_MEMBER = "the package manager links this dependency to a member of its workspace"
     UNDECLARED_DEPENDENCY = "this dependency is not declared in the section the update-time field names it under"
     NOT_ON_MAVEN_CENTRAL = "Maven Central does not serve this dependency"
+    UNRESOLVED_COORDINATES = "this dependency's coordinates name a property Update-time cannot resolve"
     NO_GITHUB_REPOSITORY = "Update-time does not find a GitHub repository to check this dependency for archival"
     NO_VERSION_TO_CHECK_FOR_A_YANK = "this requirement does not pin a version to check for a yank"
     NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY = "this requirement does not pin a version to check for a vulnerability"
@@ -178,6 +179,16 @@ DIRECTIVES: Final[tuple[_Directive, ...]] = (
 WARNING_DIRECTIVES: Final[tuple[_Directive, ...]] = tuple(
     directive for directive in DIRECTIVES if directive.scope is not Scope.COOLDOWN
 )
+
+
+def scopes_the_source_cannot_apply(source: Source, pinned: PinnedDependency) -> dict[Scope, Cause]:
+    """Return each warning scope that the source cannot apply to the pinned dependency, with the reason."""
+    return {
+        directive.scope: directive.cause
+        for directive in WARNING_DIRECTIVES
+        if not directive.is_applied_by(source, pinned)
+    }
+
 
 # A held-back update makes each opt-in redundant, for the reason given beside the scope it opts into.
 _HELD_BACK_OPT_INS: Final[frozendict[Scope, Reason]] = frozendict(

@@ -7,19 +7,19 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import BoundRedundancy, Verb
 from update_time.domain.marker import Marker, Scope, Threshold
-from update_time.domain.redundancy import Cause
+from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
 from update_time.io.log import Logger, _bound_reason
 from update_time.manifests.pom_xml import _declaration
 from update_time.package_managers.maven.marker_policy import (
     _marker_policy,
-    _report_archived_scopes_without_a_github_repository,
-    _report_redundant_directives,
+    _scopes_the_answers_leave_unchecked,
+    _unchecked_scopes,
     report_markers,
 )
 from update_time.primitives.location import Location
 from update_time.sources import maven_central
 from update_time.sources.maven_central import serves
-from update_time.updaters.update_pom_xml import _update_pom_xml, _update_pom_xmls, _warn_about_vulnerabilities
+from update_time.updaters.update_pom_xml import _update_pom_xml, _update_pom_xmls
 
 from tests.http_mocks import patch_get_response, requested_urls
 from tests.mock_calls import first_arguments
@@ -125,28 +125,32 @@ class MarkerTest(PomXmlTestCase):
 
     def test_a_marker_on_a_parents_property_is_redundant(self):
         """Test that a marker steering the update of a version a parent's property gives is redundant."""
+        held_elsewhere = Cause.VERSION_HELD_ELSEWHERE
         markers = {
-            "ignore[update]": Marker(ignored_scopes=Scope.UPDATE),
-            "allow[update>=33]": Marker(version_bound=bound(Verb.ALLOW, "update>=33")),
-            "set[cooldown=30]": Marker(cooldown=Threshold(value=30)),
+            "ignore[update]": (Marker(ignored_scopes=Scope.UPDATE), held_elsewhere),
+            "allow[update>=33]": (
+                Marker(version_bound=bound(Verb.ALLOW, "update>=33")),
+                bound_decides_nothing(held_elsewhere),
+            ),
+            "set[cooldown=30]": (Marker(cooldown=Threshold(value=30)), held_elsewhere),
         }
-        for directive, marker in markers.items():
+        for directive, (marker, reason) in markers.items():
             with self.subTest(directive=directive):
                 pom = self.find_pom_versioned_by_a_parent(directive)
                 self.mock_serves.return_value = False
                 _update_pom_xmls()
-                self.assert_reported_as_held_elsewhere(Location(pom, 6), marker, directive)
+                self.assert_reported_as_redundant(Location(pom, 6), marker, directive, reason)
 
     def find_pom_versioned_by_a_parent(self, directives: str) -> Mock:
         """Discover a single mock pom.xml declaring guava at a property its parent declares, marked on line 6."""
         declared = pom_declaring(marked_at_its_version(guava_element("${guava.version}"), directives))
         return self.find_pom(declared, effective_pom_declaring(EFFECTIVE_GUAVA))
 
-    def assert_reported_as_held_elsewhere(self, location: Location, marker: Marker, directive: str) -> None:
+    def assert_reported_as_redundant(self, location: Location, marker: Marker, directive: str, reason: Reason) -> None:
         """Assert that guava's marker was recognised and reported as redundant, not as holding the update back."""
         self.assert_recognised_marker_logged(GUAVA, location, marker)
         self.assert_no_ignored_logged()
-        self.assert_redundant_directive_logged(Cause.VERSION_HELD_ELSEWHERE, GUAVA, location, directive)
+        self.assert_redundant_directive_logged(reason, GUAVA, location, directive)
 
     def test_an_ignored_update_beside_a_bound_on_a_parents_property_is_redundant(self):
         """Test that a marker ignoring the update and setting a bound is reported as a redundant `ignore[update]`."""
@@ -159,7 +163,8 @@ class MarkerTest(PomXmlTestCase):
         unversioned = _pom_marking_unversioned_guava("ignore[update]")
         managed_guava = effective_dependency_element(GUAVA, "33.0.0-jre", line=5, managed_at=(PARENT_POM_ID, 12))
         pom = self.updated_pom(unversioned, effective_pom_declaring(managed_guava))
-        self.assert_reported_as_held_elsewhere(Location(pom, 3), Marker(ignored_scopes=Scope.UPDATE), "ignore[update]")
+        marker = Marker(ignored_scopes=Scope.UPDATE)
+        self.assert_reported_as_redundant(Location(pom, 3), marker, "ignore[update]", Cause.VERSION_HELD_ELSEWHERE)
 
     @kills.delete(_declaration, "versioned_by_its_pom and ", case="a parent's property")
     @kills.replace(
@@ -200,9 +205,7 @@ class MarkerTest(PomXmlTestCase):
         )
         self.assert_no_warnings_logged()
 
-    @kills.replace(
-        _report_redundant_directives, "declaration, yanked, Cause", "declaration, declaration.marker.raw, Cause"
-    )
+    @kills.replace(_unchecked_scopes, "scopes_the_source_cannot_apply(maven_central.SOURCE, declaration.pinned)", "{}")
     def test_the_yanked_scope_is_reported_as_redundant(self):
         """Test that the `yanked` scope is reported as redundant, named alone beside another item."""
         pom = self.updated_pom(pom_marking_guava("ignore[update,yanked]"))
@@ -242,6 +245,41 @@ class MarkerTest(PomXmlTestCase):
             Cause.NOT_ON_MAVEN_CENTRAL, GUAVA, Location(pom, 6), "set[stale-after=0]"
         )
 
+    @kills.replace(
+        _unchecked_scopes,
+        "_CHECK_SCOPES, Cause.UNRESOLVED",
+        "_CHECK_SCOPES[1:], Cause.UNRESOLVED",
+        case="set[stale-after=0]",
+    )
+    @kills.replace(
+        _unchecked_scopes,
+        "_CHECK_SCOPES, Cause.UNRESOLVED",
+        "_CHECK_SCOPES[::2], Cause.UNRESOLVED",
+        case="ignore[archived]",
+    )
+    @kills.replace(
+        _unchecked_scopes,
+        "_CHECK_SCOPES, Cause.UNRESOLVED",
+        "_CHECK_SCOPES[:2], Cause.UNRESOLVED",
+        case="set[vulnerability-level=high]",
+    )
+    @kills.delete_statement(_marker_policy, "return Cause.UNRESOLVED_COORDINATES", case="set[cooldown=30]")
+    def test_a_scope_on_coordinates_that_do_not_resolve_is_redundant(self):
+        """Test that a scope on a dependency whose group names a property nothing resolves is redundant."""
+        unresolved, reason = dependency_element("${spring.group}", "spring-core", "6.1.0"), Cause.UNRESOLVED_COORDINATES
+        for directive in (
+            "set[stale-after=0]",
+            "ignore[archived]",
+            "set[vulnerability-level=high]",
+            "set[cooldown=30]",
+        ):
+            with self.subTest(directive=directive):
+                pom = self.updated_pom(pom_declaring(marked_at_its_version(unresolved, directive)), effective_pom="")
+                location = Location(pom, 6)
+                self.assert_redundant_directive_logged(
+                    reason, "${spring.group}:spring-core", location, directive, among_others=True
+                )
+
     def test_an_archived_scope_on_an_artefact_without_a_github_repository_is_redundant(self):
         """Test that an `archived` scope is redundant where the artefact's pom names a repository outside GitHub."""
         pom = self.find_marked_pom("ignore[archived]")
@@ -259,7 +297,7 @@ class MarkerTest(PomXmlTestCase):
             Logger.redundant_directive, "redundant archived scope", reason=Cause.NO_GITHUB_REPOSITORY
         )
 
-    @kills.delete(_report_archived_scopes_without_a_github_repository, "archived and ")
+    @kills.replace(_scopes_the_answers_leave_unchecked, "if marker.directive_for(Scope.ARCHIVED) and ", "if ")
     def test_an_artefact_without_a_cooldown_stale_or_archived_scope_is_not_asked_about(self):
         """Test that Maven Central is asked only about the artefact marked with a `cooldown`, `stale`, or `archived`."""
         commons_io = dependency_element("commons-io", "commons-io", "2.16.1")
@@ -272,10 +310,9 @@ class MarkerTest(PomXmlTestCase):
         self.assertEqual(first_arguments(self.mock_serves), ["commons-io:commons-io"])
         self.assertEqual(first_arguments(self.mock_lacks_a_github_repository), ["commons-io:commons-io"])
 
-    @kills.replace(
-        _warn_about_vulnerabilities,
-        "declaration.marker.directive_for(Scope.VULNERABLE)",
-        "declaration.marker.scope_directive(Scope.VULNERABLE)",
+    @kills.delete_statement(
+        _scopes_the_answers_leave_unchecked,
+        "unchecked[Scope.VULNERABLE] = Cause.NO_RESOLVED_VERSION_TO_CHECK_FOR_A_VULNERABILITY",
     )
     def test_a_vulnerable_scope_on_an_unresolved_version_is_redundant(self):
         """Test that a `vulnerable` scope on a version Maven leaves unresolved is reported as redundant."""
@@ -298,7 +335,7 @@ class MarkerTest(PomXmlTestCase):
         effective_pom = effective_pom_declaring(managed=dependency_management_element(effective_guava))
         return self.find_pom(pom_declaring(managed=managed), effective_pom)
 
-    @kills.delete(_warn_about_vulnerabilities, "declaration.resolved_by_effective_pom and ")
+    @kills.delete(_scopes_the_answers_leave_unchecked, " and declaration.resolved_by_effective_pom")
     def test_a_vulnerable_scope_without_an_effective_pom_is_not_redundant(self):
         """Test that a `vulnerable` scope on a parent's version, without an effective pom, is not reported."""
         element = marked_at_its_version(guava_element("${guava.version}"), "set[vulnerability-level=none]")

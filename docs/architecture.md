@@ -195,42 +195,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  lock_update --> cooldown_arguments
-  lock_update --> moved_versions
-  lock_update --> python_marker_policy
-  manager_cooldown --> configured_cooldown
-  manager_cooldown --> cooldown_arguments
-  node --> cooldown_arguments
+  manager_cooldown --> manager_settings
   node --> manager_cooldown
-  node --> configured_cooldown
+  node --> manager_settings
   node --> manager_version
   node --> moved_versions
-  pdm --> configured_cooldown
-  pdm --> cooldown_arguments
-  pdm --> lock_update
-  pdm --> manager_cooldown
-  pdm --> python_marker_policy
-  pdm --> python_workspace
-  pip_tools --> requirements_compiler
-  poetry --> configured_cooldown
-  poetry --> cooldown_arguments
-  poetry --> lock_update
-  poetry --> manager_cooldown
-  python_manager_choice --> manager_version
-  python_manager_choice --> pdm
-  python_manager_choice --> python_marker_policy
-  python_manager_choice --> uv
-  requirements_compiler --> moved_versions
-  requirements_txt_files --> manager_version
-  requirements_txt_files --> pip_tools
-  requirements_txt_files --> python_manager_choice
-  requirements_txt_files --> requirements_compiler
-  requirements_txt_files --> uv
-  uv --> cooldown_arguments
-  uv --> lock_update
-  uv --> manager_version
-  uv --> requirements_compiler
-  uv --> python_workspace
+  python --> manager_cooldown
+  python --> moved_versions
+  python --> manager_version
+  python --> manager_settings
   maven
 ```
 
@@ -250,6 +223,7 @@ flowchart TD
 ```mermaid
 flowchart TD
   bun --> package_manager
+  bun --> workspace
   manager_choice --> bun
   manager_choice --> npm
   manager_choice --> package_manager
@@ -257,22 +231,36 @@ flowchart TD
   manager_choice --> yarn
   npm --> list_output
   npm --> package_manager
+  npm --> workspace
   package_manager --> marker_policy
   package_manager --> project_update
+  package_manager --> workspace
   pnpm --> list_output
   pnpm --> package_manager
   pnpm_workspace --> manager_choice
   pnpm_workspace --> pnpm
   yarn --> package_manager
+  yarn --> workspace
 ```
 
-## The `package_managers/uv` package
+## The `package_managers/python` package
 
 ```mermaid
 flowchart TD
-  lock --> uv
-  lock --> workspace
-  requirements_compiler --> uv
+  lock_update --> marker_policy
+  manager_choice --> marker_policy
+  manager_choice --> pdm
+  manager_choice --> uv
+  pdm --> lock_update
+  pdm --> marker_policy
+  pip_tools --> requirements_compiler
+  poetry --> lock_update
+  requirements_txt_files --> manager_choice
+  requirements_txt_files --> pip_tools
+  requirements_txt_files --> requirements_compiler
+  requirements_txt_files --> uv
+  uv --> lock_update
+  uv --> requirements_compiler
 ```
 
 ## The `primitives` layer

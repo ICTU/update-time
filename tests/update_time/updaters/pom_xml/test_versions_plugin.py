@@ -7,13 +7,14 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import UpdateLevel
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.redundancy import Cause
+from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.io.log import (
     Logger,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _hold_back_cause,
 )
 from update_time.manifests.pom_xml import _command_line_configuration, _first_input_location, _plugin_entry
+from update_time.markers.report import _redundant_hold_back_directives
 from update_time.package_managers.maven import versions_plugin
 from update_time.package_managers.maven.version_range import _Boundary, _Interval, _kept
 from update_time.package_managers.maven.versions_plugin import OverrideConsequence
@@ -391,12 +392,24 @@ class VersionsPluginTest(PomXmlTestCase):
                 fields = {"dependency": GUAVA, "location": Location(pom, 6), "versions": versions}
                 self.assert_logged_among_others(Logger._held_back, **fields, cause=f" ({cause})")
 
-    def test_a_bound_is_redundant_where_the_pom_names_rules_of_its_own(self):
-        """Test that a bound on a pom whose versions plugin names rules of its own holds nothing back."""
-        pom = self.find_pom_naming_rules_of_its_own("ignore[update>=34]")
-        _update_pom_xmls()
-        self.assert_redundant_directive_logged(Cause.RULES_OF_THE_POM, GUAVA, Location(pom, 6), "ignore[update>=34]")
-        self.assert_none_logged(Logger._held_back, "range held back")
+    @kills.replace(
+        _redundant_hold_back_directives, "(bound := marker.version_bound_directive)", "(bound := None)", case="a bound"
+    )
+    @kills.replace(
+        _redundant_hold_back_directives,
+        "(level := marker.max_update_level.directive)",
+        "(level := None)",
+        case="a level",
+    )
+    def test_a_bound_or_a_level_is_redundant_where_the_pom_names_rules_of_its_own(self):
+        """Test that a bound or a level on a pom whose versions plugin names rules of its own holds nothing back."""
+        reason = bound_decides_nothing(Cause.RULES_OF_THE_POM)
+        for case, directive in {"a bound": "ignore[update>=34]", "a level": "set[max-update-level=minor]"}.items():
+            with self.subTest(case):
+                pom = self.find_pom_naming_rules_of_its_own(directive)
+                _update_pom_xmls()
+                self.assert_redundant_directive_logged(reason, GUAVA, Location(pom, 6), directive)
+                self.assert_none_logged(Logger._held_back, "range held back")
 
     def find_pom_naming_rules_of_its_own(self, directives: str) -> Mock:
         """Discover a single mock pom.xml marking guava on line 6, whose versions plugin names rules of its own."""

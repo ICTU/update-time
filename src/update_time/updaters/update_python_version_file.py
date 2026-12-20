@@ -14,7 +14,7 @@ from update_time.io.filesystem import glob_for, nearest_path
 from update_time.io.log import FileContent, Logger, get_logger
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_version import PYTHON, PYTHON_VERSION_REFERENCE
-from update_time.package_managers.uv.workspace import workspace_pyproject_tomls
+from update_time.package_managers.python.uv.workspace import uv_workspace_pyproject_tomls
 from update_time.references.file import update_file
 from update_time.references.match import matched_references
 from update_time.sources.oci import SOURCE, bounded_tag_getter
@@ -47,7 +47,7 @@ def _requires_pythons(directory: Path) -> list[Reference]:
     """
     if (pyproject_toml := nearest_path(directory, "pyproject.toml")) is None:
         return []
-    projects = workspace_pyproject_tomls(pyproject_toml)
+    projects = uv_workspace_pyproject_tomls(pyproject_toml)
     return [requires_python for project in projects if (requires_python := _requires_python(project)) is not None]
 
 

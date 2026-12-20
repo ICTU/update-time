@@ -1,14 +1,26 @@
-"""How a package manager takes Update-time's cooldown, unless a project sets a cooldown of its own."""
+"""The arguments that pass Update-time's cooldown to a package manager, unless its settings hold one."""
 
-from dataclasses import dataclass
-lazy from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Final
+lazy from collections.abc import Callable, Mapping
 lazy from pathlib import Path
 
 from update_time.domain.cooldown import COOLDOWN
 lazy from update_time.io.log import Logger
 
-from .configured_cooldown import UnreadableSettings, holds_a_cooldown
-from .cooldown_arguments import NO_COOLDOWN, CooldownArguments
+from .manager_settings import UnreadableSettings
+
+
+@dataclass(frozen=True)
+class CooldownArguments:
+    """What a manager's command takes to apply Update-time's cooldown: options, or variables in its environment."""
+
+    options: tuple[str, ...] = ()
+    environment: Mapping[str, str] = field(default_factory=dict)
+
+
+# The arguments of a command that does not pass a cooldown, as where the manager's own settings hold one.
+NO_COOLDOWN: Final[CooldownArguments] = CooldownArguments()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -24,6 +36,10 @@ class ManagerCooldown:
 
         Where the settings cannot say whether they hold a cooldown, Update-time warns and applies its own.
         """
-        if holds_a_cooldown(self.setting(path.parent), path, manager, log):
-            return NO_COOLDOWN
+        match self.setting(path.parent):
+            case str() as configured:
+                log.project_cooldown(path, f"{manager} {configured}")
+                return NO_COOLDOWN
+            case UnreadableSettings(key, reason):
+                log.settings_unreadable(path, manager, key, reason)
         return self.arguments(COOLDOWN.get())

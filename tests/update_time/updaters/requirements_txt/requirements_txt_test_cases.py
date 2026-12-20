@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 lazy from collections.abc import Iterable, Mapping
 lazy from pathlib import Path
 
-from update_time.package_managers.requirements_compiler import RequirementsCompiler
+from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 from update_time.updaters.update_requirements_txt import _update_requirements_txts
 lazy from update_time.primitives.command import Command
 
@@ -19,7 +19,7 @@ from tests.update_time.lock_files.lock_file_contents import (
     requirements_compiled_by_uv,
 )
 from tests.update_time.manifests.manifest_contents import requirements_file
-from tests.update_time.package_managers.uv_settings import PRINTED_MINIMUM_VERSIONS
+from tests.update_time.package_managers.python.printed_versions import PRINTED_MINIMUM_VERSIONS
 from tests.update_time.sources.pypi_answers import PYPI_OLD_UPLOAD, dated_pypi_index, pypi_index, pypi_release
 from tests.update_time.updaters.fixtures import PYPI_PAST_COOLDOWN_UPLOAD
 from tests.update_time.updaters.scanning import ScanTestCase
@@ -31,7 +31,7 @@ PYPROJECT_TOML_SOURCE: Final[Path] = WORKING_DIRECTORY / "pyproject.toml"
 COMPILED_FROM_PYPROJECT: Final[str] = requirements_compiled_by_uv("pyproject.toml")
 
 
-def uv_workspace_root(members: str) -> dict[Path, str]:
+def uv_workspace_root_files(members: str) -> dict[Path, str]:
     """Return a uv workspace root in the working directory, including the members, beside the uv.lock it keeps."""
     return {
         PYPROJECT_TOML_SOURCE: f'[project]\nname = "root"\n[tool.uv.workspace]\nmembers = ["{members}"]\n',

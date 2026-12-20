@@ -9,18 +9,17 @@ lazy from collections.abc import Collection, Iterable, Mapping
 
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.io.log import Logger, get_logger
-from update_time.manifests.pyproject_config import WorkspaceTable, read
+from update_time.manifests.pyproject_config import WorkspaceTable, nearest_workspace_root, read
 from update_time.manifests.pyproject_toml import PyprojectToml
-from update_time.package_managers.python_workspace import nearest_workspace_root
 lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
 
 
-def workspace_pyproject_tomls(pyproject_toml: Path) -> list[Path]:
+def uv_workspace_pyproject_tomls(pyproject_toml: Path) -> list[Path]:
     """Return the pyproject.toml of each project in the uv workspace of the project, or the project's own alone."""
-    root = workspace_root(pyproject_toml)
-    if (workspace := _workspace_table(root)) is None:
+    root = uv_workspace_root(pyproject_toml)
+    if (workspace := _uv_workspace_table(root)) is None:
         return [pyproject_toml]
     root_dir = root.parent
     members = {
@@ -32,12 +31,12 @@ def workspace_pyproject_tomls(pyproject_toml: Path) -> list[Path]:
     return [root, *sorted(members - {root})]
 
 
-def workspace_root(pyproject_toml: Path) -> Path:
+def uv_workspace_root(pyproject_toml: Path) -> Path:
     """Return the pyproject.toml of the uv workspace root governing the project, or the project itself."""
-    return nearest_workspace_root(pyproject_toml, _workspace_table)
+    return nearest_workspace_root(pyproject_toml, _uv_workspace_table)
 
 
-def _workspace_table(pyproject_toml: Path) -> WorkspaceTable | None:
+def _uv_workspace_table(pyproject_toml: Path) -> WorkspaceTable | None:
     """Return the `[tool.uv.workspace]` table of the pyproject.toml, or None if it has none or can't be read."""
     return read(pyproject_toml).uv.workspace
 
@@ -50,7 +49,7 @@ def by_workspace(pyproject_tomls: Iterable[PyprojectToml]) -> list[dict[Path, li
     """
     workspaces: dict[Path, list[PyprojectToml]] = {}
     for pyproject_toml in pyproject_tomls:
-        workspaces.setdefault(workspace_root(pyproject_toml.path), []).append(pyproject_toml)
+        workspaces.setdefault(uv_workspace_root(pyproject_toml.path), []).append(pyproject_toml)
     return _ordered_workspaces(workspaces)
 
 
@@ -88,7 +87,7 @@ def _path_sourced_roots(projects: Iterable[PyprojectToml]) -> set[Path]:
         for declaration in PyprojectToml(pyproject_toml).declarations()
     }
     return {
-        workspace_root(path)
+        uv_workspace_root(path)
         for pyproject_toml in pyproject_tomls
         for path in _path_sourced_projects(pyproject_toml, declared)
     }
@@ -102,7 +101,7 @@ def _sourcing_files(file: PythonDependencyToml) -> set[Path]:
     """
     if not isinstance(file, PyprojectToml):
         return set()
-    return {file.path, workspace_root(file.path)}
+    return {file.path, uv_workspace_root(file.path)}
 
 
 def _path_sourced_projects(pyproject_toml: Path, declared: Collection[DependencyName]) -> list[Path]:

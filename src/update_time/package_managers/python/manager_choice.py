@@ -12,19 +12,19 @@ from update_time.lock_files.pdm_lock import PdmLock
 from update_time.lock_files.poetry_lock import PoetryLock
 from update_time.lock_files.uv_lock import UvLock
 from update_time.manifests.pyproject_config import PyprojectConfig, read
+from update_time.package_managers.manager_version import rules_out_the_update
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.lock_files.python_lock import PythonLock
 lazy from update_time.manifests.python_dependency_toml import Declaration
 
-from .manager_version import rules_out_the_update
-from .pdm import pdm_workspace_root
-from .python_marker_policy import (
+from .marker_policy import (
     LATER_RUN_POLICY,
     MARKER_POLICY,
     UNKEPT_LOCK_POLICY,
     UNMANAGED_FILE_POLICY,
 )
-from .uv.workspace import workspace_root
+from .pdm.workspace import pdm_workspace_root
+from .uv.workspace import uv_workspace_root
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
 
@@ -65,7 +65,7 @@ def manager_choice(pyproject_toml: Path, config: PyprojectConfig) -> PythonManag
 
 def _workspace_root_config(pyproject_toml: Path, config: PyprojectConfig) -> tuple[Path, PyprojectConfig]:
     """Return the root of the project's uv or PDM workspace and its config, the project's own where it is the root."""
-    if (root := workspace_root(pyproject_toml)) == pyproject_toml:
+    if (root := uv_workspace_root(pyproject_toml)) == pyproject_toml:
         root = pdm_workspace_root(pyproject_toml)
     return root, config if root == pyproject_toml else read(root)
 

@@ -40,21 +40,23 @@ _LAYERS: Final[tuple[str, ...]] = tuple(*rank for rank in _RANKS)
 _MODULE_RANKS: Final[frozendict[str, tuple[tuple[str, ...], ...]]] = frozendict(
     {
         "sources/github": (("api",), ("commits",), ("tags",), ("changelog", "project", "refs", "versions")),
-        "package_managers": (
-            (
-                "configured_cooldown",
-                "cooldown_arguments",
-                "manager_version",
-                "moved_versions",
-                "python_marker_policy",
-                "python_workspace",
-            ),
-            ("lock_update", "manager_cooldown", "requirements_compiler"),
-            ("pdm", "pip_tools", "poetry"),
-            ("python_manager_choice",),
+        "package_managers": (("manager_settings", "manager_version", "moved_versions"), ("manager_cooldown",)),
+        "package_managers/node": (
+            ("list_output", "marker_policy", "project_update", "workspace"),
+            ("package_manager",),
+            ("bun", "npm", "pnpm", "yarn"),
+            ("manager_choice",),
+            ("pnpm_workspace",),
+        ),
+        "package_managers/python": (
+            ("marker_policy",),
+            ("lock_update", "requirements_compiler"),
+            ("pip_tools", "poetry"),
+            ("manager_choice",),
             ("requirements_txt_files",),
         ),
-        "package_managers/uv": (
+        "package_managers/python/pdm": (("workspace",), ("pdm",)),
+        "package_managers/python/uv": (
             ("uv", "workspace"),
             ("lock", "requirements_compiler"),
         ),
@@ -114,10 +116,23 @@ class DependenciesTest(unittest.TestCase):
 
     def test_the_lock_flow_uv_poetry_and_pdm_share_depends_on_no_module_of_uv(self):
         """Test that the lock flow, the policies for the markers it reports, Poetry, and PDM import nothing from uv."""
-        for module in ("lock_update", "python_marker_policy", "poetry", "pdm"):
+        for module in ("python/lock_update", "python/marker_policy", "python/poetry", "python/pdm/*"):
             with self.subTest(module):
                 files = project_files("src/").in_path(f"*/package_managers/{module}.py")
-                assert_passes(files.should_not().depend_on_files().in_path("*/package_managers/uv/*"))
+                assert_passes(files.should_not().depend_on_files().in_path("*/package_managers/python/uv/*"))
+
+    def test_no_package_manager_module_imports_an_ecosystem_it_does_not_belong_to(self):
+        """Test that a shared package-manager module does not import an ecosystem, nor an ecosystem another one."""
+        root = pathlib.Path("src/update_time/package_managers")
+        ecosystems = sorted(path.name for path in root.iterdir() if (path / "__init__.py").exists())
+        shared = {module.stem: f"*/package_managers/{module.name}" for module in root.glob("*.py")}
+        importers = shared | {ecosystem: f"*/package_managers/{ecosystem}/*" for ecosystem in ecosystems}
+        for importer, path in importers.items():
+            for ecosystem in ecosystems:
+                if ecosystem != importer:
+                    with self.subTest(importer=importer, ecosystem=ecosystem):
+                        rule = project_files("src/").in_path(path).should_not().depend_on_files()
+                        assert_passes(rule.in_path(f"*/package_managers/{ecosystem}/*"))
 
     def test_the_tool_imports_nothing_from_the_mutation_checks(self):
         """Test that the tool imports nothing from the mutation checks, which only the development dependencies hold."""

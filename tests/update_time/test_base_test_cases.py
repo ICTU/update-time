@@ -15,7 +15,7 @@ from update_time.io.log import (
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _release_commit_inquiry,
 )
-from update_time.package_managers.requirements_compiler import RequirementsCompiler
+from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 from update_time.sources import osv, pypi
 
 from .base_test_cases import CacheClearingTestCase, LoggingTestCase, all_loggers

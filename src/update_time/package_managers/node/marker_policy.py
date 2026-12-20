@@ -4,10 +4,11 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Final
 
-from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
-from update_time.domain.redundancy import Cause, bound_decides_nothing
+from update_time.domain.redundancy import Cause, bound_decides_nothing, scopes_the_source_cannot_apply
 from update_time.lock_files.node_lock import WorkspaceLinks
+from update_time.sources.npmjs import SOURCE
+lazy from update_time.domain.marker import Scope
 lazy from update_time.manifests.catalogs_yaml import CatalogsYaml
 lazy from update_time.manifests.npm_declaration import Catalogs, Declaration
 lazy from update_time.manifests.package_json import PackageJson
@@ -16,12 +17,11 @@ lazy from update_time.manifests.package_json import PackageJson
 def _unchecked_scopes(declaration: Declaration) -> dict[Scope, Cause]:
     """Return each warning scope that Update-time leaves unchecked for the declaration, with the reason.
 
-    The npm registry does not signal archival, so that scope is always among them. Where the declaration does not
-    name a release, Update-time leaves every warning scope unchecked. A version that a catalog names is checked at
-    the catalog's entry instead.
+    Where the declaration names a release, those are the scopes the npm registry cannot apply. Elsewhere, Update-time
+    leaves every warning scope unchecked. A version that a catalog names is checked at the catalog's entry instead.
     """
     if declaration.names_a_release:
-        return {Scope.ARCHIVED: Cause.NO_ARCHIVAL_SIGNAL}
+        return scopes_the_source_cannot_apply(SOURCE, declaration.pinned)
     if declaration.catalog is not None:
         return MarkerPolicy.every_warning_scope(Cause.CHECKED_AT_THE_CATALOG)
     return MarkerPolicy.every_warning_scope(Cause.NO_NPM_RELEASE)

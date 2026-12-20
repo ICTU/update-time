@@ -7,7 +7,7 @@ from mutation_time.mutation import kills
 
 from update_time.domain import redundancy
 from update_time.domain.marker import Marker, Scope, Threshold
-from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.io.log import (
     _WARNINGS,
     Logger,
@@ -147,8 +147,8 @@ class CheckTest(RequirementsTxtTestCase):
             "set[vulnerability-level=high]": vulnerable,
             "set[cooldown=30]": Cause.NO_VERSION_TO_UPDATE,
             "ignore[update]": Cause.NO_VERSION_TO_UPDATE,
-            "allow[update<5]": Cause.NO_VERSION_TO_UPDATE,
-            "set[max-update-level=minor]": Cause.NO_VERSION_TO_UPDATE,
+            "allow[update<5]": bound_decides_nothing(Cause.NO_VERSION_TO_UPDATE),
+            "set[max-update-level=minor]": bound_decides_nothing(Cause.NO_VERSION_TO_UPDATE),
             "ignore[update] allow[update<5]": Cause.NO_VERSION_TO_UPDATE,
             "allow[hash-drift]": Cause.NO_HASH_PIN,
         }.items():

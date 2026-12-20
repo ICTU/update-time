@@ -10,10 +10,11 @@ from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import Logger, NotRunCause
 from update_time.manifests.pyproject_config import _poetry_dependency_tables
-from update_time.package_managers import manager_version, poetry
-from update_time.package_managers.lock_update import _LockUpdate
+from update_time.package_managers import manager_version
 from update_time.package_managers.manager_cooldown import ManagerCooldown
-from update_time.package_managers.python_manager_choice import _poetry_choice
+from update_time.package_managers.python import poetry
+from update_time.package_managers.python.lock_update import _LockUpdate
+from update_time.package_managers.python.manager_choice import _poetry_choice
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 
@@ -84,7 +85,7 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         calls = self.mock_run.call_args_list
         return [(call.args[0], call.kwargs["env"]) for call in calls if "--directory" in call.args[0]]
 
-    @kills.force_false(ManagerCooldown.arguments_for, "holds_a_cooldown(self.setting(path.parent), path, manager, log)")
+    @kills.delete_statement(ManagerCooldown.arguments_for, "return NO_COOLDOWN")
     @kills.replace(ManagerCooldown.arguments_for, "self.setting(path.parent)", "self.setting(path)")
     def test_poetry_keeps_the_cooldown_its_settings_hold(self):
         """Test that Poetry runs without the run's cooldown where its settings hold one, which is logged."""

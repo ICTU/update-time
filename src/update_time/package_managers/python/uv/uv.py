@@ -9,13 +9,16 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import Logger, get_logger
 from update_time.io.process import result_or_failure
 from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.package_managers.manager_settings import UnreadableSettings
 from update_time.primitives.command import Command
 lazy from update_time.formats.toml import CommentedValue
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
+# The key of uv's settings that holds a project's own cooldown.
+_EXCLUDE_NEWER: Final[str] = "exclude-newer"
 # The uv setting that holds a project's own cooldown, as the log names it.
-EXCLUDE_NEWER_SETTING: Final[str] = "uv exclude-newer"
-EXCLUDE_NEWER_OPTION: Final[str] = "--exclude-newer"
+EXCLUDE_NEWER_SETTING: Final[str] = f"uv {_EXCLUDE_NEWER}"
+EXCLUDE_NEWER_OPTION: Final[str] = f"--{_EXCLUDE_NEWER}"
 # What `--show-settings` prints about `exclude-newer`: `Some(…)` where the project's config, the user's config, or
 # `UV_EXCLUDE_NEWER` sets one, and `None` where none of them does.
 _SETTINGS_EXCLUDE_NEWER: Final[re.Pattern[str]] = re.compile(
@@ -38,7 +41,7 @@ def configure_cooldown(pyproject_toml: Path) -> None:
         _LOG.project_cooldown(pyproject_toml, "UV_EXCLUDE_NEWER")
         return
     file = PyprojectToml(pyproject_toml)
-    existing = file.tool_key("uv", "exclude-newer")
+    existing = file.tool_key("uv", _EXCLUDE_NEWER)
     if _user_sets_exclude_newer(pyproject_toml, existing):
         _LOG.project_cooldown(pyproject_toml, EXCLUDE_NEWER_SETTING)
         return
@@ -46,7 +49,7 @@ def configure_cooldown(pyproject_toml: Path) -> None:
     if existing is not None and existing.value == cooldown:
         return  # Already Update-time's and already current.
     managed_by_comment = "managed by Update-time — remove this comment to set exclude-newer yourself"
-    if file.set_tool_key("uv", "exclude-newer", cooldown, comment=managed_by_comment):
+    if file.set_tool_key("uv", _EXCLUDE_NEWER, cooldown, comment=managed_by_comment):
         _LOG.configured_cooldown(pyproject_toml, pyproject_toml, cooldown, EXCLUDE_NEWER_SETTING)
     else:
         _LOG.uv_cooldown_not_set(pyproject_toml)
@@ -62,18 +65,27 @@ def _user_sets_exclude_newer(pyproject_toml: Path, existing: CommentedValue | No
 def settings_hold_exclude_newer(command: Command, file: Path, log: Logger, directory: Path | None = None) -> bool:
     """Return whether uv's settings for the file's command, run in the directory or the file's, hold an `exclude-newer`.
 
-    The settings include an `exclude-newer` in the file itself. Where Update-time cannot read from uv's settings
-    whether they hold one, it warns and treats them as holding none.
+    Where Update-time cannot read from uv's settings whether they hold one, it warns and treats them as holding none.
     """
-    settings = result_or_failure(Command(*command, "--show-settings"), directory or file.parent)
+    match exclude_newer_setting(command, directory or file.parent):
+        case UnreadableSettings(key, reason):
+            log.settings_unreadable(file, "uv", key, reason)
+            return False
+        case setting:
+            return setting is not None
+
+
+def exclude_newer_setting(command: Command, directory: Path) -> str | UnreadableSettings | None:
+    """Return `exclude-newer` where uv's settings for the command, run in the directory, hold one, or why uv cannot say.
+
+    The settings include an `exclude-newer` in the project's own pyproject.toml.
+    """
+    settings = result_or_failure(Command(*command, "--show-settings"), directory)
     if isinstance(settings, str):
-        reason = settings
-    elif match := _SETTINGS_EXCLUDE_NEWER.search(settings.stdout):
-        return match["value"] == "Some"
-    else:
-        reason = "uv lists its settings in a form Update-time does not read"
-    log.settings_unreadable(file, "uv", "exclude-newer", reason)
-    return False
+        return UnreadableSettings(_EXCLUDE_NEWER, settings)
+    if match := _SETTINGS_EXCLUDE_NEWER.search(settings.stdout):
+        return _EXCLUDE_NEWER if match["value"] == "Some" else None
+    return UnreadableSettings(_EXCLUDE_NEWER, "uv lists its settings in a form Update-time does not read")
 
 
 def exclude_newer_duration(days: int) -> str:

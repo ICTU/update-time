@@ -9,7 +9,7 @@ from update_time.domain.redundancy import Cause
 from update_time.io.log import Logger, _finding
 from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 from update_time.manifests.requirements_txt_source import declarations
-from update_time.package_managers.requirements_txt_files import requirements_txt_files
+from update_time.package_managers.python.requirements_txt_files import requirements_txt_files
 from update_time.primitives.location import Location
 from update_time.updaters.update_requirements_txt import (
     _check_pinned_versions,

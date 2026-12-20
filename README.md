@@ -770,7 +770,7 @@ WARNING Redundant update-time directive ignore[vulnerable=CVE-2022-28346] for dj
 An `ignore[update]`, a bound, a level, and a `set[cooldown=…]` each steer the update. Update-time reports each of them as redundant on a reference it does not update, such as an image the file builds, or a `requirements.txt` requirement without an exact pin outside the source of a compiled file. It also reports them where something else decides the update, such as the rules a pom's versions plugin configuration names:
 
 ```console
-WARNING Redundant update-time directive allow[update<5] for humanize in docs/requirements.txt:12: this requirement does not pin a version to update (redundant-directive)
+WARNING Redundant update-time directive allow[update<5] for humanize in docs/requirements.txt:12: this requirement does not pin a version to update, so a bound decides nothing (redundant-directive)
 WARNING Redundant update-time directive ignore[update] for com.google.guava:guava in pom.xml:6: the versions plugin's configuration names rules of its own, which Maven follows instead of the marker (redundant-directive)
 ```
 
@@ -1190,6 +1190,12 @@ Update-time reports the `cooldown`, `stale`, and `archived` scopes as redundant 
 
 ```console
 WARNING Redundant update-time directive set[cooldown=30] for nl.example:internal-lib in pom.xml:12: Maven Central does not serve this dependency (redundant-directive)
+```
+
+Update-time reports the `cooldown`, `stale`, `archived`, and `vulnerable` scopes as redundant for a dependency or plugin whose coordinates name a property it cannot resolve, as where it cannot read the effective pom:
+
+```console
+WARNING Redundant update-time directive set[stale-after=0] for ${spring.group}:spring-core in pom.xml:18: this dependency's coordinates name a property Update-time cannot resolve (redundant-directive)
 ```
 
 A bound compares the number of a version alone, so `allow[update<=32.1.3]` keeps guava's `32.1.3-jre`. A bound that names a version other than a release, such as `34.1rc1`, holds back every version. So does a level on a version that does not hold a number, such as `RELEASE`.

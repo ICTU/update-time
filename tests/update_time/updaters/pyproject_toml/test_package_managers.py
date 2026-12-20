@@ -18,7 +18,7 @@ from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_version import rules_out_the_update
-from update_time.package_managers.python_manager_choice import (
+from update_time.package_managers.python.manager_choice import (
     _ManagerNames,
     _other_manager_choice,
     _pdm_choice,
@@ -33,7 +33,7 @@ from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import not_run
 from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import pyproject
-from tests.update_time.package_managers.uv_settings import UV_BEFORE_ITS_MINIMUM
+from tests.update_time.package_managers.python.uv.uv_settings import UV_BEFORE_ITS_MINIMUM
 from tests.update_time.updaters.scanning import PYPROJECT_TOML, discovered_file
 from tests.update_time.updaters.uv_lock import UV_VERSION, uv_locks
 
@@ -95,7 +95,7 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
         """Assert that updating the files does not run uv, ask PyPI, or configure the cooldown, and leaves the files."""
         self.mock_run.reset_mock()
         self.mock_get.reset_mock()
-        with patch("update_time.package_managers.uv.lock.configure_cooldown") as configure_cooldown:
+        with patch("update_time.package_managers.python.uv.lock.configure_cooldown") as configure_cooldown:
             left = self.files_after_update(files, uv_lock_contents("1.1"), discovered=discovered)
         self.mock_run.assert_not_called()
         self.mock_get.assert_not_called()

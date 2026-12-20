@@ -13,7 +13,7 @@ from update_time.io.log import FileContent, Logger, WriteFailureConsequence
 from update_time.lock_files.uv_lock import UvLock, _dependencies, _dependency, _Lock, _package
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_toml import PyprojectToml
-from update_time.package_managers.lock_update import LockTarget, _LockUpdate
+from update_time.package_managers.python.lock_update import LockTarget, _LockUpdate
 from update_time.primitives.location import Location
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
 
@@ -101,7 +101,7 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
                 )
                 files.read_errors[other_lock] = error
                 discovered = [PYPROJECT_TOML, other]
-                with patch("update_time.package_managers.uv.lock.configure_cooldown") as configure_cooldown:
+                with patch("update_time.package_managers.python.uv.lock.configure_cooldown") as configure_cooldown:
                     left = self.files_after_update(files, uv_lock_contents("1.1"), discovered=discovered)
                 self.assertEqual(configure_cooldown.call_args_list, [call(PYPROJECT_TOML)])
                 self.assertEqual(left[PYPROJECT_TOML], pyproject("package==1.1"))
@@ -138,7 +138,7 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
         def configure_cooldown(root: Path) -> None:
             PyprojectToml(root).write(PyprojectToml(root).text() + cooldown)
 
-        with patch("update_time.package_managers.uv.lock.configure_cooldown", side_effect=configure_cooldown):
+        with patch("update_time.package_managers.python.uv.lock.configure_cooldown", side_effect=configure_cooldown):
             left = self.files_after_update(locked_project(contents), LOCK_FAILS)
         self.assert_dependencies_not_updated_logged(PYPROJECT_TOML, "uv lock")
         (_, files_at_the_first_lock), *_ = self.locks

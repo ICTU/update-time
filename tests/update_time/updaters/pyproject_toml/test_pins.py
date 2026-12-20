@@ -8,8 +8,8 @@ from mutation_time.mutation import kills
 from update_time.io.log import Logger
 from update_time.lock_files.uv_lock import _dependencies, _versions_of
 from update_time.manifests.python_dependency_toml import PythonDependencyToml
-from update_time.package_managers.lock_update import _LockUpdate, _Member
-from update_time.package_managers.uv.uv import _LOG
+from update_time.package_managers.python.lock_update import _LockUpdate, _Member
+from update_time.package_managers.python.uv.uv import _LOG
 from update_time.primitives.location import Location
 lazy from update_time.sources.pypi import _ReleaseMetadata  # simplint: ignore[private-import-path] # annotates with it
 
@@ -254,7 +254,7 @@ class PinTest(UpdatedPyprojectTomlTestCase):
         def configure_cooldown(root: Path) -> None:
             _LOG.configured_cooldown(root, root, "7 days", "uv exclude-newer")
 
-        with patch("update_time.package_managers.uv.lock.configure_cooldown", side_effect=configure_cooldown):
+        with patch("update_time.package_managers.python.uv.lock.configure_cooldown", side_effect=configure_cooldown):
             self.updated_pin()
         self.assert_path_logged_first(PYPROJECT_TOML)
 

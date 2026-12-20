@@ -18,14 +18,13 @@ from update_time.io.process import run
 from update_time.lock_files import compiled_requirements_txt
 from update_time.manifests.requirements_txt_source import declarations
 from update_time.markers.report import warn_if_the_bound_is_redundant
+from update_time.package_managers.moved_versions import by_package, log_moved_versions
 from update_time.primitives.command import Command
 from update_time.primitives.text import line_ending
 lazy from update_time.domain.dependency import PinnedDependency
 lazy from update_time.domain.marker import Marker
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
-
-from .moved_versions import by_package, log_moved_versions
 
 type _ByPackage = Mapping[DependencyName, Sequence[Reference]]
 

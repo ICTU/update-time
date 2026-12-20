@@ -2,7 +2,7 @@
 
 from typing import ClassVar, override
 
-from update_time.package_managers.requirements_compiler import RequirementsCompiler
+from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 lazy from update_time.primitives.command import Command
 
 from .uv import EXCLUDE_NEWER_OPTION, EXCLUDE_NEWER_SETTING, exclude_newer_duration, settings_hold_exclude_newer

@@ -7,7 +7,7 @@ from mutation_time.mutation import kills
 from update_time.domain.redundancy import Cause
 from update_time.domain.reference import Reference
 from update_time.io.log import _REQUIRES_PYTHON, FileContent, Logger
-from update_time.package_managers.uv.workspace import workspace_pyproject_tomls
+from update_time.package_managers.python.uv.workspace import uv_workspace_pyproject_tomls
 from update_time.primitives.location import Location
 from update_time.updaters.update_python_version_file import (
     _report_requires_python,
@@ -82,7 +82,7 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
                 f'[project]\nrequires-python = "{requires_python}"\n'
             )
 
-    @kills.replace(workspace_pyproject_tomls, "root = workspace_root(pyproject_toml)", "root = pyproject_toml")
+    @kills.replace(uv_workspace_pyproject_tomls, "root = uv_workspace_root(pyproject_toml)", "root = pyproject_toml")
     def test_a_workspace_member_bounds_the_entry_of_another_member(self):
         """Test that the `requires-python` of one workspace member bounds the `.python-version` of another."""
         self.write_workspace({"a": ">=3.10,<3.13", "b": ">=3.10,<3.12"})
@@ -91,13 +91,13 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         )
         version_file.write_text.assert_called_once_with("3.11.9\n")
 
-    @kills.delete(workspace_pyproject_tomls, " and workspace.includes(root_dir, member)")
+    @kills.delete(uv_workspace_pyproject_tomls, " and workspace.includes(root_dir, member)")
     def test_an_excluded_workspace_member_does_not_bound_the_entry(self):
         """Test that the `requires-python` of a member the workspace excludes does not bound the entry."""
         self.write_workspace({"old": "<3.11"}, exclude="old")
         self.update_file("3.10\n", latest=("3.10.14", "3.15.1")).write_text.assert_called_once_with("3.15.1\n")
 
-    @kills.delete(workspace_pyproject_tomls, '(member / "pyproject.toml").exists() and ')
+    @kills.delete(uv_workspace_pyproject_tomls, '(member / "pyproject.toml").exists() and ')
     def test_a_member_glob_matching_a_directory_without_a_pyproject_toml_passes_it_over(self):
         """Test that a member glob passes over a directory that does not hold a `pyproject.toml`."""
         self.write_workspace({"b": ">=3.10,<3.12"})
