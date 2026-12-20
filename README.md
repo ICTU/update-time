@@ -236,8 +236,8 @@ Update-time updates the following types of dependencies, found in the listed fil
 | Dependency type | Files | Source | Updated by |
 | :-------------- | :---- | :----- | :--------- |
 | [Python dependencies](#python-dependencies) | `pyproject.toml`, `requirements.txt` and the sources of a compiled one, and PEP 723 inline script metadata (`# /// script` blocks in `*.py` files) | [PyPI](https://pypi.org) | Update-time, uv, Poetry, PDM, or pip-compile |
-| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | `package.json`, `pnpm-workspace.yaml`, `.yarnrc.yml`, and the lock files | [npm registry](https://registry.npmjs.org) | delegated to npm, pnpm, yarn, or bun, whichever manages the `package.json` |
-| [Maven dependencies](#maven-dependencies) | `pom.xml` | the repositories the project's Maven build resolves from | delegated to Maven's [versions plugin](https://www.mojohaus.org/versions/versions-maven-plugin/) |
+| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | `package.json`, `pnpm-workspace.yaml`, `.yarnrc.yml`, and the lock files | [npm registry](https://registry.npmjs.org) | npm, pnpm, yarn, or bun, whichever manages the `package.json` |
+| [Maven dependencies](#maven-dependencies) | `pom.xml` | the repositories the project's Maven build resolves from | Maven's [versions plugin](https://www.mojohaus.org/versions/versions-maven-plugin/) |
 | [Node engine version](#node-engine-version-node-version-and-python-version) | `package.json` | the latest [Node](https://hub.docker.com/_/node) release on Docker Hub | Update-time |
 | [Node version](#node-engine-version-node-version-and-python-version) | `.nvmrc` | the latest [Node](https://hub.docker.com/_/node) release on Docker Hub | Update-time |
 | [Python version](#node-engine-version-node-version-and-python-version) | `.python-version` | the latest [Python](https://hub.docker.com/_/python) release on Docker Hub | Update-time |
@@ -252,7 +252,7 @@ Update-time skips hidden directories and files, such as `.git/` and `.venv/`, ex
 
 Where Update-time would run a package manager, the package manager has to be on the path and reach its minimum version. Otherwise, Update-time neither runs the package manager nor checks the dependencies it manages, and reports why at `ERROR`. Maven also runs from the project's own `./mvnw`, without a `mvn` on the path.
 
-The minimum version is the first version that has every feature Update-time uses, such as the option that takes the [cooldown](#-cooldown). Update-time asks the package manager for its version in the directory it runs the package manager in. A corepack shim, a yarn `yarnPath`, or a pyenv shim can hand the run over to another version there. Update-time reports a package manager below its minimum as:
+The minimum version is the first version that has every feature Update-time uses, such as the option that takes the [cooldown](#-cooldown). Update-time asks the package manager for its version in the directory it runs the package manager in. Update-time reports a package manager below its minimum as:
 
 ```console
 ERROR Not running yarn for web/package.json: the yarn that runs in web is version 1.22.22, and Update-time needs version 4.10 or later (manager-too-old)
@@ -293,7 +293,7 @@ What Update-time adds depends on what the reference can hold:
 
 | Dependency type | What Update-time adds |
 | :-------------- | :-------------------- |
-| [Python dependencies](#python-dependencies) | nothing: a pin names a version, and Update-time writes no hash beside it |
+| [Python dependencies](#python-dependencies) | nothing: the hashes live in the package manager's lock file and in the `--hash=` lines of a compiled `requirements.txt` |
 | [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | nothing: the integrity hashes live in the package manager's lock file |
 | [Maven dependencies](#maven-dependencies) | nothing: a pom names a version, and Maven records an artefact's checksum beside the artefact |
 | [Node engine version](#node-engine-version-node-version-and-python-version) | nothing: it names a Node version, not an artefact that could be hashed |
@@ -320,13 +320,13 @@ WARNING Integrity hash mismatch for clipboard@2.0.11 in docs/conf.py:4: declares
 - *Tag drift*: the tag of a GitHub Action or pre-commit hook now points at another commit than the one the reference pins.
 - *Branch drift*: the branch has moved on from the commit the reference pins.
 - *Ref drift*: tag drift where GitHub does not say whether the name is a tag or a branch. Update-time treats it as a tag.
-- *Integrity hash mismatch*: jsDelivr serves another hash than the one the URL declares. npm does not allow a version to be republished, so the declared hash is probably wrong. The browser refuses to load the script until the hash matches. Update-time never adopts this form, and leaves correcting the hash to you.
+- *Integrity hash mismatch*: jsDelivr serves another hash than the one the URL declares. The browser refuses to load the script until the hash matches. Update-time never adopts this form, and leaves correcting the hash to you.
 
 Update-time warns about a moved tag or a re-pushed image right away, without waiting for the [cooldown](#-cooldown), since a pin exists to catch exactly that. A branch is meant to move, so Update-time warns about it only when a new commit on it is older than the cooldown. To have Update-time adopt drift instead of warning about it, mark the reference `allow[hash-drift]` (see [Adopting hash drift](#adopting-hash-drift)).
 
 ### ⏳ Cooldown
 
-To avoid adopting releases that are too fresh to trust, Update-time honours a cooldown period. It does not yet adopt a version published inside that period. The cooldown defaults to **7 days**. Change it with the `--cooldown` option, for example `update-time --cooldown 14`. A marker can set the cooldown of a single reference (see [Setting a cooldown period](#setting-a-cooldown-period)). Who applies the cooldown depends on the dependency type:
+To avoid adopting releases that are too fresh to trust, Update-time honours a cooldown period. It holds back a version published inside that period. The cooldown defaults to **7 days**. Change it with the `--cooldown` option, for example `update-time --cooldown 14`. A marker can set the cooldown of a single reference (see [Setting a cooldown period](#setting-a-cooldown-period)). Who applies the cooldown depends on the dependency type:
 
 | Dependency type | Applied by | Measured against |
 | :-------------- | :--------- | :--------------- |
@@ -360,7 +360,7 @@ The level holds back what lies above the version the reference is on, so it move
 
 A [bound](#bounding-an-update) applies on top of the level, so under `--max-update-level minor`, `allow[update<3.5]` on `3.2` moves to the newest `3.4` release.
 
-npm, pnpm, yarn, and bun keep a dependency within the range its `package.json` or catalog declares, so the level does not reach them. uv does not take the level for the dependencies of a dependency either, so a `uv.lock` can move one of them across a major version. To prevent that, give the dependency a constraint such as `urllib3<3` under `constraint-dependencies` in `[tool.uv]`.
+npm, pnpm, yarn, and bun keep a dependency within the range its `package.json` or catalog declares, so the level does not reach them. uv, Poetry, and PDM do not take the level for the dependencies of a dependency either, so a lock file can move one of them across a major version. To prevent that, give the dependency an upper bound, such as `urllib3<3` under `constraint-dependencies` in `[tool.uv]`.
 
 ## ⚠️ Warnings
 
@@ -401,9 +401,9 @@ WARNING Yanked dependency humanize in docs/requirements.txt:12: version 4.15.0 w
 
 When no reason was given, the message reports `(reason not specified)` instead.
 
-To silence the warning, mark the reference `# update-time: ignore[yanked]` (see [Controlling updates and warnings per reference](#️-controlling-updates-and-warnings-per-reference)).
-
 Where Update-time picks the new version itself, it skips a withdrawn one.
+
+To silence the warning, mark the reference `# update-time: ignore[yanked]` (see [Controlling updates and warnings per reference](#️-controlling-updates-and-warnings-per-reference)).
 
 Which dependencies are checked follows from where a yank can be observed. PyPI reports one as [PEP 592](https://peps.python.org/pep-0592/) yank metadata. On npm there is no yank, but a per-version *deprecation* is the same signal, and Update-time reports it in the same wording as a yank:
 
@@ -430,13 +430,13 @@ WARNING Vulnerable dependency django in docs/requirements.txt:12: version 3.2.0 
 
 A vulnerability can have an advisory in several databases, each under an identifier of its own. Update-time warns about the vulnerability once, at the most severe risk level among those advisories, and names that advisory.
 
-The risk level is the one the advisory's reviewers gave it: `low`, `moderate`, `high`, or `critical`. Where they gave none, Update-time derives the level from the advisory's CVSS score. It reports an advisory whose risk level it cannot read as `a vulnerability of unknown severity`.
+The risk level is the one the advisory's reviewers gave it: `low`, `moderate`, `high`, or `critical`. Where they gave none, Update-time derives the level from the advisory's CVSS score. It reports an advisory whose risk level it cannot read as `a vulnerability of unknown severity`, at every `--vulnerability-level`.
 
 Update-time does not check transitive dependencies. Auditing the transitive dependencies in a lock file is what `uv audit`, `pip-audit`, `npm audit`, and `pnpm audit` are for.
 
 A reference that takes a marker can set a risk level of its own, silence one advisory, or leave the check out altogether (see [Controlling updates and warnings per reference](#️-controlling-updates-and-warnings-per-reference)).
 
-To silence an advisory across the whole run, pass it to `--ignore-vulnerability`. To hear only about the more severe vulnerabilities, raise the threshold with `--vulnerability-level`, for example `--vulnerability-level high`. Update-time warns about a vulnerability whose risk level it cannot read, whatever the threshold is.
+To silence an advisory across the whole run, pass it to `--ignore-vulnerability`. To hear only about the more severe vulnerabilities, raise the threshold with `--vulnerability-level`, for example `--vulnerability-level high`.
 
 Which dependencies are checked follows from what OSV holds advisories for:
 
@@ -524,6 +524,19 @@ A `set` item steers a scope too: `stale-after=180` steers the `stale` scope.
 | Value | in a `set` item, what follows the `=`: what the item sets for this reference | `180` |
 | Scope | what an item steers: `update`, `cooldown`, `stale`, `yanked`, `vulnerable`, `archived`, `hash-drift`, or `floating-pin` | `ignore[yanked]` steers the yank warning |
 | Reason | free text after the last directive, which Update-time ignores | `(pinned until the 3.13 migration)` |
+
+Each scope takes the directives below. Update-time reports an item in any other directive as [invalid](#invalid-markers).
+
+| Scope | Directives |
+| :---- | :---- |
+| `update` | `ignore[update]`, `allow[update]`, a [bound](#bounding-an-update) such as `allow[update<5]`, and `set[max-update-level=LEVEL]` |
+| `cooldown` | `set[cooldown=DAYS]` |
+| `stale` | `set[stale-after=DAYS]` |
+| `yanked` | `ignore[yanked]` |
+| `vulnerable` | `set[vulnerability-level=LEVEL]` and `ignore[vulnerable=ID]` |
+| `archived` | `ignore[archived]` |
+| `hash-drift` | `allow[hash-drift]` and `ignore[hash-drift]` |
+| `floating-pin` | `allow[floating-pin]` and `ignore[floating-pin]` |
 
 Set a value or a bound once per reference. Setting one twice has an undefined result.
 
@@ -863,7 +876,7 @@ Update-time runs uv for a `pyproject.toml` that uv manages and that declares dep
 
 Update-time runs Poetry for a `pyproject.toml` that declares dependencies and has a `poetry.lock` beside it. Poetry runs in the project's own directory, for each project on its own.
 
-Update-time runs PDM for a `pyproject.toml` that declares dependencies and has a `pdm.lock` beside the root of its PDM workspace. A project outside a workspace is its own root. PDM locks a workspace once, at its root. PDM runs on the Python Update-time runs on, and does not create a virtualenv. Update-time removes the `.pdm-python` file PDM writes during the run.
+Update-time runs PDM for a `pyproject.toml` that declares dependencies and has a `pdm.lock` beside the root of its PDM workspace. A project outside a workspace is its own root. PDM locks a workspace once, at its root.
 
 A lock file decides over the table of another package manager, so a `pdm.lock` beside a `[tool.poetry]` table has PDM run.
 
@@ -895,7 +908,7 @@ Update-time rewrites a dependency's declaration when it pins one exact version w
 
 Update-time leaves every other specifier untouched, so you can pin a maximum version, such as `humanize<5`, to opt a dependency out of automatic updates. A `==` that names a range, such as `humanize==4.15.*`, does not pin an exact version either.
 
-In a `pyproject.toml` that uv manages, the new version is the newest that installs together with the other dependencies of the project, of the uv workspace the project belongs to, and of the projects it sources by path. In a `pyproject.toml` that Poetry manages, it is the newest that installs together with the project's other dependencies, as Poetry locks it. In a `pyproject.toml` that PDM manages, it is the newest that installs together with the other dependencies of the project and of the PDM workspace the project belongs to. In inline script metadata, it is the newest that installs together with the script's other dependencies. In a `pyproject.toml` that uv, Poetry, or PDM manages and in inline script metadata, Update-time leaves a pin with an environment marker as it is. In any other `pyproject.toml` that is the source of a compiled file, the new version is the newest release, as in a `requirements.txt`, and a pin with an environment marker moves as well.
+In a `pyproject.toml` that uv, Poetry, or PDM manages, and in inline script metadata, the new version is the newest that installs together with the other dependencies the package manager locks with it, such as those of the project's workspace. There, Update-time leaves a pin with an environment marker as it is. In any other `pyproject.toml` that is the source of a compiled file, the new version is the newest release, as in a `requirements.txt`, and a pin with an environment marker moves as well.
 
 Where one project sources another by path, Update-time moves a pin they share to the same version in both.
 
@@ -931,7 +944,7 @@ Update-time keeps its own tagged value in step with `--cooldown`. An `exclude-ne
 
 For inline script metadata, and for a `pyproject.toml` without a lock, Update-time also applies the cooldown through uv's `exclude-newer`. It passes the cutoff to uv on the command line, so the `# /// script` block, the `pyproject.toml`, and the lock do not record it.
 
-For a `pyproject.toml` that Poetry manages, Update-time passes the cooldown to Poetry in the `POETRY_SOLVER_MIN_RELEASE_AGE` environment variable. The variable sets Poetry's `solver.min-release-age` for the run alone, so the project's files do not record it. Poetry reports a setting of 0 the same way as an unset one. So where a setting of 0 turns Poetry's cooldown off, Update-time still hands its own cooldown over.
+For a `pyproject.toml` that Poetry manages, Update-time passes the cooldown to Poetry in the `POETRY_SOLVER_MIN_RELEASE_AGE` environment variable. The variable sets Poetry's `solver.min-release-age` for the run alone, so the project's files do not record it. A `solver.min-release-age` of 0 does not count as a cooldown of your own, so Update-time hands its cooldown over.
 
 For a `pyproject.toml` that PDM manages, Update-time passes the cooldown to PDM as a cutoff on the command line, such as `--exclude-newer 7d`, so the project's files do not record it. A marker sets the cooldown of its package, such as `set[cooldown=30]`, except on a build requirement, which PDM does not lock. Where the workspace declares a package more than once, the longest cooldown among the declarations applies, and a declaration whose marker does not set one has the run's cooldown.
 
@@ -946,7 +959,7 @@ Update-time looks for a cooldown of your own in these settings (see [Cooldown](#
 
 #### Stale dependencies
 
-Update-time checks each pin a Python file declares against the newest release of its package on PyPI and reports the stale ones. It checks a requirement that pins no exact version as well, wherever the file declares it.
+Update-time checks every dependency of a Python file against its newest release on PyPI.
 
 #### Yanked dependencies
 
@@ -968,9 +981,9 @@ PyPI publishes a project status. Update-time reads it for each dependency a Pyth
 
 A Python dependency takes a marker on its own line or on the line above. Write the marker of a compiled file's pin in its source, such as `requirements.in`, since recompiling drops every comment in the compiled file. See [Controlling updates and warnings per reference](#️-controlling-updates-and-warnings-per-reference) for the directives and where they go.
 
-On a dependency that an array declares without an exact pin, in a `pyproject.toml` that uv, Poetry, or PDM manages, and in inline script metadata, an `ignore[update]` keeps the version the package manager locks for the file as written. In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, it keeps nothing, since uv resolves the dependency afresh on every run. Where PDM's settings hold a cutoff, PDM resolves every package afresh, even for the file as written. So there an `ignore[update]` keeps the version the lock held before the run.
+On a dependency that an array declares without an exact pin, in a `pyproject.toml` that uv, Poetry, or PDM manages, and in inline script metadata, an `ignore[update]` keeps the version the package manager locks for the file as written. In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, it keeps nothing, since uv resolves the dependency afresh on every run.
 
-In a `pyproject.toml` that uv, Poetry, or PDM manages, and in inline script metadata, a bound or a level narrows the versions the package manager locks for a dependency an array declares, whether or not that dependency pins an exact version. So `humanize>=4  # update-time: allow[update<5]` keeps humanize below 5, and `humanize==4.10.0  # update-time: set[max-update-level=minor]` moves the pin to the newest 4.x. A bound that leaves out the version, such as `allow[update<4]` on `humanize==4.10.0`, keeps the dependency on that version. A level on a dependency without an exact pin holds back what lies above the version the package manager locks for the file as written. Where PDM's settings hold a cutoff, the level holds back what lies above the version the lock held before the run instead. The file does not hold the bound, so a `uv lock --upgrade`, `poetry update`, or `pdm update` you run yourself moves a dependency without an exact pin past it.
+In a `pyproject.toml` that uv, Poetry, or PDM manages, and in inline script metadata, a bound or a level narrows the versions the package manager locks for a dependency an array declares, whether or not that dependency pins an exact version. So `humanize>=4  # update-time: allow[update<5]` keeps humanize below 5, and `humanize==4.10.0  # update-time: set[max-update-level=minor]` moves the pin to the newest 4.x. A bound that leaves out the version, such as `allow[update<4]` on `humanize==4.10.0`, keeps the dependency on that version. A level on a dependency without an exact pin holds back what lies above the version the package manager locks for the file as written. Where PDM's settings hold a cutoff, an `ignore[update]` and a level go by the version the lock held before the run instead. The file does not hold the bound, so a `uv lock --upgrade`, `poetry update`, or `pdm update` you run yourself moves a dependency without an exact pin past it.
 
 On a dependency that Poetry's own tables declare, an `ignore[update]`, a bound, and a level decide nothing, since Update-time leaves its version to Poetry. Update-time reports each of them as [redundant](#redundant-markers).
 
@@ -1001,7 +1014,7 @@ A workspace can name the versions of its dependencies once, in a catalog at its 
 
 #### What dependencies are updated?
 
-Update-time has the package manager that manages the `package.json` update every dependency of the `package.json` and of the members of its workspace, dev dependencies included. It runs `npm update --save --include=dev`, `pnpm update -r`, `yarn up -R --mode=update-lockfile`, or `bun update -r`. yarn updates only the packages a run names, so Update-time names each dependency that resolves to the npm registry.
+Update-time has the package manager that manages the `package.json` update every dependency of the `package.json` and of the members of its workspace, dev dependencies included.
 
 pnpm, yarn, and bun update the entries of a workspace's catalogs as well. A member of a workspace declares a dependency as `catalog:` to take its version from the unnamed catalog, and as `catalog:<name>` to take it from a named one. npm has no catalogs.
 
@@ -1027,18 +1040,16 @@ Update-time does not add a hash pin to an npm, pnpm, yarn, or bun dependency. Th
 
 Update-time passes the cooldown to each package manager as the table says. The last column names the settings where Update-time looks for a cooldown of your own (see [Cooldown](#-cooldown)):
 
-| Package manager | Passed as | Unit | Your setting |
-| :-------------- | :-------- | :--- | :----------- |
-| npm | the `min-release-age` option | days | `min-release-age` or `before` in npm's config, such as the project's `.npmrc` or the environment |
-| pnpm | the `minimumReleaseAge` setting, as a `--config` option | minutes | `minimumReleaseAge` in `pnpm-workspace.yaml` |
-| yarn | the `npmMinimalAgeGate` setting, in the `YARN_NPM_MINIMAL_AGE_GATE` environment variable | minutes | `npmMinimalAgeGate` in a `.yarnrc.yml` of the project or of your home directory, or in the environment |
-| bun | the `--minimum-release-age` option | seconds | `minimumReleaseAge` under `[install]` in the `bunfig.toml` of the workspace root, or in your global `.bunfig.toml` |
+| Package manager | Passed as | Your setting |
+| :-------------- | :-------- | :----------- |
+| npm | the `min-release-age` option | `min-release-age` or `before` in npm's config, such as the project's `.npmrc` or the environment |
+| pnpm | the `minimumReleaseAge` setting, as a `--config` option | `minimumReleaseAge` in `pnpm-workspace.yaml` |
+| yarn | the `npmMinimalAgeGate` setting, in the `YARN_NPM_MINIMAL_AGE_GATE` environment variable | `npmMinimalAgeGate` in a `.yarnrc.yml` of the project or of your home directory, or in the environment |
+| bun | the `--minimum-release-age` option | `minimumReleaseAge` under `[install]` in the `bunfig.toml` of the workspace root, or in your global `.bunfig.toml` |
 
 #### Stale dependencies
 
 Update-time checks each dependency and each entry of a catalog against its newest release on the npm registry, and reports the stale ones. It checks a `catalog:` dependency at the catalog's entry. It skips a dependency that doesn't resolve to a registry release: one given as a git, file, link, workspace, or GitHub-shorthand reference, and one the lock file links to a member of the workspace.
-
-A package manager can link a dependency to a member of its workspace instead of fetching it from the registry. Update-time reads from the lock file which dependencies the package manager linked, and checks the others.
 
 #### Yanked dependencies
 
@@ -1104,7 +1115,7 @@ Update-time looks for `pom.xml` files recursively from the starting path.
 
 Update-time delegates updating Maven dependencies to Maven. Maven runs over each pom in turn, as a module of its reactor: the poms that the topmost pom's `<modules>` reach. The Maven it runs is the project's own `./mvnw` wrapper when one sits beside the topmost pom, and the `mvn` on your path where the project ships none.
 
-Once Maven cannot read a pom of the reactor, Update-time runs Maven over none of the reactor's poms, but still checks them. An update can break the reactor. For example, a new version of a BOM can drop a dependency that a module declares without a version.
+Once Maven cannot read a pom of the reactor, Update-time runs Maven over none of the reactor's poms, but still checks them. An earlier update can leave a pom that Maven cannot read. For example, a new version of a BOM can drop a dependency that a module declares without a version.
 
 To keep the update, declare that version in the module. Otherwise, revert the pom and hold the update back with a [marker](#markers-2).
 
@@ -1116,8 +1127,6 @@ Update-time also reads every `<plugin>` element the pom declares: under `<plugin
 
 Maven advances a dependency whose `<version>` element holds a version, and leaves a plugin whose `<version>` element holds a version alone. It advances a dependency or plugin whose `<version>` element names one of the pom's properties by advancing that property. Maven advances such a property only in a pom that both declares and names it, so a property that a parent pom declares for its modules alone stays where it is.
 
-Update-time tells the versions plugin not to adopt pre-releases, versions of another variant, versions inside the cooldown, or versions a marker holds back.
-
 Where a scanned pom manages a version, Update-time checks that version once, at the managing declaration. Where a pom outside the scan manages the version, such as a released parent pom or an imported BOM, Update-time checks each declaration that leaves its `<version>` out.
 
 #### What versions are updated?
@@ -1126,9 +1135,9 @@ Maven moves each dependency and plugin it advances to the newest release. It doe
 
 Some projects publish a release in several variants, which a suffix after the version tells apart. Byte Buddy publishes `1.18.14-jdk5` beside `1.18.14`, and Spock publishes `2.5-groovy-4.0` beside `2.5-groovy-5.0`. Update-time keeps each dependency and plugin on its variant: `1.18.10` moves to `1.18.14`, and `2.4-groovy-4.0` to `2.5-groovy-4.0`.
 
-Maven moves all declarations of an artefact in a pom to the same version: the newest on any of their variants. A pom declaring guava on both `33.0.0-jre` and `33.0.0-android` moves both declarations to a version such as `33.7.2-jre`.
+Maven moves all declarations of an artefact in a pom to the same version: the newest on any of their variants. So where those declarations are on different variants, all but one of them leave their variant. A pom declaring guava on both `33.0.0-jre` and `33.0.0-android` moves both declarations to a version such as `33.7.2-jre`.
 
-A pom can configure the versions plugin itself, and so can its parent. A setting such as a `rulesUri` or an `ignoredVersions` then wins over what Update-time tells the plugin, so Update-time leaves that decision to the pom.
+A pom can configure the versions plugin itself, and so can its parent. A setting such as a `rulesUri` or an `ignoredVersions` then decides which versions Maven adopts, so Update-time leaves that decision to the pom.
 
 #### Pinning
 
@@ -1224,7 +1233,7 @@ Update-time leaves a `uses:` that names a workflow or action of the scanned repo
 
 #### What versions are updated?
 
-Update-time moves a reference given as a version tag to the latest version. Such a tag is `@v4` or `@v4.1.1` for an action, and `v4.5.0` for a `rev:`. It also moves a reference already pinned to a commit SHA with a version comment, such as `@<sha> # v4.1.1` or `rev: <sha>  # frozen: v4.5.0`, and a full commit SHA without a comment that a version tag points at.
+Update-time moves a reference given as a version tag to the latest version. Such a tag is `@v4` or `@v4.1.1` for an action, and `v4.5.0` for a `rev:`. It also moves a reference already pinned to a commit SHA with a version comment, such as `@<sha> # v4.1.1` or `rev: <sha>  # frozen: v4.5.0`.
 
 The latest version is the newest version that is neither a draft nor a pre-release, whether the repository published it as a GitHub release or only tagged it.
 
@@ -1383,8 +1392,6 @@ Update-time looks for these files, each with its own globs and in its own folder
 | Helm charts | `*.yml`, `*.yaml` | `helm/` | ✅ |
 | devcontainer configs | `.devcontainer.json`, `.devcontainer/devcontainer.json`, `.devcontainer/*/devcontainer.json` | the scan root | ✅ |
 
-Update-time reads a `Containerfile` as a Dockerfile.
-
 #### What dependencies are updated?
 
 | Files | Dependencies |
@@ -1416,7 +1423,7 @@ A dated snapshot, such as `debian:bookworm-20260803` or Alpine's `20260805`, nam
 
 #### Pinning
 
-Update-time appends the `@sha256:digest` of the (latest) tag to an image referenced by tag only, so the image is reproducible. Update-time takes the image's registry from the reference, so it resolves images on Docker Hub and on other OCI registries (`ghcr.io`, `mcr.microsoft.com`, …) alike.
+Update-time appends the `@sha256:digest` of the tag the reference lands on to an image referenced by tag only, so the image is reproducible. Update-time takes the image's registry from the reference, so it resolves images on Docker Hub and on other OCI registries (`ghcr.io`, `mcr.microsoft.com`, …) alike.
 
 Update-time does not add a digest to a `FROM` that names build arguments. A build can override such a reference with `--build-arg`. Docker pulls a reference that carries a digest by that digest and ignores its tag, so a digest would overrule the override. A floating default, such as `ARG VERSION=latest`, is pinned to the version it serves alone.
 
