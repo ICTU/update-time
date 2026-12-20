@@ -26,6 +26,7 @@ lazy from update_time.lock_files.python_lock import PythonLock, RecordedVersions
 lazy from update_time.primitives.location import Location
 
 from .marker_policy import (
+    LATER_RUN_POLICY,
     UNKEPT_LOCK_POLICY,
     current_version,
     is_narrowable,
@@ -140,17 +141,38 @@ class LockTarget:
 
 
 def update(
-    groups: Iterable[Iterable[LockBeforeUpdate | None]],
+    groups: Sequence[Sequence[LockBeforeUpdate | LockNotRead]],
 ) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
     """Update what the managers lock for each group of locks, and return the policy each file's markers are judged by.
 
     A manager locks the files of every lock as written before it upgrades any. So uv reads the pins of a project that
-    another sources by path as the run found them, when it locks the other's files as written.
+    another sources by path as the run found them, when it locks the other's files as written. The markers of a file
+    whose lock is unreadable are reported as for a later run.
     """
-    lock_update_groups = [[lock.steered_update() for lock in group if lock is not None] for group in groups]
+    locks_not_read = [lock for group in groups for lock in group if isinstance(lock, LockNotRead)]
+    left_for_a_later_run = {**lock.report_markers_for_a_later_run() for lock in locks_not_read}
+    lock_update_groups = [
+        [lock.steered_update() for lock in group if not isinstance(lock, LockNotRead)] for group in groups
+    ]
     for lock_updates in lock_update_groups:
         _update_together(lock_updates)
-    return {**lock_update.policies for lock_updates in lock_update_groups for lock_update in lock_updates}
+    updated = {**lock_update.policies for lock_updates in lock_update_groups for lock_update in lock_updates}
+    return left_for_a_later_run | updated
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LockNotRead:
+    """What a manager would lock, where the run cannot read the lock: the files it locks."""
+
+    manager: LockingManager
+    files: tuple[PythonDependencyToml, ...]
+    log: Logger
+
+    def report_markers_for_a_later_run(self) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
+        """Report the markers of the files, and return the policy of a later run, which judges them."""
+        for file in self.files:
+            report_markers(self.manager.declarations(file), self.log, LATER_RUN_POLICY)
+        return dict.fromkeys(self.files, LATER_RUN_POLICY)
 
 
 def _update_together(lock_updates: Sequence[_LockUpdate]) -> None:

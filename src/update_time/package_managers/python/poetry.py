@@ -13,7 +13,7 @@ lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
 
-from .lock_update import LockBeforeUpdate, LockingManager, LockTarget, update
+from .lock_update import LockBeforeUpdate, LockingManager, LockNotRead, LockTarget, update
 
 # Poetry takes the cooldown in its environment, as a number of days. It reports its setting as 0 where nothing sets it.
 _COOLDOWN: Final[ManagerCooldown] = ManagerCooldown(
@@ -40,11 +40,11 @@ def update_poetry_projects(
     return update([[_read_poetry_project(pyproject_toml, log)] for pyproject_toml in pyproject_tomls])
 
 
-def _read_poetry_project(pyproject_toml: PyprojectToml, log: Logger) -> LockBeforeUpdate | None:
-    """Return the Poetry project, as it is before Poetry runs, or None where its lock is unreadable."""
+def _read_poetry_project(pyproject_toml: PyprojectToml, log: Logger) -> LockBeforeUpdate | LockNotRead:
+    """Return the Poetry project, as it is before Poetry runs, or the lock not read where it is unreadable."""
     path = pyproject_toml.path
     target = LockTarget.read(_POETRY, ("--directory", str(path.parent)), PoetryLock.beside(path), log=log)
     if target is None:
-        return None
+        return LockNotRead(manager=_POETRY, files=(pyproject_toml,), log=log)
     target = replace(target, cooldown=_COOLDOWN.arguments_for(path, _POETRY.name, log))
     return LockBeforeUpdate.read(target, {pyproject_toml: None}, log)

@@ -10,7 +10,7 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
 from update_time.io.log import FileContent, Logger
-from update_time.package_managers.python.lock_update import _LockUpdate, _Member
+from update_time.package_managers.python.lock_update import LockNotRead, _LockUpdate, _Member
 from update_time.package_managers.python.marker_policy import _bound_redundancy, _unkept_lock_bound_redundancy
 from update_time.package_managers.python.uv.lock import _with_cutoff
 from update_time.package_managers.python.uv.workspace import _sourcing_files
@@ -152,6 +152,16 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertEqual(left[other], contents)
         self.assertEqual({command[3] for command in uv_locks(self.mock_run)}, {str(_SCRIPT)})
         self.assert_errors_logged((Logger.lock_not_read, {"location": Location(other_lock), "error": str(error)}))
+
+    @kills.replace(LockNotRead.report_markers_for_a_later_run, "report_markers(", "(")
+    def test_the_markers_of_a_script_whose_lock_cannot_be_read_are_reported(self):
+        """Test that an item the marker language cannot read is warned about in a script whose lock is unreadable."""
+        files = FakeFiles({_SCRIPT: script("package==1.0", marker="ignore[yankd]"), _SCRIPT_LOCK: _script_lock("1.0")})
+        error = PermissionError(13, "Permission denied", str(_SCRIPT_LOCK))
+        files.read_errors[_SCRIPT_LOCK] = error
+        self.files_after_update(files, _script_lock("1.1"))
+        self.assert_invalid_bracket_item_logged("package", Location(_SCRIPT, 4), "yankd")
+        self.assert_errors_logged((Logger.lock_not_read, {"location": Location(_SCRIPT_LOCK), "error": str(error)}))
 
     @kills.replace(_scripts, "FileContent.INLINE_SCRIPT_METADATA", "FileContent.DEPENDENCIES")
     def test_a_py_file_that_cannot_be_read_is_reported_and_skipped(self):

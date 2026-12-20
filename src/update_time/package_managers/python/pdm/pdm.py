@@ -13,7 +13,13 @@ from update_time.manifests.pyproject_config import read
 from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_settings import ConfigKeys, UnreadableSettings
-from update_time.package_managers.python.lock_update import LockBeforeUpdate, LockingManager, LockTarget, update
+from update_time.package_managers.python.lock_update import (
+    LockBeforeUpdate,
+    LockingManager,
+    LockNotRead,
+    LockTarget,
+    update,
+)
 from update_time.package_managers.python.marker_policy import package_cooldown_redundancy
 from update_time.primitives.command import Command
 lazy from update_time.domain.marker_policy import MarkerPolicy
@@ -67,12 +73,14 @@ def update_pdm_projects(
     return policies
 
 
-def _read_pdm_workspace(root: Path, pyproject_tomls: Iterable[PyprojectToml], log: Logger) -> LockBeforeUpdate | None:
-    """Return the PDM workspace with the root, as it is before PDM runs, or None where its lock is unreadable."""
+def _read_pdm_workspace(
+    root: Path, pyproject_tomls: Iterable[PyprojectToml], log: Logger
+) -> LockBeforeUpdate | LockNotRead:
+    """Return the PDM workspace with the root, as it is before PDM runs, or the lock not read where it is unreadable."""
+    projects = list(pyproject_tomls)
     target = LockTarget.read(_PDM, ("-p", str(root.parent)), PdmLock.beside(root), log=log)
     if target is None:
-        return None
-    projects = list(pyproject_tomls)
+        return LockNotRead(manager=_PDM, files=tuple(projects), log=log)
     package_cutoffs = _package_cutoffs(projects)
     return LockBeforeUpdate.read(_with_cooldown(target, root, package_cutoffs, log), dict.fromkeys(projects), log)
 
