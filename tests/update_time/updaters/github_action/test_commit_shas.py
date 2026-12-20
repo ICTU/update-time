@@ -161,7 +161,7 @@ class CommitShaTest(LoggingTestCase):
         """Test that a pinned branch whose repository no longer exists is left as it is, reported as an error."""
         workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # main\n")
         workflow_yml.write_text.assert_not_called()
-        location, reason = Location(workflow_yml, 1), "HTTP 404, Not Found"
+        location, reason = Location(workflow_yml, 1), "HTTP 404 Not Found, Not Found"
         self.assert_unpinned_ref_logged("actions/checkout", "main", location, reason, ref=RefKind.REF)
 
     @patch_github(releases=[], tags=[], listed_commits=github_not_found())

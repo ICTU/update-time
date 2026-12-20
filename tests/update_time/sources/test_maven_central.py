@@ -12,7 +12,7 @@ from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.project import Project
 from update_time.domain.release import Release
-from update_time.io.log import Logger
+from update_time.io.log import _VERSION_LISTING, Logger
 from update_time.manifests import pom_xml
 from update_time.sources import maven_central
 from update_time.sources.maven_central import (
@@ -47,6 +47,7 @@ from tests.http_mocks import (
 )
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import days_ago
+from tests.update_time.io.log_messages import url_not_served
 from tests.update_time.manifests.manifest_contents import GUAVA, properties_element
 
 from .github_answers import (
@@ -488,7 +489,8 @@ class VersionsHeldBackTest(LoggingTestCase):
         # Asserting the request was made, so holding nothing back says something about the answer rather than
         # about a request that was never sent.
         self.assertEqual(requested_urls(mock_get), [_GUAVA_LISTING])
-        self.assert_logged(Logger.unserved_listing, url=_GUAVA_LISTING, reason="HTTP 404")
+        log_method, fields = url_not_served(_GUAVA_LISTING, "HTTP 404 Not Found", _VERSION_LISTING)
+        self.assert_logged(log_method, **fields)
 
     def test_an_error_other_than_a_missing_listing_is_warned_about(self):
         """Test that a repository answering with a server error warns, and that nothing is held back."""

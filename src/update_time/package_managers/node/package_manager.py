@@ -7,7 +7,7 @@ lazy from collections.abc import Callable, Mapping
 lazy from pathlib import Path
 
 from update_time.io.filesystem import is_scanned
-from update_time.io.log import FileContent, Logger, NotRunCause, ToolFailure, ToolTask, get_logger
+from update_time.io.log import FileContent, Logger, NotRunCause, ToolTask, get_logger
 from update_time.io.process import run
 from update_time.lock_files.node_lock import ROOT_PROJECT, LinkingLock, LockedVersions, WorkspaceLinks
 from update_time.manifests.catalogs_yaml import CatalogsYaml
@@ -97,7 +97,7 @@ class PackageManager:
         if not workspace.can_update():
             return None
         if not workspace.is_root_of(path):
-            _LOG.updated_by_the_workspace_root(path, self.name, workspace.root_file())
+            _LOG.manager_not_run(path, self.name, NotRunCause.UPDATED_BY_THE_WORKSPACE_ROOT, workspace.root_file())
             return package_json
         return workspace.update(package_json)
 
@@ -193,7 +193,7 @@ class _Workspace:
             return package_json
         update_command = Command(*manager.update, *cooldown.options, *packages)
         if not manager.run_command(update_command, directory, cooldown.environment).succeeded:
-            _LOG.tool_failed(path, ToolTask.UPDATE, manager.name, ToolFailure.FAILED)
+            _LOG.tool_failed(path, ToolTask.UPDATE, manager.name)
             return package_json
         listed_after = manager.lock.versions(directory)
         updates = [ProjectUpdate.of(project, listed_after) for project in projects]

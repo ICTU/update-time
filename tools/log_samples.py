@@ -16,8 +16,6 @@ from pathlib import Path
 from signal import Signals
 from typing import Final
 
-from packaging.version import InvalidVersion
-from requests import Response
 from rich.text import Text
 
 from update_time.domain.archival import Archival, ArchivedSubject
@@ -37,7 +35,6 @@ from update_time.io.log import (
     Logger,
     NotRunCause,
     ReactorCause,
-    ToolFailure,
     ToolTask,
     WriteFailureConsequence,
 )
@@ -300,7 +297,8 @@ def _index_debug_samples(log: Logger) -> None:
     log.ignored_warning(reference("humanize", _REQUIREMENTS), Scope.YANKED, "ignore[yanked]")
     _debug_left_as_it_is_samples(log)
     _debug_project_samples(log)
-    _debug_fetch_samples(log)
+    log.unserved_changelog("https://example.com/CHANGELOG.md", "HTTP 404 Not Found")
+    log.unreadable_github_rate_limit(KeyError("X-RateLimit-Reset"))
 
 
 def _debug_held_back_samples(log: Logger) -> None:
@@ -333,7 +331,6 @@ def _debug_left_as_it_is_samples(log: Logger) -> None:
 def _debug_project_samples(log: Logger) -> None:
     """Log a sample of each debug message about a file or a project that Update-time does not run a tool for."""
     log.source_outside_the_scan(Path("docs/requirements.txt"), Path("vendor/requirements.in"))
-    log.compiled_file_without_a_source(Path("requirements-lock.txt"))
     log.manager_not_run(Path("pyproject.toml"), "uv", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
     log.manager_not_run(Path("legacy/pyproject.toml"), "uv", NotRunCause.NOT_A_UV_PROJECT, Path("legacy/uv.lock"))
     log.manager_not_run(
@@ -347,20 +344,10 @@ def _debug_project_samples(log: Logger) -> None:
     log.manager_not_run(
         Path("packages/ui/package.json"), "yarn", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, Path("package.json")
     )
-    log.updated_by_the_workspace_root(Path("packages/ui/package.json"), "bun", Path("package.json"))
     log.manager_not_run(Path("sub/pom.xml"), "Maven", NotRunCause.REACTOR_UNREADABLE)
     log.option_overridden_by_the_pom(
         Path("pom.xml"), "rulesUri", OverrideConsequence.RULES, "org.example:parent:1.0", 12
     )
-
-
-def _debug_fetch_samples(log: Logger) -> None:
-    """Log a sample of each debug message about a request a source did not answer as hoped."""
-    response = Response()
-    response.url, response.status_code, response.reason = "https://example.com/CHANGELOG.md", 404, "Not Found"
-    log.unserved_changelog(response)
-    log.unserved_listing("https://repo1.maven.org/maven2/nl/example/internal-lib/", "HTTP 404")
-    log.unreadable_github_rate_limit(KeyError("X-RateLimit-Reset"))
 
 
 def _index_info_samples(log: Logger) -> None:
@@ -390,7 +377,6 @@ def _index_warning_samples(log: Logger) -> None:
     log.forced_outside_git_repository(Path("/home/user/project"))
     log.missing_excluded_path(Path("vendor"))
     log.malformed_cvss_vector("GHSA-1111-2222-3333", ValueError("unknown metric 'XX'"))
-    log.unreadable_affected_versions("GHSA-1111-2222-3333", InvalidVersion("Invalid version: 'unknown'"))
     log.unreadable_publication_date("com.google.guava:guava", "33.5.0-jre", "yesterday")
     log.no_integrity_hash("clipboard", "2.0.12", "dist/clipboard.min.js")
     version_file = Location(Path(".python-version"), 1)
@@ -406,7 +392,6 @@ def _warning_file_samples(log: Logger) -> None:
     """Log a sample of each warning about a file Update-time cannot read."""
     unreadable = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
     log.unreadable_file(Path("tool.py"), unreadable, FileContent.INLINE_SCRIPT_METADATA)
-    log.invalid_file(Path(".github/workflows/ci.yml"), "YAML")
     log.no_entry("node", Path("package.json"))
     log.pinned_version_unreadable(Path("docs/requirements.txt"), "humanize", "4.15.0-final")
     log.effective_pom_unreadable(Path("pom.xml"))
@@ -416,7 +401,6 @@ def _warning_project_samples(log: Logger) -> None:
     """Log a sample of each warning about a project Update-time cannot run a tool for as it would."""
     compiled = Path("docs/requirements.txt")
     log.source_not_found(compiled, Path("docs/dev.in"))
-    log.compiled_source_unsupported(Path("requirements-dev.txt"), Path("requirements.txt"))
     log.settings_unreadable(compiled, "pip", "uploaded-prior-to", "[Errno 2] No such file or directory: 'pip'")
     log.uv_cooldown_not_set(Path("pyproject.toml"))
     log.binary_lock(Path("package.json"), Path("bun.lockb"), Path("bun.lock"))
@@ -430,10 +414,8 @@ def _warning_project_samples(log: Logger) -> None:
 
 def _warning_fetch_samples(log: Logger) -> None:
     """Log a sample of each warning about a request a source did not answer."""
-    response = Response()
     url = "https://pypi.org/pypi/humanize/json"
-    response.url, response.status_code, response.reason = url, 503, "Service Unavailable"
-    log.request_failed(url, response)
+    log.request_failed(url, "HTTP 503 Service Unavailable")
     log.invalid_response(url, parse_failure(FORMAT))
     log.invalid_response(url, 'the response lacks a value at ["info"]')
 
@@ -460,8 +442,7 @@ def _index_error_samples(log: Logger) -> None:
 def _error_python_samples(log: Logger) -> None:
     """Log a sample of each error about a compiled requirements file or projects uv locks together."""
     compiled = Path("docs/requirements.txt")
-    log.tool_failed(compiled, ToolTask.RECOMPILE, "uv pip compile", ToolFailure.FAILED)
-    log.tool_failed(compiled, ToolTask.RECOMPILE, "uv", ToolFailure.NOT_ON_PATH)
+    log.tool_failed(compiled, ToolTask.RECOMPILE, "uv pip compile")
     full_disk = OSError(errno.ENOSPC, "No space left on device")
     log.file_not_written(compiled, full_disk, WriteFailureConsequence.COMPILED_PINS)
     log.file_not_written(Path("docs/requirements.in"), full_disk, WriteFailureConsequence.COMPILED_COOLDOWN)
@@ -486,13 +467,12 @@ def _error_maven_samples(log: Logger) -> None:
     log.unreadable_reactor(Path(), ReactorCause.AS_FOUND, 118)
     log.unreadable_reactor(Path(), ReactorCause.READ_EARLIER, 50)
     log.pom_unreadable_after_update(Path("pom.xml"), ValueError("it is not valid XML"))
-    log.declarations_changed(Path("pom.xml"), 12, 11)
 
 
 def _error_source_samples(log: Logger) -> None:
     """Log a sample of each error about a source that did not answer what an update needs."""
     log.github_rate_limit_used_up(60, datetime(2026, 10, 17, 15, 42, tzinfo=UTC), authenticated=False)
-    rate_limited = "HTTP 403, API rate limit exceeded"
+    rate_limited = "HTTP 403 Forbidden, API rate limit exceeded"
     log.undated_commit("actions/checkout", "v4.4.0", "4.3.0", rate_limited)
     url = "https://github.com/actions/checkout/releases/tag/v4.3.0"
     log.no_commit_sha("actions/checkout", "v4.3.0", rate_limited, url)

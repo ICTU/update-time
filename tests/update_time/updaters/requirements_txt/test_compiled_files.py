@@ -3,7 +3,7 @@
 from mutation_time.mutation import kills
 
 from update_time.domain.redundancy import Cause
-from update_time.io.log import FileContent, Logger, ToolFailure, ToolTask, WriteFailureConsequence
+from update_time.io.log import FileContent, Logger, WriteFailureConsequence
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
 from update_time.markers.parser import parse_directives
 from update_time.package_managers import manager_version
@@ -20,7 +20,7 @@ from update_time.primitives.location import Location
 from update_time.updaters.update_requirements_txt import _update_pyproject_toml_pins
 
 from tests.file_mocks import FULL_DISK
-from tests.update_time.io.log_fields import dependencies_not_updated, manager_too_old
+from tests.update_time.io.log_messages import manager_not_on_path, manager_too_old
 from tests.update_time.lock_files.lock_file_contents import (
     COMPILED_FILE,
     SOURCE_FILE,
@@ -69,18 +69,12 @@ class CompiledFileTest(RequirementsTxtTestCase):
         self.assertEqual((left[plain], left[other]), ("flask==1.1\n", "flask==1.0\n"))
         self.assert_unreadable_file_logged(other, FileContent.DEPENDENCIES, error)
 
-    @kills.replace(
-        _rules_out_the_recompile, "task=ToolTask.RECOMPILE", "task=ToolTask.UPDATE", case="uv not on the path"
-    )
+    @kills.delete_statement(rules_out_the_update, "log.manager_not_on_path(file, manager)", case="uv not on the path")
     @kills.replace(manager_version, "(7, 6)", "(7, 5)", case="pip-compile older than its minimum")
     def test_a_compiled_file_whose_tool_cannot_run_is_left_as_it_is_with_its_sources(self):
         """Test that a compiled file whose tool is missing or too old gets the error, and its source is left alone."""
-        recompile = {"task": ToolTask.RECOMPILE}
-        not_on_path = (
-            Logger.tool_failed,
-            dependencies_not_updated(COMPILED_FILE, "uv", ToolFailure.NOT_ON_PATH) | recompile,
-        )
-        too_old = (Logger.manager_too_old, manager_too_old(COMPILED_FILE, "pip-compile", "7.5.3", "7.6"))
+        not_on_path = manager_not_on_path(COMPILED_FILE, "uv")
+        too_old = manager_too_old(COMPILED_FILE, "pip-compile", "7.5.3", "7.6")
         cases = {
             "uv not on the path": (requirements_compiled_by_uv("base.in"), ("uv",), {}, not_on_path),
             "pip-compile older than its minimum": (
@@ -108,8 +102,7 @@ class CompiledFileTest(RequirementsTxtTestCase):
         contents = requirements_compiled_by_uv("docs/requirements.in", output="docs/requirements.txt")
         source = WORKING_DIRECTORY / "docs" / "requirements.in"
         self.run_update({compiled: contents, source: "flask==1.0\n"}, discovered=[compiled])
-        fields = manager_too_old(compiled, "uv", "0.9.16", "0.9.17") | {"directory": Location(WORKING_DIRECTORY)}
-        self.assert_errors_logged((Logger.manager_too_old, fields))
+        self.assert_errors_logged(manager_too_old(compiled, "uv", "0.9.16", "0.9.17", directory=WORKING_DIRECTORY))
 
     def test_a_compiled_file_update_time_cannot_recompile_is_left_as_it_is_with_the_reason(self):
         """Test that the line about a compiled file Update-time does not recompile says why."""

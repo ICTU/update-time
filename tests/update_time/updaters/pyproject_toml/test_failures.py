@@ -210,22 +210,29 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
         )
         self.assert_no_new_version_logged()
 
+    @kills.replace(
+        _update_pyproject_tomls,
+        "parse_error(FORMAT), FileContent.DEPENDENCIES)",
+        "parse_error(FORMAT), FileContent.REQUIRES_PYTHON)",
+    )
     def test_skip_invalid_pyproject_toml(self):
         """Test that an unparsable pyproject.toml is logged as checked, then skipped with a warning, and uv not run."""
         mock_pyproject_toml = discovered_file(self.mock_glob, '[project]\ndependencies = ["package==1.0"\n')
         self.update()
         self.assert_left_alone(mock_pyproject_toml)
-        self.assert_invalid_file_logged(mock_pyproject_toml, "TOML")
+        self.assert_unreadable_file_logged(mock_pyproject_toml, FileContent.DEPENDENCIES, "it is not valid TOML")
         self.assert_path_logged_first(mock_pyproject_toml)
         self.assert_no_new_version_logged()
 
     @kills.replace(
         _update_pyproject_tomls,
         "FileContent.DEPENDENCIES)) is None:\n            continue",
-        "FileContent.DEPENDENCIES)) is None:\n            _LOG.invalid_file(path, FORMAT)\n            continue",
+        "FileContent.DEPENDENCIES)) is None:\n"
+        "            _LOG.unreadable_file(path, parse_error(FORMAT), FileContent.DEPENDENCIES)\n"
+        "            continue",
     )
     def test_a_pyproject_toml_that_cannot_be_read_is_warned_about_as_unreadable_and_skipped(self):
-        """Test that a pyproject.toml the run cannot read is warned about as unreadable rather than as invalid TOML."""
+        """Test that a pyproject.toml the run cannot read is warned about with the read error, not as invalid TOML."""
         not_utf_8 = mock_path("", parent=SCAN_ROOT)
         not_utf_8.read_text.side_effect = error = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
         self.mock_glob.return_value = [not_utf_8]
@@ -233,6 +240,12 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
         self.assert_left_alone(not_utf_8)
         self.assert_unreadable_file_logged(not_utf_8, FileContent.DEPENDENCIES, error)
 
+    @kills.replace(
+        _update_pyproject_tomls,
+        "parse_error(pyproject_toml_manifest.FORMAT), FileContent.DEPENDENCIES)",
+        "parse_error(pyproject_toml_manifest.FORMAT), FileContent.REQUIRES_PYTHON)",
+        case="tool",
+    )
     @_kills_table_check('("project", "optional-dependencies")', "project.optional-dependencies", _ARRAYS_NOT_IN_A_TABLE)
     @_kills_table_check('("dependency-groups",)', "dependency-groups", _ARRAYS_NOT_IN_A_TABLE)
     @_kills_table_check('("tool",)', "tool", _KEYS_NOT_IN_A_TABLE)
@@ -272,4 +285,6 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
                 mock_pyproject_toml = discovered_file(self.mock_glob, contents)
                 self.update()
                 self.assert_left_alone(mock_pyproject_toml)
-                self.assert_invalid_file_logged(mock_pyproject_toml, "pyproject.toml")
+                self.assert_unreadable_file_logged(
+                    mock_pyproject_toml, FileContent.DEPENDENCIES, "it is not valid pyproject.toml"
+                )

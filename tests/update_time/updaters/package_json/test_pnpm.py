@@ -11,7 +11,6 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import (
     Logger,
     NotRunCause,
-    ToolFailure,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
 )
@@ -30,7 +29,8 @@ from update_time.updaters.update_package_json import _update_package_jsons
 from tests.http_mocks import patch_get
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
-from tests.update_time.io.log_fields import dependencies_not_updated, manager_too_old, not_run
+from tests.update_time.io.log_fields import not_run
+from tests.update_time.io.log_messages import manager_not_on_path, manager_too_old
 from tests.update_time.updaters.scanning import PACKAGE_JSON
 
 from .package_json_test_cases import (
@@ -145,8 +145,8 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
     )
     @kills.replace(
         rules_out_the_update,
-        "ToolFailure.NOT_ON_PATH)\n        return True",
-        "ToolFailure.NOT_ON_PATH)\n        return False",
+        "manager_not_on_path(file, manager)\n        return True",
+        "manager_not_on_path(file, manager)\n        return False",
         case="not on the path, no member",
         raises="StopIteration",
     )
@@ -162,11 +162,8 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         """Test that a pnpm missing or too old is reported at the pnpm-workspace.yaml alone, and nothing is checked."""
         workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
         type Error = tuple[_LogMethod[...], _Fields]
-        not_on_path: Error = (
-            Logger.tool_failed,
-            dependencies_not_updated(workspace_file, "pnpm", ToolFailure.NOT_ON_PATH),
-        )
-        too_old: Error = (Logger.manager_too_old, manager_too_old(workspace_file, "pnpm", "10.22.0", "10.23"))
+        not_on_path: Error = manager_not_on_path(workspace_file, "pnpm")
+        too_old: Error = manager_too_old(workspace_file, "pnpm", "10.22.0", "10.23")
         version = [Command("pnpm", "--version")]
         cases = {
             "not on the path, a member": (PACKAGE_RANGE, ("pnpm",), [], not_on_path),

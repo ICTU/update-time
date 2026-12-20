@@ -7,6 +7,7 @@ lazy from collections.abc import Callable
 lazy from pathlib import Path
 
 from update_time.domain.dependency import PinnedDependency, tag_of
+from update_time.formats.parse_error import parse_error
 from update_time.formats.yaml import FORMAT, Document, parse
 from update_time.io.file import readable_text, rewrite_file
 from update_time.io.filesystem import glob_for
@@ -33,7 +34,7 @@ def update_yaml_files(
         if (text := readable_text(path, logger, FileContent.DEPENDENCIES)) is None:
             continue
         if (document := parse(text)) is None:
-            logger.invalid_file(path, FORMAT)
+            logger.unreadable_file(path, parse_error(FORMAT), FileContent.DEPENDENCIES)
         else:
             tag_source = image_source(_ImagesNotPulled(images=find_images(document), reason=reason))
             update_file(path, regexp, source=tag_source, logger=logger)

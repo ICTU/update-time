@@ -42,7 +42,7 @@ class UpdateYamlFilesTest(unittest.TestCase):
     UNPARSABLE = "image: python:3.14\nbroken: [\n"
 
     @kills.replace(file.update_yaml_files, "else:\n", "if True:\n")
-    @kills.append(file.update_yaml_files, "logger.invalid_file(path, FORMAT)", "; return")
+    @kills.append(file.update_yaml_files, "parse_error(FORMAT), FileContent.DEPENDENCIES)", "; return")
     def test_file_that_does_not_parse_is_reported_and_skipped(self, mock_glob: Mock):
         """Test that a file whose YAML does not parse is reported and left as it is, and the walk goes on."""
         unparsable_file = mock_path(self.UNPARSABLE)
@@ -52,7 +52,11 @@ class UpdateYamlFilesTest(unittest.TestCase):
         self.update(logger, new_version_getter("3.15"))
         unparsable_file.write_text.assert_not_called()
         next_file.write_text.assert_called_once_with("image: python:3.15\n")
-        logger.invalid_file.assert_called_once_with(unparsable_file, "YAML")
+        logger.unreadable_file.assert_called_once()
+        path, error, content = logger.unreadable_file.call_args.args
+        self.assertEqual(
+            (path, str(error), content), (unparsable_file, "it is not valid YAML", FileContent.DEPENDENCIES)
+        )
 
     def update(self, logger: Mock, get_new_version: NewVersionGetter) -> None:
         """Update the discovered files, each with the given getter."""

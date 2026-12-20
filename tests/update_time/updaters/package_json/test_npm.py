@@ -380,7 +380,7 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_unreadable_package_json_warned(package_json)
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(package_json))
 
-    @kills.replace(_Workspace.update, "ToolFailure.FAILED)\n            return package_json", "ToolFailure.FAILED)")
+    @kills.replace(_Workspace.update, "manager.name)\n            return package_json", "manager.name)")
     def test_failed_update_logs_its_failure_and_no_new_version(self):
         """Test that a failed update is logged, and that the run neither lists the lock again nor logs a new version."""
         package_json = self.create_package_json()
@@ -442,7 +442,7 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         }
         for case, contents in roots.items():
             with self.subTest(case):
-                self.write_package_json(contents)
+                root = self.write_package_json(contents)
                 members = [
                     self.write_package_json(_member_contents(name), SCAN_ROOT / directory)
                     for name, directory in _MEMBERS.values()
@@ -456,7 +456,7 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
                 reports = [self.records_of(new_version, **fields, location=Location(member, 4)) for member in members]
                 self.assertEqual([len(member_reports) for member_reports in reports], [1, 1])
                 self.assertEqual(len(self.new_version_records()), len(members))
-                self.assert_none_logged(Logger.manager_not_run, "skipped package manager")
+                self.assert_none_logged(Logger.manager_not_run, "skipped package manager", location=Location(root))
 
     def test_member_is_left_to_the_run_of_its_workspace_root(self):
         """Test that npm updates a workspace root, and not again for a member, which the root's run updates."""

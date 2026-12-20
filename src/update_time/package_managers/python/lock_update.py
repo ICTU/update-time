@@ -10,7 +10,7 @@ from update_time.domain.dependency import DependencyVersion, PinnedDependency
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
 from update_time.domain.version import PEP_440
-from update_time.io.log import Logger, ToolFailure, ToolTask, WriteFailureConsequence
+from update_time.io.log import Logger, ToolTask, WriteFailureConsequence
 from update_time.io.process import run
 from update_time.manifests.python_dependency_toml import (
     Declaration,
@@ -123,7 +123,7 @@ class LockTarget:
         if run(command, environment={**self.manager.environment, **cooldown.environment}).succeeded:
             return True
         for file in files:
-            log.tool_failed(file.path, ToolTask.UPDATE, str(self.manager.command), ToolFailure.FAILED)
+            log.tool_failed(file.path, ToolTask.UPDATE, str(self.manager.command))
         return False
 
     @property

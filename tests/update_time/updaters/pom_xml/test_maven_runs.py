@@ -5,7 +5,15 @@ from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
 
-from update_time.io.log import FileContent, Logger, NotRunCause, ReactorCause, ToolFailure, _reactor_clauses
+from update_time.io.log import (
+    FileContent,
+    Logger,
+    NotRunCause,
+    ReactorCause,
+    _changed_declaration_count_reason,
+    _reactor_clauses,
+    _unreadable_updated_pom_reason,
+)
 from update_time.manifests.pom_xml import module_directories
 from update_time.package_managers.maven import reactor as reactor_module
 from update_time.primitives.location import Location
@@ -13,7 +21,8 @@ from update_time.updaters.update_pom_xml import _update_pom_xml, _update_pom_xml
 lazy from update_time.primitives.command import Command
 
 from tests.mock_calls import first_arguments
-from tests.update_time.io.log_fields import dependencies_not_updated, not_run
+from tests.update_time.io.log_fields import not_run
+from tests.update_time.io.log_messages import manager_not_on_path, pom_changes_unknown
 from tests.update_time.manifests.manifest_contents import GUAVA, dependency_element, guava_element, pom_declaring
 from tests.update_time.sources.osv_answers import osv
 
@@ -42,7 +51,7 @@ class MavenRunTest(PomXmlTestCase):
         poms = {"broken": "<project><broken>", "app": pom_declaring(guava_element("33.7.1-jre"))}
         broken, second = self.find_reactor(poms)
         _update_pom_xmls()
-        self.assert_invalid_file_logged(broken, "XML")
+        self.assert_unreadable_file_logged(broken, FileContent.DEPENDENCIES, "it is not valid XML")
         self.assert_path_logged(second)
         # Maven ran for the pom that parsed, and not for the one that did not.
         self.assert_maven_runs(maven_command(rules=RULE_SET_FILE), directory=PROJECT_DIRECTORY / "app")
@@ -72,8 +81,8 @@ class MavenRunTest(PomXmlTestCase):
         pom = self.find_rewritten_pom(POM_DECLARING_GUAVA, "<project><broken>")
         with osv() as mock_post:
             _update_pom_xmls()
-        self.assert_error_logged(
-            Logger.pom_unreadable_after_update, location=Location(pom), error="it is not valid XML"
+        self.assert_errors_logged(
+            pom_changes_unknown(pom, _unreadable_updated_pom_reason(ValueError("it is not valid XML")))
         )
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()  # The pom was not skipped: Maven ran and rewrote it.
@@ -97,7 +106,7 @@ class MavenRunTest(PomXmlTestCase):
         )
         pom = self.find_rewritten_pom(before, pom_declaring(guava_element("33.7.1-jre")))
         _update_pom_xmls()
-        self.assert_error_logged(Logger.declarations_changed, location=Location(pom), before=2, after=1)
+        self.assert_errors_logged(pom_changes_unknown(pom, _changed_declaration_count_reason(2, 1)))
         self.assert_no_new_version_logged()
         self.mock_project.assert_not_called()  # The pom is reported, not checked on a reading it cannot pair up.
 
@@ -246,15 +255,15 @@ class MavenRunTest(PomXmlTestCase):
         root, _app, lib = self.find_reactor({".": _aggregator("app", "lib"), "app": "<project>", "lib": "<project/>"})
         _update_pom_xmls()
         self.assert_errors_logged(
-            (Logger.tool_failed, dependencies_not_updated(root, "mvn", ToolFailure.NOT_ON_PATH)),
-            (Logger.tool_failed, dependencies_not_updated(lib, "mvn", ToolFailure.NOT_ON_PATH)),
+            manager_not_on_path(root, "mvn"),
+            manager_not_on_path(lib, "mvn"),
         )
         self.assert_maven_not_run_logged()
 
     @kills.replace(
         reactor_module.Reactor.update,
-        "ToolFailure.NOT_ON_PATH)\n            return None",
-        "ToolFailure.NOT_ON_PATH)\n            return _MavenRun(effective_pom=None)",
+        "manager_not_on_path(pom_xml, _MVN)\n            return None",
+        "manager_not_on_path(pom_xml, _MVN)\n            return _MavenRun(effective_pom=None)",
     )
     def test_a_pom_without_a_maven_to_run_is_not_checked(self):
         """Test that a pom without a wrapper or mvn on the path gets the error, and its dependency is not checked."""
@@ -265,7 +274,7 @@ class MavenRunTest(PomXmlTestCase):
         mock_post.assert_not_called()
         self.mock_project.assert_not_called()
         self.assert_none_logged(Logger.recognised_marker, "recognised marker")
-        self.assert_errors_logged((Logger.tool_failed, dependencies_not_updated(pom, "mvn", ToolFailure.NOT_ON_PATH)))
+        self.assert_manager_not_on_path_logged(pom, "mvn")
 
     def test_a_single_pom_maven_cannot_read_gets_mavens_error_alone(self):
         """Test that a pom forming a reactor of its own, which Maven cannot read, gets Maven's error alone."""

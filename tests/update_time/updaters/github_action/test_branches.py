@@ -136,7 +136,7 @@ class BranchTest(LoggingTestCase):
         """Test that a branch GitHub does not know is left as it is, the reason logged as an error and not warned."""
         workflow_yml = scanned_workflow(mock_glob, "uses: actions/checkout@pinned\n")
         workflow_yml.write_text.assert_not_called()
-        reason = "HTTP 422, No commit found for SHA: pinned"
+        reason = "HTTP 422 Unprocessable Content, No commit found for SHA: pinned"
         self.assert_unpinned_ref_logged("actions/checkout", "pinned", Location(workflow_yml, 1), reason)
         self.assert_no_warnings_logged()
 

@@ -118,7 +118,7 @@ class LastPushedTest(LoggingTestCase):
     @patch_get_response({}, ok=False, status_code=HTTPStatus.TOO_MANY_REQUESTS)
     def test_a_push_date_request_docker_hub_refuses_is_logged_and_gives_its_status_as_the_reason(self):
         """Test that a push-date request Docker Hub refuses is logged, and returns its status as the reason."""
-        self.assertEqual(last_pushed("library/python", "3.14"), LookedUp(None, "HTTP 429"))
+        self.assertEqual(last_pushed("library/python", "3.14"), LookedUp(None, "HTTP 429 Too Many Requests"))
         self.assert_could_not_fetch_logged(status=HTTPStatus.TOO_MANY_REQUESTS)
 
     @patch_get_response({"name": "3.14"})

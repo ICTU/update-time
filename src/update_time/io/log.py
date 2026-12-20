@@ -14,9 +14,7 @@ lazy from collections.abc import Callable, Iterable, Mapping, Sequence
 lazy from datetime import datetime
 lazy from pathlib import Path
 
-from requests.exceptions import Timeout
 from rich.console import Console
-lazy from requests import Response
 
 from update_time.domain.bound import MAX_UPDATE_LEVEL, BoundRedundancy
 from update_time.domain.cooldown import COOLDOWN, cooldown_end
@@ -163,6 +161,25 @@ class _EffectivePomProblem:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class _AdvisoryPart:
+    """A part of an advisory, as the warning that it cannot be read names it, and what follows from that."""
+
+    part: str
+    consequence: str
+
+
+_CVSS_VECTOR: Final[_AdvisoryPart] = _AdvisoryPart(part="CVSS vector", consequence="its risk level is unknown")
+_AFFECTED_VERSIONS: Final[_AdvisoryPart] = _AdvisoryPart(
+    part="affected versions", consequence="the vulnerability check passes over that part of the advisory"
+)
+
+
+# What Update-time looked for at a URL its source does not serve, as the report about that URL names it.
+_CHANGELOG: Final[str] = "changelog"
+_VERSION_LISTING: Final[str] = "version listing"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _VersionRange:
     """How the log names a range of runtime versions a project declares, and what that range demands."""
 
@@ -243,13 +260,6 @@ class ToolTask(StrEnum):
     RECOMPILE = "recompile"
 
 
-class ToolFailure(StrEnum):
-    """How a tool failed to do its task for a file, as the error that it could not do it names it."""
-
-    FAILED = "failed"
-    NOT_ON_PATH = "is not on the path"
-
-
 class ReactorCause(StrEnum):
     """Why Maven cannot read a reactor, as the error names it after the reactor's directory."""
 
@@ -270,6 +280,7 @@ class NotRunCause(StrEnum):
     MARKED_UNMANAGED = "the %(table)s table of %(file)s sets managed = false"
     WORKSPACE_ROOT_OUTSIDE_THE_SCAN = "its %(manager)s workspace root %(file)s lies outside the scan root"
     LEFT_WITH_THE_WORKSPACE_ROOT = "the warning about its workspace root %(file)s says why"
+    UPDATED_BY_THE_WORKSPACE_ROOT = "the %(manager)s run for its workspace root %(file)s updates it"
     REACTOR_UNREADABLE = "Maven cannot read the reactor this pom is part of"
 
 
@@ -641,22 +652,20 @@ class Logger:
         reason = f' ("{archival.reason}")' if archival.reason else ""
         return self._reference_fields(reference, subject=archival.subject, reason=reason)
 
-    @_warning(
-        "Could not score the CVSS vector of advisory %(advisory)s (%(error)s), so its risk level is unknown",
-        "cvss-vector-unreadable",
-    )
-    def malformed_cvss_vector(self, advisory: str, error: Exception) -> _Fields:
-        """Warn that an advisory's CVSS vector could not be scored."""
-        return {"advisory": advisory, "error": error}
+    def malformed_cvss_vector(self, advisory: str, error: Exception) -> None:
+        """Warn that an advisory's CVSS vector could not be read."""
+        self._advisory_unreadable(advisory, error, _CVSS_VECTOR)
 
     @_warning(
-        "Could not read the affected versions of advisory %(advisory)s (%(error)s), so the vulnerability check "
-        "passes over that part of the advisory",
-        "affected-versions-unreadable",
+        "Could not read the %(part)s of advisory %(advisory)s (%(error)s), so %(consequence)s", "advisory-unreadable"
     )
-    def unreadable_affected_versions(self, advisory: str, error: Exception) -> _Fields:
+    def _advisory_unreadable(self, advisory: str, error: Exception, part: _AdvisoryPart) -> _Fields:
+        """Warn that a part of an advisory could not be read, and what follows from that."""
+        return {"advisory": advisory, "error": error, **asdict(part)}
+
+    def unreadable_affected_versions(self, advisory: str, error: Exception) -> None:
         """Warn that the affected versions an advisory states do not all parse."""
-        return {"advisory": advisory, "error": error}
+        self._advisory_unreadable(advisory, error, _AFFECTED_VERSIONS)
 
     @_warning(
         "Vulnerable dependency %(dependency)s in %(location)s: version %(version)s has %(vulnerability)s "
@@ -862,21 +871,23 @@ class Logger:
         """Warn that a directory passed to `--exclude-path` does not exist."""
         return {"path": path}
 
-    @_debug(
-        "Skipping %(location)s: a compiled or hash-pinned requirements file that does not name a source",
-        "compiled-file-without-source",
-    )
-    def compiled_file_without_a_source(self, path: Path) -> _Fields:
+    def compiled_file_without_a_source(self, path: Path) -> None:
         """Log that a compiled requirements file is skipped, since it does not name a source to update."""
-        return self._file_fields(path)
+        self._compiled_file_skipped(path, "it does not name a source")
 
-    @_warning(
-        "Skipping %(location)s: its source %(source)s is itself compiled, which Update-time does not support",
-        "compiled-source-unsupported",
-    )
-    def compiled_source_unsupported(self, path: Path, source: Path) -> _Fields:
+    @_debug("Leaving %(location)s as it is: %(reason)s", "compiled-file-skipped")
+    def _compiled_file_skipped(self, path: Path, reason: str) -> _Fields:
+        """Log that a compiled requirements file is left as it is, and why."""
+        return self._file_fields(path, reason=reason)
+
+    def compiled_source_unsupported(self, path: Path, source: Path) -> None:
         """Warn that a compiled requirements file is skipped, since a source it names is itself compiled."""
-        return self._file_fields(path, source=Location(source))
+        self._compiled_source_unusable(path, _compiled_source_reason(source))
+
+    @_warning("Leaving %(location)s as it is: %(reason)s", "compiled-source-unusable")
+    def _compiled_source_unusable(self, path: Path, reason: str) -> _Fields:
+        """Warn that a compiled requirements file is left as it is, since one of its sources cannot be used, and why."""
+        return self._file_fields(path, reason=reason)
 
     @_info(
         "Leaving %(location)s as it is: Update-time updates the pins in %(sources)s, but does not recompile it, as "
@@ -889,23 +900,15 @@ class Logger:
 
     def source_outside_the_scan(self, path: Path, source: Path) -> None:
         """Log that a compiled file is left as it is, since the scan leaves out its source."""
-        self._source_outside_the_scan(path, _unscanned_source(source))
-
-    @_debug("Leaving %(location)s as it is: the scan leaves out %(unscanned_file)s", "source-outside-scan")
-    def _source_outside_the_scan(self, path: Path, unscanned_file: str) -> _Fields:
-        """Log that a compiled file is left as it is, naming the file the scan leaves out."""
-        return self._file_fields(path, unscanned_file=unscanned_file)
+        self._compiled_file_skipped(path, _unscanned_source_reason(source))
 
     def source_workspace_root_outside_the_scan(self, path: Path, source: Path, root: Path) -> None:
         """Log that a compiled file is left as it is, since the scan leaves out the uv workspace root of its source."""
-        self._source_outside_the_scan(path, _unscanned_workspace_root(source, root))
+        self._compiled_file_skipped(path, _unscanned_workspace_root_reason(source, root))
 
-    @_warning(
-        "Could not find %(source)s, a source %(location)s names; leaving %(location)s as it is", "source-not-found"
-    )
-    def source_not_found(self, path: Path, source: Path) -> _Fields:
-        """Log that a source the compiled requirements file names does not exist."""
-        return self._file_fields(path, source=Location(source))
+    def source_not_found(self, path: Path, source: Path) -> None:
+        """Warn that a source the compiled requirements file names does not exist."""
+        self._compiled_source_unusable(path, _missing_source_reason(source))
 
     @_debug(
         "Not applying the cooldown of %(days)d days to %(location)s: %(setting)s sets one", "cooldown-set-by-project"
@@ -931,11 +934,6 @@ class Logger:
         """Warn that the project's uv configuration cannot hold the cooldown."""
         return self._file_fields(path)
 
-    @_debug("The %(manager)s run for the workspace root %(root)s updates %(location)s", "updated-by-workspace-root")
-    def updated_by_the_workspace_root(self, path: Path, manager: str, root: Path) -> _Fields:
-        """Log that the package manager's run for the workspace root updates the member."""
-        return self._file_fields(path, manager=manager, root=Location(root))
-
     def binary_lock(self, path: Path, lock: Path, text_lock: Path) -> None:
         """Warn that bun does not run for a file whose lock is binary, and say how to convert the lock."""
         self.manager_cannot_run(path, "bun", _binary_lock_reason(lock, text_lock))
@@ -945,14 +943,18 @@ class Logger:
         """Warn that Update-time cannot run the package manager for the file until the reason is fixed."""
         return self._file_fields(path, manager=manager, reason=reason)
 
-    @_error(
-        "Not running %(manager)s for %(location)s: the %(manager)s that runs in %(directory)s is version %(version)s, "
-        "and Update-time needs version %(minimum)s or later",
-        "manager-too-old",
-    )
-    def manager_too_old(self, path: Path, manager: str, directory: Path, version: str, *, minimum: str) -> _Fields:
+    def manager_too_old(self, path: Path, manager: str, directory: Path, version: str, *, minimum: str) -> None:
         """Log that the manager running in the directory is older than its minimum, so it does not run for the file."""
-        return self._file_fields(path, manager=manager, directory=Location(directory), version=version, minimum=minimum)
+        self._manager_unavailable(path, manager, _manager_too_old_reason(manager, directory, version, minimum))
+
+    @_error("Not running %(manager)s for %(location)s: %(reason)s", "manager-unavailable")
+    def _manager_unavailable(self, path: Path, manager: str, reason: str) -> _Fields:
+        """Log that the manager cannot be used, so it does not run for the file, and why."""
+        return self._file_fields(path, manager=manager, reason=reason)
+
+    def manager_not_on_path(self, path: Path, manager: str) -> None:
+        """Log that the manager is not on the path, so it does not run for the file."""
+        self._manager_unavailable(path, manager, _manager_not_on_path_reason(manager))
 
     def files_of_more_than_one_manager(self, path: Path, files: Iterable[Path]) -> None:
         """Warn that no package manager runs for a file whose project holds the files of more than one."""
@@ -972,10 +974,10 @@ class Logger:
         """Warn that a tool does not report its settings, which say whether they set a cooldown for the file."""
         return self._file_fields(path, tool=tool, setting=setting, reason=reason)
 
-    @_error("Could not %(task)s %(location)s: %(tool)s %(failure)s", "tool-failed")
-    def tool_failed(self, path: Path, task: ToolTask, tool: str, failure: ToolFailure) -> _Fields:
-        """Log how the tool failed to do its task for a file."""
-        return self._file_fields(path, task=task, tool=tool, failure=failure)
+    @_error("Could not %(task)s %(location)s: %(tool)s failed", "tool-failed")
+    def tool_failed(self, path: Path, task: ToolTask, tool: str) -> _Fields:
+        """Log that the tool failed to do its task for a file."""
+        return self._file_fields(path, task=task, tool=tool)
 
     @_error(
         "Could not update the dependencies in %(location)s: they move together with %(failed)s, which uv could not "
@@ -1043,15 +1045,14 @@ class Logger:
         """Log that the workspaces whose projects source each other by path are updated together."""
         return {"workspace_roots": tuple(Location(root) for root in workspace_roots)}
 
-    @_warning("Skipping %(location)s: it is not valid %(format)s", "invalid-file")
-    def invalid_file(self, path: Path, file_format: str) -> _Fields:
-        """Warn that a file does not parse."""
-        return self._file_fields(path, format=file_format)
-
-    @_error("Could not read %(location)s after updating it: %(error)s", "pom-unreadable-after-update")
-    def pom_unreadable_after_update(self, path: Path, error: OSError | ValueError) -> _Fields:
+    def pom_unreadable_after_update(self, path: Path, error: OSError | ValueError) -> None:
         """Report that the pom Maven rewrote cannot be read, so its update failed rather than being skipped."""
-        return self._file_fields(path, error=str(error))
+        self._pom_changes_unknown(path, _unreadable_updated_pom_reason(error))
+
+    @_error("Could not tell what changed in %(location)s: %(reason)s", "pom-changes-unknown")
+    def _pom_changes_unknown(self, path: Path, reason: str) -> _Fields:
+        """Report that Update-time cannot tell what Maven changed in the pom, and why."""
+        return self._file_fields(path, reason=reason)
 
     def effective_pom_unreadable(self, path: Path) -> None:
         """Warn that the effective pom cannot be read, so the checks and the cooldown miss what it resolves."""
@@ -1070,14 +1071,9 @@ class Logger:
         """Warn that the effective pom lacks input locations, so it resolves nothing."""
         self._effective_pom_unused(_effective_pom_without_input_locations(path))
 
-    @_error(
-        "Could not tell what changed in %(location)s: it declared %(before)s dependencies and plugins before the "
-        "update and %(after)s after it",
-        "declarations-changed",
-    )
-    def declarations_changed(self, path: Path, before: int, after: int) -> _Fields:
+    def declarations_changed(self, path: Path, before: int, after: int) -> None:
         """Report that the file an updater rewrote declares more or fewer dependencies and plugins than before."""
-        return self._file_fields(path, before=before, after=after)
+        self._pom_changes_unknown(path, _changed_declaration_count_reason(before, after))
 
     @_debug(
         "The versions plugin's %(setting)s%(set_at)s wins over Update-time for %(location)s, so %(consequence)s",
@@ -1105,20 +1101,23 @@ class Logger:
         """Report why Maven cannot read the reactor in the root directory, and how many poms Update-time leaves."""
         return self._file_fields(root, **_reactor_clauses(cause, poms, pom))
 
-    @_warning("Could not fetch %(url)s: %(failure)s", "request-failed")
-    def request_failed(self, url: str, failure: Response | Exception) -> _Fields:
-        """Warn that a request failed, naming why (see `_failure`)."""
-        return {"url": url, "failure": _failure(failure)}
-
-    @_debug("Could not fetch the changelog at %(url)s: HTTP %(status)s %(reason)s", "changelog-not-served")
-    def unserved_changelog(self, response: Response) -> _Fields:
-        """Log that a changelog URL a project publishes is not served."""
-        return {"url": response.url, "status": response.status_code, "reason": response.reason}
-
-    @_debug("Could not fetch the version listing at %(url)s (%(reason)s)", "version-listing-not-served")
-    def unserved_listing(self, url: str, reason: str) -> _Fields:
-        """Log that a repository does not serve a version listing for an artefact."""
+    @_warning("Could not fetch %(url)s: %(reason)s", "request-failed")
+    def request_failed(self, url: str, reason: str) -> _Fields:
+        """Warn that a request failed, and why."""
         return {"url": url, "reason": reason}
+
+    def unserved_changelog(self, url: str, reason: str) -> None:
+        """Log that a changelog URL a project publishes is not served."""
+        self._url_not_served(url, reason, _CHANGELOG)
+
+    @_debug("Could not fetch the %(content)s at %(url)s: %(reason)s", "url-not-served")
+    def _url_not_served(self, url: str, reason: str, content: str) -> _Fields:
+        """Log that a source does not serve the URL, naming what Update-time looked for there and why it failed."""
+        return {"url": url, "reason": reason, "content": content}
+
+    def unserved_listing(self, url: str, reason: str) -> None:
+        """Log that a repository does not serve a version listing for an artefact."""
+        self._url_not_served(url, reason, _VERSION_LISTING)
 
     @_warning("Could not read %(url)s: %(reason)s", "invalid-response")
     def invalid_response(self, url: str, reason: str) -> _Fields:
@@ -1281,9 +1280,9 @@ def _range_cause(declared_range: str, declared_in: Location, version_range: _Ver
     return f" that the {version_range.setting} {declared_range} of {delimit_location(declared_in)} excludes"
 
 
-def _unscanned_source(source: Path) -> str:
-    """Return how the report that the scan leaves out a compiled file's source names that source."""
-    return f"its source {_delimited(source)}"
+def _compiled_source_reason(source: Path) -> str:
+    """Return why a compiled file is left as it is: its source is itself compiled."""
+    return f"its source {_delimited(source)} is itself compiled, which Update-time does not support"
 
 
 def _delimited(path: Path) -> str:
@@ -1291,9 +1290,19 @@ def _delimited(path: Path) -> str:
     return delimit_location(Location(path))
 
 
-def _unscanned_workspace_root(source: Path, root: Path) -> str:
-    """Return how the report that the scan leaves out the uv workspace root of a compiled file's source names it."""
-    return f"{_delimited(root)}, the root of the uv workspace of its source {_delimited(source)}"
+def _unscanned_source_reason(source: Path) -> str:
+    """Return why a compiled file is left as it is: the scan leaves out its source."""
+    return f"the scan leaves out its source {_delimited(source)}"
+
+
+def _unscanned_workspace_root_reason(source: Path, root: Path) -> str:
+    """Return why a compiled file is left as it is: the scan leaves out the uv workspace root of its source."""
+    return f"the scan leaves out {_delimited(root)}, the root of the uv workspace of its source {_delimited(source)}"
+
+
+def _missing_source_reason(source: Path) -> str:
+    """Return why a compiled file is left as it is: its source does not exist."""
+    return f"its source {_delimited(source)} does not exist"
 
 
 def _binary_lock_reason(lock: Path, text_lock: Path) -> str:
@@ -1302,6 +1311,19 @@ def _binary_lock_reason(lock: Path, text_lock: Path) -> str:
         f"it locks its dependencies in the binary {_delimited(lock)}, which Update-time cannot read; run bun install "
         f"--save-text-lockfile to convert it to {_delimited(text_lock)}"
     )
+
+
+def _manager_too_old_reason(manager: str, directory: Path, version: str, minimum: str) -> str:
+    """Return why a manager does not run: the version that runs in the directory is older than its minimum."""
+    return (
+        f"the {manager} that runs in {_delimited(directory)} is version {version}, and Update-time needs version "
+        f"{minimum} or later"
+    )
+
+
+def _manager_not_on_path_reason(manager: str) -> str:
+    """Return why a manager does not run: it is not on the path."""
+    return f"{manager} is not on the path"
 
 
 def _node_managers_reason(files: Iterable[Path]) -> str:
@@ -1329,6 +1351,11 @@ def _not_run_reason(cause: NotRunCause, manager: str, file: Path | None) -> str:
     return cause % {"manager": manager, "table": "[tool.uv]", "file": _delimited(file) if file else ""}
 
 
+def _unreadable_updated_pom_reason(error: OSError | ValueError) -> str:
+    """Return why Update-time cannot tell what changed in a pom: it cannot read the pom after the update."""
+    return f"Update-time cannot read it after the update ({error})"
+
+
 def _unreadable_effective_pom(pom: Path) -> _EffectivePomProblem:
     """Return the problem that Maven wrote an effective pom for the pom that Update-time cannot read."""
     return _EffectivePomProblem(
@@ -1343,6 +1370,11 @@ def _effective_pom_without_input_locations(pom: Path) -> _EffectivePomProblem:
         problem=f"The effective pom of {_delimited(pom)} lacks the input locations Update-time reads",
         cause="the project's help plugin configuration sets verbose to false",
     )
+
+
+def _changed_declaration_count_reason(before: int, after: int) -> str:
+    """Return why Update-time cannot tell what changed in a pom: it declares another number of declarations."""
+    return f"it declared {before} dependencies and plugins before the update and {after} after it"
 
 
 def _reactor_clauses(cause: ReactorCause, poms: int, pom: Path | None) -> dict[str, str]:
@@ -1366,15 +1398,6 @@ def _reactor_clauses(cause: ReactorCause, poms: int, pom: Path | None) -> dict[s
 def _poms(count: int, *qualifiers: str) -> str:
     """Return the count of poms, with the qualifiers between, such as `1 pom` or `2 other poms`."""
     return " ".join((str(count), *qualifiers, "pom" if count == 1 else "poms"))
-
-
-def _failure(failure: Response | Exception) -> str:
-    """Return how the warning that a request failed words the failure: the HTTP error, a timeout, or the error."""
-    if isinstance(failure, Timeout):
-        return "the request timed out"
-    if isinstance(failure, Exception):
-        return str(failure)
-    return f"HTTP {failure.status_code} {failure.reason}"
 
 
 def set_log_level(level: str) -> None:

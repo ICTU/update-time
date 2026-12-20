@@ -245,7 +245,7 @@ class MissingPackageManagerTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         self.serve_clipboard(STALE_DATE)
         package_json = self.write_package_json(self.clipboard_contents())
         _update_package_jsons()
-        self.assert_tool_not_on_path_logged(package_json, "npm")
+        self.assert_manager_not_on_path_logged(package_json, "npm")
         self.mock_run.assert_not_called()
         self.get.assert_not_called()
         self.assert_no_warnings_logged()

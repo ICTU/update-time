@@ -251,7 +251,7 @@ class ScriptRedundantDirectiveTest(_ScriptLockTestCase):
         """Test that a script whose uv is not on the path gets the error, and its pin is not checked."""
         self.leave_off_the_path("uv")
         self.assert_not_checked(_MARKED_SCRIPT)
-        self.assert_tool_not_on_path_logged(_SCRIPT, "uv")
+        self.assert_manager_not_on_path_logged(_SCRIPT, "uv")
 
     def test_an_ignore_update_on_a_dependency_without_an_exact_pin_is_reported_where_the_script_had_no_lock(self):
         """Test that the `ignore[update]` is reported, since the run removes the lock that would keep the version."""

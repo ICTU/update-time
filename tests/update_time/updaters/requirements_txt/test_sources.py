@@ -6,7 +6,14 @@ from unittest.mock import patch
 from mutation_time.mutation import kills
 
 from update_time.io.filesystem import _EXCLUDE_PATHS
-from update_time.io.log import FileContent, Logger, _unscanned_source, _unscanned_workspace_root
+from update_time.io.log import (
+    FileContent,
+    Logger,
+    _compiled_source_reason,
+    _missing_source_reason,
+    _unscanned_source_reason,
+    _unscanned_workspace_root_reason,
+)
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
 from update_time.package_managers.python.manager_choice import unscanned_uv_workspace_root
 from update_time.package_managers.python.requirements_txt_files import _sources
@@ -14,6 +21,7 @@ from update_time.primitives.location import Location
 from update_time.updaters.update_requirements_txt import _check_loose_requirements
 
 from tests.environment import patch_environ
+from tests.update_time.io.log_messages import compiled_file_skipped, compiled_source_unusable
 from tests.update_time.lock_files.lock_file_contents import (
     COMPILED_FILE,
     SOURCE_FILE,
@@ -56,7 +64,8 @@ class SourceTest(RequirementsTxtTestCase):
             sources=(Location(SOURCE_FILE), Location(dev)),
             reason=Unrecompilable.OTHER_OUTPUT,
         )
-        self.assert_logged(Logger.source_not_found, location=Location(COMPILED_FILE), source=Location(missing))
+        log_method, fields = compiled_source_unusable(COMPILED_FILE, _missing_source_reason(missing))
+        self.assert_logged(log_method, **fields)
 
     def test_a_source_is_found_relative_to_the_directory_the_file_was_compiled_in(self):
         """Test that a source is found where the compile ran, and beside the file where the header lacks an output."""
@@ -93,17 +102,15 @@ class SourceTest(RequirementsTxtTestCase):
         )
         self.assertEqual((files[dev_source], files[SOURCE_FILE]), ("-r base.txt\nflask==1.0\n", "flask==1.0\n"))
         self.mock_recompile.assert_not_called()
-        self.assert_logged(
-            Logger.compiled_source_unsupported,
-            location=Location(dev_compiled),
-            source=Location(base_compiled),
-        )
+        log_method, fields = compiled_source_unusable(dev_compiled, _compiled_source_reason(base_compiled))
+        self.assert_logged(log_method, **fields)
 
     def test_a_source_that_is_a_directory_is_warned_about(self):
         """Test that a source the compiled file names but that is a directory is warned about as not found."""
         self.run_update({COMPILED_FILE: requirements_compiled_by_uv("base.in")}, directories=[SOURCE_FILE])
         self.mock_recompile.assert_not_called()
-        self.assert_logged(Logger.source_not_found, location=Location(COMPILED_FILE), source=Location(SOURCE_FILE))
+        log_method, fields = compiled_source_unusable(COMPILED_FILE, _missing_source_reason(SOURCE_FILE))
+        self.assert_logged(log_method, **fields)
 
     def test_a_missing_source_of_a_compiled_file_is_warned_about(self):
         """Test that a source the compiled file names but that does not exist is warned about, and nothing updated."""
@@ -115,9 +122,8 @@ class SourceTest(RequirementsTxtTestCase):
                 files = self.run_update({COMPILED_FILE: contents})
                 self.mock_recompile.assert_not_called()
                 self.assertEqual(dict(files), {COMPILED_FILE: contents})
-                self.assert_logged(
-                    Logger.source_not_found, location=Location(COMPILED_FILE), source=Location(SOURCE_FILE)
-                )
+                log_method, fields = compiled_source_unusable(COMPILED_FILE, _missing_source_reason(SOURCE_FILE))
+                self.assert_logged(log_method, **fields)
                 self.assert_no_info_logged()
 
     def test_a_compiled_file_missing_one_of_its_sources_is_not_recompiled(self):
@@ -126,9 +132,8 @@ class SourceTest(RequirementsTxtTestCase):
         compiled = f"{requirements_compiled_by_uv('base.in')}    #   -r missing.in\n"
         self.assertEqual(self.run_update(compiled_from(compiled=compiled))[SOURCE_FILE], "flask==1.1\n")
         self.mock_recompile.assert_not_called()
-        self.assert_logged_among_others(
-            Logger.source_not_found, location=Location(COMPILED_FILE), source=Location(missing)
-        )
+        log_method, fields = compiled_source_unusable(COMPILED_FILE, _missing_source_reason(missing))
+        self.assert_logged_among_others(log_method, **fields)
 
     @kills.delete(
         _sources, "sources = list(readable)", raises="PermissionError: [Errno 13] Permission denied: 'other.in'"
@@ -185,11 +190,8 @@ class SourceTest(RequirementsTxtTestCase):
                 self.mock_get.assert_not_called()
                 self.mock_recompile.assert_not_called()
                 self.assertEqual(fake_files.get(source), contents)
-                self.assert_logged(
-                    Logger._source_outside_the_scan,
-                    location=Location(COMPILED_FILE),
-                    unscanned_file=_unscanned_source(source),
-                )
+                log_method, fields = compiled_file_skipped(COMPILED_FILE, _unscanned_source_reason(source))
+                self.assert_logged(log_method, **fields)
                 self.assert_no_info_logged()
                 self.assert_no_warnings_logged()
 
@@ -215,11 +217,10 @@ class SourceTest(RequirementsTxtTestCase):
             self.run_update(files, discovered=[compiled_file])
             self.assert_recompiled()
             self.mock_get.assert_not_called()
-            self.assert_logged(
-                Logger._source_outside_the_scan,
-                location=Location(compiled_file),
-                unscanned_file=_unscanned_workspace_root(source, PYPROJECT_TOML_SOURCE),
+            log_method, fields = compiled_file_skipped(
+                compiled_file, _unscanned_workspace_root_reason(source, PYPROJECT_TOML_SOURCE)
             )
+            self.assert_logged(log_method, **fields)
 
     def test_a_compiled_file_without_a_source_is_skipped(self):
         """Test that a hash-pinned file without a header is skipped whole, since it does not name a source."""
@@ -227,7 +228,8 @@ class SourceTest(RequirementsTxtTestCase):
         self.assertEqual(self.run_update({COMPILED_FILE: contents})[COMPILED_FILE], contents)
         self.mock_get.assert_not_called()
         self.mock_recompile.assert_not_called()
-        self.assert_logged(Logger.compiled_file_without_a_source, location=Location(COMPILED_FILE))
+        log_method, fields = compiled_file_skipped(COMPILED_FILE, "it does not name a source")
+        self.assert_logged(log_method, **fields)
         self.assert_no_info_logged()
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()

@@ -1,11 +1,11 @@
 """Find pom.xml files and update the dependencies and plugins they declare with Maven."""
 
+from functools import partial
 from typing import Final
 lazy from collections.abc import Mapping
 lazy from pathlib import Path
 
 from update_time.domain.file_type import POM_XML
-from update_time.formats.xml import FORMAT
 from update_time.io.filesystem import glob_for
 from update_time.io.log import FileContent, Logger, get_logger
 from update_time.manifests.pom_xml import (
@@ -26,6 +26,7 @@ from update_time.references.delegated import warn_about_pinned_versions, warn_ab
 from update_time.sources import maven_central
 
 _LOG: Final[Logger] = get_logger("pom.xml")
+_UNREADABLE_POM: Final[partial[None]] = partial(_LOG.unreadable_file, content=FileContent.DEPENDENCIES)
 
 
 def _update_pom_xmls() -> None:
@@ -44,7 +45,7 @@ def _update_pom_xml(pom_xml: Path, scanned_poms: Mapping[str, Path], reactor: Re
     Which those are is read off the pom before and after the run, rather than from Maven's own report, which names
     no line to report a change at. Without a Maven to run, the pom is not checked.
     """
-    if (pom := PomXml.readable(pom_xml, _report_unreadable_pom)) is None:
+    if (pom := PomXml.readable(pom_xml, _UNREADABLE_POM)) is None:
         return  # Maven is not run on a pom that cannot be read or does not parse either.
     before = pom.declarations()
     if (maven_run := reactor.update(pom_xml)) is None:
@@ -66,14 +67,6 @@ def _update_pom_xml(pom_xml: Path, scanned_poms: Mapping[str, Path], reactor: Re
     warn_about_projects(declared, maven_central.project, _LOG)
     declarations_to_check = [declaration for declaration in declared if has_a_version_osv_can_match(declaration)]
     warn_about_pinned_versions(declarations_to_check, _LOG, maven_central.SOURCE)
-
-
-def _report_unreadable_pom(pom_xml: Path, error: OSError | ValueError) -> None:
-    """Warn that the pom cannot be read, or that its XML does not parse."""
-    if isinstance(error, OSError):
-        _LOG.unreadable_file(pom_xml, error, FileContent.DEPENDENCIES)
-    else:
-        _LOG.invalid_file(pom_xml, FORMAT)
 
 
 if __name__ == "__main__":

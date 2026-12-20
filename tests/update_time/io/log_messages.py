@@ -4,10 +4,12 @@ from dataclasses import asdict
 from typing import cast
 from unittest.mock import ANY
 lazy from collections.abc import Mapping
+lazy from pathlib import Path
 
 from update_time.io.console import MESSAGE_NAME
 from update_time.io.log import (
     Logger,
+    _AdvisoryPart,  # simplint: ignore[private-import-path] # annotates with it
     _EffectivePomProblem,  # simplint: ignore[private-import-path] # annotates with it
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
@@ -15,11 +17,31 @@ from update_time.io.log import (
     _Inquiry,  # simplint: ignore[private-import-path] # annotates with it
     _LogMessage,  # simplint: ignore[private-import-path] # annotates with it
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
+    _manager_not_on_path_reason,
+    _manager_too_old_reason,
     _range_cause,
     _VersionRange,  # simplint: ignore[private-import-path] # annotates with it
 )
 lazy from update_time.domain.reference import DriftedPin, Reference
 lazy from update_time.primitives.location import Location
+
+
+def manager_not_on_path(path: Path, manager: str) -> tuple[_LogMethod[...], _Fields]:
+    """Return the log method reporting that the manager is not on the path, so it does not run for the file."""
+    return _manager_unavailable(path, manager, _manager_not_on_path_reason(manager))
+
+
+def _manager_unavailable(path: Path, manager: str, reason: str) -> tuple[_LogMethod[...], _Fields]:
+    """Return the log method reporting that the manager cannot be used for the file, and its fields."""
+    return Logger._manager_unavailable, {"location": Location(path), "manager": manager, "reason": reason}
+
+
+def manager_too_old(
+    path: Path, manager: str, version: str, minimum: str, directory: Path | None = None
+) -> tuple[_LogMethod[...], _Fields]:
+    """Return the log method reporting that the manager running in the directory is too old for the file."""
+    directory = path.parent if directory is None else directory
+    return _manager_unavailable(path, manager, _manager_too_old_reason(manager, directory, version, minimum))
 
 
 def drift_warning(drifted: DriftedPin) -> tuple[_LogMethod[...], _Fields]:
@@ -40,6 +62,31 @@ def cooldown_not_verified(inquiry: _Inquiry, reason: str) -> tuple[_LogMethod[..
 def effective_pom_unused(problem: _EffectivePomProblem) -> tuple[_LogMethod[...], _Fields]:
     """Return the log method warning that the effective pom cannot be used, and the fields it carries."""
     return Logger._effective_pom_unused, asdict(problem)
+
+
+def advisory_unreadable(advisory: str, part: _AdvisoryPart) -> tuple[_LogMethod[...], _Fields]:
+    """Return the log method warning that the part of the advisory cannot be read, and its fields for any error."""
+    return Logger._advisory_unreadable, {"advisory": advisory, "error": ANY, **asdict(part)}
+
+
+def compiled_file_skipped(path: Path, reason: str) -> tuple[_LogMethod[...], _Fields]:
+    """Return the log method reporting that the compiled file is left as it is, and its fields."""
+    return Logger._compiled_file_skipped, {"location": Location(path), "reason": reason}
+
+
+def compiled_source_unusable(path: Path, reason: str) -> tuple[_LogMethod[...], _Fields]:
+    """Return the log method warning that a source of the compiled file cannot be used, and its fields."""
+    return Logger._compiled_source_unusable, {"location": Location(path), "reason": reason}
+
+
+def pom_changes_unknown(path: Path, reason: str) -> tuple[_LogMethod[...], _Fields]:
+    """Return the log method reporting that Update-time cannot tell what changed in the pom, and its fields."""
+    return Logger._pom_changes_unknown, {"location": Location(path), "reason": reason}
+
+
+def url_not_served(url: str, reason: str, content: str) -> tuple[_LogMethod[...], _Fields]:
+    """Return the log method reporting that the source does not serve the URL, and its fields."""
+    return Logger._url_not_served, {"url": url, "reason": reason, "content": content}
 
 
 def version_range_ignored(version_range: _VersionRange, location: Location) -> tuple[_LogMethod[...], _Fields]:

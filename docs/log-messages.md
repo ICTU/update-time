@@ -12,14 +12,6 @@ DEBUG Reference python:$PY in Dockerfile:2 is python:3.14 with its build argumen
 
 A Dockerfile `FROM` names build arguments, so Update-time substituted the defaults the `ARG` lines declare. It does not add a digest, since a digest would overrule a `--build-arg`. See [Docker images › What dependencies are updated?](../README.md#what-dependencies-are-updated-5) and [Docker images › Pinning](../README.md#pinning-5).
 
-### changelog-not-served
-
-```console
-DEBUG Could not fetch the changelog at https://example.com/CHANGELOG.md: HTTP 404 Not Found (changelog-not-served)
-```
-
-A project publishes the URL of its changelog, but that URL answers with an HTTP error, so Update-time looks for the changes elsewhere, such as in the project's GitHub releases.
-
 ### command-line-arguments
 
 ```console
@@ -36,13 +28,17 @@ DEBUG Running YARN_NPM_MINIMAL_AGE_GATE=10080 yarn up -R --mode=update-lockfile 
 
 Update-time runs a command, such as a package manager's update, in the directory the line names. The line names the variables Update-time adds to the command's environment.
 
-### compiled-file-without-source
+### compiled-file-skipped
 
 ```console
-DEBUG Skipping requirements-lock.txt: a compiled or hash-pinned requirements file that does not name a source (compiled-file-without-source)
+DEBUG Leaving docs/requirements.txt as it is: the scan leaves out its source vendor/requirements.in (compiled-file-skipped)
 ```
 
-A compiled or hash-pinned requirements file does not name a source. Update-time does not have a source to update, so it skips the file.
+Update-time leaves a compiled or hash-pinned requirements file as it is, and the line says why:
+
+- The file does not name a source, so Update-time does not have a source to update.
+- The scan leaves out a source of the file, so Update-time leaves that source as it is too.
+- The source is a `pyproject.toml` that uv manages, and the scan leaves out the root of its uv workspace. uv locks a workspace as a whole.
 
 ### cooldown-set-by-project
 
@@ -98,6 +94,7 @@ Update-time does not run a package manager for a file, and the line says why. It
 - The `[tool.uv]` table of the workspace root sets `managed = false`.
 - The workspace root of the project lies outside the scan root, and the package manager would write its lock there.
 - The file is a member of a workspace, and the warning about the workspace root says why.
+- The file is a member of a workspace, and the package manager's run for the workspace root updates it. See [npm, pnpm, yarn, and bun dependencies › What versions are updated?](../README.md#what-versions-are-updated-1).
 - Maven cannot read the reactor the pom is part of. The error about the reactor says why.
 
 See [Python dependencies › What files are updated?](../README.md#what-files-are-updated), [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1), and [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).
@@ -158,14 +155,6 @@ DEBUG Running Update-time v0.0.61 on macOS-26.1-arm64 with Python 3.14.2 (run-st
 
 The version of Update-time, and the operating system and Python version it runs on.
 
-### source-outside-scan
-
-```console
-DEBUG Leaving docs/requirements.txt as it is: the scan leaves out its source vendor/requirements.in (source-outside-scan)
-```
-
-The scan leaves out a source of a compiled requirements file, so Update-time leaves both the compiled file and its source as they are. Where the source is a `pyproject.toml` that uv manages, the scan can also leave out the root of its uv workspace. uv locks a workspace as a whole, so Update-time leaves the compiled file as it is.
-
 ### tool-version
 
 ```console
@@ -174,21 +163,16 @@ DEBUG Version of yarn in .: 4.18.1 (tool-version)
 
 The version that an executable, such as yarn, reports in a directory.
 
-### updated-by-workspace-root
+### url-not-served
 
 ```console
-DEBUG The bun run for the workspace root package.json updates packages/ui/package.json (updated-by-workspace-root)
+DEBUG Could not fetch the changelog at https://example.com/CHANGELOG.md: HTTP 404 Not Found (url-not-served)
 ```
 
-The package manager's run for the workspace root updates a member of the workspace, so the member does not get a run of its own. See [npm, pnpm, yarn, and bun dependencies › What versions are updated?](../README.md#what-versions-are-updated-1).
+A source answers a URL with an HTTP error that is not yours to fix, so Update-time logs the error at `DEBUG` rather than warn about it. The line names what Update-time looked for at the URL:
 
-### version-listing-not-served
-
-```console
-DEBUG Could not fetch the version listing at https://repo1.maven.org/maven2/nl/example/internal-lib/ (HTTP 404) (version-listing-not-served)
-```
-
-Maven Central does not serve a version listing for an artefact, as for one a project resolves from a mirror or a private repository. So the cooldown holds nothing back for the artefact, and Update-time does not check it for staleness. See [Maven dependencies › Cooldown](../README.md#cooldown-2).
+- A changelog that a project publishes the URL of. Update-time looks for the changes elsewhere, such as in the project's GitHub releases.
+- The version listing of an artefact. Maven Central does not serve one for an artefact a project resolves from a mirror or a private repository. So the cooldown holds nothing back for the artefact, and Update-time does not check it for staleness. See [Maven dependencies › Cooldown](../README.md#cooldown-2).
 
 ### versions-held-back
 
@@ -313,13 +297,16 @@ A lock file or a compiled requirements file held a version younger than the cool
 
 ## WARNING
 
-### affected-versions-unreadable
+### advisory-unreadable
 
 ```console
-WARNING Could not read the affected versions of advisory GHSA-1111-2222-3333 (Invalid version: 'unknown'), so the vulnerability check passes over that part of the advisory (affected-versions-unreadable)
+WARNING Could not read the CVSS vector of advisory GHSA-1111-2222-3333 (unknown metric 'XX'), so its risk level is unknown (advisory-unreadable)
 ```
 
-A GitHub Actions advisory states affected versions Update-time cannot read, such as `unknown`. The vulnerability check passes over that part of the advisory, so it may miss a version the advisory names. See [GitHub Actions and pre-commit hooks › Vulnerable dependencies](../README.md#vulnerable-dependencies-3).
+Update-time could not read a part of an advisory, and the line names the part and what follows:
+
+- Update-time could not read the advisory's CVSS vector, so it reports the vulnerability at unknown severity, unless another advisory of the same vulnerability gives it a risk level. It warns about such a vulnerability at every `--vulnerability-level`. See [Vulnerable dependencies](../README.md#️-vulnerable-dependencies).
+- A GitHub Actions advisory states affected versions Update-time cannot read, such as `unknown`. The vulnerability check passes over that part of the advisory, so it may miss a version the advisory names. See [GitHub Actions and pre-commit hooks › Vulnerable dependencies](../README.md#vulnerable-dependencies-3).
 
 ### archived-dependency
 
@@ -346,21 +333,16 @@ WARNING pnpm update -r wrote to stderr: (command-stderr)
 
 A command Update-time ran wrote to stderr. The lines below the message hold what it wrote. The command decides whether that is an error, a warning, or a notice.
 
-### compiled-source-unsupported
+### compiled-source-unusable
 
 ```console
-WARNING Skipping requirements-dev.txt: its source requirements.txt is itself compiled, which Update-time does not support (compiled-source-unsupported)
+WARNING Leaving docs/requirements.txt as it is: its source docs/dev.in does not exist (compiled-source-unusable)
 ```
 
-A source that a compiled requirements file names is itself compiled, which Update-time does not support, so it skips the compiled file.
+A compiled requirements file names a source Update-time cannot use, so Update-time leaves the compiled file as it is. The line says why:
 
-### cvss-vector-unreadable
-
-```console
-WARNING Could not score the CVSS vector of advisory GHSA-1111-2222-3333 (unknown metric 'XX'), so its risk level is unknown (cvss-vector-unreadable)
-```
-
-Update-time could not score an advisory's CVSS vector, so it reports the vulnerability at unknown severity, unless another advisory of the same vulnerability gives it a risk level. It warns about such a vulnerability at every `--vulnerability-level`. See [Vulnerable dependencies](../README.md#️-vulnerable-dependencies).
+- The source does not exist.
+- The source is itself compiled, which Update-time does not support. Update-time skips the compiled file and its other sources, and updates the compiled source as a compiled file of its own.
 
 ### declaration-not-found
 
@@ -392,7 +374,7 @@ A directory passed to `--exclude-path` does not exist, so it excludes nothing. T
 WARNING Could not read tool.py to find the inline script metadata it carries ('utf-8' codec can't decode byte 0xff in position 0: invalid start byte) (file-unreadable)
 ```
 
-Update-time could not read a file, so it goes on without what it looked for in the file. The line names the file, what Update-time looked for, and the error. What Update-time goes without depends on the file:
+Update-time could not read a file, or the file does not parse as its format, such as YAML or TOML. Update-time goes on without what it looked for in the file. The line names the file, what Update-time looked for, and the error. What Update-time goes without depends on the file:
 
 - For a `pyproject.toml` read for the dependencies it declares, Update-time skips the file.
 - For a `pyproject.toml` read for its `requires-python`, Update-time updates the `.python-version` entry as if the project did not declare a `requires-python`.
@@ -448,14 +430,6 @@ WARNING Could not resolve the integrity hash for clipboard 2.0.12 (dist/clipboar
 ```
 
 Update-time could not get the integrity hash of a newer version of the file a jsDelivr URL points at. A new version without its hash would fail the browser's check, so the URL stays on its version. See [jsDelivr npm URLs › What versions are updated?](../README.md#what-versions-are-updated-6).
-
-### invalid-file
-
-```console
-WARNING Skipping .github/workflows/ci.yml: it is not valid YAML (invalid-file)
-```
-
-A file does not parse as the format the line names, such as YAML or TOML, so Update-time skips it.
 
 ### invalid-marker-item
 
@@ -531,14 +505,6 @@ WARNING Could not fetch https://pypi.org/pypi/humanize/json: HTTP 503 Service Un
 ```
 
 A request failed, so Update-time goes on without the answer. The line names the URL and why the request failed: the HTTP error the source answered with, a request that timed out, or an error that came before any answer, such as a failed connection.
-
-### source-not-found
-
-```console
-WARNING Could not find docs/dev.in, a source docs/requirements.txt names; leaving docs/requirements.txt as it is (source-not-found)
-```
-
-A compiled requirements file names a source that does not exist, so Update-time leaves the compiled file as it is.
 
 ### stale-dependency
 
@@ -622,7 +588,7 @@ The operating system could not run a command. Where the command's executable is 
 ### commit-not-fetched
 
 ```console
-ERROR Could not fetch the commit of the release actions/checkout@v4.3.0 (HTTP 403, API rate limit exceeded), so a reference cannot be pinned to it: https://github.com/actions/checkout/releases/tag/v4.3.0 (commit-not-fetched)
+ERROR Could not fetch the commit of the release actions/checkout@v4.3.0 (HTTP 403 Forbidden, API rate limit exceeded), so a reference cannot be pinned to it: https://github.com/actions/checkout/releases/tag/v4.3.0 (commit-not-fetched)
 ```
 
 Update-time could not learn from GitHub a commit it needs. The line names what Update-time tried, gives the reason, such as a used-up rate limit, and says what Update-time leaves undone:
@@ -636,21 +602,13 @@ See [GitHub Actions and pre-commit hooks › Pinning](../README.md#pinning-3).
 ### cooldown-not-verified
 
 ```console
-ERROR Could not determine from GitHub when actions/checkout v4.4.0 was committed (HTTP 403, API rate limit exceeded), so the cooldown can't be verified; actions/checkout stays on 4.3.0 rather than trying the versions in between (cooldown-not-verified)
+ERROR Could not determine from GitHub when actions/checkout v4.4.0 was committed (HTTP 403 Forbidden, API rate limit exceeded), so the cooldown can't be verified; actions/checkout stays on 4.3.0 rather than trying the versions in between (cooldown-not-verified)
 ```
 
 A source did not say when something was published, so Update-time cannot check the cooldown. The line names the source and what it did not date:
 
 - Docker Hub did not say when a newer image tag was pushed, or GitHub did not say when the commit of a newer version was made. The reference stays on its version rather than moving to a version in between.
 - A reference's hash pin drifted. GitHub did not say when the commit was made that the tag or branch of a GitHub Action or pre-commit hook now points at, or Docker Hub did not say when the digest the image tag now serves was pushed. Update-time does not adopt the drift.
-
-### declarations-changed
-
-```console
-ERROR Could not tell what changed in pom.xml: it declared 12 dependencies and plugins before the update and 11 after it (declarations-changed)
-```
-
-Maven rewrote a pom so that it declares more or fewer dependencies and plugins than before. Update-time then cannot pair the declarations up, so it reports nothing for the pom. Review the pom's diff. See [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).
 
 ### dependencies-not-updated-together
 
@@ -704,21 +662,31 @@ ERROR Could not read uv.lock ([Errno 13] Permission denied: 'uv.lock'), so the d
 
 Update-time could not read the lock of a workspace or a project, such as a `uv.lock`, a `poetry.lock`, or a `pdm.lock`, or the lock of a script, so it left the workspace, the project, or the script as it was. The line names the error. Update-time still checks the dependencies and reports the markers of the files the lock locks.
 
-### manager-too-old
+### manager-unavailable
 
 ```console
-ERROR Not running yarn for web/package.json: the yarn that runs in web is version 1.22.22, and Update-time needs version 4.10 or later (manager-too-old)
+ERROR Not running yarn for web/package.json: the yarn that runs in web is version 1.22.22, and Update-time needs version 4.10 or later (manager-unavailable)
 ```
 
-The package manager that runs in the directory the line names is older than the version Update-time needs, so Update-time does not run it for the file. It does not check the file's dependencies either. Switch to the version the line names, or a later one, and run Update-time again. See [Package managers](../README.md#package-managers).
+Update-time cannot use the package manager, so it does not run it for the file, and does not check the file's dependencies either. Where the package manager would recompile a requirements file, Update-time does not check the file's sources, except a source that is a requirements file of its own, such as `requirements/base.txt`. The line says why:
 
-### pom-unreadable-after-update
+- The package manager is not on the path. Install it, and run Update-time again.
+- The package manager that runs in the directory the line names is older than the version Update-time needs. Switch to the version the line names, or a later one, and run Update-time again.
+
+See [Package managers](../README.md#package-managers).
+
+### pom-changes-unknown
 
 ```console
-ERROR Could not read pom.xml after updating it: it is not valid XML (pom-unreadable-after-update)
+ERROR Could not tell what changed in pom.xml: Update-time cannot read it after the update (it is not valid XML) (pom-changes-unknown)
 ```
 
-Update-time could not read a pom after Maven updated it, so it cannot tell what changed. The line names the error. Where the pom is not valid XML, Maven rewrote it into XML that does not parse: review the pom's diff, and revert the pom where Maven broke it. See [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).
+Update-time cannot tell what Maven changed in a pom, so it reports nothing for the pom. Review the pom's diff. The line says why:
+
+- Update-time could not read the pom after Maven updated it, and the line names the error. Where the pom is not valid XML, Maven rewrote it into XML that does not parse: revert the pom where Maven broke it.
+- Maven rewrote the pom so that it declares more or fewer dependencies and plugins than before, so Update-time cannot pair the declarations up.
+
+See [Maven dependencies › What files are updated?](../README.md#what-files-are-updated-2).
 
 ### reactor-unreadable
 
@@ -750,12 +718,10 @@ A signal, such as Ctrl-C, stopped the run, or the update of one dependency type,
 ERROR Could not recompile docs/requirements.txt: uv pip compile failed (tool-failed)
 ```
 
-A tool did not do its task for a file, and the line says how it failed:
+A tool ran for a file and failed. Where the tool printed an error, Update-time logs it above this line. npm can fail without printing anything. What Update-time leaves depends on the tool:
 
-- The tool failed, and Update-time logs the tool's own error above this line, where the tool printed one. npm can fail without printing anything.
-  - Where npm, pnpm, yarn, or bun could not update a `package.json`, Update-time does not report a new version for it.
-  - Where uv could not lock a `pyproject.toml` or a script, Update-time left its pins and its lock as they were. A pin on a version younger than the cooldown, or a registry uv cannot reach, causes this.
-  - Where uv or pip-compile could not recompile a requirements file, Update-time left the file as it was. pip-compile fails this way with a pip before 26.1.
-- The tool is not on the path, so Update-time did not run it, and did not check the dependencies of the file. Where the tool compiled a requirements file, Update-time did not check the file's sources either, except a source that is a requirements file of its own, such as `requirements/base.txt`. Install the tool and run Update-time again.
+- Where npm, pnpm, yarn, or bun could not update a `package.json`, Update-time does not report a new version for it.
+- Where uv could not lock a `pyproject.toml` or a script, Update-time left its pins and its lock as they were. A pin on a version younger than the cooldown, or a registry uv cannot reach, causes this.
+- Where uv or pip-compile could not recompile a requirements file, Update-time left the file as it was. pip-compile fails this way with a pip before 26.1.
 
 See [Package managers](../README.md#package-managers).

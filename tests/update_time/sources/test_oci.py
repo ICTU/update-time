@@ -383,7 +383,8 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         tags = "https://registry.hub.docker.com/v2/namespaces/library/repositories/push_date_unavailable/tags/"
         self.assertEqual([url for url in requested if url.startswith(tags)], [f"{tags}1.2"])
         log_method, fields = cooldown_not_verified(
-            _undated_candidate_inquiry(_UNDATED_TAG, "push_date_unavailable", "1.2", "1.0"), "HTTP 503"
+            _undated_candidate_inquiry(_UNDATED_TAG, "push_date_unavailable", "1.2", "1.0"),
+            "HTTP 503 Service Unavailable",
         )
         self.assert_error_logged(log_method, **fields)
 

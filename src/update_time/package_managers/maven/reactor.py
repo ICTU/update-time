@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Final
 lazy from collections.abc import Generator, Mapping
 
-from update_time.io.log import Logger, NotRunCause, ReactorCause, ToolFailure, ToolTask, get_logger
+from update_time.io.log import Logger, NotRunCause, ReactorCause, get_logger
 from update_time.io.process import is_installed, run_reporting_on_stdout
 from update_time.manifests.pom_xml import (
     PomXml,
@@ -88,7 +88,7 @@ class Reactor:
         the latest run that read the reactor.
         """
         if (maven := _maven(self._root)) is None:
-            _LOG.tool_failed(pom_xml, ToolTask.UPDATE, _MVN, ToolFailure.NOT_ON_PATH)
+            _LOG.manager_not_on_path(pom_xml, _MVN)
             return None
         if self._readable is None:
             self._readable = self._every_pom_is_readable()

@@ -211,7 +211,7 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         mock_file = self.updated_file(self.reference_adopting_drift(self.reference(f"python:3.14@{DIGEST1}")))
         mock_file.write_text.assert_not_called()
         self.assert_could_not_fetch_logged(status=HTTPStatus.SERVICE_UNAVAILABLE)
-        self.assert_undated_drift_logged(self.drifted(mock_file, "python", "3.14", 2), "HTTP 503")
+        self.assert_undated_drift_logged(self.drifted(mock_file, "python", "3.14", 2), "HTTP 503 Service Unavailable")
 
     def test_digest_drift_under_a_zero_day_cooldown_is_adopted_without_its_push_date(self) -> None:
         """Test that a re-pushed tag opted into drift with a zero-day cooldown is re-pinned although it is undated."""

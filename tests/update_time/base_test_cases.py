@@ -35,7 +35,6 @@ from update_time.io.log import (
     _WARNINGS,
     FileContent,
     Logger,
-    ToolFailure,
     WriteFailureConsequence,
     _cooldown_cause,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
@@ -58,13 +57,15 @@ lazy from update_time.primitives.command import Command
 
 from .domain_objects import reference
 from .fixtures import FRESH_DATE
-from .io.log_fields import dependencies_not_updated, manager_too_old
+from .io.log_fields import dependencies_not_updated
 from .io.log_messages import (
     adopted_drift_report,
     commit_not_fetched,
     cooldown_not_verified,
     drift_warning,
     logged_extra,
+    manager_not_on_path,
+    manager_too_old,
     message_of,
 )
 
@@ -674,11 +675,7 @@ class LoggingTestCase(CacheClearingTestCase):
 
     def assert_manager_too_old_logged(self, path: Path, manager: str, version: str, minimum: str) -> None:
         """Assert that the manager running beside the file was the run's only error, as older than the minimum."""
-        self.assert_errors_logged((Logger.manager_too_old, manager_too_old(path, manager, version, minimum)))
-
-    def assert_invalid_file_logged(self, path: Path, file_format: str) -> None:
-        """Assert that a file that does not parse was logged for the file, naming its format."""
-        self.assert_logged(Logger.invalid_file, location=Location(path), format=file_format)
+        self.assert_errors_logged(manager_too_old(path, manager, version, minimum))
 
     def assert_unreadable_file_logged(self, path: Path, content: FileContent, error: str | Exception) -> None:
         """Assert that a file that could not be read was logged, naming what the run read it for and the error."""
@@ -694,22 +691,20 @@ class LoggingTestCase(CacheClearingTestCase):
         """Assert that a file that could not get its old text back was the run's only error, naming the error."""
         self.assert_error_logged(Logger.file_not_restored, location=Location(path), error=str(error))
 
-    def assert_tool_not_on_path_logged(self, path: Path, executable: str) -> None:
-        """Assert that an executable missing from the path was logged at error, for the update of the file."""
-        self.assert_error_logged(
-            Logger.tool_failed, **dependencies_not_updated(path, executable, ToolFailure.NOT_ON_PATH)
-        )
+    def assert_manager_not_on_path_logged(self, path: Path, manager: str) -> None:
+        """Assert that the manager missing from the path was the run's only error, for the file."""
+        self.assert_errors_logged(manager_not_on_path(path, manager))
 
     def assert_could_not_fetch_logged(self, *urls: str, status: int = ANY, reason: str = ANY) -> None:
         """Assert that the run's only warnings say each of the URLs could not be fetched, a single one by default."""
-        failure = ANY if status is ANY else _StartingWith(f"HTTP {status} {'' if reason is ANY else str(reason)}")
-        fields: list[_Fields] = [{"url": url, "failure": failure} for url in urls or (ANY,)]
+        worded = ANY if status is ANY else _StartingWith(f"HTTP {status} {'' if reason is ANY else str(reason)}")
+        fields: list[_Fields] = [{"url": url, "reason": worded} for url in urls or (ANY,)]
         expected = [self._expected_call(Logger.request_failed, each) for each in fields]
         self.assertEqual(self._records_at_level_of(Logger.request_failed), expected)
 
     def assert_timeout_logged(self, url: str) -> None:
         """Assert that the run's only warning says the request for the URL timed out."""
-        self.assert_logged(Logger.request_failed, url=url, failure="the request timed out")
+        self.assert_logged(Logger.request_failed, url=url, reason="the request timed out")
 
     def assert_command_failed_logged(self, command: Command, output: str) -> None:
         """Assert that a single 'command failed' error was logged, for the given command and output."""
