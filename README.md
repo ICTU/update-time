@@ -872,7 +872,7 @@ Update-time updates a compiled or hash-pinned requirements file, such as a `requ
 
 Then, it has uv or pip-compile, whichever compiled the file, recompile it with the options the file's header records. The recompile updates the transitive dependencies as well.
 
-Update-time runs uv for a `pyproject.toml` that uv manages and that declares dependencies. uv manages a project where the root of its workspace holds a `uv.lock` or a `[tool.uv]` table, unless that table sets `managed = false`. A project outside a workspace is its own root.
+Update-time runs uv for a `pyproject.toml` that uv manages and that declares dependencies. uv manages a project where the root of its workspace holds a `uv.lock` or a `[tool.uv]` table besides `[tool.uv.build-backend]`, unless that table sets `managed = false`. A project outside a workspace is its own root.
 
 Update-time runs Poetry for a `pyproject.toml` that declares dependencies and has a `poetry.lock` beside it. Poetry runs in the project's own directory, for each project on its own.
 
@@ -880,10 +880,12 @@ Update-time runs PDM for a `pyproject.toml` that declares dependencies and has a
 
 A lock file decides over the table of another package manager, so a `pdm.lock` beside a `[tool.poetry]` table has PDM run.
 
+A build backend reads its settings from the table of a package manager: uv_build from `[tool.uv.build-backend]`, and pdm-backend from `[tool.pdm.build]` and `[tool.pdm.version]`. Those tables do not name the package manager, so a Poetry project that builds with uv_build or pdm-backend can hold them.
+
 Update-time does not run the package manager in the cases below. It still checks the dependencies, and says why it did not run the package manager:
 
-- The `[tool.poetry]` table names Poetry, but the project does not have a `poetry.lock` beside it. Or the `[tool.pdm]` table names PDM, but the root of its PDM workspace does not have a `pdm.lock`. The package manager would write one. Run `poetry lock` or `pdm lock` once to have Update-time update the project.
-- The project uses uv but has neither a `uv.lock` nor a `[tool.uv]` table. Run `uv lock` once to have Update-time update the project.
+- The `[tool.poetry]` table names Poetry, but the project does not have a `poetry.lock` beside it. Or a `[tool.pdm]` table besides `[tool.pdm.build]` and `[tool.pdm.version]` names PDM, but the root of its PDM workspace does not have a `pdm.lock`. The package manager would write one. Run `poetry lock` or `pdm lock` once to have Update-time update the project.
+- The project uses uv but has neither a `uv.lock` nor a `[tool.uv]` table besides `[tool.uv.build-backend]`. Run `uv lock` once to have Update-time update the project.
 - The root of the project's workspace lies outside the scan root.
 - The lock files or the tables name more than one package manager. Update-time warns about that once per workspace.
 - The `[tool.uv]` table sets `managed = false`.

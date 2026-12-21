@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Fixed
 
+- Stop running uv for a project whose `[tool.uv]` table holds `[tool.uv.build-backend]` alone, such as a project that Poetry or PDM manages and that builds with uv_build. Fixes [#636](https://github.com/ICTU/update-time/issues/636).
+- Stop warning that a project names more than one package manager where its `[tool.pdm]` table holds pdm-backend's `[tool.pdm.build]` or `[tool.pdm.version]` alone, such as a project that Poetry manages and that builds with pdm-backend. Fixes [#636](https://github.com/ICTU/update-time/issues/636).
 - Report the markers of a script or a `pyproject.toml` whose lock Update-time cannot read, as it reports those of any other file it leaves as it is. Fixes [#635](https://github.com/ICTU/update-time/issues/635).
 
 ## 0.0.71 - 2026-12-20

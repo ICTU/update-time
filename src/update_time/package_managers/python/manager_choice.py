@@ -71,12 +71,16 @@ def _workspace_root_config(pyproject_toml: Path, config: PyprojectConfig) -> tup
 
 
 def _manager_names(pyproject_toml: Path, config: PyprojectConfig) -> _ManagerNames:
-    """Return what names the project's managers, without uv's lock and table where the config sets `managed = false`."""
+    """Return what names the project's managers, without uv's lock and table where the config sets `managed = false`.
+
+    A `[tool.uv]` or `[tool.pdm]` table that holds its build backend's settings alone does not name a manager.
+    """
     managers = [manager for manager in _MANAGERS if manager != "uv" or config.uv.managed]
     lock_files = tuple(
         lock_file for lock_file in _lock_files(pyproject_toml.parent) if _LOCK_FILES[lock_file.name] in managers
     )
-    return _ManagerNames(lock_files=lock_files, tables=tuple(table for table in managers if table in config.tools))
+    tools = config.tools - config.build_backend_tables
+    return _ManagerNames(lock_files=lock_files, tables=tuple(table for table in managers if table in tools))
 
 
 def _lock_files(directory: Path) -> tuple[Path, ...]:
@@ -99,7 +103,7 @@ class _ManagerNames:
     def managers(self) -> tuple[str, ...]:
         """Return the managers that the lock files name, or else uv where it has a table, or else the tables' managers.
 
-        A `[tool.uv]` table is uv's alone, while a build backend reads the other tables as well.
+        A `[tool.uv]` table among them holds more than `[tool.uv.build-backend]`. A build backend reads the others.
         """
         if self.lock_files:
             return tuple(_LOCK_FILES[lock_file.name] for lock_file in self.lock_files)

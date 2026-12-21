@@ -19,6 +19,7 @@ from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.package_managers.python.manager_choice import (
+    _manager_names,
     _ManagerNames,
     _other_manager_choice,
     _pdm_choice,
@@ -45,6 +46,7 @@ from .pyproject_toml_test_cases import (
     POETRY_LOCK,
     POETRY_TABLE,
     POETRY_VERSION,
+    UV_BUILD_BACKEND_TABLE,
     UV_LOCK,
     UV_TABLE,
     PyprojectTomlTestCase,
@@ -107,6 +109,18 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
         '_LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.NOT_A_UV_PROJECT, UvLock.beside(root).path)',
         case="neither a uv.lock nor a [tool.uv] table",
     )
+    @kills.replace(
+        pyproject_config,
+        '"uv": frozenset({"build-backend"})',
+        '"uv": frozenset()',
+        case="a [tool.uv] table holding uv_build's settings alone",
+    )
+    @kills.append(
+        _manager_names,
+        "config.tools - config.build_backend_tables",
+        " if len(config.tools) > 1 else config.tools",
+        case="a [tool.uv] table holding uv_build's settings alone",
+    )
     @kills.delete_statement(
         manager_choice,
         '_LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.MARKED_UNMANAGED, root)',
@@ -118,6 +132,10 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
         cases = {
             "neither a uv.lock nor a [tool.uv] table": (
                 {PYPROJECT_TOML: pyproject("package==1.0")},
+                not_run("uv", NotRunCause.NOT_A_UV_PROJECT, UV_LOCK),
+            ),
+            "a [tool.uv] table holding uv_build's settings alone": (
+                {PYPROJECT_TOML: pyproject("package==1.0") + UV_BUILD_BACKEND_TABLE},
                 not_run("uv", NotRunCause.NOT_A_UV_PROJECT, UV_LOCK),
             ),
             "a [tool.uv] table that sets managed = false": (
@@ -231,9 +249,11 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
                 self.assertTrue(uv_locks(self.mock_run))
 
     @kills.delete(_ManagerNames.managers, '("uv",) if "uv" in self.tables else ')
+    @kills.replace(pyproject_config._build_backend_tables, "tool.keys() <= keys", "tool.keys() & keys")
     def test_uv_runs_for_a_project_it_manages_whose_build_backend_has_a_table_of_its_own(self):
-        """Test that a `[tool.poetry]` table beside a `[tool.uv]` table, without a lock file, has uv move the pin."""
-        files = {PYPROJECT_TOML: pyproject("package==1.0") + POETRY_TABLE + UV_TABLE}
+        """Test that uv moves the pin where `[tool.uv]` holds a uv setting beside `[tool.poetry]`, without a lock."""
+        uv_tables = f"{UV_TABLE}package = true\n{UV_BUILD_BACKEND_TABLE}"
+        files = {PYPROJECT_TOML: pyproject("package==1.0") + POETRY_TABLE + uv_tables}
         left = self.files_after_update(files, uv_lock_contents("1.1"))
         self.assertTrue(uv_locks(self.mock_run))
         self.assertIn("package==1.1", left[PYPROJECT_TOML])

@@ -27,8 +27,14 @@ PDM_CONFIG: Final[Command] = Command("pdm", "config", "strategy.exclude-newer")
 # An empty `[tool.uv]` table, which marks a pyproject.toml without a uv.lock beside it as a uv project.
 UV_TABLE: Final[str] = "[tool.uv]\n"
 
-# A `[tool.pdm]` table, which pdm-backend reads its settings from.
+# A `[tool.uv]` table holding uv_build's settings alone.
+UV_BUILD_BACKEND_TABLE: Final[str] = '[tool.uv.build-backend]\nmodule-name = "x"\n'
+
+# A `[tool.pdm]` table holding PDM's `distribution` setting, which names PDM as the manager of the project.
 PDM_TABLE: Final[str] = "[tool.pdm]\ndistribution = true\n"
+
+# A `[tool.pdm]` table holding pdm-backend's settings alone.
+PDM_BUILD_BACKEND_TABLE: Final[str] = '[tool.pdm.build]\nincludes = ["x"]\n[tool.pdm.version]\nsource = "scm"\n'
 
 # The root of a PDM workspace at the scan root, which includes `member` and only names itself.
 PDM_ROOT: Final[str] = '[project]\nname = "root"\n[tool.pdm.workspace]\nmembers = ["member"]\n'
