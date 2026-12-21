@@ -1,5 +1,6 @@
 """Unit tests for the markers on a GitHub Action reference."""
 
+from functools import partial
 from itertools import product
 from unittest.mock import Mock, call
 
@@ -9,14 +10,20 @@ from update_time.domain.bound import BoundRedundancy
 from update_time.domain.dependency import DependencyVersion
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, Reason, bound_decides_nothing
 from update_time.domain.reference import DriftKind, RefKind
-from update_time.io.log import _bound_reason
+from update_time.io.log import Logger, _bound_reason
 from update_time.primitives.location import Location
-from update_time.references.git_ref import PinUpdater, _CommitSha, _why_never_pinned_to_a_version
+from update_time.references.git_ref import (
+    PinUpdater,
+    _checked_version,
+    _commit_sha,
+    _CommitSha,
+    _why_never_pinned_to_a_version,
+)
 from update_time.sources.github.tags import highest_version_at
 from update_time.sources.github.versions import version_at_tag
 
 from tests.update_time.base_test_cases import LoggingTestCase
-from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, FRESH_DATE, PAST_COOLDOWN_DATE
+from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, COMMIT_SHA3, FRESH_DATE, PAST_COOLDOWN_DATE
 from tests.update_time.run_settings import staleness_disabled
 from tests.update_time.sources.github_answers import (
     full_commit_sha,
@@ -35,8 +42,10 @@ from tests.update_time.updaters.fixtures import VULNERABILITY
 
 from .github_action_test_cases import (
     ALLOW_FLOATING_PIN,
-    action_advisory,
+    ALLOW_HASH_DRIFT,
+    CHECKOUT_ADVISORY,
     drifted_pin,
+    patch_github_with_moved_branch,
     patch_github_with_release,
     patch_the_scan,
     scanned_workflow,
@@ -85,7 +94,7 @@ class MarkerTest(LoggingTestCase):
             mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}  # update-time: ignore[update] {directive}\n"
         )
         workflow_yml.write_text.assert_not_called()
-        reason = Cause.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY
+        reason = Cause.NO_VERSION_TAG_TO_CHECK_FOR_A_VULNERABILITY
         self.assert_redundant_directive_logged(reason, "actions/checkout", Location(workflow_yml, 1), directive)
 
     @kills.delete(_why_never_pinned_to_a_version, "not commit_sha.names_a_commit and ", case="a full commit SHA")
@@ -254,11 +263,45 @@ class MarkerTest(LoggingTestCase):
 
     @patch_github_untagged(github_commits_json(full_commit_sha("1234567")))
     def test_a_held_back_short_commit_sha_of_digits_is_not_checked_as_a_version(self, mock_glob: Mock):
-        """Test that a short commit SHA that parses as a version, held back by a marker, is not checked."""
-        with osv(action_advisory("actions/checkout", {"introduced": "0"})) as mock_post:
+        """Test that a held-back short commit SHA that parses as a version is not checked at the version it spells."""
+        with osv(CHECKOUT_ADVISORY) as mock_post:
             scanned_workflow(mock_glob, "uses: actions/checkout@1234567  # update-time: ignore[update]\n")
         mock_post.assert_not_called()
         self.assert_no_warnings_logged()
+
+    @kills.replace(
+        _checked_version,
+        'LookedUp(None, "GitHub does not list the repository\'s tags")',
+        "LookedUp(None, absent=True)",
+        case="a held-back branch whose tags cannot be listed",
+    )
+    @kills.replace(
+        _checked_version,
+        "return commit.failure()",
+        "return LookedUp(None, absent=True)",
+        case="a held-back branch whose commit cannot be fetched",
+    )
+    def test_a_ref_github_does_not_answer_about_is_neither_checked_nor_its_vulnerable_scope_redundant(
+        self, mock_glob: Mock
+    ):
+        """Test that a ref whose commit or tags GitHub does not serve is not checked, its `vulnerable` scope kept."""
+        tags, commit = [github_tag_json("v5.0.0", COMMIT_SHA1)], github_commits_json(COMMIT_SHA1)
+        unlisted = partial(patch_github, releases=None, tags=None, commit=commit)
+        cases = {
+            "a held-back branch whose commit cannot be fetched": (
+                "main",
+                "ignore[update] ",
+                partial(patch_github, releases=[], tags=tags, commit=github_not_found()),
+            ),
+            "a held-back branch whose tags cannot be listed": ("main", "ignore[update] ", unlisted),
+        }
+        for case, (ref, directives, patch_the_answers) in cases.items():
+            marker = f"  # update-time: {directives}set[vulnerability-level=none]"
+            with self.subTest(case), patch_the_answers(), osv(CHECKOUT_ADVISORY) as mock_post:
+                scanned_workflow(mock_glob, f"uses: actions/checkout@{ref}{marker}\n")
+                self.assertTrue(self.records_of(Logger.request_failed))
+                mock_post.assert_not_called()
+                self.assert_no_redundant_directive_logged()
 
     @patch_github(releases=[], tags=[github_tag_json("v5.0.0", COMMIT_SHA1)], commit=github_commits_json(COMMIT_SHA1))
     def test_a_vulnerability_level_none_marker_on_a_branch_pinned_to_a_version_tag_is_judged_at_that_version(
@@ -266,7 +309,7 @@ class MarkerTest(LoggingTestCase):
     ):
         """Test that `set[vulnerability-level=none]` on a branch the run pins to a version tag silences the warning."""
         marker = "  # update-time: set[vulnerability-level=none]"
-        with osv(action_advisory("actions/checkout", {"introduced": "0"})):
+        with osv(CHECKOUT_ADVISORY):
             workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@main{marker}\n")
         workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA1} # v5.0.0{marker}\n")
         location = Location(workflow_yml, 1)
@@ -274,6 +317,37 @@ class MarkerTest(LoggingTestCase):
             "actions/checkout", location, VULNERABILITY.advisory, "set[vulnerability-level=none]"
         )
         self.assert_no_warnings_logged()
+
+    @kills.replace(_commit_sha, "LookedUp(reference.current_version)", "LookedUp(None, absent=True)")
+    @patch_github(releases=[], tags=[github_tag_json("v5.0.0", COMMIT_SHA1)], commit=github_commits_json(COMMIT_SHA1))
+    def test_a_vulnerability_level_none_marker_on_a_held_back_commit_sha_at_a_version_tag_silences_the_warning(
+        self, mock_glob: Mock
+    ):
+        """Test that `set[vulnerability-level=none]` on a held-back commit SHA at a version tag silences the warning."""
+        marker = "  # update-time: ignore[update] set[vulnerability-level=none]"
+        with osv(CHECKOUT_ADVISORY):
+            workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}{marker}\n")
+        workflow_yml.write_text.assert_not_called()
+        location = Location(workflow_yml, 1)
+        self.assert_ignored_vulnerability_logged(
+            "actions/checkout", location, VULNERABILITY.advisory, "set[vulnerability-level=none]"
+        )
+        self.assert_no_warnings_logged()
+
+    @kills.replace(PinUpdater._report_redundant_directives, "_checked_version(landed)", "_checked_version(reference)")
+    @patch_github_with_moved_branch([github_tag_json("v4.4.0", COMMIT_SHA3)])
+    def test_a_vulnerable_scope_on_a_branch_adopting_drift_to_a_version_tag_is_judged_at_the_new_commit(
+        self, mock_glob: Mock
+    ):
+        """Test that `set[vulnerability-level=none]` on a branch re-pinned to a tagged commit silences the warning."""
+        marker = f"  # update-time: {ALLOW_HASH_DRIFT} {ALLOW_FLOATING_PIN} set[vulnerability-level=none]"
+        with osv(CHECKOUT_ADVISORY):
+            workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # main{marker}\n")
+        workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA3} # main{marker}\n")
+        self.assert_no_redundant_directive_logged()
+        self.assert_ignored_vulnerability_logged(
+            "actions/checkout", Location(workflow_yml, 1), VULNERABILITY.advisory, "set[vulnerability-level=none]"
+        )
 
     @kills.force_none(_why_never_pinned_to_a_version, "Cause.FOLLOWS_A_BRANCH", case="allow[update<4]")
     @kills.delete(
@@ -286,7 +360,7 @@ class MarkerTest(LoggingTestCase):
         """Test that a bound or a `vulnerable` scope on a branch kept floating is redundant."""
         directives: dict[str, Reason] = {
             "allow[update<4]": bound_decides_nothing(Cause.FOLLOWS_A_BRANCH),
-            "set[vulnerability-level=none]": Cause.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
+            "set[vulnerability-level=none]": Cause.NO_VERSION_TAG_TO_CHECK_FOR_A_VULNERABILITY,
         }
         for directive, reason in directives.items():
             with self.subTest(directive):
@@ -305,9 +379,11 @@ class MarkerTest(LoggingTestCase):
 
     @kills.delete(version_at_tag, " or ()", raises="TypeError: 'NoneType' object is not iterable")
     @patch_github(releases=None, tags=None, commit=github_commits_json(COMMIT_SHA2))
-    def test_version_tag_is_left_alone_when_its_repository_cannot_be_listed(self, mock_glob: Mock):
-        """Test that a reference to a version tag is left as it is when the repository's tags cannot be listed."""
-        scanned_workflow(mock_glob, "uses: actions/checkout@v4\n").write_text.assert_not_called()
+    def test_version_tag_is_left_alone_and_unchecked_when_its_repository_cannot_be_listed(self, mock_glob: Mock):
+        """Test that a version tag is left as it is, and not checked, when the repository's tags cannot be listed."""
+        with osv(CHECKOUT_ADVISORY) as mock_post:
+            scanned_workflow(mock_glob, "uses: actions/checkout@v4\n").write_text.assert_not_called()
+        mock_post.assert_not_called()
         self.assertEqual(len(github_requests("tags")), 1)
         self.assert_could_not_fetch_logged(releases_url("actions/checkout"), tags_url("actions/checkout"))
         self.assert_no_info_logged()

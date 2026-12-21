@@ -299,7 +299,7 @@ Which dependencies are checked follows from what OSV holds advisories for:
 | [Node version](#node-engine-version-node-version-and-python-version) | none: it names a runtime version rather than a package release |
 | [Python version](#node-engine-version-node-version-and-python-version) | none: it names a runtime version rather than a package release |
 | [Docker images](#docker-images) | none: OSV has no ecosystem for container images |
-| [GitHub Actions](#github-actions-and-pre-commit-hooks) | the version each `uses:` is left on, against OSV's GitHub Actions advisories |
+| [GitHub Actions](#github-actions-and-pre-commit-hooks) | the highest version tag at the commit each `uses:` is left on, or else the version its comment names, against OSV's GitHub Actions advisories |
 | [Pre-commit hooks](#github-actions-and-pre-commit-hooks) | none: a hook repository is not an OSV package |
 | [jsDelivr npm URLs](#jsdelivr-npm-urls) | the version in the URL, against OSV's npm advisories |
 
@@ -1116,9 +1116,9 @@ GitHub does not record a yank, so Update-time checks neither an action nor a hoo
 
 #### Vulnerable dependencies
 
-Update-time checks an action against OSV's GitHub Actions advisories. It reads `v4.1.1` as `4.1.1`, and `v4` as `4.0.0`. So Update-time checks an action left on `v4` against the advisories of `4.0.0`, not of the `4.x` release the tag points at. It looks an action up under its repository, so `github/codeql-action/init` counts as `github/codeql-action`, and a reusable workflow as the repository holding it.
+Update-time checks an action against OSV's GitHub Actions advisories, at the highest version tag that points at the commit the action uses. So Update-time checks an action left on `v4` at the release `v4` points at, such as `4.3.1`. It checks a branch, a tag such as `stable-2024`, and a commit SHA the same way. It looks an action up under its repository, so `github/codeql-action/init` counts as `github/codeql-action`, and a reusable workflow as the repository holding it.
 
-Update-time does not check a reference that names a branch, a tag such as `stable-2024`, or a commit SHA rather than a version. A run that names such a reference by a version tag checks it at that version.
+Where no version tag points at the commit, Update-time checks a commit SHA at the version its comment names. It leaves every other reference unchecked, such as a branch, a tag such as `stable-2024`, or a commit SHA commented by hand.
 
 The check matches the version alone. Take GHSA-mrrh-fwg8-r2c3: an attacker moved the tags of `tj-actions/changed-files`, and the advisory names the versions behind those tags. So a reference pinned to a commit from before the attack gets the warning too. Once you have verified the commit, silence the warning with an `ignore[vulnerable=…]` marker.
 

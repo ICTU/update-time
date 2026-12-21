@@ -286,7 +286,9 @@ flowchart TD
   delegated --> vulnerability
   file --> rewrite
   git_ref --> drift
+  git_ref --> match
   git_ref --> resolve
+  git_ref --> vulnerability
   rewrite --> drift
   rewrite --> match
   rewrite --> resolve

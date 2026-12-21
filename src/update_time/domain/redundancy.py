@@ -55,8 +55,8 @@ class Cause(StrEnum):
     NO_RESOLVED_VERSION_TO_CHECK_FOR_A_VULNERABILITY = (
         "this dependency does not resolve to a version to check for a vulnerability"
     )
-    NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY = (
-        "this reference does not name a version to check for a vulnerability"
+    NO_VERSION_TAG_TO_CHECK_FOR_A_VULNERABILITY = (
+        "no version tag points at this reference's commit to check for a vulnerability"
     )
     VERSION_HELD_ELSEWHERE = "this declaration does not hold its version, so Maven does not update that version here"
     PLUGIN_NOT_UPDATED = "Maven does not update this plugin's version"

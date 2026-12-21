@@ -11,7 +11,7 @@ from update_time.domain.dependency import Unserved
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, Reason
-from update_time.domain.source import NotLookedUp, Source
+from update_time.domain.source import NotLookedUp
 from update_time.io.log import Logger
 from update_time.manifests import github_workflow
 from update_time.primitives.location import Location
@@ -21,7 +21,6 @@ from update_time.references.resolve import (
     _why_drift_is_never_adopted,
     _why_the_pin_never_floats,
 )
-from update_time.references.vulnerability import warn_about_vulnerable_dependencies
 from update_time.sources.github.tags import TaggedVersion
 from update_time.updaters import update_github_action
 from update_time.updaters.update_github_action import _update_github_actions
@@ -157,9 +156,7 @@ class CheckTest(LoggingTestCase):
         case="allow[hash-drift]",
     )
     @kills.delete(
-        Source.reports_vulnerabilities,
-        " and self.why_not_looked_up(pinned) is None",
-        case="set[vulnerability-level=high]",
+        redundancy, "consequence=Consequence.VULNERABILITIES_NEVER_CHECKED,", case="set[vulnerability-level=high]"
     )
     @patch_github_with_release("v1.0", STALE_DATE)
     def test_directive_on_a_reference_to_the_scanned_repository_is_redundant(self, mock_glob: Mock):
@@ -197,7 +194,6 @@ class CheckTest(LoggingTestCase):
         workflow_yml = scanned_workflow(mock_glob, f"uses: {workflow}@main\n", remotes=remotes)
         workflow_yml.write_text.assert_called_once_with(f"uses: {workflow}@{COMMIT_SHA2} # main\n")
 
-    @kills.delete(warn_about_vulnerable_dependencies, " if source.why_not_looked_up(reference.pinned) is None")
     @kills.delete(PinUpdater.source, "why_not_looked_up=self.why_not_looked_up,")
     @patch_github_with_release("v1.0", STALE_DATE)
     def test_action_of_the_scanned_repository_is_not_checked_for_vulnerabilities(self, mock_glob: Mock):
