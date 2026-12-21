@@ -549,6 +549,7 @@ class LoggerTests(LoggingTestCase):
     @kills.replace(NotRunCause, "to resolve", "to install", case="nothing to resolve")
     @kills.delete(NotRunCause, ", and %(manager)s would write %(file)s", case="no lock file")
     @kills.delete(NotRunCause, ", and %(file)s does not exist", case="not a uv project")
+    @kills.replace(_not_run_reason, '"[tool.uv.build-backend]"', '"[tool.uv]"', case="not a uv project")
     @kills.delete(NotRunCause, " of %(file)s", case="marked unmanaged")
     @kills.replace(_not_run_reason, "_delimited(file)", "str(file)", case="workspace root outside the scan")
     @kills.delete(NotRunCause, " %(file)s says why", case="left with the workspace root")
@@ -584,7 +585,10 @@ class LoggerTests(LoggingTestCase):
                 "uv",
                 NotRunCause.NOT_A_UV_PROJECT,
                 Path("app/uv.lock"),
-                f"it does not have a [tool.uv] table, and {at('app/uv.lock')} does not exist",
+                (
+                    "it does not have a [tool.uv] table besides [tool.uv.build-backend], and "
+                    f"{at('app/uv.lock')} does not exist"
+                ),
             ),
             "marked unmanaged": (
                 pyproject_toml,

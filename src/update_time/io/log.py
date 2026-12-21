@@ -276,7 +276,7 @@ class NotRunCause(StrEnum):
     NO_DEPENDENCIES_TO_INSTALL = "it does not declare dependencies for %(manager)s to install"
     NO_DEPENDENCIES_TO_RESOLVE = "it does not declare dependencies for %(manager)s to resolve"
     NO_LOCK_FILE = "it does not have a lock file, and %(manager)s would write %(file)s"
-    NOT_A_UV_PROJECT = "it does not have a %(table)s table, and %(file)s does not exist"
+    NOT_A_UV_PROJECT = "it does not have a %(table)s table besides %(build_backend_table)s, and %(file)s does not exist"
     MARKED_UNMANAGED = "the %(table)s table of %(file)s sets managed = false"
     WORKSPACE_ROOT_OUTSIDE_THE_SCAN = "its %(manager)s workspace root %(file)s lies outside the scan root"
     LEFT_WITH_THE_WORKSPACE_ROOT = "the warning about its workspace root %(file)s says why"
@@ -1348,7 +1348,12 @@ def _python_managers_reason(lock_files: Iterable[Path], tables: Iterable[str]) -
 
 def _not_run_reason(cause: NotRunCause, manager: str, file: Path | None) -> str:
     """Return why the package manager does not run for a file, naming the file the cause turns on, if any."""
-    return cause % {"manager": manager, "table": "[tool.uv]", "file": _delimited(file) if file else ""}
+    return cause % {
+        "manager": manager,
+        "table": "[tool.uv]",
+        "build_backend_table": "[tool.uv.build-backend]",
+        "file": _delimited(file) if file else "",
+    }
 
 
 def _unreadable_updated_pom_reason(error: OSError | ValueError) -> str:

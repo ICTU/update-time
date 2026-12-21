@@ -50,7 +50,7 @@ Update-time does not run a package manager for a file, and the line says why. It
 
 - The file does not declare dependencies for the package manager to install or resolve.
 - The project does not have a lock file, and the package manager would write one. Run the package manager's install once, or `poetry lock` or `pdm lock` for a project Poetry or PDM manages, to have Update-time update the project.
-- A `pyproject.toml` has neither a `[tool.uv]` table nor a `uv.lock` beside its workspace root. Run `uv lock` once to have Update-time update the project.
+- A `pyproject.toml` has neither a `[tool.uv]` table besides `[tool.uv.build-backend]` nor a `uv.lock` beside its workspace root. Run `uv lock` once to have Update-time update the project.
 - The `[tool.uv]` table of the workspace root sets `managed = false`.
 - The workspace root of the project lies outside the scan root, and the package manager would write its lock there.
 - The file is a member of a workspace, and the warning about the workspace root says why.

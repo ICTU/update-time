@@ -9,6 +9,7 @@ from mutation_time.mutation import kills
 
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import Logger, NotRunCause
+from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_config import _poetry_dependency_tables
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_cooldown import ManagerCooldown
@@ -30,6 +31,7 @@ from tests.update_time.updaters.uv_lock import LOCK_FAILS, NEW_VERSION, uv_locks
 
 from .pyproject_toml_test_cases import (
     MEMBER,
+    PDM_BUILD_BACKEND_TABLE,
     POETRY_LOCK,
     POETRY_TABLE,
     POETRY_VERSION,
@@ -98,9 +100,11 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(self.upgrade_environments(), [None])
         self.assert_project_cooldown_logged(PYPROJECT_TOML, "poetry solver.min-release-age")
 
+    @kills.replace(pyproject_config, '"build", "version"', '"version"')
+    @kills.replace(pyproject_config, '"build", "version"', '"build"')
     def test_poetry_does_not_run_for_a_project_without_a_poetry_lock(self):
-        """Test that Poetry does not run for a project its table alone names, and that the log says why at debug."""
-        contents = pyproject("package==1.0") + POETRY_TABLE
+        """Test that Poetry does not run for a project its table names beside pdm-backend's, and the log says why."""
+        contents = pyproject("package==1.0") + POETRY_TABLE + PDM_BUILD_BACKEND_TABLE
         left = self.files_after_update({PYPROJECT_TOML: contents}, _LOCKED)
         self.mock_run.assert_not_called()
         self.assertEqual(left[PYPROJECT_TOML], contents)

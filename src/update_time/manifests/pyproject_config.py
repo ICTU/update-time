@@ -41,6 +41,11 @@ _SHAPE: Final[tuple[tuple[_Keys, Callable[[TOML], bool]], ...]] = (
 # that uv then resolves.
 _DYNAMIC_DEPENDENCY_FIELDS: Final[tuple[str, ...]] = ("dependencies", "optional-dependencies")
 
+# The keys that a build backend reads from the table of a package manager under `[tool]`: uv_build's and pdm-backend's.
+_BUILD_BACKEND_KEYS: Final[frozendict[str, frozenset[str]]] = frozendict(
+    {"uv": frozenset({"build-backend"}), "pdm": frozenset({"build", "version"})}
+)
+
 
 @dataclass(frozen=True)
 class WorkspaceTable:
@@ -149,8 +154,8 @@ class PyprojectConfig:
     `resolved_dependency_arrays` are the arrays of dependency specs a package manager resolves, in the order the config
     is read in.
     `build_requirements` holds the `[build-system] requires` array, where the config declares one. `tools` names the
-    tables under `[tool]`. `poetry_dependency_tables` are Poetry's own tables of dependencies, of the project and of
-    each group.
+    tables under `[tool]`, and `build_backend_tables` names those that hold a build backend's settings alone.
+    `poetry_dependency_tables` are Poetry's own tables of dependencies, of the project and of each group.
     """
 
     resolved_dependency_arrays: tuple[_DependencyArray, ...] = ()
@@ -158,6 +163,7 @@ class PyprojectConfig:
     requires_python: str | None = None
     dynamic: tuple[str, ...] = ()
     tools: frozenset[str] = frozenset()
+    build_backend_tables: frozenset[str] = frozenset()
     poetry_dependency_tables: tuple[_DependencyTable, ...] = ()
     pdm: _PdmTable = field(default_factory=_PdmTable)
     uv: _UvTable = field(default_factory=_UvTable)
@@ -198,6 +204,7 @@ def from_table(table: Mapping) -> PyprojectConfig | None:
         requires_python=None if (specifier := project.get("requires-python")) is None else str(specifier),
         dynamic=tuple(project.get("dynamic", [])),
         tools=frozenset(table.get("tool", {})),
+        build_backend_tables=_build_backend_tables(table.get("tool", {})),
         poetry_dependency_tables=_poetry_dependency_tables(table),
         pdm=_pdm_table(table),
         uv=_UvTable.from_mapping(table.get("tool", {}).get("uv", {})),
@@ -270,6 +277,15 @@ def _declared_per_key(table: Mapping, keys: _Keys) -> list[tuple[_Keys, TOML]]:
 def _build_requirements(table: Mapping) -> list[tuple[_Keys, TOML]]:
     """Return the `[build-system] requires` array, with the keys leading to it, or nothing where it is not declared."""
     return _declared(table, ("build-system", "requires"))
+
+
+def _build_backend_tables(tools: Mapping) -> frozenset[str]:
+    """Return the names of the tables under `[tool]` that hold a build backend's settings alone."""
+    return frozenset(
+        name
+        for name, keys in _BUILD_BACKEND_KEYS.items()
+        if is_table(tool := tools.get(name, {})) and tool and tool.keys() <= keys
+    )
 
 
 def _poetry_dependency_tables(table: Mapping) -> tuple[_DependencyTable, ...]:
