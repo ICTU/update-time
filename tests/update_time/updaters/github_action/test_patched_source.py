@@ -3,6 +3,8 @@
 from typing import Final
 from unittest.mock import ANY, Mock, patch
 
+from mutation_time.mutation import kills
+
 from update_time.domain.bound import NO_BOUND, UpdateLevel, Verb, VersionBound, level_bound
 from update_time.domain.changelog import Changes
 from update_time.domain.cooldown import COOLDOWN
@@ -12,6 +14,7 @@ from update_time.domain.reference import DriftedPin, DriftKind
 from update_time.domain.release import Release
 from update_time.io.log import Logger
 from update_time.primitives.location import Location
+from update_time.references.git_ref import _checked_version
 from update_time.updaters.update_github_action import _update_github_actions
 lazy from update_time.formats.json import JSON
 
@@ -25,6 +28,7 @@ from tests.update_time.sources.github_answers import (
     commits_url,
     github_commits_json,
     github_requests,
+    github_tag_json,
     github_version,
     patch_github,
 )
@@ -81,24 +85,35 @@ class UpdateGitHubActionsTest(GitHubProjectMixin, LoggingTestCase):
         with osv(_CHANGED_FILES_ADVISORY):
             workflow_yml = scanned_workflow(mock_glob, f"uses: tj-actions/changed-files@{COMMIT_SHA1} # v44.0.0\n")
         workflow_yml.write_text.assert_called_once_with(f"uses: tj-actions/changed-files@{COMMIT_SHA2} # v45.0.0\n")
-        self.assert_changed_files_warned_about(workflow_yml)
+        self.assert_changed_files_warned_about(workflow_yml, "45.0.0")
 
-    def assert_changed_files_warned_about(self, workflow_yml: Mock) -> None:
-        """Assert that the workflow's tj-actions/changed-files was warned about at 45.0.0, which the advisory names."""
+    def assert_changed_files_warned_about(self, workflow_yml: Mock, version: str) -> None:
+        """Assert that the workflow's tj-actions/changed-files was warned about at the version."""
         location = Location(workflow_yml, 1)
-        self.assert_vulnerable_dependency_logged("tj-actions/changed-files", "45.0.0", VULNERABILITY, location)
+        self.assert_vulnerable_dependency_logged("tj-actions/changed-files", version, VULNERABILITY, location)
 
-    def test_held_back_action_is_checked_at_the_version_its_tag_names(
+    @kills.replace(
+        _checked_version,
+        "version_at_tag(reference.dependency, reference.current_version)",
+        "reference.current_version",
+        case="a version tag",
+    )
+    @kills.replace(
+        _checked_version, "LookedUp(tagged.version_string)", "LookedUp(reference.current_version)", case="a commit SHA"
+    )
+    @patch_github(releases=[], tags=[github_tag_json("v45", COMMIT_SHA1), github_tag_json("v45.0.1", COMMIT_SHA1)])
+    def test_held_back_action_is_checked_at_the_highest_version_tag_at_its_commit(
         self, mock_glob: Mock, mock_get_latest_version: Mock
     ):
-        """Test that an unpinned action whose update a marker holds back is checked at the version its tag names."""
+        """Test that an action whose update a marker holds back is checked at the highest version tag at its commit."""
         mock_get_latest_version.return_value = github_version("46.0.1")
-        with osv(_CHANGED_FILES_ADVISORY):
-            workflow_yml = scanned_workflow(
-                mock_glob, "uses: tj-actions/changed-files@v45.0.0  # update-time: ignore[update]\n"
-            )
-        workflow_yml.write_text.assert_not_called()
-        self.assert_changed_files_warned_about(workflow_yml)
+        for case, ref in {"a version tag": "v45", "a commit SHA": f"{COMMIT_SHA1} # v45"}.items():
+            with self.subTest(case), osv(_CHANGED_FILES_ADVISORY):
+                workflow_yml = scanned_workflow(
+                    mock_glob, f"uses: tj-actions/changed-files@{ref}  # update-time: ignore[update]\n"
+                )
+                workflow_yml.write_text.assert_not_called()
+                self.assert_changed_files_warned_about(workflow_yml, "45.0.1")
 
     def test_action_in_a_subdirectory_is_looked_up_as_its_repository(
         self, mock_glob: Mock, mock_get_latest_version: Mock
@@ -130,7 +145,7 @@ class UpdateGitHubActionsTest(GitHubProjectMixin, LoggingTestCase):
         """Return the drifted pin the moved `action/action` version tag these tests use produces."""
         return drifted_pin(workflow_yml, "action/action", "1.0", kind=DriftKind.TAG)
 
-    @patch_github(commit=github_commits_json(COMMIT_SHA2, date=PAST_COOLDOWN_DATE))
+    @patch_github(releases=[], tags=[], commit=github_commits_json(COMMIT_SHA2, date=PAST_COOLDOWN_DATE))
     def test_allow_hash_drift_marker_adopts_moved_tag(self, mock_glob: Mock, mock_get_latest_version: Mock):
         """Test that an `allow[hash-drift]` marker re-pins a moved tag to its new commit, dated by that commit's SHA."""
         mock_get_latest_version.return_value = github_version("1.0")

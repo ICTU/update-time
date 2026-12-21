@@ -51,6 +51,10 @@ def action_advisory(repository: str, *events: dict[str, str]) -> dict[str, JSON]
     return ADVISORY | {"affected": [osv_action_entry(repository, *events)]}
 
 
+# An advisory naming every version of actions/checkout.
+CHECKOUT_ADVISORY: Final[dict[str, JSON]] = action_advisory("actions/checkout", {"introduced": "0"})
+
+
 def patch_github_with_release(
     tag: str, published_at: datetime | None = None, *, archived: bool = False
 ) -> ContextDecorator:

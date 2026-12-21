@@ -1,4 +1,4 @@
-"""The decision of which commit a GitHub Action `uses:` or a pre-commit hook `rev:` is pinned to."""
+"""The decision of which commit a GitHub Action `uses:` or a pre-commit hook `rev:` is pinned to and checked at."""
 
 import re
 from dataclasses import dataclass, replace
@@ -14,7 +14,7 @@ from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.domain.reference import DriftKind, Reference, RefKind
 from update_time.domain.source import NotLookedUp, Source, every_dependency, every_dependency_looked_up
-from update_time.domain.version import is_valid
+from update_time.domain.version import VersionString, is_valid
 from update_time.markers.parser import opens_with_a_marker
 from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 from update_time.primitives.digest import SHORT_COMMIT_SHA
@@ -33,14 +33,17 @@ from update_time.sources.github.tags import highest_version_at, list_tags, lists
 from update_time.sources.github.versions import get_latest_version, version_at_tag
 lazy from update_time.domain.vulnerability import Ecosystem
 lazy from update_time.io.log import Logger
+lazy from update_time.primitives.line import Line
 
 from .drift import adopts_drift
+from .match import matched_references
 from .resolve import latest_version, report_directives_the_source_cannot_apply, report_project_checks
+from .vulnerability import warn_about_vulnerable_dependencies
 
 
 @dataclass(frozen=True)
 class PinUpdater:
-    """Decide what one kind of GitHub reference is pinned to, as its marker steers, and spell the pin on its line."""
+    """Decide what one kind of GitHub reference is pinned to, as its marker steers, spell the pin, and check it."""
 
     spell: Callable[[Reference, str, str], str]  # The reference, the commit SHA, and the comment naming it, if any
     logger: Logger
@@ -50,6 +53,34 @@ class PinUpdater:
     def steers_the_update(self, reference: Reference) -> bool:
         """Return whether a marker steers the reference's update, as it does unless the reference is never updated."""
         return self.why_not_looked_up(reference.pinned) is None
+
+    def warn_about_vulnerable_references(self, lines: list[Line], regexp: re.Pattern[str]) -> None:
+        """Warn about each reference on the lines an advisory names at the version it is checked at."""
+        warn_about_vulnerable_dependencies(self._versioned_references(lines, regexp), self.source, self.logger)
+
+    def _versioned_references(self, lines: list[Line], regexp: re.Pattern[str]) -> list[Reference]:
+        """Return each reference to check for vulnerabilities, read at the version to check it at.
+
+        So `uses: tj-actions/changed-files@v45`, `uses: tj-actions/changed-files@<sha> # v45`, and
+        `uses: tj-actions/changed-files@main` are read at `45.0.1` where `v45.0.1` tags the commit they use.
+        """
+        return [
+            replace(reference, current_version=str(Version(version)))
+            for reference in matched_references(lines, regexp)
+            if self.source.reports_vulnerabilities(reference.pinned)
+            and (version := _checked_version(reference).value) is not None
+        ]
+
+    @property
+    def source(self) -> Source:
+        """Return the source this kind of reference resolves through."""
+        return Source(
+            project=project,
+            ecosystem=self.ecosystem,
+            new_version=get_latest_version,
+            dates_versions_of=every_dependency,
+            why_not_looked_up=self.why_not_looked_up,
+        )
 
     def update_line(self, match: re.Match[str], reference: Reference) -> str:
         """Return the line with the reference (re)pinned, or the line as it is when the reference stays put."""
@@ -68,17 +99,6 @@ class PinUpdater:
         """Report why the reference is left as it is, and each directive of its marker as redundant."""
         latest_version(reference, self.source, self.logger)
         self.logger.reference_left_as_is(replace(reference, current_version=""), not_looked_up)
-
-    @property
-    def source(self) -> Source:
-        """Return the source this kind of reference resolves through."""
-        return Source(
-            project=project,
-            ecosystem=self.ecosystem,
-            new_version=get_latest_version,
-            dates_versions_of=every_dependency,
-            why_not_looked_up=self.why_not_looked_up,
-        )
 
     def _reference_named_by_its_version_tag(self, reference: Reference, *, commented_by_hand: bool) -> Reference | None:
         """Return a full commit SHA without a comment as the highest version tag at its commit, or else as it is.
@@ -112,7 +132,7 @@ class PinUpdater:
     def _latest_pin(self, reference: Reference, *, commented_by_hand: bool) -> DependencyVersion | None:
         """Return the version or ref to pin the GitHub reference to, or None to leave the reference as it is."""
         current_sha = reference.current_sha
-        if not names_a_version(reference):
+        if not _names_a_version(reference):
             return self._unversioned_pin(reference, _CommitSha.of(reference), commented_by_hand=commented_by_hand)
         # The reference uses the commit its tag points at, named by the highest version tag at it.
         if not current_sha:
@@ -229,9 +249,9 @@ class PinUpdater:
         """Report as redundant the directives that decide nothing for a ref that does not name a version.
 
         A pin to a version tag has its bound judged at that version. A ref that a later run may pin to a version keeps
-        its directives for that run. Where no run pins the ref to a version, its bound and its `vulnerable` scope are
-        redundant. On a commit SHA, its cooldown and its hash-drift opt-in are redundant as well. A held-back ref is
-        never checked at a version, so its `vulnerable` scope is redundant too.
+        its directives for that run. Where no run pins the ref to a version, its bound is redundant. On a commit SHA,
+        its cooldown and its hash-drift opt-in are redundant as well. Where no run pins the ref, or a marker holds it
+        back, its `vulnerable` scope is redundant where no version tag points at the commit the run leaves it on either.
         """
         marker, log = reference.marker, self.logger
         if pin is not None and pin.tag_name:
@@ -248,12 +268,14 @@ class PinUpdater:
             for narrowing in marker.narrowing_directives:
                 log.redundant_directive(reference, narrowing, bound_decides_nothing(never_versioned_cause))
         is_never_checked = never_versioned_cause is not None or marker.ignores(Scope.UPDATE)
+        landed = reference if pin is None else replace(reference, current_sha=pin.sha)
         if (
             is_never_checked
             and self.source.reports_vulnerabilities(reference.pinned)
             and (vulnerable := marker.directive_for(Scope.VULNERABLE))
+            and _checked_version(landed).absent
         ):
-            log.redundant_directive(reference, vulnerable, Cause.NO_NAMED_VERSION_TO_CHECK_FOR_A_VULNERABILITY)
+            log.redundant_directive(reference, vulnerable, Cause.NO_VERSION_TAG_TO_CHECK_FOR_A_VULNERABILITY)
 
     def _drifted_pin(
         self, kind: DriftKind, reference: Reference, pin: DependencyVersion, *, publication: Lookup[datetime]
@@ -265,13 +287,45 @@ class PinUpdater:
         return pin if adopts_drift(kind, reference, pin.sha, self.logger, publication=publication) else None
 
 
+def _checked_version(reference: Reference) -> LookedUp[VersionString]:
+    """Return the version to check the reference at, absent where no version tag names it, or why GitHub can't tell.
+
+    Where GitHub does not list the tags, a commit SHA is checked at the version its comment names.
+    """
+    repository = GitHubRepository.of(reference.dependency)
+    if list_tags(repository) is None:  # The failed request says why
+        return _commented_version(reference, LookedUp(None, "GitHub does not list the repository's tags"))
+    if not reference.current_sha and _names_a_version(reference):
+        return LookedUp(version_at_tag(reference.dependency, reference.current_version))
+    commit = _commit_sha(reference)
+    if (sha := commit.value) is None:
+        return commit.failure()
+    if (tagged := highest_version_at(repository, sha)) is not None:
+        return LookedUp(tagged.version_string)
+    return _commented_version(reference, LookedUp(None, absent=True))
+
+
+def _commented_version(reference: Reference, uncommented: LookedUp[VersionString]) -> LookedUp[VersionString]:
+    """Return the version the comment beside the reference's commit SHA names, or else the uncommented outcome."""
+    return LookedUp(reference.current_version) if reference.current_sha and _names_a_version(reference) else uncommented
+
+
+def _commit_sha(reference: Reference) -> LookedUp[str]:
+    """Return the SHA of the commit the reference pins, or of the commit the ref it names points at."""
+    if reference.current_sha:
+        return LookedUp(reference.current_sha)
+    if reference.names_a_full_sha:
+        return LookedUp(reference.current_version)
+    return full_sha(reference.dependency, reference.current_version)
+
+
 def _has_a_comment_of_its_own(match: re.Match[str]) -> bool:
     """Return whether the line holds a comment after the reference, other than a marker."""
     rest = match.string[match.end() :].strip()
     return bool(rest) and not opens_with_a_marker(rest)
 
 
-def names_a_version(reference: Reference) -> bool:
+def _names_a_version(reference: Reference) -> bool:
     """Return whether the reference names a version, rather than a branch, a tag such as `stable-2024`, or a commit."""
     return is_valid(reference.current_version) and _CommitSha.of(reference) is not _CommitSha.SHORT
 
@@ -304,7 +358,7 @@ def _names_a_short_sha(reference: Reference) -> bool:
     # A reference pinned to a full SHA names a version, a tag, or a branch in its comment, never a short SHA.
     if reference.current_sha or not re.fullmatch(SHORT_COMMIT_SHA, ref):
         return False
-    sha = full_sha(reference.dependency, ref)
+    sha = full_sha(reference.dependency, ref).value
     # A ref whose commit can't be fetched can't be pinned either, so its hex digits alone decide.
     return sha is None or sha.startswith(ref)
 

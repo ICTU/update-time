@@ -104,10 +104,10 @@ class _ComparisonJSON(TypedDict):
     status: str  # How the head relates to the base: `ahead`, `behind`, `diverged`, or `identical`
 
 
-def full_sha(dependency: DependencyName, ref: GitRef) -> str | None:
-    """Return the full SHA of the commit the ref names, or None when the commit can't be fetched."""
-    commit = get_commit(GitHubRepository.of(dependency), ref).value
-    return None if commit is None else commit["sha"]
+def full_sha(dependency: DependencyName, ref: GitRef) -> LookedUp[str]:
+    """Return the full SHA of the commit the ref names, or why the commit can't be fetched."""
+    found = get_commit(GitHubRepository.of(dependency), ref)
+    return found.failure() if (commit := found.value) is None else LookedUp(commit["sha"])
 
 
 def is_tag(dependency: DependencyName, ref: GitRef) -> bool | None:

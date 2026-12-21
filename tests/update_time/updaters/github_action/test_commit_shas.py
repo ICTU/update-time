@@ -10,7 +10,7 @@ from update_time.domain.reference import RefKind
 from update_time.io.log import Logger
 from update_time.manifests import github_workflow
 from update_time.primitives.location import Location
-from update_time.references.git_ref import PinUpdater
+from update_time.references.git_ref import PinUpdater, _checked_version
 
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, PAST_COOLDOWN_DATE
@@ -26,9 +26,12 @@ from tests.update_time.sources.github_answers import (
     patch_github_untagged,
     tags_url,
 )
+from tests.update_time.sources.osv_answers import osv
+from tests.update_time.updaters.fixtures import VULNERABILITY
 
 from .github_action_test_cases import (
     ALLOW_FLOATING_PIN,
+    CHECKOUT_ADVISORY,
     FULL_PAGE_OF_TAGS,
     patch_the_scan,
     scanned_workflow,
@@ -90,6 +93,21 @@ class CommitShaTest(LoggingTestCase):
         self.assert_could_not_fetch_logged(tags_url("actions/checkout"))
         self.assert_none_logged(Logger.reference_left_as_is, "reference left as it is")
 
+    @kills.replace(
+        _checked_version,
+        '_commented_version(reference, LookedUp(None, "GitHub does not list the repository\'s tags"))',
+        'LookedUp(None, "GitHub does not list the repository\'s tags")',
+    )
+    @patch_github(releases=None, tags=None)
+    def test_commit_sha_whose_tags_cannot_be_listed_is_checked_at_the_version_its_comment_names(self, mock_glob: Mock):
+        """Test that a commit SHA whose tags cannot be listed is checked at the version its comment names."""
+        with osv(CHECKOUT_ADVISORY):
+            workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # v5.0.0\n")
+        location = Location(workflow_yml, 1)
+        self.assert_vulnerable_dependency_logged(
+            "actions/checkout", "5.0.0", VULNERABILITY, location, among_others=True
+        )
+
     @kills.delete_statement(
         PinUpdater._reference_named_by_its_version_tag,
         "self._report_what_the_marker_decides(reference, names_a_commit=True)",
@@ -145,16 +163,22 @@ class CommitShaTest(LoggingTestCase):
                     f"uses: actions/checkout@{COMMIT_SHA2} # v4.2.0{text}\n"
                 )
 
-    def test_commit_sha_whose_comment_names_no_ref_is_left_alone(self, mock_glob: Mock):
-        """Test that a commit SHA commented by hand is left alone, though a version tag points at it."""
+    def test_commit_sha_whose_comment_names_no_ref_is_left_alone_and_checked_at_its_version_tag(self, mock_glob: Mock):
+        """Test that a commit SHA commented by hand is left alone, and checked at the version tag that points at it."""
         releases = [github_release_json("v6.0.0", published_at=PAST_COOLDOWN_DATE)]
         tags, commit = [github_tag_json("v6.0.0", COMMIT_SHA1)], github_commits_json(COMMIT_SHA2)
         for comment in ("ratchet:actions/checkout@v4", "pin@v4.1.1", "tag=v4.1.1", "pinned by hand", "TODO", "FIXME"):
-            with self.subTest(comment), patch_github(releases=releases, tags=tags, commit=commit):
+            with (
+                self.subTest(comment),
+                patch_github(releases=releases, tags=tags, commit=commit),
+                osv(CHECKOUT_ADVISORY),
+            ):
                 workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # {comment}\n")
                 workflow_yml.write_text.assert_not_called()
                 self.assertEqual(github_requests("commits"), [])
                 self.assertEqual(len(github_requests("releases")), 1)
+                location = Location(workflow_yml, 1)
+                self.assert_vulnerable_dependency_logged("actions/checkout", "6.0.0", VULNERABILITY, location)
 
     @patch_github(releases=None, tags=None, commit=github_not_found())
     def test_pinned_branch_of_a_repository_that_is_gone_is_left_alone_and_reported_as_an_error(self, mock_glob: Mock):
