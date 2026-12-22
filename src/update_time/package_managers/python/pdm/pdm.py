@@ -9,19 +9,19 @@ lazy from pathlib import Path
 from update_time.domain.reference import by_package, combined_marker
 from update_time.lock_files.pdm_lock import PdmLock
 from update_time.manifests.pyproject_config import pdm_workspace_root, read
-from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
+from update_time.manifests.python_dependency_toml import PythonDependencyToml
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_settings import ConfigKeys, UnreadableSettings
 from update_time.package_managers.python.lock_update import (
     LockBeforeUpdate,
     LockingManager,
     LockNotRead,
+    LockResult,
     LockTarget,
     update,
 )
 from update_time.package_managers.python.marker_policy import package_cooldown_redundancy
 from update_time.primitives.command import Command
-lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
@@ -50,8 +50,8 @@ _CONFIGURED_CUTOFF: Final[ConfigKeys] = ConfigKeys(
 
 def update_pdm_projects(
     pyproject_tomls: Iterable[PyprojectToml], log: Logger
-) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
-    """Update each PDM workspace on its own, and return the policy each project's markers are judged by.
+) -> dict[PythonDependencyToml, LockResult]:
+    """Update each PDM workspace on its own, and return what the update leaves for each project.
 
     A project outside a workspace is its own root. A workspace with an unreadable lock is left as it is. A
     `.pdm-python` that PDM writes is removed afterwards.
@@ -62,13 +62,13 @@ def update_pdm_projects(
     # PDM writes the Python it chose into a `.pdm-python` when it does not take the Python it was given.
     python_choices = [root.with_name(".pdm-python") for root in workspaces]
     absent_before = [python_choice for python_choice in python_choices if not python_choice.exists()]
-    policies = update([[_read_pdm_workspace(root, projects, log)] for root, projects in workspaces.items()])
+    results = update([[_read_pdm_workspace(root, projects, log)] for root, projects in workspaces.items()])
     for python_choice in absent_before:
         try:
             python_choice.unlink(missing_ok=True)
         except OSError as error:
             log.file_not_removed(python_choice, error)
-    return policies
+    return results
 
 
 def _read_pdm_workspace(

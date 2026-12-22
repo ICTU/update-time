@@ -8,6 +8,7 @@ lazy from pathlib import Path
 from mutation_time.mutation import kills
 
 from update_time.domain.cooldown import COOLDOWN
+from update_time.domain.yank import Yank
 from update_time.io.log import (
     Logger,
     NotRunCause,
@@ -17,6 +18,7 @@ from update_time.io.log import (
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_version import rules_out_the_update
+from update_time.package_managers.node.marker_policy import CheckedFile
 from update_time.package_managers.node.package_manager import _can_update
 from update_time.package_managers.node.pnpm import _pnpm_projects
 from update_time.package_managers.node.pnpm_workspace import update_pnpm_workspace
@@ -24,13 +26,14 @@ from update_time.package_managers.node.project_update import log_updates
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.primitives.timestamp import MINUTES_PER_DAY
-from update_time.updaters.update_package_json import _update_package_jsons
+from update_time.updaters.update_package_json import _locked_versions_of, _update_package_jsons
 
 from tests.http_mocks import patch_get
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import not_run
 from tests.update_time.io.log_messages import manager_not_on_path, manager_too_old
+from tests.update_time.sources.npm_answers import npm_registry
 from tests.update_time.updaters.scanning import PACKAGE_JSON
 
 from .package_json_test_cases import (
@@ -124,7 +127,6 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.mock_glob.side_effect = lambda pattern, **_kwargs: scanned.get(pattern, [])
         return path
 
-    @kills.force_none(update_pnpm_workspace, "workspace.update(None)")
     @patch_get(package_lookup_responses())
     def test_a_workspace_root_without_a_package_json_updates_its_members(self):
         """Test that pnpm runs at a workspace root that does not hold a package.json, and updates the members."""
@@ -136,6 +138,17 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_pnpm_called()
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(member, 3), changes="Changelog")
         self.assert_updated_by_the_workspace_root_logged(member, "pnpm", SCAN_ROOT / "pnpm-workspace.yaml")
+
+    @kills.delete_statement(_update_package_jsons, "locked_versions |= managed_root.locked_versions")
+    @patch_get(Mock(return_value=npm_registry({}, deprecated={"1.1": "broken"})))
+    def test_a_member_of_a_workspace_root_without_a_package_json_is_checked_at_the_version_pnpm_locks(self):
+        """Test that a member's range is warned about where pnpm, run at a root without a package.json, locks it."""
+        member = self.write_pnpm_workspace(PACKAGE_RANGE, root=None)
+        self.mock_run.side_effect = pnpm_runs(
+            *listed_update(_pnpm_workspace_listing("1.0"), _pnpm_workspace_listing("1.1"))
+        )
+        _update_package_jsons()
+        self.assert_yanked_dependency_logged("package", "1.1", Location(member, 3), Yank(yanked=True, reason="broken"))
 
     @kills.replace(
         _can_update,
@@ -153,8 +166,8 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
     @kills.replace(manager_version, "(10, 23)", "(10, 22)", case="too old, a member", raises="StopIteration")
     @kills.replace(
         update_pnpm_workspace,
-        "if not workspace.can_update():\n        return False",
-        "if not workspace.can_update():\n        return True",
+        "if not workspace.can_update():\n        return None",
+        "if not workspace.can_update():\n        return ManagedPackageJson(None)",
         case="too old, no member",
     )
     @patch_get()
@@ -282,6 +295,21 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         )
         _update_package_jsons()
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(workspace_file, 5), changes="Changelog")
+
+    @kills.replace(_locked_versions_of, "return sorted(entry_versions)", "return []")
+    @kills.delete(CheckedFile.judged_by, ", catalogs=catalogs")
+    @patch_get(Mock(return_value=npm_registry({}, deprecated={"1.1": "broken"})))
+    def test_a_catalog_entry_is_checked_for_a_deprecation_at_the_version_the_projects_taking_it_lock(self):
+        """Test that a catalog entry is warned about where a member taking its version locks a deprecated release."""
+        self.write_pnpm_workspace('{"dependencies": {"package": "catalog:"}}', "catalog:\n  package: ^1.0.0\n")
+        self.mock_run.side_effect = pnpm_runs(
+            *listed_update(_pnpm_workspace_listing("1.0"), _pnpm_workspace_listing("1.1"))
+        )
+        _update_package_jsons()
+        deprecation = Yank(yanked=True, reason="broken")
+        self.assert_yanked_dependency_logged(
+            "package", "1.1", Location(SCAN_ROOT / "pnpm-workspace.yaml", 4), deprecation
+        )
 
     def test_range_pnpm_rewrote_in_a_catalog_is_logged_at_the_catalog(self):
         """Test that a catalog's range pnpm rewrote, with the version the member locks unmoved, is logged there."""

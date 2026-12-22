@@ -474,17 +474,21 @@ format-after-edit: install-py-dependencies
     {{ ruff }} format {{ code }}
     {{ ruff }} check {{ code }}
 
-# Fix the quality issues that can be fixed automatically.
-fix: install-py-dependencies
-    {{ ty }} --fix {{ code }}
-    {{ ruff }} format {{ code }}
-    {{ ruff }} check --fix {{ code }}
-    {{ simplint }} check --fix --unsafe-fixes {{ code }}
-    {{ fixit }} fix {{ code }}
-    # Pyproject-fmt returns exit code 1 when pyproject.toml needs formatting, ignore it when formatting:
-    {{ pyproject_fmt }} --no-print-diff pyproject.toml || true
-    {{ troml }} suggest --fix
-    {{ just_fmt }}
+# Fix the quality issues that can be fixed automatically, in the Python files named or else everywhere, e.g. `just fix src/update_time/references/vulnerability.py`.
+fix *files: install-py-dependencies
+    {{ ty }} --fix {{ fix_targets(files) }}
+    {{ ruff }} format {{ fix_targets(files) }}
+    {{ ruff }} check --fix {{ fix_targets(files) }}
+    # On files named, simplint misses the usages elsewhere that a rule such as SMP404 reads, so it fixes without
+    # failing on what it reports:
+    {{ simplint }} check --fix --unsafe-fixes {{ if files == "" { "" } else { "--fix-only " } }}{{ fix_targets(files) }}
+    {{ fixit }} fix {{ fix_targets(files) }}
+    # Files named leave pyproject.toml and the justfile alone. Pyproject-fmt returns exit code 1 when pyproject.toml
+    # needs formatting, ignore it when formatting:
+    if [ $# -eq 0 ]; then {{ pyproject_fmt }} --no-print-diff pyproject.toml || true; {{ troml }} suggest --fix && {{ just_fmt }}; fi
+
+# The files `just fix` fixes: the ones named, or else the code folders.
+fix_targets(files) := if files == "" { code } else { files }
 
 # === Whitelists ===
 

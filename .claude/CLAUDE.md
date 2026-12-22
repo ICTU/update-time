@@ -18,7 +18,7 @@ Read the branch and working tree that the hook reports at the start of every tur
 
 ## Running and rewriting code
 
-Run every script with `just py`, which syncs the environment only where it changed. Run another tool through its recipe, or else with `uv run`. Never call a Python interpreter yourself, neither the system one nor the one in `.venv/bin`. `just help py` says how to run it in another directory.
+Run every script with `just py`, which syncs the environment only where it changed. Run another tool through its recipe, such as `just fix FILES` to apply a linter's fix to the files it names, or else with `uv run`. Never call a Python interpreter yourself, neither the system one nor the one in `.venv/bin`. `just help py` says how to run it in another directory.
 
 Rename a Python name with `just rename`, never by substitution. `just help rename` says how to spell the name and what the tool leaves alone.
 
@@ -128,7 +128,7 @@ A few rules that keep the cycle honest:
 
 When every candidate test passes, propose an increment review before you propose the self-improvement session. The increment is the one an issue lists, or the whole session where no issue lists one.
 
-Review everything the increment changed, against the same criteria, fix any clear bugs and trivial issues, the subagents' as well as yours, before the list reaches me, and report the remaining issues as its own numbered list. Read the files it touched end to end rather than its diff: a finding can span cycles and show up in no single one, such as a helper the second cycle duplicated, a module head grown long with constants, or a name that restates the line beside it.
+Review everything the increment changed, against the same criteria, fix any clear bugs and trivial issues, the subagents' as well as yours, before the list reaches me, and report the remaining issues as its own numbered list. Once the findings are fixed, run `just audit-mutations` and take off each registration it reports. Read the files it touched end to end rather than its diff: a finding can span cycles and show up in no single one, such as a helper the second cycle duplicated, a module head grown long with constants, or a name that restates the line beside it.
 
 A bug fix or a small diff gets that one review. An increment of several cycles gets a second review with fresh context, from subagents you give the criteria and the diff but not the reasoning that produced the code, because a review in the context that wrote the code misses what a fresh one catches. Run each in a git worktree of its own, so the mutations they run rewrite neither your tree nor each other's. Ask me to commit the increment first. A worktree starts at the default branch, so tell each subagent to `git checkout --detach` the branch head. Remove each worktree and its branch once they report, with one command per worktree that names it literally. Tell the subagents to check each finding against the code before reporting it, and judge what they report against the criteria yourself before it reaches my list. Write each finding as you would explain it when asked: the case that goes wrong, what happens then, and the fix with its cost. A finding that changes once you explain it was not ready to report.
 

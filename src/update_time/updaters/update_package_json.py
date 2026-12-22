@@ -5,6 +5,7 @@ Check the catalogs of the pnpm-workspace.yaml and .yarnrc.yml files as well.
 
 from functools import partial
 from typing import Final
+lazy from collections.abc import Iterable, Mapping
 lazy from pathlib import Path
 
 from update_time.domain.file_type import PACKAGE_JSON, PNPM_WORKSPACE_YAML, YARNRC_YML
@@ -16,10 +17,15 @@ from update_time.manifests.package_json import PackageJson
 from update_time.markers.report import report_marker, report_markers, warn_about_redundant_directives
 from update_time.package_managers.node.manager_choice import SUPPORTED_MANAGERS, manager_choice
 from update_time.package_managers.node.marker_policy import MARKER_POLICY, CheckedFile
+from update_time.package_managers.node.package_manager import ManagedPackageJson
 from update_time.package_managers.node.pnpm_workspace import update_pnpm_workspace
 from update_time.primitives.text import prose_list
 from update_time.references.delegated import warn_about_delegated_checks
 from update_time.sources.npmjs import SOURCE
+lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
+lazy from update_time.manifests.npm_declaration import Declaration
+lazy from update_time.primitives.location import Location
 
 _LOG: Final[Logger] = get_logger("package.json")
 
@@ -39,9 +45,12 @@ def _update_package_jsons() -> None:
     # The run for a workspace root updates its members, so the roots go first, and a member is read as that run left it:
     unchecked_roots: set[Path] = set()
     pnpm_workspace_files = list(glob_for(PNPM_WORKSPACE_YAML))
+    locked_versions: dict[Path, Mapping[DependencyName, VersionString]] = {}
     for path in pnpm_workspace_files:
-        if not update_pnpm_workspace(path):
+        if (managed_root := update_pnpm_workspace(path)) is None:
             unchecked_roots.add(path.parent)
+        else:
+            locked_versions |= managed_root.locked_versions
     supported: list[CheckedFile[PackageJson]] = []
     for package_json in sorted(glob_for(PACKAGE_JSON), key=lambda path: len(path.parts)):
         _LOG.path(package_json)
@@ -53,29 +62,85 @@ def _update_package_jsons() -> None:
             continue
         if not (file.declares_a_dependency() or manager.roots_a_workspace(file)):
             _LOG.manager_not_run(package_json, name, NotRunCause.NO_DEPENDENCIES_TO_INSTALL)
-            file_to_check: PackageJson | None = file
+            managed: ManagedPackageJson | None = ManagedPackageJson(file)
         elif choice.names_more_than_one_manager():
             _LOG.files_of_more_than_one_manager(package_json, choice.files)
-            file_to_check = file
+            managed = ManagedPackageJson(file)
         else:
-            file_to_check = manager.update_package_json(file)
-        if file_to_check is None:
+            managed = manager.update_package_json(file)
+        if managed is None or (file_to_check := managed.file) is None:
             unchecked_roots.add(manager.workspace_of(package_json.parent).root)
         else:
+            locked_versions |= managed.locked_versions
             checked_package_json = CheckedFile(file_to_check, MARKER_POLICY).judged_by(
                 manager.checked_catalogs(file_to_check)
             )
             links = manager.workspace_of(package_json.parent).links(checked_package_json)
             supported.append(checked_package_json.linked_to(links))
-    checked_files: list[CheckedFile[PackageJson] | CheckedFile[CatalogsYaml]] = [
+    files_to_check: list[CheckedFile[PackageJson] | CheckedFile[CatalogsYaml]] = [
         *supported,
         *_checked_workspace_files([*pnpm_workspace_files, *glob_for(YARNRC_YML)], unchecked_roots),
+    ]
+    catalog_versions = _catalog_versions(supported, locked_versions)
+    checked_files = [
+        checked_file.locked_at(
+            _versions_to_check(checked_file, locked_versions.get(checked_file.file.path, {}), catalog_versions)
+        )
+        for checked_file in files_to_check
     ]
     for checked_file in checked_files:
         report_markers(checked_file.declarations, _LOG, checked_file.policy)
         warn_about_redundant_directives(checked_file.declarations, _LOG, checked_file.policy)
-    warn_about_delegated_checks([*checked_file.registry_declarations for checked_file in checked_files], _LOG, SOURCE)
+    locked_references: list[Declaration] = [*checked_file.locked_references for checked_file in checked_files]
+    served = [*checked_file.registry_declarations for checked_file in checked_files]
+    warn_about_delegated_checks(served, _LOG, SOURCE, locked_references=locked_references)
     _report_undeclared_references([each.file for each in supported])
+
+
+def _catalog_versions(
+    checked_files: Iterable[CheckedFile[PackageJson]],
+    locked_versions: Mapping[Path, Mapping[DependencyName, VersionString]],
+) -> dict[Location, set[VersionString]]:
+    """Return the versions the projects lock for each catalog entry, by the entry's location.
+
+    An entry gets the versions of the projects whose `catalog:` dependencies take theirs from it, and none where no
+    project does.
+    """
+    versions: dict[Location, set[VersionString]] = {}
+    for checked_file in checked_files:
+        for entry_reference in checked_file.catalogs.entries.values():
+            versions.setdefault(entry_reference.location, set())
+        project_versions = locked_versions.get(checked_file.file.path, {})
+        for declaration in checked_file.declarations:
+            entry = checked_file.catalogs.location_of(declaration)
+            if entry is not None and declaration.declared_name in project_versions:
+                versions.setdefault(entry, set()).add(project_versions[declaration.declared_name])
+    return versions
+
+
+def _versions_to_check(
+    checked_file: CheckedFile[PackageJson] | CheckedFile[CatalogsYaml],
+    project_versions: Mapping[DependencyName, VersionString],
+    catalog_versions: Mapping[Location, set[VersionString]],
+) -> dict[Declaration, list[VersionString]]:
+    """Return the versions a lock records for each dependency without an exact pin: its project's, or its entry's."""
+    return {
+        declaration: versions
+        for declaration in checked_file.registry_declarations
+        if not declaration.current_version
+        and (versions := _locked_versions_of(declaration, project_versions, catalog_versions))
+    }
+
+
+def _locked_versions_of(
+    declaration: Declaration,
+    project_versions: Mapping[DependencyName, VersionString],
+    catalog_versions: Mapping[Location, set[VersionString]],
+) -> list[VersionString]:
+    """Return the versions locked for the catalog entry the declaration is, or else the version its project locks."""
+    if (entry_versions := catalog_versions.get(declaration.location)) is not None:
+        return sorted(entry_versions)
+    return [project_versions[declaration.declared_name]] if declaration.declared_name in project_versions else []
 
 
 def _checked_workspace_files(paths: list[Path], unchecked_roots: set[Path]) -> list[CheckedFile[CatalogsYaml]]:

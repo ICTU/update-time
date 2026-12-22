@@ -16,7 +16,7 @@ from tests.process_mocks import RunStub, executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
 from tests.update_time.io.log_fields import published_version
 from tests.update_time.package_managers.python.uv.uv_settings import UNSET_EXCLUDE_NEWER, uv_settings_answer
-from tests.update_time.sources.pypi_answers import UPLOAD_TIME_WITHOUT_CHANGELOG, pypi_answer
+from tests.update_time.sources.pypi_answers import UPLOAD_TIME_WITHOUT_CHANGELOG, pypi_answer, pypi_index, yanked_file
 
 from .scanning import ScanTestCase
 
@@ -50,6 +50,11 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
         super().setUp()
         self.mock_get = self.enterContext(patch_get())
         self.mock_run = self.enterContext(patch("subprocess.run"))
+
+    def yank_releases(self, *versions: str) -> None:
+        """Have PyPI's Index API list the releases of `package`, each yanked, and its JSON API answer as usual."""
+        index = pypi_index(*versions, files=[yanked_file(f"package-{version}.tar.gz") for version in versions])
+        self.mock_get.side_effect = lambda url, **_options: index if "/simple/" in url else pypi_answer(url)
 
     def flag_passed_per_lock(self, flag: str) -> list[bool]:
         """Return, for each uv lock the run started, in order, whether it passed the flag."""

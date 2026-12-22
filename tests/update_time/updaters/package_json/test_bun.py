@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 
+from update_time.domain.yank import Yank
 from update_time.io.log import FileContent, Logger
 from update_time.manifests import package_json as package_json_manifest
 from update_time.manifests.package_json import is_workspace_member
@@ -17,7 +18,7 @@ from update_time.package_managers.node.bun import (
 )
 from update_time.package_managers.node.project_update import ProjectUpdate
 from update_time.primitives.location import Location
-from update_time.updaters.update_package_json import _update_package_jsons
+from update_time.updaters.update_package_json import _catalog_versions, _update_package_jsons
 lazy from update_time.formats.json import JSON
 lazy from update_time.primitives.command import Command
 
@@ -26,6 +27,7 @@ from tests.http_mocks import patch_get
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.lock_files.lock_file_contents import bun_lock_contents
+from tests.update_time.sources.npm_answers import npm_registry
 from tests.update_time.updaters.scanning import PACKAGE_JSON
 
 from .package_json_test_cases import (
@@ -124,6 +126,33 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
         for member in members:
             self.write_package_json(member_contents, SCAN_ROOT / member)
         return root, workspaces
+
+    @patch_get(Mock(return_value=npm_registry({}, deprecated={"1.1": "broken"})))
+    def test_a_catalog_entry_is_checked_at_the_version_its_members_lock_where_the_root_declares_its_package(self):
+        """Test that a catalog entry is checked at its members' version, not at the root's own dependency's."""
+        root = self.run_on_a_root_depending_on_its_catalogs_package("catalog:")
+        self.assert_yanked_dependency_logged("package", "1.1", Location(root, 7), Yank(yanked=True, reason="broken"))
+
+    def run_on_a_root_depending_on_its_catalogs_package(self, spec: str) -> Path:
+        """Run on a root whose catalog and own dependency name `package`, and return the root's package.json.
+
+        The root locks `package` at 2.0, and the members declare it as the spec and lock it at 1.1.
+        """
+        root, workspaces = self.write_catalog_workspace(spec, {"catalog": {"package": "^1.0.0"}}, "1.1")
+        self.files[root] = json.dumps(json.loads(self.files[root]) | {"dependencies": {"package": "^2.0.0"}}, indent=2)
+        workspaces[""] = {"dependencies": {"package": "^2.0.0"}}
+        packages = {"package": "package@2.0", "a/package": "package@1.1", "b/package": "package@1.1"}
+        self.files[SCAN_ROOT / self.lock_file_name] = bun_lock_contents(workspaces, packages)
+        self.mock_run.side_effect = bun_runs(Mock(stdout=""), Mock(stdout=""))
+        _update_package_jsons()
+        return root
+
+    @kills.delete_statement(_catalog_versions, "versions.setdefault(entry_reference.location, set())")
+    @patch_get(Mock(return_value=npm_registry({}, deprecated={"2.0": "broken"})))
+    def test_a_catalog_entry_no_member_takes_is_not_checked_at_the_version_of_the_roots_own_dependency(self):
+        """Test that a catalog entry no member takes its version from goes unchecked, not checked at the root's."""
+        root = self.run_on_a_root_depending_on_its_catalogs_package("^1.0.0")
+        self.assert_yanked_dependency_logged("package", "2.0", Location(root, 11), Yank(yanked=True, reason="broken"))
 
     @patch_get(package_lookup_responses())
     def test_range_bun_rewrote_in_a_catalog_is_logged_once_at_the_catalog(self):

@@ -20,7 +20,10 @@ def _update_python_inline_script_metadatas() -> None:
     A script whose uv is not on the path or too old is not checked.
     """
     scripts = updatable_scripts(_scripts(), _LOG)
-    warn_about_pins(scripts, _LOG, update_scripts(scripts, _LOG))
+    results = update_scripts(scripts, _LOG)
+    policies = {script: result.policy for script, result in results.items()}
+    recorded_versions = {script: result.recorded_versions for script, result in results.items()}
+    warn_about_pins(scripts, _LOG, policies, recorded_versions=recorded_versions)
 
 
 def _scripts() -> list[InlineScript]:

@@ -14,15 +14,15 @@ from update_time.package_managers.python.lock_update import (
     LockBeforeUpdate,
     LockingManager,
     LockNotRead,
+    LockResult,
     LockTarget,
     update,
 )
 from update_time.primitives.command import Command
-lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.inline_script import InlineScript
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
-lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
+lazy from update_time.manifests.python_dependency_toml import PythonDependencyToml
 
 from .uv import configure_cooldown, exclude_newer_setting
 from .workspace import by_workspace, declarations_of
@@ -36,10 +36,8 @@ _UV: Final[LockingManager] = LockingManager(
 )
 
 
-def update_workspaces(
-    pyproject_tomls: Iterable[PyprojectToml], log: Logger
-) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
-    """Update the uv workspaces of the projects, and return the policy each project's markers are judged by.
+def update_workspaces(pyproject_tomls: Iterable[PyprojectToml], log: Logger) -> dict[PythonDependencyToml, LockResult]:
+    """Update the uv workspaces of the projects, and return what the update leaves for each project.
 
     Each workspace is read, and gets its cooldown, before uv locks any of them. A workspace with an unreadable lock is
     left as it is.
@@ -88,10 +86,8 @@ def updatable_scripts(scripts: Iterable[InlineScript], log: Logger) -> list[Inli
     return [script for script in scripts if not rules_out_the_update(_UV.name, script.path, log)]
 
 
-def update_scripts(
-    scripts: Iterable[InlineScript], log: Logger
-) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
-    """Update each script on its own, and return the policy each script's markers are judged by.
+def update_scripts(scripts: Iterable[InlineScript], log: Logger) -> dict[PythonDependencyToml, LockResult]:
+    """Update each script on its own, and return what the update leaves for each script.
 
     A script with an unreadable lock is left as it is.
     """

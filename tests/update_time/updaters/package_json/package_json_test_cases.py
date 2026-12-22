@@ -225,9 +225,14 @@ class UpdatedPackageJsonTestCase(PatchedScanTestCase, PackageJsonFilesTestCase):
 
     @override
     def setUp(self) -> None:
-        """Start each test with the staleness check switched off: it makes registry requests of its own."""
+        """Start each test with the staleness check switched off, and a registry that deprecates nothing.
+
+        The staleness check makes registry requests of its own. The yank check asks the registry about each version
+        the lock records, so a test about something else has the registry answer that it deprecates nothing.
+        """
         super().setUp()
         self.enterContext(staleness_disabled())
+        self.enterContext(patch_get(Mock(return_value=npm_registry({}))))
 
     def assert_updated_by_the_workspace_root_logged(self, member: Path, manager: str, root: Path) -> None:
         """Assert that the member was logged as left to the manager's run at the root of its workspace."""

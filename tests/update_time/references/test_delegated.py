@@ -2,7 +2,7 @@
 
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
 
@@ -13,12 +13,19 @@ from update_time.domain.reference import Reference
 from update_time.domain.release import Release
 from update_time.domain.source import Source
 from update_time.domain.staleness import STALE_AFTER
+from update_time.domain.vulnerability import Ecosystem
+from update_time.domain.yank import Yank
+from update_time.markers.parser import parse_directives
 from update_time.primitives.location import Location
 from update_time.references import delegated
-from update_time.references.delegated import warn_about_delegated_checks, warn_about_projects
-from update_time.references.vulnerability import warn_about_vulnerable_dependencies
+from update_time.references import vulnerability as vulnerability_module
+from update_time.references.delegated import (
+    warn_about_delegated_checks,
+    warn_about_pinned_versions,
+    warn_about_projects,
+)
 
-from tests.update_time.domain_objects import resolved_reference
+from tests.update_time.domain_objects import resolved_reference, vulnerability
 from tests.update_time.fixtures import STALE_DATE
 
 from .getters import mock_project_getter
@@ -53,12 +60,6 @@ class WarnAboutDelegatedChecksTest(unittest.TestCase):
         "source.project is not None",
         raises="TypeError: 'NoneType' object is not callable",
     )
-    @kills.replace(
-        warn_about_vulnerable_dependencies,
-        "if (ecosystem := source.ecosystem) is None:\n        return",
-        "ecosystem = source.ecosystem",
-        raises="KeyError: None",
-    )
     def test_a_source_without_a_project_getter_is_asked_about_the_pins_alone(self):
         """Test that a source without a project getter skips the project checks, and still checks the pins' yanks."""
         log = Mock()
@@ -67,3 +68,39 @@ class WarnAboutDelegatedChecksTest(unittest.TestCase):
         warn_about_delegated_checks([pinned], log, Source(yank=get_yank))
         get_yank.assert_called_once_with(PinnedDependency("humanize", "1.0.0"))
         self.assertEqual(log.method_calls, [])
+
+
+class WarnAboutPinnedVersionsTest(unittest.TestCase):
+    """Unit tests for the yank and vulnerability checks over the versions the dependencies are pinned to."""
+
+    @kills.replace(Reference.declaration, "return self.location, self.dependency", 'return self.location, ""')
+    def test_a_yank_directive_is_judged_per_declaration_where_two_share_a_line(self):
+        """Test that a yanked version of one declaration leaves the yank directive of another on its line judged."""
+        location = Location(Path("pyproject.toml"), 2)
+        marker = parse_directives("ignore[yanked]")
+        yanks = {"a": Yank(yanked=True), "b": Yank(yanked=False)}
+        log = Mock()
+        pins = [Reference(name, "1.0", location, marker=marker) for name in yanks]
+        warn_about_pinned_versions(pins, log, Source(yank=lambda pin: yanks[pin.name]))
+        log.redundant_ignore.assert_called_once()
+        (resolved, *_), _options = log.redundant_ignore.call_args
+        self.assertEqual(resolved.dependency, "b")
+
+    @kills.replace(
+        vulnerability_module._warn_about_vulnerable_versions,
+        "reference.declaration not in declarations_silencing_an_advisory",
+        "not _silences_an_advisory(reference, vulnerabilities)",
+    )
+    def test_an_advisory_directive_is_judged_per_declaration_where_it_has_several_versions(self):
+        """Test that an advisory directive that silences one locked version is not redundant on the other."""
+        marker = parse_directives("ignore[vulnerable=GHSA-1]")
+        pins = [Reference("django", version, Location(Path("pyproject.toml"), 2), marker=marker) for version in "12"]
+        answers = {"1": [vulnerability("GHSA-1", "SQL injection", "high")], "2": []}
+        log = Mock()
+        with patch.object(vulnerability_module, "get_vulnerabilities") as get_vulnerabilities:
+            get_vulnerabilities.side_effect = lambda references, _ecosystem: [
+                answers[reference.current_version] for reference in references
+            ]
+            warn_about_pinned_versions(pins, log, Source(ecosystem=Ecosystem.PYPI))
+        log.ignored_warning.assert_called_once()
+        log.redundant_ignore.assert_not_called()

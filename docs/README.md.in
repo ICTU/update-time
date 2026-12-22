@@ -243,7 +243,7 @@ Update-time measures staleness against the date the dependency's source reports:
 
 ### 🚫 Yanked dependencies
 
-A yank means “stop using this”: a release the maintainer withdrew because it was broken, botched, or insecure. An exact pin keeps installing one anyway, so Update-time warns when the version a dependency is pinned to was yanked. Update-time includes the maintainer's reason when they gave one:
+A yank means “stop using this”: a release the maintainer withdrew because it was broken, botched, or insecure. A pin or a lock keeps installing one anyway, so Update-time warns when the version a dependency resolves to was yanked. Update-time includes the maintainer's reason when they gave one:
 
 ```console
 @@YANKED_WARNING@@
@@ -259,8 +259,8 @@ Which dependencies are checked follows from where a yank can be observed. PyPI r
 
 | Dependency type | Yank check |
 | :-------------- | :--------- |
-| [Python dependencies](#python-dependencies) | exact pins in `requirements.txt`, the sources of a compiled one, `pyproject.toml`, and inline script metadata, and the version a compiled file pins for a source's requirement without an exact pin, against PyPI's yank metadata |
-| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | exact pins in a `package.json` and in a catalog, against the npm registry's deprecation of the pinned version |
+| [Python dependencies](#python-dependencies) | the exact pin of each dependency of `requirements.txt`, the sources of a compiled one, `pyproject.toml`, and inline script metadata, or else the version its lock or compiled file records, against PyPI's yank metadata |
+| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | the exact pin of each dependency of a `package.json` and of each catalog entry, or else the version the lock file records, against the npm registry's deprecation of that version |
 | [Maven dependencies](#maven-dependencies) | none: Maven Central does not report a withdrawal |
 | [Node engine version](#node-engine-version-node-version-and-python-version) | none: its source does not record a yank |
 | [Node version](#node-engine-version-node-version-and-python-version) | none: its source does not record a yank |
@@ -272,7 +272,7 @@ Which dependencies are checked follows from where a yank can be observed. PyPI r
 
 ### 🛡️ Vulnerable dependencies
 
-Update-time queries the [OSV](https://osv.dev) database about the pinned version. OSV aggregates GitHub's advisory database, PyPI's advisory database, and others. Update-time warns when an advisory names that version as affected. The warning names the risk level, what the advisory says, and where to read the advisory in full:
+Update-time queries the [OSV](https://osv.dev) database about the resolved version of each dependency. OSV aggregates GitHub's advisory database, PyPI's advisory database, and others. Update-time warns when an advisory names that version as affected. The warning names the risk level, what the advisory says, and where to read the advisory in full:
 
 ```console
 @@VULNERABILITY_WARNING@@
@@ -292,8 +292,8 @@ Which dependencies are checked follows from what OSV holds advisories for:
 
 | Dependency type | Vulnerability check |
 | :-------------- | :------------------ |
-| [Python dependencies](#python-dependencies) | exact pins in `requirements.txt`, the sources of a compiled one, `pyproject.toml`, and inline script metadata, and the version a compiled file pins for a source's requirement without an exact pin, against OSV's PyPI advisories |
-| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | exact pins in a `package.json` and in a catalog, against OSV's npm advisories |
+| [Python dependencies](#python-dependencies) | the exact pin of each dependency of `requirements.txt`, the sources of a compiled one, `pyproject.toml`, and inline script metadata, or else the version its lock or compiled file records, against OSV's PyPI advisories |
+| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | the exact pin of each dependency of a `package.json` and of each catalog entry, or else the version the lock file records, against OSV's npm advisories |
 | [Maven dependencies](#maven-dependencies) | the version each `pom.xml` dependency and plugin is left on, against OSV's Maven advisories |
 | [Node engine version](#node-engine-version-node-version-and-python-version) | none: it names a runtime version rather than a package release |
 | [Node version](#node-engine-version-node-version-and-python-version) | none: it names a runtime version rather than a package release |
@@ -620,7 +620,7 @@ Update-time also reports an `ignore[yanked]` or an `ignore[archived]` as redunda
 
 #### The `vulnerable` scope
 
-An `ignore[vulnerable=…]` is redundant when none of the advisories it names matches a vulnerability of the version. An update fixed the vulnerability, or the identifier was mistyped:
+An `ignore[vulnerable=…]` is redundant when none of the advisories it names matches a vulnerability of the version, or of any version the lock records for the dependency. An update fixed the vulnerability, or the identifier was mistyped:
 
 ```console
 @@REDUNDANT_VULNERABLE_ADVISORY_WARNING@@
@@ -723,7 +723,7 @@ A lock file decides over the table of another package manager, so a `pdm.lock` b
 
 A build backend reads its settings from the table of a package manager: uv_build from `[tool.uv.build-backend]`, and pdm-backend from `[tool.pdm.build]` and `[tool.pdm.version]`. Those tables do not name the package manager, so a Poetry project that builds with uv_build or pdm-backend can hold them.
 
-Update-time does not run the package manager in the cases below. It still checks the dependencies, and says why it did not run the package manager:
+Update-time does not run the package manager in the cases below. It still checks the dependencies, and says why it did not run the package manager. A dependency without an exact pin then gets the staleness and archival checks alone, since Update-time reads the versions the lock records only where the package manager runs:
 
 - The `[tool.poetry]` table names Poetry, but the project does not have a `poetry.lock` beside it. Or a `[tool.pdm]` table besides `[tool.pdm.build]` and `[tool.pdm.version]` names PDM, but the root of its PDM workspace does not have a `pdm.lock`. The package manager would write one. Run `poetry lock` or `pdm lock` once to have Update-time update the project.
 - The project uses uv but has neither a `uv.lock` nor a `[tool.uv]` table besides `[tool.uv.build-backend]`. Run `uv lock` once to have Update-time update the project.
@@ -737,7 +737,7 @@ Update-time keeps the lock of a script, of a uv or PDM workspace, or of a Poetry
 
 #### What dependencies are updated?
 
-Update-time reads the dependency arrays a `pyproject.toml` declares. Those are the `dependencies` array under `[project]`, one array per extra under `optional-dependencies`, and one per group under `dependency-groups`. It also reads uv's legacy `[tool.uv] dev-dependencies`, PDM's legacy `[tool.pdm.dev-dependencies]`, and the `requires` array under `[build-system]`. Update-time checks the build requirements under `[build-system]`, but leaves their pins as they are. Update-time also reads the names in Poetry's own `[tool.poetry.dependencies]` and `[tool.poetry.group.<name>.dependencies]` tables, and treats each of them as a dependency without an exact pin. So it reports the version Poetry moves such a dependency to, and checks the dependency for staleness and archival, but leaves the version the table declares to Poetry.
+Update-time reads the dependency arrays a `pyproject.toml` declares. Those are the `dependencies` array under `[project]`, one array per extra under `optional-dependencies`, and one per group under `dependency-groups`. It also reads uv's legacy `[tool.uv] dev-dependencies`, PDM's legacy `[tool.pdm.dev-dependencies]`, and the `requires` array under `[build-system]`. Update-time checks the build requirements under `[build-system]`, but leaves their pins as they are. Update-time also reads the names in Poetry's own `[tool.poetry.dependencies]` and `[tool.poetry.group.<name>.dependencies]` tables, and treats each of them as a dependency without an exact pin. So it reports the version Poetry moves such a dependency to, and checks the dependency, but leaves the version the table declares to Poetry.
 
 Update-time leaves git, VCS, and URL dependencies, and editable installs, as they are.
 
@@ -806,15 +806,11 @@ Update-time checks every dependency of a Python file against its newest release 
 
 #### Yanked dependencies
 
-Update-time checks each exact pin a Python file declares against [PEP 592](https://peps.python.org/pep-0592/)'s yank metadata on PyPI. It skips a yanked release when picking a new version.
-
-For a requirement without an exact pin in the source of a compiled file, Update-time checks the version the compiled file pins.
-
-Update-time does not check a dependency that Poetry's own tables declare, since it reads that dependency's name alone.
+Update-time checks the resolved version of each dependency of a Python file against [PEP 592](https://peps.python.org/pep-0592/)'s yank metadata on PyPI. That is the version an exact pin names, or else each version the dependency's lock records. The lock is a `uv.lock`, a `poetry.lock`, a `pdm.lock`, or the compiled file of a source. Update-time skips a yanked release when picking a new version.
 
 #### Vulnerable dependencies
 
-Update-time checks each exact pin a Python file declares against OSV's PyPI advisories. For a requirement without an exact pin in the source of a compiled file, it checks the version the compiled file pins. It does not check a dependency that Poetry's own tables declare, since it reads that dependency's name alone.
+Update-time checks the resolved version of each dependency of a Python file against OSV's PyPI advisories, as for a yank.
 
 #### Archived dependencies
 
@@ -832,7 +828,7 @@ On a dependency that Poetry's own tables declare, an `ignore[update]`, a bound, 
 
 In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, a bound on a dependency without an exact pin holds nothing back, since uv resolves the dependency afresh on every run. uv resolves a name together for the whole workspace or script, so a marker that holds one declaration of a name back holds every declaration of that name.
 
-Update-time checks a requirement that does not pin an exact version for staleness and archival, so such a requirement can carry a marker too: `humanize>=4  # update-time: set[stale-after=1095]` warns as soon as the package's newest release is more than three years old.
+Update-time checks a requirement that does not pin an exact version for staleness and archival. Where a lock records its version, Update-time checks that version for a yank and a vulnerability as well. So such a requirement can carry a marker too: `humanize>=4  # update-time: set[stale-after=1095]` warns as soon as the package's newest release is more than three years old.
 
 In the source of a file Update-time recompiles, a marker steers the recompile as well, whether or not its requirement pins an exact version. An `ignore[update]` keeps the tool from upgrading the package. A bound narrows the versions the tool may upgrade the package to, so `humanize>=4  # update-time: allow[update<5]` keeps it below 5. Where uv recompiles, a `set[cooldown=…]` sets the package's [cooldown](#cooldown). Where the sources declare a package more than once, the package moves only as far as each of their markers allows.
 
@@ -846,7 +842,7 @@ Update-time looks for `package.json`, `pnpm-workspace.yaml`, and `.yarnrc.yml` f
 
 Update-time runs the package manager for the root of a workspace, and for a `package.json` outside a workspace that declares dependencies.
 
-Update-time does not run the package manager in the cases below. It still checks the dependencies, and says why it did not run the package manager:
+Update-time does not run the package manager in the cases below. It still checks the dependencies, and says why it did not run the package manager. A dependency without an exact pin then gets the staleness and archival checks alone, since Update-time reads the versions the lock records only where the package manager runs:
 
 - No lock file sits beside the root of the project's workspace, or beside the `package.json` of a project outside a workspace. The package manager would write one. Run `npm install`, `pnpm install`, `yarn install`, or `bun install` once to have Update-time update the project.
 - The project is locked in a binary `bun.lockb`, which bun wrote before version 1.2 and Update-time cannot read.
@@ -896,11 +892,11 @@ Update-time checks each dependency and each entry of a catalog against its newes
 
 #### Yanked dependencies
 
-Update-time checks a dependency or a catalog entry pinned to an exact version, such as `"left-pad": "1.3.0"` or `"left-pad": "=1.3.0"`, against the npm registry's deprecation of that version, unless the lock file links the dependency to a member of the workspace. npm, pnpm, yarn, and bun leave such a dependency on the version it names, so they never move it off a deprecated one.
+Update-time checks each dependency and each catalog entry at the version it resolves to, against the npm registry's deprecation of that version. That is the version an exact pin names, such as `"left-pad": "1.3.0"` or `"left-pad": "=1.3.0"`, or else the version the lock file records. A catalog entry resolves to the versions that the projects taking their version from it lock. Update-time skips a dependency the lock file links to a member of the workspace.
 
 #### Vulnerable dependencies
 
-Update-time checks a dependency or a catalog entry pinned to an exact version, such as `"left-pad": "1.3.0"`, against OSV's npm advisories, unless the lock file links the dependency to a member of the workspace.
+Update-time checks each dependency and each catalog entry at the version it resolves to, as for a yank, against OSV's npm advisories.
 
 #### Archived dependencies
 
@@ -928,7 +924,7 @@ catalog:
   semver: ^7.0.0  # update-time: set[stale-after=0]
 ```
 
-A marker steers the checks rather than the update, since npm, pnpm, yarn, and bun move a dependency within the range its `package.json` or its catalog declares. Declare an upper bound or an exact version to opt a dependency out of updates. The `stale` scope applies to every dependency that resolves to a registry release, and the `yanked` and `vulnerable` scopes apply to a dependency pinned to an exact version. Update-time reports every other scope as [redundant](#redundant-markers).
+A marker steers the checks rather than the update, since npm, pnpm, yarn, and bun move a dependency within the range its `package.json` or its catalog declares. Declare an upper bound or an exact version to opt a dependency out of updates. The `stale` scope applies to every dependency that resolves to a registry release, and the `yanked` and `vulnerable` scopes apply to a dependency pinned to an exact version or recorded in the lock file. Update-time reports every other scope as [redundant](#redundant-markers).
 
 Update-time reports every scope as redundant on a dependency that does not resolve to a registry release, such as a git URL or a dependency the lock file links to a member of the workspace:
 

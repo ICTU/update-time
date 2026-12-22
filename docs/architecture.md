@@ -43,6 +43,7 @@ flowchart TD
   updaters --> domain
   updaters --> formats
   updaters --> io
+  updaters --> lock_files
   updaters --> manifests
   updaters --> markers
   updaters --> package_managers
@@ -229,6 +230,7 @@ flowchart TD
   pnpm --> list_output
   pnpm --> package_manager
   pnpm_workspace --> manager_choice
+  pnpm_workspace --> package_manager
   pnpm_workspace --> pnpm
   yarn --> package_manager
 ```
