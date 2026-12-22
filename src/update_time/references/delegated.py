@@ -5,8 +5,7 @@ lazy from collections.abc import Iterable, Sequence
 from update_time.domain.dependency import DependencyVersion
 from update_time.domain.reference import Reference, ResolvedReference
 lazy from update_time.domain.project import ProjectGetter
-lazy from update_time.domain.source import Source
-lazy from update_time.domain.yank import YankGetter
+lazy from update_time.domain.source import Source, YankGetter
 lazy from update_time.io.log import Logger
 
 from .resolve import report_project_checks, report_yank
@@ -43,5 +42,5 @@ def _resolved_pin(pin: Reference, get_yank: YankGetter) -> ResolvedReference:
     The release is the version the file records rather than the newest the source offers, so it is the version the
     run leaves the pin on, whichever version the package manager settled the pin on.
     """
-    yank = get_yank(pin.dependency, pin.current_version)
+    yank = get_yank(pin.pinned)
     return ResolvedReference.from_reference(pin, version=DependencyVersion(pin.current_version, yank=yank))

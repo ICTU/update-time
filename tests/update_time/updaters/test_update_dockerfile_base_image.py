@@ -12,8 +12,9 @@ from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequenc
 from update_time.domain.source import NotLookedUp
 from update_time.io.log import Logger
 from update_time.manifests import dockerfile as dockerfile_manifest
+from update_time.manifests.dockerfile import _shared_lines, _unwritable_reason
 from update_time.primitives.location import Location
-from update_time.updaters.update_dockerfile_base_image import _refusal_reason, _shared_lines, _update_dockerfiles
+from update_time.updaters.update_dockerfile_base_image import _update_dockerfiles
 
 from tests.http_mocks import requested_urls
 from tests.update_time import registry
@@ -124,7 +125,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
         self.assert_left_alone_unqueried(mock_dockerfile, "python", "3.14", 3, reason)
         self.assert_left_as_is_logged("python", "3.14-slim", Location(mock_dockerfile, 2), reason)
 
-    @kills.replace(_refusal_reason, "if any(", "if all(")
+    @kills.replace(_unwritable_reason, "if any(", "if all(")
     def test_reference_writing_one_shared_and_one_unshared_build_argument_is_left_alone_and_reported(self):
         """Test that a `FROM` is left alone when one of its build arguments is shared, though another is not."""
         self.requests.side_effect = registry_serving_one_digest("3.15-alpine3.21", "3.15")

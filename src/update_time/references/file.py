@@ -1,60 +1,15 @@
-"""Rewrite the references in files with the line-rewrite engine, one file or every file of a kind."""
+"""Rewrite the references in a file with the line-rewrite engine."""
 
-from dataclasses import dataclass
-from functools import cached_property
 lazy import re
-lazy from collections.abc import Callable
 lazy from pathlib import Path
 
-from update_time.domain.dependency import PinnedDependency, tag_of
-from update_time.formats.parse_error import parse_error
-from update_time.formats.yaml import FORMAT, Document, parse
-from update_time.io.file import readable_text, rewrite_file
-from update_time.io.filesystem import glob_for
-from update_time.io.log import FileContent, Logger
-from update_time.sources.oci import image_source
-lazy from update_time.domain.file_type import FileType
+from update_time.io.file import rewrite_file
 lazy from update_time.domain.reference import Reference
-lazy from update_time.domain.source import NotLookedUp, Source
+lazy from update_time.domain.source import Source
+lazy from update_time.io.log import Logger
 lazy from update_time.primitives.line import Line
 
 from .rewrite import update_references_in_lines
-
-
-def update_yaml_files(
-    file_type: FileType,
-    *,
-    regexp: str | re.Pattern[str],
-    find_images: Callable[[Document], set[str]],
-    reason: NotLookedUp,
-    logger: Logger,
-) -> None:
-    """Update the images in the files of this kind, leaving the ones `find_images` reads from each file unchanged."""
-    for path in glob_for(file_type):
-        if (text := readable_text(path, logger, FileContent.DEPENDENCIES)) is None:
-            continue
-        if (document := parse(text)) is None:
-            logger.unreadable_file(path, parse_error(FORMAT), FileContent.DEPENDENCIES)
-        else:
-            tag_source = image_source(_ImagesNotPulled(images=find_images(document), reason=reason))
-            update_file(path, regexp, source=tag_source, logger=logger)
-
-
-@dataclass(frozen=True, kw_only=True)
-class _ImagesNotPulled:
-    """Which images a file does not pull, and why."""
-
-    images: set[str]
-    reason: NotLookedUp
-
-    def __call__(self, pinned: PinnedDependency) -> NotLookedUp | None:
-        """Return the reason when the reference is among the images, or None when it is not."""
-        return self.reason if f"{pinned.name}{tag_of(pinned.version)}" in self._without_digests else None
-
-    @cached_property
-    def _without_digests(self) -> frozenset[str]:
-        """Return the images without their digests, since a reference is matched by name and tag."""
-        return frozenset(image.partition("@")[0] for image in self.images)
 
 
 def update_file(

@@ -11,7 +11,8 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.cooldown import COOLDOWN
-from update_time.io.log import Logger, NotRunCause, _bound_reason
+from update_time.domain.redundancy import RedundantBound
+from update_time.io.log import Logger, NotRunCause
 from update_time.manifests.pyproject_config import _resolved_arrays
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_settings import ConfigKeys
@@ -381,7 +382,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         directive = "ignore[update>=1.0]"
         contents = pyproject("package>=0.9", marker=directive)
         self.files_after_update(_PINNED_PROJECT | {PYPROJECT_TOML: contents}, locked_package("package", "1.0"))
-        reason = _bound_reason(BoundRedundancy.BLOCKS_ALL, "1.0")
+        reason = RedundantBound(BoundRedundancy.BLOCKS_ALL, "1.0")
         self.assert_redundant_directive_logged(
             reason, "package", Location(PYPROJECT_TOML, 2), directive, among_others=True
         )
@@ -402,7 +403,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         self.files_after_update(_PINNED_PROJECT | {PYPROJECT_TOML: contents}, locked_package("package", "1.1"))
         self.assertEqual(self.pdm_locks(), [_LOCK, _UPGRADE, _LOCK])
 
-    @kills.replace(_package_cutoffs, "combined_marker(declarations, ", "combined_marker(declarations[-1:], ")
+    @kills.replace(_package_cutoffs, "combined_marker(group, ", "combined_marker(group[-1:], ")
     def test_the_longest_cooldown_of_the_declarations_of_a_package_sets_its_cutoff(self):
         """Test that the longest cooldown sets a package's cutoff, the run's for a declaration that sets none."""
         marked = pyproject("package==1.0", marker="set[cooldown=3]")

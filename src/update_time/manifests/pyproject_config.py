@@ -7,15 +7,10 @@ lazy from pathlib import Path, PurePosixPath
 
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.formats import toml
-from update_time.formats.toml import TOML, is_array, is_table, load
+from update_time.formats.toml import TOML, is_array, is_array_of_strings, is_table, load
 from update_time.io.file import read_text
 
 type _Keys = tuple[str, ...]
-
-
-def _is_array_of_strings(value: TOML) -> bool:
-    """Return whether the value is an array holding strings alone."""
-    return is_array(value) and all(isinstance(item, str) for item in value)
 
 
 # The config is read from these tables and arrays of strings, each named by the keys that lead to it and paired with
@@ -24,14 +19,14 @@ def _is_array_of_strings(value: TOML) -> bool:
 _SHAPE: Final[tuple[tuple[_Keys, Callable[[TOML], bool]], ...]] = (
     (("project",), is_table),
     (("project", "optional-dependencies"), is_table),
-    (("project", "dynamic"), _is_array_of_strings),
+    (("project", "dynamic"), is_array_of_strings),
     (("dependency-groups",), is_table),
     (("tool",), is_table),
     (("tool", "uv"), is_table),
     (("tool", "uv", "sources"), is_table),
     (("tool", "uv", "workspace"), is_table),
-    (("tool", "uv", "workspace", "members"), _is_array_of_strings),
-    (("tool", "uv", "workspace", "exclude"), _is_array_of_strings),
+    (("tool", "uv", "workspace", "members"), is_array_of_strings),
+    (("tool", "uv", "workspace", "exclude"), is_array_of_strings),
     (("tool", "pdm"), is_table),
     (("tool", "pdm", "dev-dependencies"), is_table),
     (("build-system",), is_table),
@@ -47,8 +42,8 @@ _BUILD_BACKEND_KEYS: Final[frozendict[str, frozenset[str]]] = frozendict(
 )
 
 
-@dataclass(frozen=True)
-class WorkspaceTable:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _WorkspaceTable:
     """A workspace table, which names the globs of the projects it includes and of the ones it excludes."""
 
     members: tuple[str, ...] = ()
@@ -69,7 +64,12 @@ class WorkspaceTable:
         return any(relative.full_match(pattern) for pattern in self.members)
 
 
-def nearest_workspace_root(pyproject_toml: Path, workspace_table: Callable[[Path], WorkspaceTable | None]) -> Path:
+def uv_workspace_root(pyproject_toml: Path) -> Path:
+    """Return the pyproject.toml of the uv workspace root governing the project, or the project itself."""
+    return _nearest_workspace_root(pyproject_toml, _uv_workspace_table)
+
+
+def _nearest_workspace_root(pyproject_toml: Path, workspace_table: Callable[[Path], _WorkspaceTable | None]) -> Path:
     """Return the pyproject.toml of the workspace root governing the project, or the project itself.
 
     The root is the nearest pyproject.toml, from the project's own upwards, whose workspace table includes the project.
@@ -82,60 +82,9 @@ def nearest_workspace_root(pyproject_toml: Path, workspace_table: Callable[[Path
     return pyproject_toml
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _PathSource:
-    """A source that has uv resolve the dependency it names from a path, relative to the file declaring the source."""
-
-    dependency: DependencyName
-    path: str
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _UvTable:
-    """A `[tool.uv]` table: whether uv manages the project, the dependencies it sources, and the workspace it roots.
-
-    The sources are the names of the dependencies uv resolves from a source of its own, each normalised, since uv
-    matches a `sources` key to a dependency by the normalised name. The path sources are those that name a path.
-    """
-
-    managed: bool = True
-    sources: frozenset[DependencyName] = frozenset()
-    path_sources: tuple[_PathSource, ...] = ()
-    workspace: WorkspaceTable | None = None
-
-    @classmethod
-    def from_mapping(cls, uv: Mapping) -> Self:
-        """Return the `[tool.uv]` table read from its parsed mapping, whose shape is checked already.
-
-        A dependency takes a source, or a list of sources, and a source can name a path.
-        """
-        sources = uv.get("sources", {})
-        listed_sources = [
-            (name, source)
-            for name, value in sources.items()
-            for source in (value if isinstance(value, list) else [value])
-        ]
-        workspace = uv.get("workspace")
-        return cls(
-            managed=uv.get("managed") is not False,
-            sources=frozenset(normalized_python_name(name) for name in sources),
-            path_sources=tuple(
-                _PathSource(dependency=normalized_python_name(name), path=source["path"])
-                for name, source in listed_sources
-                if isinstance(source, dict) and isinstance(source.get("path"), str)
-            ),
-            workspace=None
-            if workspace is None
-            else WorkspaceTable(tuple(workspace.get("members", [])), tuple(workspace.get("exclude", []))),
-        )
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _PdmTable:
-    """A `[tool.pdm]` table, which holds the keys of its `resolution` table and the workspace it roots."""
-
-    resolution: frozenset[str] = frozenset()
-    workspace: WorkspaceTable | None = None
+def _uv_workspace_table(pyproject_toml: Path) -> _WorkspaceTable | None:
+    """Return the `[tool.uv.workspace]` table of the pyproject.toml, or None if it has none or can't be read."""
+    return read(pyproject_toml).uv.workspace
 
 
 def read(path: Path) -> PyprojectConfig:
@@ -145,51 +94,6 @@ def read(path: Path) -> PyprojectConfig:
     except OSError, ValueError:
         return PyprojectConfig()
     return from_table(table) or PyprojectConfig()
-
-
-@dataclass(frozen=True)
-class PyprojectConfig:
-    """The config of a pyproject.toml or of inline script metadata.
-
-    `resolved_dependency_arrays` are the arrays of dependency specs a package manager resolves, in the order the config
-    is read in.
-    `build_requirements` holds the `[build-system] requires` array, where the config declares one. `tools` names the
-    tables under `[tool]`, and `build_backend_tables` names those that hold a build backend's settings alone.
-    `poetry_dependency_tables` are Poetry's own tables of dependencies, of the project and of each group.
-    """
-
-    resolved_dependency_arrays: tuple[_DependencyArray, ...] = ()
-    build_requirements: tuple[_DependencyArray, ...] = ()
-    requires_python: str | None = None
-    dynamic: tuple[str, ...] = ()
-    tools: frozenset[str] = frozenset()
-    build_backend_tables: frozenset[str] = frozenset()
-    poetry_dependency_tables: tuple[_DependencyTable, ...] = ()
-    pdm: _PdmTable = field(default_factory=_PdmTable)
-    uv: _UvTable = field(default_factory=_UvTable)
-
-    @property
-    def declares_a_poetry_dependency(self) -> bool:
-        """Return whether Poetry's own dependency tables declare a package."""
-        return any(table.names for table in self.poetry_dependency_tables)
-
-    @property
-    def poetry_sourced(self) -> frozenset[DependencyName]:
-        """Return the normalised name of each package Poetry's own tables give a source of its own."""
-        return frozenset(
-            normalized_python_name(name) for table in self.poetry_dependency_tables for name in table.sourced
-        )
-
-    @property
-    def dependency_arrays(self) -> tuple[_DependencyArray, ...]:
-        """Return every array of dependency specs: the ones a package manager resolves, then the build requirements."""
-        return (*self.resolved_dependency_arrays, *self.build_requirements)
-
-    @property
-    def declares_a_dependency(self) -> bool:
-        """Return whether the config declares a dependency to resolve, in an array or through the build backend."""
-        in_an_array = any(array.items for array in self.resolved_dependency_arrays)
-        return in_an_array or any(name in self.dynamic for name in _DYNAMIC_DEPENDENCY_FIELDS)
 
 
 def from_table(table: Mapping) -> PyprojectConfig | None:
@@ -347,10 +251,123 @@ def _pdm_table(table: Mapping) -> _PdmTable:
     )
 
 
-def _pdm_workspace(workspace: Mapping[str, TOML]) -> WorkspaceTable:
+def _pdm_workspace(workspace: Mapping[str, TOML]) -> _WorkspaceTable:
     """Return the `[tool.pdm.workspace]` table, without members where they are not an array of strings."""
     members = workspace.get("members", [])
-    return WorkspaceTable(members=tuple(cast("list[str]", members)) if _is_array_of_strings(members) else ())
+    return _WorkspaceTable(members=tuple(members) if is_array_of_strings(members) else ())
+
+
+def pdm_workspace_root(pyproject_toml: Path) -> Path:
+    """Return the pyproject.toml of the PDM workspace root governing the project, or the project itself."""
+    return _nearest_workspace_root(pyproject_toml, _pdm_workspace_table)
+
+
+def _pdm_workspace_table(pyproject_toml: Path) -> _WorkspaceTable | None:
+    """Return the `[tool.pdm.workspace]` table of the pyproject.toml, or None if it has none or can't be read."""
+    return read(pyproject_toml).pdm.workspace
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _PathSource:
+    """A source that has uv resolve the dependency it names from a path, relative to the file declaring the source."""
+
+    dependency: DependencyName
+    path: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _UvTable:
+    """A `[tool.uv]` table: whether uv manages the project, the dependencies it sources, and the workspace it roots.
+
+    The sources are the names of the dependencies uv resolves from a source of its own, each normalised, since uv
+    matches a `sources` key to a dependency by the normalised name. The path sources are those that name a path.
+    """
+
+    managed: bool = True
+    sources: frozenset[DependencyName] = frozenset()
+    path_sources: tuple[_PathSource, ...] = ()
+    workspace: _WorkspaceTable | None = None
+
+    @classmethod
+    def from_mapping(cls, uv: Mapping) -> Self:
+        """Return the `[tool.uv]` table read from its parsed mapping, whose shape is checked already.
+
+        A dependency takes a source, or a list of sources, and a source can name a path.
+        """
+        sources = uv.get("sources", {})
+        listed_sources = [
+            (name, source)
+            for name, value in sources.items()
+            for source in (value if isinstance(value, list) else [value])
+        ]
+        workspace = uv.get("workspace")
+        return cls(
+            managed=uv.get("managed") is not False,
+            sources=frozenset(normalized_python_name(name) for name in sources),
+            path_sources=tuple(
+                _PathSource(dependency=normalized_python_name(name), path=source["path"])
+                for name, source in listed_sources
+                if isinstance(source, dict) and isinstance(source.get("path"), str)
+            ),
+            workspace=None
+            if workspace is None
+            else _WorkspaceTable(
+                members=tuple(workspace.get("members", [])), exclude=tuple(workspace.get("exclude", []))
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _PdmTable:
+    """A `[tool.pdm]` table, which holds the keys of its `resolution` table and the workspace it roots."""
+
+    resolution: frozenset[str] = frozenset()
+    workspace: _WorkspaceTable | None = None
+
+
+@dataclass(frozen=True)
+class PyprojectConfig:
+    """The config of a pyproject.toml or of inline script metadata.
+
+    `resolved_dependency_arrays` are the arrays of dependency specs a package manager resolves, in the order the config
+    is read in.
+    `build_requirements` holds the `[build-system] requires` array, where the config declares one. `tools` names the
+    tables under `[tool]`, and `build_backend_tables` names those that hold a build backend's settings alone.
+    `poetry_dependency_tables` are Poetry's own tables of dependencies, of the project and of each group.
+    """
+
+    resolved_dependency_arrays: tuple[_DependencyArray, ...] = ()
+    build_requirements: tuple[_DependencyArray, ...] = ()
+    requires_python: str | None = None
+    dynamic: tuple[str, ...] = ()
+    tools: frozenset[str] = frozenset()
+    build_backend_tables: frozenset[str] = frozenset()
+    poetry_dependency_tables: tuple[_DependencyTable, ...] = ()
+    pdm: _PdmTable = field(default_factory=_PdmTable)
+    uv: _UvTable = field(default_factory=_UvTable)
+
+    @property
+    def declares_a_poetry_dependency(self) -> bool:
+        """Return whether Poetry's own dependency tables declare a package."""
+        return any(table.names for table in self.poetry_dependency_tables)
+
+    @property
+    def poetry_sourced(self) -> frozenset[DependencyName]:
+        """Return the normalised name of each package Poetry's own tables give a source of its own."""
+        return frozenset(
+            normalized_python_name(name) for table in self.poetry_dependency_tables for name in table.sourced
+        )
+
+    @property
+    def dependency_arrays(self) -> tuple[_DependencyArray, ...]:
+        """Return every array of dependency specs: the ones a package manager resolves, then the build requirements."""
+        return (*self.resolved_dependency_arrays, *self.build_requirements)
+
+    @property
+    def declares_a_dependency(self) -> bool:
+        """Return whether the config declares a dependency to resolve, in an array or through the build backend."""
+        in_an_array = any(array.items for array in self.resolved_dependency_arrays)
+        return in_an_array or any(name in self.dynamic for name in _DYNAMIC_DEPENDENCY_FIELDS)
 
 
 def parse(toml_text: str) -> PyprojectConfig | None:

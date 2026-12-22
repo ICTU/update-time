@@ -1,7 +1,6 @@
 """Command-line interface."""
 
 import argparse
-import os
 from importlib.metadata import version
 from pathlib import Path
 from typing import Final
@@ -12,7 +11,8 @@ from update_time.domain.dependency_type import DEPENDENCY_TYPES
 from update_time.domain.staleness import STALE_AFTER
 from update_time.domain.vulnerability import IGNORE_VULNERABILITIES, RISK_LEVELS, VULNERABILITY_LEVEL
 from update_time.primitives.iterables import unique
-from update_time.primitives.text import prose_list
+from update_time.primitives.path import normalized_path
+from update_time.primitives.text import comma_separated, prose_list
 
 from .filesystem import ALWAYS_IGNORED_DIRECTORIES, inside_git_repository
 from .log import LOG_LEVEL, LOG_LEVELS
@@ -154,7 +154,7 @@ def days(value: str) -> int:
 
 def _advisories(value: str) -> frozenset[str]:
     """Parse a comma-separated list of advisory identifiers, each naming an advisory not to warn about."""
-    return frozenset(stripped for entry in value.split(",") if (stripped := entry.strip()))
+    return frozenset(comma_separated(value))
 
 
 def _exclude_paths(value: str) -> list[Path]:
@@ -164,15 +164,13 @@ def _exclude_paths(value: str) -> list[Path]:
     that escapes the scan root (`../…`), is rejected: the option only narrows the tree, it can't redirect the walk.
     """
     paths = []
-    for entry in value.split(","):
-        if not (stripped := entry.strip()):
-            continue
-        if (path := Path(stripped)).is_absolute():
-            message = f"{stripped} is not a relative path"
+    for entry in comma_separated(value):
+        if (path := Path(entry)).is_absolute():
+            message = f"{entry} is not a relative path"
             raise argparse.ArgumentTypeError(message)
-        normalized = Path(os.path.normpath(path))
+        normalized = normalized_path(path)
         if normalized.parts and normalized.parts[0] == "..":
-            message = f"{stripped} is outside the scan root"
+            message = f"{entry} is outside the scan root"
             raise argparse.ArgumentTypeError(message)
         paths.append(normalized)
     return paths

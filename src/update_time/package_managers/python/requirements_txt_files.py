@@ -1,17 +1,21 @@
 """The requirements.txt files a run finds, sorted into plain ones, compiled ones, and the sources the run reaches."""
 
 from dataclasses import dataclass, replace
+from typing import Final
 lazy from collections.abc import Callable, Iterable
 lazy from pathlib import Path
 
+from update_time.domain.marker_policy import MarkerPolicy
+from update_time.domain.name import DependencyName, normalized_python_name
+from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.io.file import readable_text
 from update_time.io.filesystem import is_scanned
 from update_time.io.log import FileContent, Logger
 from update_time.lock_files.compiled_requirements_txt import CompiledBy, CompiledRequirementsTxt, is_compiled
 from update_time.manifests.requirements_txt_source import is_pyproject_toml
 from update_time.package_managers.manager_version import rules_out_the_update
-lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.domain.reference import Reference
+lazy from update_time.domain.version import VersionString
 lazy from update_time.manifests.python_dependency_toml import Declaration
 
 from .manager_choice import names_no_manager, unscanned_uv_workspace_root
@@ -153,6 +157,21 @@ class _RequirementsTxtFiles:
         sources = {*compiled.sources for compiled in self.compiled_files}
         return declaration.location.path in sources and not declaration.current_version
 
+    def pins_by_source(self) -> dict[Path, dict[DependencyName, set[VersionString]]]:
+        """Return the versions the compiled files pin, read anew, by the sources they name and by package."""
+        pins_of: dict[Path, dict[DependencyName, set[VersionString]]] = {}
+        for compiled in self.compiled_files:
+            pins = CompiledRequirementsTxt.read(compiled.path).pins
+            for source in compiled.sources:
+                for pin in pins:
+                    pins_of.setdefault(source, {}).setdefault(normalized_python_name(pin.name), set()).add(pin.version)
+        return pins_of
+
+    def loose_requirement_policy(self, path: Path) -> MarkerPolicy[Reference]:
+        """Return the policy a requirement without an exact pin in the requirements file is judged by."""
+        compiler = self.compiler_of().get(path)
+        return _UNCOMPILED_POLICY if compiler is None else compiler.steering_policy(_UNCOMPILED_POLICY)
+
 
 def _is_updated_pin(declaration: Declaration) -> bool:
     """Return whether Update-time updates the declaration's exact pin, in a pyproject.toml source.
@@ -160,3 +179,12 @@ def _is_updated_pin(declaration: Declaration) -> bool:
     A build requirement keeps its pin, and so does a declaration that PyPI does not serve.
     """
     return declaration.pins_a_version and not declaration.build_requirement and declaration.names_a_release
+
+
+# Update-time leaves a requirement without an exact pin as it is where a compiler does not recompile its file. So this
+# policy finds that the requirement's marker steers nothing.
+_UNCOMPILED_POLICY: Final[MarkerPolicy[Reference]] = MarkerPolicy(
+    hold_back_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
+    bound_redundancy=lambda _reference: bound_decides_nothing(Cause.NO_VERSION_TO_UPDATE),
+    cooldown_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
+)

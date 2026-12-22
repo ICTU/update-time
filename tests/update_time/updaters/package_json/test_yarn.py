@@ -18,7 +18,6 @@ from update_time.io.log import (
 )
 from update_time.package_managers.manager_version import _admits
 from update_time.package_managers.node import yarn
-from update_time.package_managers.node.package_manager import _Workspace
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.primitives.timestamp import MINUTES_PER_DAY
@@ -73,7 +72,6 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(package_json, 3), changes="Changelog")
         self.assert_no_warnings_logged()
 
-    @kills.replace(yarn._yarn_locked_versions, '_declared_name(each["descriptor"])', '_declared_name(each["locator"])')
     @kills.replace(yarn, 're.compile(r"[@#]npm:', 're.compile(r"@npm:')
     @kills.delete(yarn._registry_version, " or _BUILTIN_PATCH_VERSION.search(locator)")
     @patch_get(registry_publishing_version_1_1())
@@ -104,7 +102,11 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_new_version_logged_among_others("react-dom", PUBLISHED_1_1, Location(package_json, 4))
         self.assert_new_version_logged_among_others("typescript", PUBLISHED_1_1, Location(package_json, 5))
 
-    @kills.delete(yarn._yarn_locked_versions, " if version is not None")
+    @kills.replace(
+        yarn._workspace_versions,
+        'if (version := _registry_version(dependency["locator"])) is not None:\n            versions[name] = version',
+        'versions[name] = _registry_version(dependency["locator"])',
+    )
     def test_only_the_packages_the_registry_serves_are_updated(self):
         """Test that the update names the registry packages alone, not a workspace, a patch, or a file dependency."""
         self.write_package_json(PACKAGE_RANGE)
@@ -125,7 +127,7 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
         )
         self.assert_no_new_version_logged()
 
-    @kills.replace(yarn._yarn_locked_versions, "projects[Path(path)]", "projects[Path()]")
+    @kills.replace(yarn._yarn_projects, "projects[Path(path)]", "projects[Path()]")
     @patch_get(package_lookup_responses())
     def test_root_run_logs_the_new_version_of_a_member_at_the_member(self):
         """Test that yarn updates the members' packages from the root alone, and logs a member's at the member."""
@@ -175,10 +177,6 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
         _update_package_jsons()
         self.assertIn(yarn_call(_YARN_UP, _YARN_GATE), self.mock_run.call_args_list)
 
-    @kills.replace(
-        _Workspace.update, "is None:\n            return package_json", "is None:\n            packages = ()"
-    )
-    @kills.delete(yarn._every_locked_package, " or None")
     def test_yarn_neither_updates_nor_lists_again_without_a_package_to_name(self):
         """Test that yarn stops after its listing where that failed, and that the listing's error is logged once."""
         self.write_package_json(PACKAGE_RANGE)
@@ -189,6 +187,44 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
         _update_package_jsons()
         self.assertEqual(executed_commands(self.mock_run), [YARN_VERSION, _YARN_CONFIG, _YARN_INFO])
         self.assert_errors_logged((Logger.command_failed, {"command": _YARN_INFO, "output": error}))
+
+    @kills.force_empty_string(
+        yarn._yarn_projects, "shape_problem(value, _Package)", case="dependencies that are not an array"
+    )
+    @kills.delete(yarn._yarn_projects, ", start=1", case="dependencies that are not an array")
+    @kills.delete(yarn._Dependency, "locator: str", raises="KeyError: 'locator'", case="a dependency without a locator")
+    @kills.replace(
+        yarn._declared_name,
+        'None if (at := descriptor.find("@", 1)) < 0 else descriptor[:at]',
+        'descriptor[: descriptor.index("@", 1)]',
+        case="a descriptor without a range",
+    )
+    def test_an_unreadable_listing_is_warned_about_and_yarn_does_not_update(self):
+        """Test that `yarn info` output of another shape than yarn prints is warned about, and stops yarn."""
+        cases = {
+            "dependencies that are not an array": (
+                {},
+                'line 1 holds a value of the wrong type at ["children"]["Dependencies"]',
+            ),
+            "a dependency without a locator": (
+                [{"descriptor": "package@npm:^1.0.0"}],
+                'line 1 lacks a value at ["children"]["Dependencies"][0]["locator"]',
+            ),
+            "a descriptor without a range": (
+                [{"descriptor": "package", "locator": "package@npm:1.0.0"}],
+                'line 1 holds the descriptor "package", which lacks a range',
+            ),
+        }
+        for case, (dependencies, error) in cases.items():
+            with self.subTest(case):
+                self.mock_run.reset_mock()
+                self.write_package_json(PACKAGE_RANGE)
+                root = {"value": "root@workspace:.", "children": {"Dependencies": dependencies}}
+                self.mock_run.side_effect = _yarn_unmoved(Mock(stdout=f"{json.dumps(root)}\n"))
+                _update_package_jsons()
+                self.assertEqual(executed_commands(self.mock_run), [YARN_VERSION, _YARN_CONFIG, _YARN_INFO])
+                self.assert_logged(Logger.command_output_unreadable, command=_YARN_INFO, error=error)
+                self.assert_no_new_version_logged()
 
     @kills.delete(yarn._yarn_cooldown_setting, " if sources.get(_YARN_COOLDOWN, _UNSET) == _UNSET else _YARN_COOLDOWN")
     def test_cooldown_the_project_sets_is_respected(self):
@@ -218,8 +254,9 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
     )
     @kills.delete(yarn._setting_sources, "config.error or ", case="yarn reports an error")
     @kills.delete(yarn._setting_sources, ' or "yarn failed without saying why"', case="yarn fails without saying why")
+    @kills.delete(yarn._setting_sources, ", start=1", case="a setting without a source")
     def test_unreadable_settings_are_warned_about_and_the_cooldown_applied(self):
-        """Test that settings yarn does not report are warned about, and that the update takes the run's cooldown."""
+        """Test that settings Update-time cannot read are warned about, and that the update takes the run's cooldown."""
         parse_error = "Usage Error: Parse error when loading /.yarnrc.yml; please check it's proper Yaml"
         reported = f"{parse_error}\n\n━━━ Yarn Package Manager - 4.18.1 ━━━\n"
         cases: dict[str, tuple[RunAnswer, str]] = {
@@ -227,6 +264,10 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
             "yarn fails without saying why": (
                 subprocess.CalledProcessError(1, "", output="", stderr=""),
                 "yarn failed without saying why",
+            ),
+            "a setting without a source": (
+                Mock(stdout='{"key": "npmMinimalAgeGate"}\n'),
+                'line 1 lacks a value at ["source"]',
             ),
         }
         for case, (answer, reason) in cases.items():

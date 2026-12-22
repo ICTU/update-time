@@ -1,20 +1,21 @@
 """yarn: its commands, its cooldown, its version, its lock, and its catalogs."""
 
-import json
 import re
 from pathlib import Path
-from typing import Final
+from typing import Final, NotRequired, TypedDict, cast
 lazy from collections.abc import Mapping
 
-from update_time.io.log import Logger, get_logger
-from update_time.io.process import run, run_reporting_on_stdout
+from update_time.formats.json import json_lines, shape_problem
+from update_time.io.process import parsed_output, run, run_reporting_on_stdout
 from update_time.lock_files.yarn_lock import YARN_LOCK, read_lock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
+from update_time.manifests.package_json import package_json_workspace_root
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_settings import UnreadableSettings
 from update_time.primitives.command import Command, Result
 from update_time.primitives.timestamp import MINUTES_PER_DAY
 lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
 lazy from update_time.lock_files.node_lock import LockedVersions
 
 from .package_manager import (
@@ -22,9 +23,7 @@ from .package_manager import (
     PackageManager,
     catalogs_of,
 )
-from .workspace import package_json_workspace_root
 
-_LOG: Final[Logger] = get_logger("package.json")
 _YARN_INFO: Final[Command] = Command("yarn", "info", "--all", "--json")
 _YARNRC: Final[str] = ".yarnrc.yml"  # The file at the workspace root that holds yarn's catalogs
 _YARN_CONFIG: Final[Command] = Command("yarn", "config", "--json")
@@ -42,38 +41,84 @@ _REGISTRY_VERSION: Final[re.Pattern[str]] = re.compile(r"[@#]npm:(?P<version>[^@
 _BUILTIN_PATCH_VERSION: Final[re.Pattern[str]] = re.compile(r"#optional!builtin<.*::version=(?P<version>[^&]+)")
 
 
+class _Dependency(TypedDict):
+    """A dependency of a workspace, as a line of `yarn info` names it."""
+
+    descriptor: str  # Holds the declared name and the range, as in `name@range`
+    locator: str  # Says what the lock resolves the dependency to
+
+
+class _Children(TypedDict, total=False):
+    """What a line of `yarn info` reports about its package."""
+
+    Dependencies: list[_Dependency]
+
+
+class _Package(TypedDict):
+    """A line that `yarn info` prints for a package, or for a workspace named `name@workspace:path`."""
+
+    value: str
+    children: NotRequired[_Children]
+
+
+class _Setting(TypedDict):
+    """A line that `yarn config` prints for a setting."""
+
+    key: str
+    source: str  # Says where the setting's value comes from
+
+
 def _run_yarn(command: Command, directory: Path, environment: Mapping[str, str] | None = None) -> Result:
     """Run a yarn command without color, reporting what yarn printed where it failed."""
     return run_reporting_on_stdout(command, directory, _NO_COLOR | dict(environment or {}))
 
 
 def _yarn_locked_versions(directory: Path) -> LockedVersions:
-    """Return the top-level versions that `yarn info` reports in the directory, per workspace.
+    """Return the top-level versions that `yarn info` reports in the directory, per workspace, or none it can read."""
+    listing = _run_yarn(_YARN_INFO, directory)
+    if not listing.succeeded:
+        return {}
+    return parsed_output(_YARN_INFO, listing.stdout, _yarn_projects) or {}
+
+
+def _yarn_projects(listing: str) -> LockedVersions:
+    """Return the top-level versions that the `yarn info` listing reports, per workspace.
 
     yarn reports a line per package, and names a workspace `name@workspace:path` in its line. That line names each
     dependency by its descriptor. It resolves the dependency to a locator, and leaves the dependencies out where the
     workspace declares none. The descriptor starts with the name the workspace declares, which an alias holds. A
     dependency on a workspace, a file, or a patch of the project's own resolves to a locator without a registry version.
+    Raise a `ValueError` where the listing has another shape than yarn prints.
     """
-    listing = _run_yarn(_YARN_INFO, directory)
-    if not listing.succeeded:
-        return {}
     projects: LockedVersions = {}
-    for line in listing.stdout.splitlines():
-        package = json.loads(line)
+    for line_number, value in enumerate(json_lines(listing), start=1):
+        if problem := shape_problem(value, _Package):
+            # Why a line of another shape than yarn prints cannot be read.
+            unreadable_line: str = f"line {line_number} {problem}"
+            raise ValueError(unreadable_line)
+        package = cast("_Package", value)  # The check has just shown the value to have the shape
         _name, workspace, path = package["value"].partition(_WORKSPACE)
         if workspace:
-            dependencies = package["children"].get("Dependencies", [])
-            versions = (
-                (_declared_name(each["descriptor"]), _registry_version(each["locator"])) for each in dependencies
-            )
-            projects[Path(path)] = {name: version for name, version in versions if version is not None}
+            projects[Path(path)] = _workspace_versions(package, line_number)
     return projects
 
 
-def _declared_name(descriptor: str) -> str:
-    """Return the name that a descriptor, `name@range`, gives the dependency, the scope of a scoped name included."""
-    return descriptor[: descriptor.index("@", 1)]
+def _workspace_versions(workspace: _Package, line_number: int) -> dict[DependencyName, VersionString]:
+    """Return the registry version of each dependency of the workspace, raising where a descriptor lacks a range."""
+    versions: dict[DependencyName, VersionString] = {}
+    for dependency in workspace.get("children", {}).get("Dependencies", []):
+        if (name := _declared_name(descriptor := dependency["descriptor"])) is None:
+            # Why a dependency whose descriptor lacks a range cannot be read.
+            no_range: str = f'line {line_number} holds the descriptor "{descriptor}", which lacks a range'
+            raise ValueError(no_range)
+        if (version := _registry_version(dependency["locator"])) is not None:
+            versions[name] = version
+    return versions
+
+
+def _declared_name(descriptor: str) -> str | None:
+    """Return the name a descriptor, `name@range`, gives the dependency, scope included, or None where it lacks one."""
+    return None if (at := descriptor.find("@", 1)) < 0 else descriptor[:at]
 
 
 def _registry_version(locator: str) -> str | None:
@@ -97,13 +142,22 @@ def _yarn_cooldown_setting(directory: Path) -> str | UnreadableSettings | None:
 
 
 def _setting_sources(config: Result) -> dict[str, str]:
-    """Return where each setting that `yarn config` reports comes from, raising a `ValueError` where yarn failed.
+    """Return where each setting that `yarn config` reports comes from.
 
-    yarn reports a line per setting, and reports an error on stdout.
+    yarn reports a line per setting, and reports an error on stdout. Raise a `ValueError` where yarn failed, or where
+    a line has another shape than yarn prints.
     """
     if not config.succeeded:
         raise ValueError(config.error or "yarn failed without saying why")
-    return {setting["key"]: setting["source"] for setting in map(json.loads, config.stdout.splitlines())}
+    sources: dict[str, str] = {}
+    for line_number, value in enumerate(json_lines(config.stdout), start=1):
+        if problem := shape_problem(value, _Setting):
+            # Why a line of another shape than yarn prints cannot be read.
+            unreadable_line: str = f"line {line_number} {problem}"
+            raise ValueError(unreadable_line)
+        setting = cast("_Setting", value)  # The check has just shown the value to have the shape
+        sources[setting["key"]] = setting["source"]
+    return sources
 
 
 YARN: Final[PackageManager] = PackageManager(

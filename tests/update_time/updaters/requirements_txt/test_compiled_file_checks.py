@@ -5,15 +5,14 @@ lazy from pathlib import Path
 from mutation_time.mutation import kills
 
 from update_time.domain.marker import Scope
-from update_time.domain.redundancy import Cause
-from update_time.io.log import Logger, _finding
+from update_time.domain.redundancy import Cause, NothingToSilence
+from update_time.io.log import Logger
 from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 from update_time.manifests.requirements_txt_source import declarations
-from update_time.package_managers.python.requirements_txt_files import requirements_txt_files
+from update_time.package_managers.python.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
 from update_time.primitives.location import Location
 from update_time.updaters.update_requirements_txt import (
     _check_pinned_versions,
-    _pins_by_source,
 )
 
 from tests.update_time.lock_files.lock_file_contents import (
@@ -114,7 +113,9 @@ class CompiledFileCheckTest(RequirementsTxtTestCase):
             self.update_a_source("django==3.2.0", "django>=3", self.pypi("3.2.0"), compiled=compiled)
         self.assert_vulnerable_dependency_logged("django", "3.2.0", DJANGO_VULNERABILITY, Location(SOURCE_FILE, 1))
 
-    @kills.replace(_pins_by_source, "CompiledRequirementsTxt.read(compiled.path).pins", "compiled.pins")
+    @kills.replace(
+        _RequirementsTxtFiles.pins_by_source, "CompiledRequirementsTxt.read(compiled.path).pins", "compiled.pins"
+    )
     def test_a_recompiled_file_is_checked_at_the_version_the_recompile_leaves(self):
         """Test that a requirement in a source is checked at the version the recompiled file pins, not the old one."""
         recompiled = requirements_compiled_by_uv("base.in", pin="django==4.0.0")
@@ -152,7 +153,7 @@ class CompiledFileCheckTest(RequirementsTxtTestCase):
             with self.subTest(f"{directive}, pinned"):
                 self.update_a_source("humanize==4.15.0", requirement, [pypi_index("4.15.0")])
                 self.assert_none_logged(redundant, "redundant directive", reason=lacking_a_version)
-                self.assertNotEqual(self.records_of(redundant, reason=_finding(scope, "4.15.0")), [])
+                self.assertNotEqual(self.records_of(redundant, reason=NothingToSilence(scope, "4.15.0")), [])
             with self.subTest(f"{directive}, not pinned"):
                 self.update_a_source("flask==1.0", requirement, [pypi_index("4.15.0")])
                 self.assertNotEqual(self.records_of(redundant, reason=lacking_a_version), [])
@@ -170,7 +171,7 @@ class CompiledFileCheckTest(RequirementsTxtTestCase):
         self.run_update({COMPILED_FILE: compiled, PYPROJECT_TOML_SOURCE: source}, responses=self.pypi("1.0"))
         redundant = Logger.redundant_directive
         self.assert_none_logged(redundant, "redundant directive", reason=Cause.NO_VERSION_TO_CHECK_FOR_A_YANK)
-        self.assertNotEqual(self.records_of(redundant, reason=_finding(Scope.YANKED, "1.0")), [])
+        self.assertNotEqual(self.records_of(redundant, reason=NothingToSilence(Scope.YANKED, "1.0")), [])
 
     @kills.force_false(
         _check_pinned_versions, "isinstance(declaration, Declaration) and not declaration.names_a_release"

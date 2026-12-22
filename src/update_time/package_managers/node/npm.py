@@ -4,10 +4,11 @@ import posixpath
 from pathlib import Path
 from typing import Final
 
-from update_time.formats.json import JSON, is_object
+from update_time.formats.json import JSON, object_at
 from update_time.io.process import json_output
 from update_time.lock_files.node_lock import ROOT_PROJECT, LockedVersions
 from update_time.lock_files.package_lock_json import PACKAGE_LOCK, SHRINKWRAP, PackageLock
+from update_time.manifests.package_json import package_json_workspace_root
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_settings import ConfigKeys
 from update_time.primitives.command import Command
@@ -17,7 +18,6 @@ from .package_manager import (
     ManagerLock,
     PackageManager,
 )
-from .workspace import package_json_workspace_root
 
 _COMMON_NPM_OPTIONS: Final[tuple[str, ...]] = ("--include=dev", "--silent")
 _NPM_LIST: Final[Command] = Command("npm", "list", "--json", "--depth=0", *_COMMON_NPM_OPTIONS, "--package-lock-only")
@@ -36,7 +36,7 @@ def _npm_projects(listed: JSON) -> LockedVersions:
     root's `node_modules`, or `node_modules/@scope` for a member named `@scope/b`. Raise a `ValueError` where the
     output does not list the dependencies as objects.
     """
-    dependencies = listed_dependencies(listed.get("dependencies", {}) if is_object(listed) else None)
+    dependencies = listed_dependencies(object_at(listed, "dependencies"))
     projects = {ROOT_PROJECT: listed_versions(dependencies)}
     for name, info in dependencies.items():
         if isinstance(resolved := info.get("resolved"), str) and resolved.startswith("file:"):

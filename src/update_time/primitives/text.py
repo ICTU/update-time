@@ -1,4 +1,4 @@
-"""Locating and rewriting the text a regular expression matched, and composing text from parts."""
+"""Locating and rewriting the text a regular expression matched, composing text from parts, and splitting lists."""
 
 lazy import re
 lazy from collections.abc import Iterable
@@ -11,6 +11,11 @@ def prose_list(items: Iterable[str]) -> str:
         return last
     serial_comma = "," if len(rest) > 1 else ""
     return f"{', '.join(rest)}{serial_comma} and {last}"
+
+
+def comma_separated(text: str) -> list[str]:
+    """Return the entries of a comma-separated list, each without the whitespace around it, leaving out empty ones."""
+    return [stripped for entry in text.split(",") if (stripped := entry.strip())]
 
 
 def line_number(text: str, offset: int) -> int:

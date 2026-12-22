@@ -7,6 +7,7 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import UpdateLevel
 from update_time.domain.cooldown import COOLDOWN
+from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.io.log import (
     Logger,
@@ -14,7 +15,6 @@ from update_time.io.log import (
     _hold_back_cause,
 )
 from update_time.manifests.pom_xml import _command_line_configuration, _first_input_location, _plugin_entry
-from update_time.markers.report import _redundant_hold_back_directives
 from update_time.package_managers.maven import versions_plugin
 from update_time.package_managers.maven.version_range import _Boundary, _Interval, _kept
 from update_time.package_managers.maven.versions_plugin import OverrideConsequence
@@ -97,7 +97,7 @@ class VersionsPluginTest(PomXmlTestCase):
         self.assertEqual(self.rule_sets, [_GUAVA_ON_ITS_VARIANT])
         self.assert_maven_ran(rules=RULE_SET_FILE)
 
-    @kills.delete(versions_plugin._artefact_rule, ' if ignored else ""')
+    @kills.delete(versions_plugin._DeclaredArtefact.rule, " if ignored else None")
     def test_a_pom_holding_nothing_back_gets_no_rule_set(self):
         """Test that a run over a pom where nothing holds a version back does not write a rule set or hand Maven one."""
         self.updated_pom(pom_declaring(guava_element("r09")))
@@ -393,10 +393,13 @@ class VersionsPluginTest(PomXmlTestCase):
                 self.assert_logged_among_others(Logger._held_back, **fields, cause=f" ({cause})")
 
     @kills.replace(
-        _redundant_hold_back_directives, "(bound := marker.version_bound_directive)", "(bound := None)", case="a bound"
+        MarkerPolicy._redundant_hold_back_directives,
+        "(bound := marker.version_bound_directive)",
+        "(bound := None)",
+        case="a bound",
     )
     @kills.replace(
-        _redundant_hold_back_directives,
+        MarkerPolicy._redundant_hold_back_directives,
         "(level := marker.max_update_level.directive)",
         "(level := None)",
         case="a level",
@@ -453,34 +456,34 @@ class VersionsPluginTest(PomXmlTestCase):
                 self.assertEqual(self.rule_sets, [rule_set(rule(*artefact.split(":"), current, held_back))])
 
     @kills.replace(
-        versions_plugin._artefact_rule,
-        "max(declaration.cooldown_days for declaration in declarations)",
-        "declarations[-1].cooldown_days",
+        versions_plugin._DeclaredArtefact.cooldown_days,
+        "max(declaration.cooldown_days for declaration in self.declarations)",
+        "self.declarations[-1].cooldown_days",
         case="the second declaration setting a shorter cooldown",
     )
     @kills.replace(
-        versions_plugin._artefact_rule,
-        "max(declaration.cooldown_days for declaration in declarations)",
-        "declarations[0].cooldown_days",
+        versions_plugin._DeclaredArtefact.cooldown_days,
+        "max(declaration.cooldown_days for declaration in self.declarations)",
+        "self.declarations[0].cooldown_days",
         case="the first declaration setting a shorter cooldown",
     )
     @kills.append(
-        versions_plugin._artefact_rule,
-        "held_back for declaration in declarations",
+        versions_plugin._DeclaredArtefact.rule,
+        "held_back for declaration in self.declarations",
         "[-1:]",
         case="each declaration setting a bound of its own",
     )
     @kills.append(
-        versions_plugin._artefact_rule,
-        "held_back for declaration in declarations",
+        versions_plugin._DeclaredArtefact.rule,
+        "held_back for declaration in self.declarations",
         "[:1]",
         case="each declaration setting a bound of its own",
     )
-    @kills.delete(versions_plugin._artefact_rule, "unique", case="both declarations setting one bound")
+    @kills.delete(versions_plugin._DeclaredArtefact.rule, "unique", case="both declarations setting one bound")
     @kills.replace(
-        versions_plugin._variant_versions,
-        "_other_variants(*(declaration.current_version for declaration in declarations))",
-        "_other_variants(declarations[0].current_version)",
+        versions_plugin._DeclaredArtefact._variant_versions,
+        "_other_variants(*(declaration.current_version for declaration in self.declarations))",
+        "_other_variants(self.declarations[0].current_version)",
         case="the declarations on two variants",
     )
     def test_an_artefact_declared_twice_gets_one_rule_for_both_declarations(self):

@@ -14,13 +14,9 @@ from update_time.manifests.pom_xml import (
     with_resolved_coordinates,
     without_versions_left_to,
 )
-from update_time.package_managers.maven.marker_policy import has_a_version_osv_can_match, report_markers
+from update_time.package_managers.maven.marker_policy import report_markers
 from update_time.package_managers.maven.reactor import Reactor, reactors
-from update_time.package_managers.maven.versions_plugin import (
-    names_rules_of_its_own,
-    report_new_versions,
-    report_options_the_pom_overrides,
-)
+from update_time.package_managers.maven.versions_plugin import OverridingSettings, report_new_versions
 from update_time.primitives.iterables import unique
 from update_time.references.delegated import warn_about_pinned_versions, warn_about_projects
 from update_time.sources import maven_central
@@ -51,7 +47,8 @@ def _update_pom_xml(pom_xml: Path, scanned_poms: Mapping[str, Path], reactor: Re
     if (maven_run := reactor.update(pom_xml)) is None:
         return
     effective_pom = maven_run.effective_pom
-    report_options_the_pom_overrides(pom_xml, effective_pom)
+    overriding = OverridingSettings.of(effective_pom)
+    overriding.report(pom_xml)
     if (updated_pom := PomXml.readable(pom_xml, _LOG.pom_unreadable_after_update)) is None:
         return
     after, resolved = updated_pom.declarations(), updated_pom.declarations(effective_pom)
@@ -62,10 +59,10 @@ def _update_pom_xml(pom_xml: Path, scanned_poms: Mapping[str, Path], reactor: Re
     # Two declarations of one artefact naming one property share that property's line, which makes them equal.
     distinct = unique(resolved)
     declared = without_versions_left_to(with_resolved_coordinates(distinct), scanned_poms)
-    report_markers(distinct, declared, pom_names_rules=names_rules_of_its_own(effective_pom))
+    report_markers(distinct, declared, pom_names_rules=overriding.names_rules_of_its_own)
     report_new_versions(before, after, resolved)
     warn_about_projects(declared, maven_central.project, _LOG)
-    declarations_to_check = [declaration for declaration in declared if has_a_version_osv_can_match(declaration)]
+    declarations_to_check = [declaration for declaration in declared if declaration.is_fully_resolved]
     warn_about_pinned_versions(declarations_to_check, _LOG, maven_central.SOURCE)
 
 

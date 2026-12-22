@@ -95,7 +95,7 @@ class ScannedFileTypesTest(unittest.TestCase):
         """Test that the container image script walks each file type whose images it updates, once."""
         module = _update_container_images.__module__
         with (
-            patch(f"{module}.update_yaml_files") as update_yaml_files,
+            patch(f"{module}._update_yaml_files") as update_yaml_files,
             patch(f"{module}.glob_for", return_value=[]) as walk,
         ):
             _update_container_images()

@@ -9,7 +9,7 @@ lazy from pathlib import Path
 
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.reference import Reference
-from update_time.formats.json import JSON, JSONObject, entry_offset, is_array, is_object, json_object
+from update_time.formats.json import JSONObject, entry_offset, is_array, is_object, json_object, object_at
 from update_time.io.file import File, read_text
 from update_time.markers.parser import parse_directives
 from update_time.primitives.location import Location
@@ -44,6 +44,9 @@ _INSTALLED_SECTIONS: Final[tuple[str, ...]] = (*DEPENDENCY_SECTIONS, "peerDepend
 # it steers, and npm keeps a field it does not know, so the file can carry one.
 _MARKER_FIELD: Final[str] = "update-time"
 
+# The innermost braces of a workspace pattern, and the choices between them.
+_BRACES: Final[re.Pattern[str]] = re.compile(r"\{(?P<choices>[^{}]*)\}")
+
 # The section a package.json declares the Node engine in, and the name it declares it under. Its marker is named
 # the same way, in the file's `update-time` field.
 _ENGINES: Final[str] = "engines"
@@ -53,6 +56,19 @@ _ENGINE_VERSION: Final[str] = r"[\d\.]+"
 NODE_ENGINE_REFERENCE: Final[re.Pattern[str]] = re.compile(
     rf'"(?P<dependency>{NODE_ENGINE})": "(?P<version>{_ENGINE_VERSION})"'
 )
+
+
+def package_json_workspace_root(directory: Path) -> Path:
+    """Return the nearest ancestor whose package.json declares the directory a workspace member, else the directory."""
+    return next(
+        (
+            ancestor
+            for ancestor in directory.parents
+            if (readable := PackageJson.readable(ancestor / "package.json")) is not None
+            and readable.declares_member(directory)
+        ),
+        directory,
+    )
 
 
 @dataclass(frozen=True)
@@ -137,6 +153,10 @@ class PackageJson(File):
         patterns = workspaces.get("packages") if is_object(workspaces) else workspaces
         return [pattern for pattern in patterns if isinstance(pattern, str)] if is_array(patterns) else []
 
+    def declares_member(self, directory: Path) -> bool:
+        """Return whether the workspace this package.json declares has the directory as a member."""
+        return is_workspace_member(directory.relative_to(self.path.parent), self.workspace_patterns())
+
     def declarations(self) -> Iterator[Declaration]:
         """Yield a declaration for each entry of the dependency sections and the catalogs.
 
@@ -154,7 +174,7 @@ class PackageJson(File):
 
     def _entries(self, section: _KeyPath) -> JSONObject:
         """Return the entries of the section, or an empty object where a level of its path is not an object."""
-        return _object_at(self.contents, section) or {}
+        return object_at(self.contents, *section) or {}
 
     def _declaring_sections(self) -> Iterator[_KeyPath]:
         """Yield the path of each section whose entries are declarations: the dependency sections and the catalogs."""
@@ -169,7 +189,7 @@ class PackageJson(File):
         holder = self._catalog_holder()
         yield "", (*holder, CATALOG)
         named_catalogs = (*holder, NAMED_CATALOGS)
-        declared = _object_at(self.contents, named_catalogs) or {}
+        declared = object_at(self.contents, *named_catalogs) or {}
         marked = _section_markers(self.contents, named_catalogs) or {}
         yield from ((catalog_name(name), (*named_catalogs, name)) for name in declared.keys() | marked.keys())
 
@@ -178,7 +198,7 @@ class PackageJson(File):
         # The object of a package.json that holds its catalogs where it holds a catalog at all. bun reads the top level
         # instead where this object holds neither.
         workspace_keys: _KeyPath = ("workspaces",)
-        workspaces = _object_at(self.contents, workspace_keys) or {}
+        workspaces = object_at(self.contents, *workspace_keys) or {}
         return workspace_keys if CATALOG in workspaces or NAMED_CATALOGS in workspaces else ()
 
     def undeclared_references(self) -> Iterator[Reference]:
@@ -261,17 +281,25 @@ def _field_spelling(contents: JSONObject) -> str:
     return json.dumps(contents[_MARKER_FIELD], ensure_ascii=False)
 
 
-def _object_at(contents: JSONObject, keys: tuple[str, ...]) -> JSONObject | None:
-    """Return the object the keys lead to, or None where a level on their path is not an object.
+def is_workspace_member(member: Path, workspace_patterns: list[str]) -> bool:
+    """Return whether the workspace's patterns name the folder, relative to the workspace root, as a member.
 
-    Where the contents leave a level out, the level reads as an empty object.
+    A pattern that starts with `!` takes out the directories it matches, wherever it sits among the patterns. A pattern
+    with braces, such as `packages/{a,b}`, stands for each of the choices between them.
     """
-    level: JSON = contents
-    for key in keys:
-        level = level.get(key, {}) if is_object(level) else None
-    return level if is_object(level) else None
+    patterns = [*_without_braces(pattern) for pattern in workspace_patterns]
+    excluded = any(member.full_match(pattern.removeprefix("!")) for pattern in patterns if pattern.startswith("!"))
+    return not excluded and any(member.full_match(pattern) for pattern in patterns if not pattern.startswith("!"))
+
+
+def _without_braces(pattern: str) -> list[str]:
+    """Return the patterns the braces in the pattern stand for, such as `a` and `b` for `{a,b}`, or else the pattern."""
+    if (braces := _BRACES.search(pattern)) is None:
+        return [pattern]
+    head, tail = pattern[: braces.start()], pattern[braces.end() :]
+    return [*_without_braces(head + choice + tail) for choice in braces["choices"].split(",")]
 
 
 def _section_markers(contents: JSONObject, section: _KeyPath) -> JSONObject | None:
     """Return what the `update-time` field holds for the section, or None where a level on its path is not an object."""
-    return _object_at(contents, (_MARKER_FIELD, *section))
+    return object_at(contents, _MARKER_FIELD, *section)

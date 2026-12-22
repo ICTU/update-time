@@ -15,6 +15,7 @@ from update_time.io.fetch import fetch_json
 from update_time.io.log import Logger, get_logger
 from update_time.primitives.timestamp import parse_timestamp
 lazy from update_time.domain.changelog import Changes
+lazy from update_time.domain.dependency import PinnedDependency
 
 from .github.changelog import changes_from_changelog_file, changes_from_release
 
@@ -73,8 +74,9 @@ class _PackageRepository:
         return cls(repository=GitHubRepository.from_url(url), directory=directory)
 
 
-def _get_changes(package: str, version: str) -> Changes:
-    """Return the changelog for the package and version, or empty string if it can't be fetched or found."""
+def _get_changes(pinned: PinnedDependency) -> Changes:
+    """Return the changelog for the pinned version, or empty string if it can't be fetched or found."""
+    package, version = pinned.name, pinned.version
     package_repository = _PackageRepository.from_metadata(_listed_version(package, version) or {})
     return changes_from_release(package_repository.repository, package, version) or changes_from_changelog_file(
         package_repository.repository, version, package_repository.directory
@@ -91,25 +93,24 @@ def _package_metadata(package: str) -> _PackageJSON | None:
     return fetch_json(f"https://registry.npmjs.org/{package}", _LOG, body=_PackageJSON).value
 
 
-def get_publication_datetime(package: str, version: str) -> datetime | None:
+def get_publication_datetime(pinned: PinnedDependency) -> datetime | None:
     """Return the datetime the version was published, or None when the registry doesn't date it.
 
     The registry dates the versions it lists, so one it does not list — a version published moments ago, or one it
     no longer serves — has no date to read.
     """
-    return parse_timestamp((_package_metadata(package) or {}).get("time", {}).get(version))
+    return parse_timestamp((_package_metadata(pinned.name) or {}).get("time", {}).get(pinned.version))
 
 
-def deprecation(package: str, version: str) -> Yank | None:
+def deprecation(pinned: PinnedDependency) -> Yank | None:
     """Return the version's deprecation state as a yank (npm's counterpart to a PyPI yank), or None if unknown.
 
     Read from the registry document's per-version metadata, where a deprecated version carries a `deprecated`
     message.
     """
-    if (listed := _listed_version(package, version)) is None:
+    if (listed := _listed_version(pinned.name, pinned.version)) is None:
         return None
-    deprecated = listed.get("deprecated")
-    return Yank(yanked=bool(deprecated), reason=deprecated if isinstance(deprecated, str) else "")
+    return Yank.from_flag(flag=listed.get("deprecated"))
 
 
 @ProjectGetter

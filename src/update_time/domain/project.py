@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Final
 lazy from collections.abc import Callable
 
+from .staleness import is_stale
 lazy from .archival import Archival
 lazy from .name import DependencyName
 lazy from .release import Release
@@ -15,6 +16,11 @@ class Project:
 
     newest: Release | None = None
     archival: Archival | None = None  # None where the source does not say whether it archived the project
+
+    def stale_release(self, threshold: int) -> Release | None:
+        """Return the newest release when it is old enough to warn about, or None when it is not."""
+        newest = self.newest
+        return newest if newest is not None and is_stale(newest.published, threshold) else None
 
 
 # The project of a reference the source reports nothing about.

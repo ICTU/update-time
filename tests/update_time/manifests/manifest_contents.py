@@ -3,7 +3,7 @@
 from typing import Final
 from unittest.mock import MagicMock, Mock
 
-from update_time.manifests.pom_xml import coordinates
+from update_time.domain.name import maven_coordinates
 
 from tests.file_mocks import mock_path
 
@@ -88,7 +88,7 @@ SUREFIRE: Final[str] = "org.apache.maven.plugins:maven-surefire-plugin"
 
 def guava_element(version: str | None) -> str:
     """Return the `<dependency>` element declaring guava."""
-    return dependency_element(*coordinates(GUAVA), version)
+    return dependency_element(*maven_coordinates(GUAVA), version)
 
 
 def dependency_element(group: str, artifact: str, version: str | None) -> str:
@@ -174,7 +174,7 @@ def _version_location(version: str | None, location: tuple[str, int]) -> dict[st
 
 def _located_coordinates(artefact: str, version: str | None, locations: dict[str, tuple[str, int]]) -> str:
     """Return the coordinate elements of an effective pom entry, each followed by the input location given for it."""
-    group, artifact = coordinates(artefact)
+    group, artifact = maven_coordinates(artefact)
     values = {"groupId": group, "artifactId": artifact, "version": version}
     return "".join(
         f"      <{tag}>{values[tag]}</{tag}>  <!-- {pom}, line {located} -->\n"

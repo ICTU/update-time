@@ -1,4 +1,4 @@
-"""A dependency's name, and how Python package indexes spell one."""
+"""A dependency's name, how Python package indexes spell one, and how Maven names an artefact."""
 
 import re
 from typing import Final
@@ -19,3 +19,14 @@ def normalized_python_name(name: DependencyName) -> DependencyName:
     `typing_extensions` pin and the `typing-extensions` uv reports for it are the same dependency.
     """
     return _NAME_SEPARATORS.sub("-", name).lower()
+
+
+def maven_coordinates(artefact: DependencyName) -> tuple[str, str]:
+    """Split an artefact's `groupId:artifactId` name into its group and its artifact."""
+    group_id, _, artifact_id = artefact.partition(":")
+    return group_id, artifact_id
+
+
+def maven_artefact(group_id: str, artifact_id: str) -> DependencyName:
+    """Join a group and an artifact into the artefact's `groupId:artifactId` name."""
+    return f"{group_id}:{artifact_id}"

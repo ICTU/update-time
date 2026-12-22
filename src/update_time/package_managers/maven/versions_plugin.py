@@ -1,30 +1,27 @@
 """The versions plugin's goals, their options and rule sets, the pom settings winning over them, and what it moved."""
 
 import re
-import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
-from itertools import starmap
-from pathlib import Path
-from typing import Final
+from typing import Final, Self, cast
 lazy from collections.abc import Generator
+lazy from pathlib import Path
 
 from update_time.domain.bound import BLOCK_ALL_UPDATES, NO_BOUND
-from update_time.domain.dependency import DependencyVersion
+from update_time.domain.dependency import DependencyVersion, PinnedDependency
+from update_time.domain.name import DependencyName, maven_coordinates
 from update_time.domain.reference import Reference
+from update_time.io.file import temporary_file
 from update_time.io.log import Logger, get_logger
 from update_time.manifests.pom_xml import (
     Declaration,
     PluginSetting,
-    coordinates,
-    fully_resolved,
     is_resolved,
     plugin_settings,
 )
 from update_time.primitives.iterables import unique
 from update_time.sources import maven_central
-lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.version import VersionString
 lazy from update_time.formats.xml import XmlElement
 
@@ -95,12 +92,12 @@ def versions_options(declarations: list[Declaration]) -> Generator[tuple[str, ..
         "  <rules>\n{rules}  </rules>\n"
         "</ruleset>\n"
     )
-    with _rule_set_file(rule_set.format(rules=rules)) as path:
+    with temporary_file(".xml", rule_set.format(rules="".join(map(str, rules)))) as path:
         yield (*options, f"-Dmaven.version.rules={path.as_uri()}")
 
 
-def _rules(declarations: list[Declaration]) -> str:
-    """Return a rule per artefact whose versions anything holds back, or nothing where nothing does.
+def _rules(declarations: list[Declaration]) -> list[_Rule]:
+    """Return a rule per artefact whose versions anything holds back.
 
     An artefact several declarations name gets one rule. The rule holds back what each of their markers holds back, and
     keeps the artefact on any of their variants.
@@ -108,22 +105,56 @@ def _rules(declarations: list[Declaration]) -> str:
     declarations_by_artefact: dict[DependencyName, list[Declaration]] = {}
     for declaration in declarations:
         declarations_by_artefact.setdefault(declaration.dependency, []).append(declaration)
-    return "".join(starmap(_artefact_rule, declarations_by_artefact.items()))
+    declared = (
+        _DeclaredArtefact(artefact=artefact, declarations=tuple(declarations_of_artefact))
+        for artefact, declarations_of_artefact in declarations_by_artefact.items()
+    )
+    return [rule for artefact in declared if (rule := artefact.rule()) is not None]
 
 
-def _artefact_rule(artefact: DependencyName, declarations: list[Declaration]) -> str:
-    """Return the rule holding back what the markers, the variants, and the cooldown do, or nothing where none does.
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _DeclaredArtefact:
+    """An artefact, with the declarations naming it."""
 
-    A marker that holds every version back does not have a range, and leaves the repository unasked.
-    """
-    held_back_ranges = [held_back for declaration in declarations if (held_back := range_held_back(declaration)) != ""]
-    # The `ignoreVersion` matching every version, which holds an artefact's update back whatever the repository offers.
-    if None in held_back_ranges:
-        return _rule(artefact, '<ignoreVersion type="regex">.*</ignoreVersion>')
-    range_elements = (f'<ignoreVersion type="range">{held_back}</ignoreVersion>' for held_back in held_back_ranges)
-    days = max(declaration.cooldown_days for declaration in declarations)
-    ignored = unique((*range_elements, *_variant_versions(declarations), *_cooldown_versions(artefact, days)))
-    return _rule(artefact, *ignored) if ignored else ""
+    artefact: DependencyName
+    declarations: tuple[Declaration, ...]
+
+    def rule(self) -> _Rule | None:
+        """Return the rule holding back what the markers, the variants, and the cooldown do, or None where none does.
+
+        A marker that holds every version back does not have a range, and leaves the repository unasked.
+        """
+        held_back_ranges = [
+            held_back for declaration in self.declarations if (held_back := range_held_back(declaration)) != ""
+        ]
+        if None in held_back_ranges:
+            return _Rule(artefact=self.artefact, ignored=(_EVERY_VERSION,))
+        ranges = (
+            _IgnoredVersion(text=held_back, matching=_Matching.RANGE)
+            for held_back in cast("list[str]", held_back_ranges)  # None is ruled out above
+        )
+        ignored = unique((*ranges, *self._variant_versions(), *self._cooldown_versions()))
+        return _Rule(artefact=self.artefact, ignored=tuple(ignored)) if ignored else None
+
+    def _variant_versions(self) -> tuple[_IgnoredVersion, ...]:
+        """Return the ignored version matching every version on a variant none of the declarations is on, if any."""
+        other_variants = _other_variants(*(declaration.current_version for declaration in self.declarations))
+        return (_IgnoredVersion(text=other_variants, matching=_Matching.REGEX),) if other_variants else ()
+
+    def _cooldown_versions(self) -> tuple[_IgnoredVersion, ...]:
+        """Return an ignored version for each of the artefact's versions published inside the cooldown.
+
+        The repository is not asked at all for a cooldown that holds nothing back.
+        """
+        if self.cooldown_days <= 0:
+            return ()
+        versions = maven_central.versions_held_back(self.artefact, self.cooldown_days)
+        return tuple(_IgnoredVersion(text=version) for version in versions)
+
+    @property
+    def cooldown_days(self) -> int:
+        """Return the longest cooldown among the declarations."""
+        return max(declaration.cooldown_days for declaration in self.declarations)
 
 
 def range_held_back(declaration: Declaration) -> str | None:
@@ -137,21 +168,22 @@ def range_held_back(declaration: Declaration) -> str | None:
     return "" if bound == NO_BOUND else maven_range(bound, declaration.current_version)
 
 
-def _rule(artefact: DependencyName, *ignore_versions: str) -> str:
-    """Return the rule for the artefact, holding the given `ignoreVersion` elements."""
-    group_id, artifact_id = coordinates(artefact)
-    ignored = "".join(f"        {ignore_version}\n" for ignore_version in ignore_versions)
-    return (
-        f'    <rule groupId="{group_id}" artifactId="{artifact_id}">\n'
-        f"      <ignoreVersions>\n{ignored}      </ignoreVersions>\n"
-        "    </rule>\n"
-    )
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Rule:
+    """A rule of the rule set: the versions of the artefact that the versions plugin may not adopt."""
 
+    artefact: DependencyName
+    ignored: tuple[_IgnoredVersion, ...]
 
-def _variant_versions(declarations: list[Declaration]) -> tuple[str, ...]:
-    """Return an `ignoreVersion` matching every version on a variant none of the declarations is on, if any."""
-    other_variants = _other_variants(*(declaration.current_version for declaration in declarations))
-    return (f'<ignoreVersion type="regex">{other_variants}</ignoreVersion>',) if other_variants else ()
+    def __str__(self) -> str:
+        """Return the rule as the rule set spells it."""
+        group_id, artifact_id = maven_coordinates(self.artefact)
+        ignored = "".join(f"        {ignored_version}\n" for ignored_version in self.ignored)
+        return (
+            f'    <rule groupId="{group_id}" artifactId="{artifact_id}">\n'
+            f"      <ignoreVersions>\n{ignored}      </ignoreVersions>\n"
+            "    </rule>\n"
+        )
 
 
 def _other_variants(*versions: VersionString) -> str:
@@ -175,26 +207,29 @@ def _variant_pattern(version: VersionString) -> str:
     return _PLAIN_RELEASE_QUALIFIER if re.fullmatch(_PLAIN_RELEASE_QUALIFIER, variant) else re.escape(variant)
 
 
-def _cooldown_versions(artefact: DependencyName, days: int) -> tuple[str, ...]:
-    """Return an `ignoreVersion` for each of the artefact's versions published inside the cooldown.
+class _Matching(StrEnum):
+    """How the versions plugin reads the text of an ignored version: as a version, a pattern, or a range."""
 
-    An `ignoreVersion` without a `type` attribute matches a version exactly, so a version is never read as a pattern.
-    The repository is not asked at all for a cooldown that holds nothing back.
-    """
-    if days <= 0:
-        return ()
-    return tuple(
-        f"<ignoreVersion>{version}</ignoreVersion>" for version in maven_central.versions_held_back(artefact, days)
-    )
+    EXACT = ""  # Without a `type` attribute, so a version is never read as a pattern
+    REGEX = "regex"
+    RANGE = "range"
 
 
-@contextmanager
-def _rule_set_file(rule_set: str) -> Generator[Path]:
-    """Write the rule set to a file for the Maven run, and remove the file once the run is over."""
-    with tempfile.NamedTemporaryFile("w", suffix=".xml", delete_on_close=False) as file:
-        file.write(rule_set)
-        file.close()
-        yield Path(file.name)
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _IgnoredVersion:
+    """What a rule keeps the versions plugin from adopting: a version, a pattern of versions, or a range of them."""
+
+    text: str
+    matching: _Matching = _Matching.EXACT
+
+    def __str__(self) -> str:
+        """Return the ignored version as the rule set spells it."""
+        type_attribute = f' type="{self.matching}"' if self.matching else ""
+        return f"<ignoreVersion{type_attribute}>{self.text}</ignoreVersion>"
+
+
+# The ignored version matching every version, which holds an artefact's update back whatever the repository offers.
+_EVERY_VERSION: Final[_IgnoredVersion] = _IgnoredVersion(text=".*", matching=_Matching.REGEX)
 
 
 class OverrideConsequence(StrEnum):
@@ -231,21 +266,34 @@ _OVERRIDING_SETTINGS: Final[frozendict[str, OverrideConsequence]] = frozendict(
 _OVERRIDING_WHEN_EMPTY: Final[tuple[str, ...]] = ("ruleSet",)
 
 
-def report_options_the_pom_overrides(pom_xml: Path, effective_pom: XmlElement | None) -> None:
-    """Report each setting of the pom's versions plugin configuration that wins over Update-time."""
-    for name, setting in _overrides(effective_pom).items():
-        consequence, set_at = _OVERRIDING_SETTINGS[name], setting.set_at
-        _LOG.option_overridden_by_the_pom(pom_xml, name, consequence, set_at.pom_name, set_at.line)
+@dataclass(frozen=True, slots=True)
+class OverridingSettings:
+    """The settings of a pom's versions plugin configuration that win over Update-time, by name."""
 
+    settings: frozendict[str, PluginSetting]
 
-def _overrides(effective_pom: XmlElement | None) -> dict[str, PluginSetting]:
-    """Return the settings of the pom's versions plugin configuration that win over Update-time, by name."""
-    settings = {} if effective_pom is None else plugin_settings(effective_pom, VERSIONS_ARTEFACT)
-    return {
-        name: setting
-        for name, setting in settings.items()
-        if name in _OVERRIDING_SETTINGS and _overrides_the_option(name, setting)
-    }
+    @classmethod
+    def of(cls, effective_pom: XmlElement | None) -> Self:
+        """Return the settings of the effective pom's versions plugin configuration that win over Update-time."""
+        settings = {} if effective_pom is None else plugin_settings(effective_pom, VERSIONS_ARTEFACT)
+        return cls(
+            frozendict(
+                (name, setting)
+                for name, setting in settings.items()
+                if name in _OVERRIDING_SETTINGS and _overrides_the_option(name, setting)
+            )
+        )
+
+    @property
+    def names_rules_of_its_own(self) -> bool:
+        """Return whether the pom names rules that replace Update-time's rule set."""
+        return any(_OVERRIDING_SETTINGS[name] == OverrideConsequence.RULES for name in self.settings)
+
+    def report(self, pom_xml: Path) -> None:
+        """Report each setting, with what Maven may do now that it wins over Update-time."""
+        for name, setting in self.settings.items():
+            consequence, set_at = _OVERRIDING_SETTINGS[name], setting.set_at
+            _LOG.option_overridden_by_the_pom(pom_xml, name, consequence, set_at.pom_name, set_at.line)
 
 
 def _overrides_the_option(name: str, setting: PluginSetting) -> bool:
@@ -253,11 +301,6 @@ def _overrides_the_option(name: str, setting: PluginSetting) -> bool:
     if name in ("generateBackupPoms", "allowSnapshots", "processParent"):
         return setting.text.lower() == "true"
     return name in _OVERRIDING_WHEN_EMPTY or not setting.is_empty
-
-
-def names_rules_of_its_own(effective_pom: XmlElement | None) -> bool:
-    """Return whether the pom's versions plugin configuration names rules that replace Update-time's rule set."""
-    return any(_OVERRIDING_SETTINGS[name] == OverrideConsequence.RULES for name in _overrides(effective_pom))
 
 
 def report_new_versions(before: list[Declaration], after: list[Declaration], resolved: list[Declaration]) -> None:
@@ -278,7 +321,7 @@ def report_new_versions(before: list[Declaration], after: list[Declaration], res
         if update in unreportable:
             _LOG.new_version_not_reported(reference, new.version_property, new.current_version)
             continue
-        _LOG.new_version(reference, _new_version(update))
+        _LOG.new_version(reference, update.new_version())
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -299,6 +342,13 @@ class _Update:
         """Return whether the effective pom names the artefact whole, so a repository can be asked about it."""
         return is_resolved(self.effective.dependency)
 
+    def new_version(self) -> DependencyVersion:
+        """Return the version Maven moved to, with its changes and publication date where the coordinates resolve."""
+        artefact, version = self.effective.dependency, self.new.current_version
+        if not self.effective.is_fully_resolved:
+            return DependencyVersion(version)
+        return maven_central.SOURCE.dependency_version(PinnedDependency(artefact, version))
+
 
 def _unreportable_updates(updates: list[_Update]) -> list[_Update]:
     """Return the updates of an artefact Maven Central does not serve, whose property a served artefact names too.
@@ -317,11 +367,3 @@ def _unreportable_updates(updates: list[_Update]) -> list[_Update]:
         for update in candidates
         if update.effective.dependency in off_central and update.new.version_property in properties_on_central
     ]
-
-
-def _new_version(update: _Update) -> DependencyVersion:
-    """Return the version Maven moved to, with its changes and publication date where the coordinates resolve."""
-    artefact, version = update.effective.dependency, update.new.current_version
-    if not fully_resolved(update.effective.pinned):
-        return DependencyVersion(version)
-    return maven_central.SOURCE.dependency_version(artefact, version)

@@ -5,7 +5,6 @@ The publication date used for the cooldown comes from the npm registry, through 
 jsDelivr doesn't expose it.
 """
 
-from functools import partial
 from typing import Final, NotRequired, TypedDict
 
 lazy from packaging.version import Version
@@ -57,7 +56,7 @@ def version_getter(filename: str) -> NewVersionGetter:
             pinned.version,
             cooldown_days,
         )
-        return latest.with_yank_state(pinned.version, partial(deprecation, pinned.name))
+        return latest.with_yank_state(pinned, deprecation)
 
     return get_latest_version
 
@@ -87,9 +86,10 @@ def _eligible_version(
     has yet to date is one it has just received.
     """
     version_string = str(version)
-    if (yank := deprecation(pinned.name, version_string)) is not None and yank.yanked:
+    candidate = PinnedDependency(pinned.name, version_string)
+    if (yank := deprecation(candidate)) is not None and yank.yanked:
         return None
-    published = get_publication_datetime(pinned.name, version_string)
+    published = get_publication_datetime(candidate)
     if published is None or walk.holds_back(version_string, published):
         return None
     if integrity := integrity_hash(pinned.name, version_string, filename):

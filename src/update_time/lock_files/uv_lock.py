@@ -7,10 +7,11 @@ lazy from pathlib import Path
 from update_time.domain.dependency import PinnedDependency
 from update_time.formats.toml import TOML, TOMLTable, is_array, is_table, load
 from update_time.io.file import File, read_text
+from update_time.primitives.iterables import all_or_none
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.version import VersionString
 
-from .python_lock import UNREADABLE_VALUE, PythonLock, RecordedVersions, all_read, grouped, package_tables
+from .python_lock import UNREADABLE_VALUE, PythonLock, RecordedVersions, grouped, package_tables
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,7 @@ class UvLock(PythonLock):
         return grouped(
             PinnedDependency(dependency.name, version)
             for dependency in dependencies
-            for version in _versions_of(dependency, locked)
+            for version in dependency.versions(locked)
         )
 
 
@@ -61,7 +62,7 @@ class _Lock(File):
         """Return the lock at the path, raising a `ValueError` where it holds a value Update-time cannot read."""
         lock = load(read_text(path))
         tables, manifest = package_tables(lock), lock.get("manifest", {})
-        read_packages = None if tables is None else all_read(_package(table) for table in tables)
+        read_packages = None if tables is None else all_or_none(_package(table) for table in tables)
         manifest_dependencies = _dependencies(manifest) if is_table(manifest) else None
         if read_packages is None or manifest_dependencies is None:
             raise ValueError(UNREADABLE_VALUE)
@@ -70,11 +71,18 @@ class _Lock(File):
 
 def _package(table: TOMLTable) -> _Package | None:
     """Return the package a `[[package]]` table of a lock holds, or None where the table cannot be read."""
-    name, version, source = table.get("name"), table.get("version"), table.get("source", {})
-    dependencies = _dependencies(table)
-    if not (_is_name(name) and _is_version(version) and is_table(source) and dependencies is not None):
+    source, dependencies = table.get("source", {}), _dependencies(table)
+    if (named := _dependency(table)) is None or not is_table(source) or dependencies is None:
         return None
-    return _Package(name=name, version=version, source=tuple(source.values()), dependencies=dependencies)
+    return _Package(name=named.name, version=named.version, source=tuple(source.values()), dependencies=dependencies)
+
+
+def _dependency(value: TOML) -> _Dependency | None:
+    """Return the dependency a table of a project's entry or a manifest names, or None where it names none."""
+    if not is_table(value):
+        return None
+    name, version = value.get("name"), value.get("version")
+    return _Dependency(name=name, version=version) if _is_name(name) and _is_version(version) else None
 
 
 def _is_name(value: TOML | None) -> TypeIs[DependencyName]:
@@ -87,16 +95,6 @@ def _is_version(value: TOML | None) -> TypeIs[VersionString | None]:
     return value is None or isinstance(value, str)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class _Package:
-    """A locked package: its version, if any, the values of its source, and the dependencies of its entry."""
-
-    name: DependencyName
-    version: VersionString | None
-    source: tuple[TOML, ...]
-    dependencies: tuple[_Dependency, ...]
-
-
 def _dependencies(entry: TOMLTable) -> tuple[_Dependency, ...] | None:
     """Return the dependencies a project's entry or the manifest of a lock lists, extras and groups included.
 
@@ -107,21 +105,13 @@ def _dependencies(entry: TOMLTable) -> tuple[_Dependency, ...] | None:
         entry.get("dev-dependencies", {}),
         entry.get("dependency-groups", {}),
     )
-    if (group_tables := all_read(table if is_table(table) else None for table in tables)) is None:
+    if (group_tables := all_or_none(table if is_table(table) else None for table in tables)) is None:
         return None
     groups = (*table.values() for table in group_tables)
     listed = (entry.get("dependencies", []), entry.get("requirements", []), *groups)
-    if (arrays := all_read(array if is_array(array) else None for array in listed)) is None:
+    if (arrays := all_or_none(array if is_array(array) else None for array in listed)) is None:
         return None
-    return all_read(_dependency(dependency) for array in arrays for dependency in array)
-
-
-def _dependency(value: TOML) -> _Dependency | None:
-    """Return the dependency a table of a project's entry or a manifest names, or None where it names none."""
-    if not is_table(value):
-        return None
-    name, version = value.get("name"), value.get("version")
-    return _Dependency(name=name, version=version) if _is_name(name) and _is_version(version) else None
+    return all_or_none(_dependency(dependency) for array in arrays for dependency in array)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -131,7 +121,14 @@ class _Dependency:
     name: DependencyName
     version: VersionString | None
 
+    def versions(self, locked: RecordedVersions) -> list[VersionString]:
+        """Return the version the lock names beside the dependency, or else each version `locked` has for its name."""
+        return [self.version] if self.version is not None else locked.get(self.name, [])
 
-def _versions_of(dependency: _Dependency, locked: RecordedVersions) -> list[VersionString]:
-    """Return the version the lock names beside the dependency, or else each version it holds of the package."""
-    return [dependency.version] if dependency.version is not None else locked.get(dependency.name, [])
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Package(_Dependency):
+    """A locked package: its version, if any, the values of its source, and the dependencies of its entry."""
+
+    source: tuple[TOML, ...]
+    dependencies: tuple[_Dependency, ...]

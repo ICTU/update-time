@@ -15,12 +15,12 @@ from update_time.io.log import (
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
     _node_managers_reason,
 )
+from update_time.manifests.package_json import is_workspace_member
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.package_managers.node import npm
 from update_time.package_managers.node.manager_choice import manager_choice
 from update_time.package_managers.node.package_manager import PackageManager, _warn_about_the_binary_lock, _Workspace
-from update_time.package_managers.node.workspace import _matches
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.updaters.update_package_json import _checked_workspace_files, _update_package_jsons
@@ -111,13 +111,13 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                 )
 
     @kills.delete(
-        _matches,
+        is_workspace_member,
         "not excluded and ",
         raises="StopIteration",
         case="excluded by a negated pattern of the root's workspaces",
     )
     @kills.replace(
-        _matches,
+        is_workspace_member,
         'any(member.full_match(pattern) for pattern in patterns if not pattern.startswith("!"))',
         "bool(patterns)",
         raises="StopIteration",

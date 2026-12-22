@@ -8,10 +8,16 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.marker import Marker, Scope
-from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
-from update_time.io.log import Logger, _bound_reason
+from update_time.domain.marker_policy import MarkerPolicy
+from update_time.domain.redundancy import (
+    Cause,
+    Reason,
+    RedundantBound,
+    bound_decides_nothing,
+    redundant_warning_directives,
+)
+from update_time.io.log import Logger
 from update_time.markers.parser import parse_directives
-from update_time.markers.report import _redundant_hold_back_directives, _redundant_warning_directives
 from update_time.package_managers import manager_version
 from update_time.package_managers.python.lock_update import LockBeforeUpdate, LockNotRead, _Member
 from update_time.package_managers.python.manager_choice import (
@@ -90,7 +96,7 @@ class MarkerTest(UpdatedPyprojectTomlTestCase):
         """Test that a bound blocking every update at the version locked before is warned about."""
         directive = "ignore[update>=1.0]"
         self.files_after_update(locked_project(pyproject("package>=0.9", marker=directive)), uv_lock_contents("1.0"))
-        reason = _bound_reason(BoundRedundancy.BLOCKS_ALL, "1.0")
+        reason = RedundantBound(BoundRedundancy.BLOCKS_ALL, "1.0")
         location = Location(PYPROJECT_TOML, 2)
         self.assert_redundant_directive_logged(reason, "package", location, directive, among_others=True)
 
@@ -368,7 +374,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         self.assert_no_redundant_directive_logged()
 
     @kills.delete(_RequirementsTxtFiles.source_policy, "versions_checked_elsewhere=self._checks_the_versions_of,")
-    @kills.delete(_redundant_warning_directives, " and not versions_checked_elsewhere")
+    @kills.delete(redundant_warning_directives, " and not versions_checked_elsewhere")
     def test_a_yank_directive_on_a_requirement_without_an_exact_pin_in_a_source_is_not_judged_here(self):
         """Test that the pyproject.toml updater leaves a yank directive in a source to the requirements updater."""
         self.update_a_source(pyproject("package>=1", marker="ignore[yanked]"))
@@ -727,7 +733,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         kept_lock_policy, " or _current_version_redundancy(declaration, locked_as_written)", case="a level alone"
     )
     @kills.prepend(
-        _redundant_hold_back_directives,
+        MarkerPolicy._redundant_hold_back_directives,
         "(level := marker.max_update_level.directive)",
         "not bound and ",
         case="a bound beside the level",

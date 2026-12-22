@@ -13,7 +13,6 @@ from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.domain.reference import Reference
 from update_time.markers.parser import parse_directives
 from update_time.markers.report import (
-    _redundant_hold_back_directives,
     report_marker,
     warn_about_redundant_update_directives,
     warn_if_the_bound_is_redundant,
@@ -123,7 +122,9 @@ class WarnIfTheOptInIsRedundantTest(unittest.TestCase):
 class WarnAboutRedundantUpdateDirectivesTest(unittest.TestCase):
     """Unit tests for warning about the directives of a marker about its update that decide nothing."""
 
-    @kills.replace(_redundant_hold_back_directives, "hold_back_reason\n        return", "hold_back_reason")
+    @kills.replace(
+        MarkerPolicy._redundant_hold_back_directives, "hold_back_reason\n            return", "hold_back_reason"
+    )
     def test_an_ignore_update_beside_a_bound_is_reported_alone(self):
         """Test that a bound beside a redundant `ignore[update]` does not get a warning of its own."""
         log = Mock()
@@ -136,7 +137,7 @@ class WarnAboutRedundantUpdateDirectivesTest(unittest.TestCase):
         log.redundant_directive.assert_called_once_with(reference, "ignore[update]", Cause.MANAGER_RESOLVES_THE_VERSION)
 
     @kills.replace(
-        _redundant_hold_back_directives,
+        MarkerPolicy._redundant_hold_back_directives,
         "(level := marker.max_update_level.directive)",
         "(level := marker.version_bound_directive)",
     )

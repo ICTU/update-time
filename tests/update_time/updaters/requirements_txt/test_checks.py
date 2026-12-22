@@ -7,12 +7,17 @@ from mutation_time.mutation import kills
 
 from update_time.domain import redundancy
 from update_time.domain.marker import Marker, Scope, Threshold
-from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
+from update_time.domain.redundancy import (
+    Cause,
+    CauseAndConsequence,
+    Consequence,
+    NothingToSilence,
+    bound_decides_nothing,
+)
 from update_time.io.log import (
     _WARNINGS,
     Logger,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
-    _finding,
 )
 from update_time.manifests import requirements_txt as requirements_txt_manifest
 from update_time.primitives.location import Location
@@ -233,7 +238,7 @@ class CheckTest(RequirementsTxtTestCase):
 
     @kills.replace(
         _log_if_the_staleness_threshold_silences_a_warning,
-        "if stale_release(resolved.project, STALE_AFTER.get()) is not None:",
+        "if resolved.project.stale_release(STALE_AFTER.get()) is not None:",
         "if True:",
     )
     def test_a_threshold_on_a_release_the_run_does_not_warn_about_silences_nothing(self):
@@ -310,7 +315,7 @@ class CheckTest(RequirementsTxtTestCase):
         answers = [pypi_index("4.15.0", "4.16.0", files=[_YANKED, released]), pypi_release()]
         requirements_txt = self.updated("humanize==4.15.0  # update-time: ignore[yanked]\n", answers)
         requirements_txt.write_text.assert_called_once_with("humanize==4.16.0  # update-time: ignore[yanked]\n")
-        reason = _finding(Scope.YANKED, "4.16.0")
+        reason = NothingToSilence(Scope.YANKED, "4.16.0")
         self.assert_redundant_directive_logged(reason, "humanize", Location(requirements_txt, 1), "ignore[yanked]")
 
     def test_ignore_archived_marker_silences_the_warning(self):

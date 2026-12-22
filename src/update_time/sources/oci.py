@@ -26,13 +26,12 @@ from update_time.domain.dependency import (
     Unserved,
 )
 from update_time.domain.image import Image
-from update_time.domain.image_tag import DEFAULT_TAG, ImageTag, most_precise, ranked_aliases
+from update_time.domain.image_tag import DEFAULT_TAG, ImageTag, newest_image_release
 from update_time.domain.project import Project, ProjectGetter
-from update_time.domain.reference import VARIABLE
-from update_time.domain.release import Release
 from update_time.domain.source import NotLookedUp, Source, every_dependency_looked_up
 from update_time.io.fetch import Response, failure_reason, fetch, fetch_json, json_body, look_up, next_page_url
 from update_time.io.log import Logger, get_logger
+from update_time.manifests.image_reference import VARIABLE
 from update_time.primitives.lookup import DeferredLookup, LookedUp, Lookup
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.version import VersionString
@@ -102,7 +101,7 @@ def _resolved_tag(
     match as they otherwise would.
     """
     current = ImageTag(name=current_tag or DEFAULT_TAG)
-    if current.version is None and not any(character.isdigit() for character in current.name):
+    if current.is_floating:
         return _resolved_floating_tag(image, current)
     names = _tag_names(image)
     if names.absent:
@@ -118,7 +117,7 @@ def _resolved_tag(
         for tag in (ImageTag(name=name) for name in names.value or [])
         if tag.is_candidate_for(current)
         and version_bound.keeps(cast("Version", tag.version), current_tag)
-        and not _is_another_spelling(tag, current)
+        and not tag.is_another_spelling_of(current)
     ]
     return first_eligible(
         candidates,
@@ -127,15 +126,6 @@ def _resolved_tag(
         current_tag,
         cooldown_days,
     )
-
-
-def _is_another_spelling(candidate: ImageTag, current: ImageTag) -> bool:
-    """Return whether the candidate names the current version under another spelling, such as `3.12.0` for `3.12`.
-
-    `is_newer_or_equal` tells equality here, since a candidate is never older than the current tag (see
-    `is_candidate_for`).
-    """
-    return candidate.name != current.name and current.is_newer_or_equal(candidate)
 
 
 def image_source(
@@ -163,7 +153,7 @@ def _resolved_floating_tag(image: Image, current: ImageTag) -> DependencyVersion
     """Return the concrete tag a floating tag serves, with its digest, or the floating tag unchanged.
 
     What a floating tag serves is decided by its digest, so its aliases — the tags sharing that digest — are the
-    candidates `ranked_aliases` ranks. Docker Hub lists the digest of every tag, so one listing gives them
+    candidates `ImageTag.ranked_aliases` ranks. Docker Hub lists the digest of every tag, so one listing gives them
     all; another registry lists names only, so `_walked_floating_tag` asks it tag by tag instead.
     """
     if not image.on_docker_hub:
@@ -177,7 +167,7 @@ def _resolved_floating_tag(image: Image, current: ImageTag) -> DependencyVersion
         return _unpinned_floating_tag(current, reason_no_version_was_pinned)
     pushed = listing.pushed(current.name)
     aliases = [ImageTag(name=name) for name, tag_digest in listing.digests.items() if tag_digest == digest]
-    if not (ranked := ranked_aliases(current, aliases)):
+    if not (ranked := current.ranked_aliases(aliases)):
         return _unpinned_floating_tag(current, FloatingPin.NO_VERSION_TAG, digest, pushed)
     return DependencyVersion(version=ranked[0].name, sha=digest, publication=pushed, floating=FloatingPin.RESOLVED)
 
@@ -201,7 +191,7 @@ def _walked_floating_tag(image: Image, current: ImageTag) -> DependencyVersion:
     digest = _manifest_digest(image, current.name)
     if not digest:
         return _unpinned_floating_tag(current, FloatingPin.NO_MANIFEST)
-    ordered = ranked_aliases(current, [ImageTag(name=name) for name in names.value or []])
+    ordered = current.ranked_aliases([ImageTag(name=name) for name in names.value or []])
     for candidate in ordered[:_MAX_FLOATING_TAG_PROBES]:
         if _manifest_digest(image, candidate.name) == digest:
             return DependencyVersion(version=candidate.name, sha=digest, floating=FloatingPin.RESOLVED)
@@ -221,38 +211,25 @@ def _unpinned_floating_tag(
 ) -> DependencyVersion:
     """Return the floating tag as it is, carrying why no version was pinned in its place.
 
-    It carries the digest the tag serves, and when the tag was pushed, where those are known. Two of the reasons say
-    the registry does not serve the tag, so nothing dates the reference.
+    It carries the digest the tag serves, and when the tag was pushed, where those are known.
     """
-    unserved = Unserved.VERSION if reason in (FloatingPin.NOT_LISTED, FloatingPin.NO_MANIFEST) else None
-    return DependencyVersion(version=current.name, sha=digest, publication=pushed, floating=reason, unserved=unserved)
+    return DependencyVersion(
+        version=current.name, sha=digest, publication=pushed, floating=reason, unserved=reason.unserved
+    )
 
 
 @partial(ProjectGetter, declares_archival=_on_docker_hub)
 def _project(name: DependencyName) -> Project:
-    """Return what the image's registry reports about the image: its newest release and its archival, where it can."""
-    image = Image.of(name)
-    return Project(newest=_newest_release(image), archival=archival(image.repository) if image.on_docker_hub else None)
+    """Return what the image's registry reports about the image: its newest release and its archival, where it can.
 
-
-def _newest_release(image: Image) -> Release | None:
-    """Return the image's newest release: the tag its registry pushed most recently, or None when it dates none.
-
-    The release is the whole image's, whatever labels its tag carries. Only Docker Hub exposes a push date (the OCI
-    protocol doesn't), so an image on another registry is never flagged as stale.
-
-    A tag is pushed together with the tags serving the same image, so one push date is shared by a tag naming a
-    version and its aliases. The release is named by the most precise of them, `3.14.7` rather than the `latest` or
-    `3` beside it. Where no tag pushed at that moment names
-    a version, the release is named by the tag itself, such as the `dev` of an image tagged `dev` and `prod`.
+    The newest release is the tag the registry pushed most recently, and is the whole image's, whatever labels its tag
+    carries. Only Docker Hub exposes a push date (the OCI protocol doesn't), so an image on another registry is never
+    flagged as stale.
     """
+    image = Image.of(name)
     if not image.on_docker_hub:
-        return None
-    if not (pushes := newest_pushes(image.repository)):
-        return None
-    published = max(pushes.values())
-    pushed_together = [ImageTag(name=name) for name, pushed in pushes.items() if pushed == published]
-    return Release(version=most_precise(pushed_together).name, published=published)
+        return Project(newest=None, archival=None)
+    return Project(newest=newest_image_release(newest_pushes(image.repository)), archival=archival(image.repository))
 
 
 def _eligible_tag(image: Image, current: ImageTag, candidate: ImageTag, walk: CooldownWalk) -> DependencyVersion | None:

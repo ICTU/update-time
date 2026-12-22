@@ -1,6 +1,7 @@
-"""Unit tests for reading and writing files, with file I/O mocked."""
+"""Unit tests for reading and writing files, with file I/O mocked, and for a temporary file, on disk."""
 
 import errno
+import unittest
 from pathlib import Path
 from typing import Final, Self, override
 from unittest.mock import Mock
@@ -15,6 +16,7 @@ from update_time.io.file import (
     overwrite,
     readable_text,
     rewrite_file,
+    temporary_file,
 )
 from update_time.io.log import FileContent, Logger, WriteFailureConsequence, get_logger
 lazy from update_time.primitives.line import Line
@@ -204,3 +206,15 @@ class OverwriteTest(LoggingTestCase):
         self.assertIs(result, WriteResult.NOT_WRITTEN)
         self.assertEqual(files[_DOCKERFILE], "old\n")
         self.assert_file_not_written_logged(_DOCKERFILE, FULL_DISK, WriteFailureConsequence.REFERENCES)
+
+
+class TemporaryFileTest(unittest.TestCase):
+    """Unit tests for the file that a context holds for a run of another tool."""
+
+    def test_the_file_holds_the_text_takes_writes_and_is_removed_once_the_context_closes(self):
+        """Test that the file has the suffix and the text, takes what is written to it, and is gone afterwards."""
+        with temporary_file(".xml", "<ruleset/>") as path:
+            self.assertEqual((path.suffix, path.read_text()), (".xml", "<ruleset/>"))
+            path.write_text("<project/>")
+            self.assertEqual(path.read_text(), "<project/>")
+        self.assertFalse(path.exists())

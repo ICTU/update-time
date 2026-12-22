@@ -6,20 +6,11 @@ lazy from datetime import datetime
 from update_time.primitives.environment import EnvVar
 from update_time.primitives.timestamp import days_since
 
-lazy from .project import Project
-lazy from .release import Release
-
 # Private channel that passes --stale-after from the CLI to the updater subprocesses.
 STALE_AFTER: Final[EnvVar[int]] = EnvVar("_UPDATE_TIME_STALE_AFTER_DAYS", default=365, parse=int)
 
 
-def stale_release(project: Project, threshold: int) -> Release | None:
-    """Return the project's newest release when it is old enough to warn about, or None when it is not."""
-    newest = project.newest
-    return newest if newest is not None and _is_stale(newest.published, threshold) else None
-
-
-def _is_stale(published: datetime, threshold: int) -> bool:
+def is_stale(published: datetime, threshold: int) -> bool:
     """Return whether a version published on the given date is stale (older than the threshold in days).
 
     A threshold that switches the check off makes nothing stale. Whole days are compared (via `days_since`), so a

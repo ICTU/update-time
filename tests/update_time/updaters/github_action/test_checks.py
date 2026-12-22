@@ -10,7 +10,14 @@ from update_time.domain import redundancy
 from update_time.domain.dependency import Unserved
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.marker import Scope
-from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, Reason
+from update_time.domain.redundancy import (
+    Cause,
+    CauseAndConsequence,
+    Consequence,
+    Reason,
+    drift_adoption_redundancy,
+    floating_redundancy,
+)
 from update_time.domain.source import NotLookedUp
 from update_time.io.log import Logger
 from update_time.manifests import github_workflow
@@ -18,8 +25,6 @@ from update_time.primitives.location import Location
 from update_time.references.git_ref import PinUpdater
 from update_time.references.resolve import (
     _warn_about_redundant_update_directives,
-    _why_drift_is_never_adopted,
-    _why_the_pin_never_floats,
 )
 from update_time.sources.github.tags import TaggedVersion
 from update_time.updaters import update_github_action
@@ -142,14 +147,14 @@ class CheckTest(LoggingTestCase):
         case="set[stale-after=90]",
     )
     @kills.delete(
-        _why_the_pin_never_floats,
+        floating_redundancy,
         "if not_looked_up is not None:\n"
         "        return CauseAndConsequence(not_looked_up, Consequence.NEVER_PINNED)\n"
         "    ",
         case="allow[floating-pin]",
     )
     @kills.delete(
-        _why_drift_is_never_adopted,
+        drift_adoption_redundancy,
         "if (not_looked_up := source.why_not_looked_up(reference.pinned)) is not None:\n"
         "        return CauseAndConsequence(not_looked_up, Consequence.HASH_PIN_NEVER_CHECKED)\n"
         "    ",

@@ -7,6 +7,7 @@ from unittest.mock import Mock
 from mutation_time.mutation import kills
 
 from update_time.domain.archival import Archival
+from update_time.domain.dependency import PinnedDependency
 from update_time.domain.project import Project
 from update_time.domain.reference import Reference
 from update_time.domain.release import Release
@@ -64,5 +65,5 @@ class WarnAboutDelegatedChecksTest(unittest.TestCase):
         get_yank = Mock(return_value=None)
         pinned = Reference("humanize", "1.0.0", Location(Path("pyproject.toml"), 4))
         warn_about_delegated_checks([pinned], log, Source(yank=get_yank))
-        get_yank.assert_called_once_with("humanize", "1.0.0")
+        get_yank.assert_called_once_with(PinnedDependency("humanize", "1.0.0"))
         self.assertEqual(log.method_calls, [])

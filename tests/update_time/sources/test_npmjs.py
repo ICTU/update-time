@@ -7,6 +7,7 @@ lazy from collections.abc import Mapping
 
 from mutation_time.mutation import kills
 
+from update_time.domain.dependency import PinnedDependency
 from update_time.domain.release import Release
 from update_time.domain.yank import Yank
 from update_time.sources import npmjs
@@ -57,23 +58,23 @@ class NpmjsPublicationDatetimeTest(LoggingTestCase):
     def test_get_publication_datetime(self):
         """Test that the publication datetime can be fetched."""
         publication_datetime = datetime(2026, 5, 30, 10, 14, 40, 567000, tzinfo=UTC)
-        self.assertEqual(publication_datetime, get_publication_datetime("package", "1.0"))
+        self.assertEqual(publication_datetime, get_publication_datetime(PinnedDependency("package", "1.0")))
 
     @patch_get_response(ok=False)
     def test_get_publication_datetime_when_unreachable(self):
         """Test that an unreachable registry yields no publication date instead of crashing."""
-        self.assertIsNone(get_publication_datetime("package", "1.0"))
+        self.assertIsNone(get_publication_datetime(PinnedDependency("package", "1.0")))
 
     @kills.replace(
         npmjs.get_publication_datetime,
-        '.get("time", {}).get(version))',
-        '.get("time", {})[version])',
+        '.get("time", {}).get(pinned.version))',
+        '.get("time", {})[pinned.version])',
         raises="KeyError: '9.9'",
     )
     @patch_get_response({"time": {}})
     def test_get_publication_datetime_for_unlisted_version(self):
         """Test that a version the registry doesn't list yields no publication date instead of raising."""
-        self.assertIsNone(get_publication_datetime("package", "9.9"))
+        self.assertIsNone(get_publication_datetime(PinnedDependency("package", "9.9")))
 
 
 class NpmjsNewestReleaseTest(LoggingTestCase):
@@ -126,7 +127,7 @@ class NpmjsDeprecationTest(LoggingTestCase):
     @patch_get_response({"versions": {"1.0": {"deprecated": "use 2.0 instead"}}})
     def test_deprecated_version(self):
         """Test that a deprecated version's flag and message are returned."""
-        self.assertEqual(deprecation("package", "1.0"), Yank(yanked=True, reason="use 2.0 instead"))
+        self.assertEqual(deprecation(PinnedDependency("package", "1.0")), Yank(yanked=True, reason="use 2.0 instead"))
 
     @kills.replace(
         deprecation,
@@ -142,23 +143,23 @@ class NpmjsDeprecationTest(LoggingTestCase):
         for case, metadata in {"no deprecation": {}, "a deprecation of false": {"deprecated": False}}.items():
             with self.subTest(case=case):
                 mock_get.return_value = mock_response({"versions": {"1.0": metadata}})
-                self.assertEqual(deprecation("package", "1.0"), Yank())
+                self.assertEqual(deprecation(PinnedDependency("package", "1.0")), Yank())
 
     @patch_get_response({"versions": {}})
     def test_unlisted_version(self):
         """Test that a version the registry doesn't list has an unknown deprecation state."""
-        self.assertIsNone(deprecation("package", "9.9"))
+        self.assertIsNone(deprecation(PinnedDependency("package", "9.9")))
 
     @patch_get_response(ok=False)
     def test_unreachable_registry(self):
         """Test that a failed registry request leaves the deprecation state unknown."""
-        self.assertIsNone(deprecation("package", "1.0"))
+        self.assertIsNone(deprecation(PinnedDependency("package", "1.0")))
         self.assert_could_not_fetch_logged()
 
     @patch_get(Mock(return_value=unparsable_response(ok=True, url=_package_url("package"))))
     def test_package_document_that_is_not_json(self):
         """Test that a package document that is not JSON leaves the deprecation state unknown, and is warned about."""
-        self.assertIsNone(deprecation("package", "1.0"))
+        self.assertIsNone(deprecation(PinnedDependency("package", "1.0")))
         self.assert_invalid_json_logged(_package_url("package"))
 
 
@@ -168,12 +169,12 @@ class GetChangesRepositoryTest(LoggingTestCase):
     @patch_get_response(ok=False)
     def test_get_changes_when_unreachable(self):
         """Test that an unreachable registry yields no changelog instead of crashing."""
-        self.assertEqual(_get_changes("package", "1.0"), "")
+        self.assertEqual(_get_changes(PinnedDependency("package", "1.0")), "")
 
     @patch_get(Mock(return_value=unparsable_response(ok=True, url=_package_url("package"))))
     def test_get_changes_when_the_package_document_is_not_json(self):
         """Test that a package document that is not JSON is warned about, and the version gets an empty changelog."""
-        self.assertEqual(_get_changes("package", "1.0"), "")
+        self.assertEqual(_get_changes(PinnedDependency("package", "1.0")), "")
         self.assert_invalid_json_logged(_package_url("package"))
 
     def test_unreadable_repository(self):
@@ -183,7 +184,7 @@ class GetChangesRepositoryTest(LoggingTestCase):
             ("no_url", {"repository": {"type": "git"}}),
         ):
             with self.subTest(metadata=metadata), patch_get_response({"versions": {"1.0": metadata}}) as mock_get:
-                self.assertEqual(_get_changes(package, "1.0"), "")
+                self.assertEqual(_get_changes(PinnedDependency(package, "1.0")), "")
                 self.assertEqual(requested_urls(mock_get), [_package_url(package)])
                 self.assert_no_warnings_logged()
 
@@ -196,7 +197,7 @@ class GetChangesRepositoryTest(LoggingTestCase):
     @patch_get_response({"versions": {"1.0": {"repository": {"url": 42}}}}, url=_package_url("package"))
     def test_a_repository_url_that_is_not_a_string_is_warned_about(self):
         """Test that metadata whose repository URL is a number is warned about, and gives an empty changelog."""
-        self.assertEqual(_get_changes("package", "1.0"), "")
+        self.assertEqual(_get_changes(PinnedDependency("package", "1.0")), "")
         reason = 'the response holds a value of the wrong type at ["versions"]["1.0"]["repository"]["url"]'
         self.assert_invalid_response_logged(_package_url("package"), reason)
 
@@ -218,7 +219,7 @@ class GetChangesRepositoryTest(LoggingTestCase):
                         releases_url(_REPOSITORY): mock_response([release]),
                     },
                 )
-                self.assertEqual(_get_changes(package, "1.0"), "Changelog")
+                self.assertEqual(_get_changes(PinnedDependency(package, "1.0")), "Changelog")
                 self.assertEqual(requested_urls(mock_get), [_package_url(package), releases_url(_REPOSITORY)])
 
 
@@ -237,7 +238,7 @@ class GetChangesFallbackTest(LoggingTestCase):
     def test_changelog_file_when_no_release_matches(self, mock_get: Mock):
         """Test that a repository publishing no release for the version has its changelog file read."""
         self.create_responses(mock_get, _REPOSITORY, [], {"": "CHANGELOG.md"})
-        self.assertEqual(_get_changes("package", "1.0"), self.CHANGES)
+        self.assertEqual(_get_changes(PinnedDependency("package", "1.0")), self.CHANGES)
 
     def create_responses(
         self, mock_get: Mock, name: str, releases: list, listings: Mapping[str, str], repository: dict | str = ""
@@ -266,7 +267,7 @@ class GetChangesFallbackTest(LoggingTestCase):
         """Test that a repository publishing a release for the version has no changelog file read."""
         release = github_release_json("1.0", body="Release notes")
         self.create_responses(mock_get, _REPOSITORY, [release], {"": "CHANGELOG.md"})
-        self.assertEqual(_get_changes("package", "1.0"), "Release notes")
+        self.assertEqual(_get_changes(PinnedDependency("package", "1.0")), "Release notes")
         self.assertNotIn(contents_url(_REPOSITORY), requested_urls(mock_get))
 
     @kills.force_empty_string(npmjs._get_changes, "package_repository.directory")
@@ -276,4 +277,4 @@ class GetChangesFallbackTest(LoggingTestCase):
         repository = {"url": "https://github.com/org/monorepo", "directory": "packages/package"}
         listings = {"": "README.md", "packages/package": "CHANGELOG.md"}
         self.create_responses(mock_get, "org/monorepo", [], listings, repository)
-        self.assertEqual(_get_changes("package", "1.0"), self.CHANGES)
+        self.assertEqual(_get_changes(PinnedDependency("package", "1.0")), self.CHANGES)

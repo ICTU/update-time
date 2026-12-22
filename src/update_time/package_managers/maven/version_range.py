@@ -2,11 +2,11 @@
 
 from dataclasses import dataclass
 
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 lazy from packaging.specifiers import Specifier
 
 from update_time.domain.bound import Verb, VersionBound
-lazy from update_time.domain.version import VersionString
+from update_time.domain.version import VersionString, parsed_version
 
 
 def maven_range(bound: VersionBound, current_version: VersionString) -> str | None:
@@ -87,9 +87,7 @@ def _intersection(intervals: list[_Interval], others: list[_Interval]) -> list[_
 
 def _names_a_release(clause: Specifier) -> bool:
     """Return whether the clause names a release: a version of numbers alone."""
-    try:
-        version = Version(clause.version.removesuffix(".*"))
-    except InvalidVersion:
+    if (version := parsed_version(clause.version.removesuffix(".*"))) is None:
         return False
     return str(version) == ".".join(str(component) for component in version.release)
 

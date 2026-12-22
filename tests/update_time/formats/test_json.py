@@ -1,5 +1,6 @@
-"""Unit tests for telling the objects of a JSON document from other values, checking its shape, and finding entries."""
+"""Unit tests for reading JSON Lines, telling objects from other values, checking shapes, and finding entries."""
 
+import json
 import unittest
 from typing import Literal, NotRequired, TypedDict
 
@@ -13,6 +14,7 @@ from update_time.formats.json import (
     _Shape,  # simplint: ignore[private-import-path] # annotates with it
     _union_problem,
     entry_offset,
+    json_lines,
     member_objects,
     shape_problem,
 )
@@ -34,6 +36,35 @@ class MemberObjectsTest(unittest.TestCase):
         for case, value in {"a value that is not an object": [], "a member that is not an object": {"a": None}}.items():
             with self.subTest(case):
                 self.assertIsNone(member_objects(value))
+
+
+class JsonLinesTest(unittest.TestCase):
+    """Unit tests for reading the values of JSON Lines text."""
+
+    @kills.replace(
+        json_lines,
+        "index = _skip_whitespace(text, 0)",
+        "index = 0",
+        raises="json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
+    )
+    def test_the_values_the_lines_hold(self):
+        """Test that each line gives its value, with the whitespace around the lines skipped."""
+        self.assertEqual(json_lines(' {"a": 1}\n[2]\n'), [{"a": 1}, [2]])
+
+    @kills.replace(
+        json_lines,
+        """index = _skip_whitespace(text, 0)
+    while index < len(text):
+        value, index = _DECODER.raw_decode(text, index)
+        values.append(value)
+        index = _skip_whitespace(text, index)""",
+        "values = [json_value(line) for line in text.splitlines()]",
+    )
+    def test_a_line_that_is_not_json_raises_an_error_naming_the_line(self):
+        """Test that a line that is not JSON raises an error naming that line of the text."""
+        with self.assertRaises(json.JSONDecodeError) as raised:
+            json_lines("{}\n{")
+        self.assertEqual(raised.exception.lineno, 2)
 
 
 class EntryOffsetTest(unittest.TestCase):

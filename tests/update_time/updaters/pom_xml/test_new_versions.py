@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 from mutation_time.mutation import kills
 
 from update_time.domain.changelog import NO_CHANGES, Changes
+from update_time.domain.dependency import PinnedDependency
 from update_time.io.log import Logger
 from update_time.package_managers.maven.versions_plugin import _unreportable_updates, report_new_versions
 from update_time.primitives.location import Location
@@ -77,8 +78,8 @@ class NewVersionTest(PomXmlTestCase):
         )
         pom = self.find_rewritten_pom(before, after, effective_pom)
 
-        def changes(artefact: str, version: str) -> Changes:
-            return Changes(f"Changes in {artefact} {version}", markdown=False, url="")
+        def changes(pinned: PinnedDependency) -> Changes:
+            return Changes(f"Changes in {pinned.name} {pinned.version}", markdown=False, url="")
 
         with maven_central_source(changes=changes):
             _update_pom_xmls()
@@ -131,7 +132,7 @@ class NewVersionTest(PomXmlTestCase):
         ):
             _update_pom_xmls()
         self.assert_new_versions_logged("3.1.12", Location(pom, 3), "org.glassfish.jersey.core:jersey-client")
-        mock_changes.assert_called_once_with("org.glassfish.jersey.core:jersey-client", "3.1.12")
+        mock_changes.assert_called_once_with(PinnedDependency("org.glassfish.jersey.core:jersey-client", "3.1.12"))
         unreported = [
             self._expected_call(
                 Logger.new_version_not_reported,

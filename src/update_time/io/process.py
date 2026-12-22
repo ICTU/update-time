@@ -30,9 +30,18 @@ def json_output[T](command: Command, cwd: Path, read: Callable[[JSON], T]) -> T 
     Output that is empty, as that of a failed command can be, reads as an empty object. The reader raises a
     `ValueError` where the output does not have the shape it reads.
     """
-    stdout = run(command, cwd).stdout
+    return parsed_output(
+        command, run(command, cwd).stdout, lambda stdout: read(json_value(stdout) if stdout.strip() else {})
+    )
+
+
+def parsed_output[T](command: Command, output: str, parse: Callable[[str], T]) -> T | None:
+    """Return what the parser reads from the command's output, or None where it cannot, after warning why.
+
+    The parser raises a `ValueError` where the output does not have the shape it reads.
+    """
     try:
-        return read(json_value(stdout) if stdout.strip() else {})
+        return parse(output)
     except ValueError as error:
         _LOG.command_output_unreadable(command, error)
         return None

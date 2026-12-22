@@ -8,12 +8,9 @@ from mutation_time.mutation import kills
 from update_time.domain.marker import Marker, Threshold
 from update_time.formats.xml import parse
 from update_time.manifests.pom_xml import (
+    Pom,
     PomXml,
     _artefact_declarations,
-    _declaration,
-    _effective_artefacts,
-    _own_versions,
-    _resolvable_elements,
     _version_as_left,
     pom_name,
     versioned_declarations,
@@ -148,10 +145,10 @@ class VersionedDeclarationsTest(unittest.TestCase):
 class PomNameTest(unittest.TestCase):
     """Unit tests for the name Maven's input locations give a pom."""
 
-    @kills.delete(pom_name, ' or project.child("artifactId") is None', case="no artifact")
-    @kills.delete(pom_name, ' if all(parts) else ""', case="no version to inherit")
+    @kills.force_false(Pom.name, 'self.project.child("artifactId") is None', case="no artifact")
+    @kills.delete(Pom.name, ' if all(parts) else ""', case="no version to inherit")
     @kills.replace(
-        pom_name,
+        Pom.name,
         "_coordinate(parent_element, tag)",
         '_coordinate(parent_element, "version")',
         case="a parent's group and version",
@@ -176,11 +173,11 @@ class DeclarationsTest(unittest.TestCase):
     """Unit tests for the dependencies and plugins a pom declares."""
 
     @kills.delete(
-        _declaration,
-        "    if artifact is None:\n        return None\n",
+        PomXml._declaration,
+        "        if artifact is None:\n            return None\n",
         raises="AttributeError: 'NoneType' object has no attribute 'text'",
     )
-    @kills.delete(_declaration, " or not artifact_name")
+    @kills.delete(PomXml._declaration, " or not artifact_name")
     def test_a_dependency_is_read_unless_it_misses_its_group_or_artifact(self):
         """Test that a dependency missing its group or artifact is left out, and one missing its version is read."""
         declared = PomXml.read(mock_path(_POM_WITH_INCOMPLETE_DEPENDENCIES)).declarations()
@@ -231,18 +228,18 @@ class DeclarationsTest(unittest.TestCase):
         self.assertEqual([reference.dependency for reference in declared], [GUAVA])
 
     @kills.replace(
-        _declaration,
+        PomXml._declaration,
         "_interpolated(artifact.text, property_elements)",
         "_element_holding(artifact, property_elements).text",
         case="part of an artifact",
     )
     @kills.replace(
-        _declaration,
+        PomXml._declaration,
         "_interpolated(group.text, property_elements)",
         "_element_holding(group, property_elements).text",
         case="part of a group",
     )
-    @kills.delete(_resolvable_elements, " | own_coordinates", case="the project's own group")
+    @kills.delete(Pom.resolvable_elements, " | own_coordinates", case="the project's own group")
     def test_coordinates_naming_a_property_the_pom_declares_resolve(self):
         """Test that a group or artifact naming a pom property, wholly or in part, reads as that property's value."""
         properties = properties_element({"scala.binary": "2.13", "akka.prefix": "com.typesafe"})
@@ -264,7 +261,7 @@ class DeclarationsTest(unittest.TestCase):
                 declared = PomXml.read(mock_path(pom)).declarations()
                 self.assertEqual([reference.dependency for reference in declared], [expected])
 
-    @kills.replace(_declaration, "_interpolated(version.text, property_elements)", "versioned_by.text")
+    @kills.replace(PomXml._declaration, "_interpolated(version.text, property_elements)", "versioned_by.text")
     def test_a_version_naming_a_property_in_part_reads_as_that_propertys_value(self):
         """Test that a version naming a pom property in part reads as that property's value, at its own element."""
         spring = dependency_element("org.springframework", "spring-core", "${spring.major}.1.0")
@@ -289,7 +286,7 @@ class DeclarationsTest(unittest.TestCase):
 class ResolvedDependenciesTest(unittest.TestCase):
     """Unit tests for the coordinates and the versions Maven's effective pom gives the artefacts a pom declares."""
 
-    @kills.delete(_effective_artefacts, "_input_location(artifact).pom_name != effective_pom_name or ")
+    @kills.delete(Pom.effective_artefacts, "_input_location(artifact).pom_name != effective_pom_name or ")
     def test_an_entry_the_parent_declares_lends_its_version_to_no_declaration(self):
         """Test that an effective pom entry located in the parent leaves the declaration on the same line alone."""
         pom = pom_declaring(managed=dependency_management_element(guava_element("${guava.version}")))
@@ -328,7 +325,7 @@ class ResolvedDependenciesTest(unittest.TestCase):
         expected = [("org.apache.spark:spark-core_2.13", "3.5.0", 6)]
         self.assertEqual(_resolved(pom, effective_pom_declaring(spark, properties=properties)), expected)
 
-    @kills.delete(_effective_artefacts, " if version_location.pom_name == effective_pom_name else None")
+    @kills.force_true(Pom.effective_artefacts, "version_location.pom_name == effective_pom_name")
     def test_a_version_the_parent_manages_is_not_read_from_the_poms_line_of_that_number(self):
         """Test that a dependency without a version takes the effective pom's version where the parent manages it."""
         pom = pom_declaring(guava_element(None), guava_element("32.0.0-jre"))
@@ -339,13 +336,13 @@ class ResolvedDependenciesTest(unittest.TestCase):
         self.assertEqual(_resolved(pom, effective_pom_declaring(guava, second_guava)), expected)
 
     @kills.replace(
-        _effective_artefacts,
-        "_own_versions(project, effective_property_elements)",
-        "_own_versions(project, property_elements)",
+        Pom.effective_artefacts,
+        "self.own_versions(effective_property_elements)",
+        "self.own_versions(property_elements)",
         case="a parent's artifact",
     )
     @kills.replace(
-        _own_versions,
+        Pom.own_versions,
         "_interpolated(artifact.text, property_elements)",
         "_element_holding(artifact, property_elements).text",
         case="a parent's property inside the artifact",
@@ -412,9 +409,9 @@ class ResolvedDependenciesTest(unittest.TestCase):
         self.assertEqual(_resolved(pom, effective_pom), [(GUAVA, "33.7.1-jre", 10), (GUAVA, "33.7.1-jre", 15)])
 
     @kills.replace(
-        _effective_artefacts,
-        "own_versions.get(artifact_at_version_line) if",
-        "{key.line: element for key, element in own_versions.items()}.get(version_location.line) if",
+        Pom.effective_artefacts,
+        "own_versions.get(artifact_at_version_line)",
+        "{key.line: element for key, element in own_versions.items()}.get(version_location.line)",
     )
     def test_a_version_the_pom_manages_on_a_shared_line_is_read_from_its_own_declaration(self):
         """Test that a dependency without a version takes its own managed version, not another on the same line."""

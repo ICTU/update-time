@@ -6,6 +6,7 @@ lazy from collections.abc import Iterable
 lazy from pathlib import Path
 
 from update_time.domain.cooldown import cooldown_cutoff
+from update_time.lock_files.compiled_requirements_txt import EXCLUDE_NEWER_OPTION
 from update_time.lock_files.uv_lock import UvLock
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_version import rules_out_the_update
@@ -23,7 +24,7 @@ lazy from update_time.manifests.inline_script import InlineScript
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
 lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
-from .uv import EXCLUDE_NEWER_OPTION, configure_cooldown, exclude_newer_setting
+from .uv import configure_cooldown, exclude_newer_setting
 from .workspace import by_workspace, declarations_of
 
 _UV: Final[LockingManager] = LockingManager(

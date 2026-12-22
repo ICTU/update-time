@@ -39,7 +39,6 @@ from update_time.io.log import (
     _cooldown_cause,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _FieldValue,  # simplint: ignore[private-import-path] # annotates with it
-    _finding,
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
     _marker,
     _ref_commit_inquiry,
@@ -49,7 +48,7 @@ from update_time.io.log import (
 )
 from update_time.primitives.environment import EnvVar
 from update_time.primitives.location import Location
-lazy from update_time.domain.redundancy import Reason
+lazy from update_time.domain.redundancy import NothingToSilence, Reason
 lazy from update_time.domain.source import NotLookedUp
 lazy from update_time.domain.vulnerability import Vulnerability
 lazy from update_time.domain.yank import Yank
@@ -504,12 +503,12 @@ class LoggingTestCase(CacheClearingTestCase):
         self, dependency: str, version: str, location: Location, directive: str = ANY
     ) -> None:
         """Assert that a suppression naming an advisory the version does not have was warned about, among the others."""
-        reason = _finding(Scope.VULNERABLE, version)
+        reason = NothingToSilence(Scope.VULNERABLE, version)
         self.assert_redundant_directive_logged(reason, dependency, location, directive, among_others=True)
 
     def assert_redundant_directive_logged(
         self,
-        reason: Reason | str,
+        reason: Reason,
         dependency: str,
         location: Location,
         directive: str = ANY,
@@ -661,7 +660,7 @@ class LoggingTestCase(CacheClearingTestCase):
 
     def assert_redundant_ignore_archived_logged(self, dependency: str, location: Location) -> None:
         """Assert that an `ignore[archived]` on a repository that is not archived was warned about as redundant."""
-        reason = _finding(Scope.ARCHIVED, ArchivedSubject.REPOSITORY)
+        reason = NothingToSilence(Scope.ARCHIVED, ArchivedSubject.REPOSITORY)
         self.assert_redundant_directive_logged(reason, dependency, location, "ignore[archived]")
 
     def assert_unsupported_package_manager_logged(self, path: Path, manager: str, supported: str) -> None:

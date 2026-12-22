@@ -4,8 +4,9 @@ from http import HTTPStatus
 from typing import Final, NotRequired, TypedDict, cast
 from urllib.parse import urlparse
 
-from update_time.domain.changelog import NO_CHANGES, Changes, get_version_changes_from_changelog
+from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.github_repository import GITHUB, GitHubRepository
+from update_time.formats.changelog import get_version_changes_from_changelog
 from update_time.formats.markdown import EXTENSION as MARKDOWN_EXTENSION
 from update_time.formats.markdown import is_file
 from update_time.formats.restructured_text import EXTENSION as RST_EXTENSION

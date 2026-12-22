@@ -2,8 +2,14 @@
 
 from typing import Final
 
-from update_time.domain.reference import VARIABLE
 from update_time.primitives.digest import SHA256_DIGEST
+
+# A variable or a template standing in for part of a reference, whose value Update-time does not know: a `$VAR` or
+# `${VAR}`, a Helm `{{ .Values.tag }}`, or a CircleCI `<< parameters.tag >>`. A `$VAR` takes every word character
+# after its `$` and gives none back. Otherwise the regex tries every split between a variable and the characters
+# around it, which takes seconds on a line that holds several variables and does not match.
+VARIABLE: Final[str] = r"\$\w++|\$\{[^}]*\}|\{\{[^}]*\}\}|<<[^>]*>>"
+
 
 # A Docker image reference as it appears in files: `dependency:version` with an optional `@sha256:digest`. A file
 # format prefixes it with the keyword that introduces the reference (`FROM `, `image: `). The image name and the tag

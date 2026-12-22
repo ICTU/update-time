@@ -6,7 +6,7 @@ lazy from pathlib import Path
 from mutation_time.mutation import kills
 
 from update_time.io.log import Logger
-from update_time.lock_files.uv_lock import _dependencies, _versions_of
+from update_time.lock_files.uv_lock import _dependencies, _Dependency
 from update_time.manifests.python_dependency_toml import PythonDependencyToml
 from update_time.package_managers.python.lock_update import _LockUpdate, _Member
 from update_time.package_managers.python.uv.uv import _LOG
@@ -181,7 +181,7 @@ class PinTest(UpdatedPyprojectTomlTestCase):
         self.files_after_update({PYPROJECT_TOML: root, UV_LOCK: lock_before}, lock_after)
         self.assert_new_version_logged("package", NEW_VERSION, Location(PYPROJECT_TOML, 5))
 
-    @kills.delete(_versions_of, "[dependency.version] if dependency.version is not None else ")
+    @kills.delete(_Dependency.versions, "[self.version] if self.version is not None else ")
     def test_a_dependency_locked_at_several_versions_is_pinned_and_reported_at_the_lowest_the_project_uses(self):
         """Test that a dependency uv locks per Python version is pinned and reported at the lowest the project uses."""
         contents = '[project]\ndependencies = ["package>=1.0"]\n[dependency-groups]\ndev = ["package==1.1"]\n'

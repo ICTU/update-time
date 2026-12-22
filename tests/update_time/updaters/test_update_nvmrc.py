@@ -5,7 +5,7 @@ from typing import override
 from mutation_time.mutation import kills
 
 from update_time.domain.reference import Reference
-from update_time.domain.staleness import _is_stale
+from update_time.domain.staleness import is_stale
 from update_time.io.log import _NODE_ENGINE, FileContent, Logger
 from update_time.manifests import nvmrc
 from update_time.manifests.package_json import PackageJson
@@ -94,7 +94,7 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
                 self.assert_no_new_version_logged()
                 self.assert_no_warnings_logged()
 
-    @kills.force_false(_is_stale, "days_since(published) > threshold")
+    @kills.force_false(is_stale, "days_since(published) > threshold")
     def test_stale_warned(self):
         """Test that a stale `node` release (newest tag pushed long ago) is warned about."""
         version_file = self.update_file("26.7.0\n", pushed=STALE_DATE)

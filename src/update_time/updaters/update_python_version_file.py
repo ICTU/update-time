@@ -5,10 +5,9 @@ from functools import cache
 from typing import Final
 lazy from pathlib import Path
 
-from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.version import Version
+from packaging.specifiers import InvalidSpecifier
 
-from update_time.domain.bound import Verb, VersionBound, joint_bound
+from update_time.domain.bound import VersionBound, joint_bound, pep_440_bound
 from update_time.domain.file_type import PYTHON_VERSION_FILE
 from update_time.io.filesystem import glob_for, nearest_path
 from update_time.io.log import FileContent, Logger, get_logger
@@ -73,8 +72,7 @@ def _report_requires_python(lines: list[Line], requires_python: Reference) -> No
     """Warn about each entry the run leaves outside the `requires-python`, and log each one it holds back."""
     bound = _python_bound(requires_python)
     for reference in matched_references(lines, PYTHON_VERSION_REFERENCE, PYTHON):
-        version = reference.current_version
-        if not bound.keeps(Version(version), version):
+        if not bound.admits(reference.current_version):
             _LOG.python_version_outside_requires_python(reference, requires_python)
         elif reference.is_held_back_by(bound):
             _LOG.held_back_by_requires_python(reference, requires_python)
@@ -82,7 +80,7 @@ def _report_requires_python(lines: list[Line], requires_python: Reference) -> No
 
 def _python_bound(requires_python: Reference) -> VersionBound:
     """Return the bound the `requires-python` puts on the Python version."""
-    return VersionBound(Verb.ALLOW, SpecifierSet(requires_python.current_version))
+    return pep_440_bound(requires_python.current_version)
 
 
 if __name__ == "__main__":

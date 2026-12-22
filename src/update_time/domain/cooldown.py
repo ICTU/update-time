@@ -1,11 +1,12 @@
 """When a release is still too fresh to adopt."""
 
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 lazy from collections.abc import Callable, Iterable
 
 from update_time.primitives.environment import EnvVar
+from update_time.primitives.timestamp import days_after
 lazy from update_time.primitives.lookup import Lookup
 
 from .dependency import DependencyVersion
@@ -121,10 +122,7 @@ def cooldown_end(published: datetime, cooldown_days: int) -> datetime:
     A cooldown reaching further ahead than a date can express is clamped to the latest instant there is. Such a
     cooldown holds the release back for good anyway, so clamping keeps the meaning.
     """
-    latest = datetime.max.replace(tzinfo=UTC)
-    if cooldown_days > (latest - published).days:
-        return latest
-    return published + timedelta(days=cooldown_days)
+    return days_after(published, cooldown_days)
 
 
 def cooldown_cutoff(cooldown_days: int) -> str:
@@ -133,8 +131,4 @@ def cooldown_cutoff(cooldown_days: int) -> str:
     A cooldown reaching further back than a date can express is clamped to the earliest instant there is. Such a
     cooldown excludes every release anyway, so clamping keeps the meaning.
     """
-    now = datetime.now(UTC)
-    earliest = datetime.min.replace(tzinfo=UTC)
-    if cooldown_days > (now - earliest).days:
-        return earliest.isoformat()
-    return (now - timedelta(days=cooldown_days)).isoformat()
+    return days_after(datetime.now(UTC), -cooldown_days).isoformat()

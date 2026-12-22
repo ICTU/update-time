@@ -59,10 +59,9 @@ def tag_listing(repository: str, tag: str) -> LookedUp[_TagListing]:
         if (listing_page := _listing_page(url).value) is None:
             return LookedUp(None, absent=True)
         url = listing_page.next_url
-        page = {entry["name"]: entry.get("digest", "") for entry in listing_page.entries}
-        digests |= page
-        pushes |= _push_dates(listing_page.entries)
-        if not url or _lists_every_alias(digests, page, tag):
+        digests |= listing_page.digests
+        pushes |= listing_page.push_dates
+        if not url or _lists_every_alias(digests, listing_page.digests, tag):
             break
     return LookedUp(_TagListing(digests=digests, pushes=pushes, examined_all=not url))
 
@@ -145,14 +144,19 @@ class _ListingPage:
     entries: tuple[_TagJSON, ...] = ()
     next_url: str = ""
 
+    @property
+    def digests(self) -> dict[str, str]:
+        """Return each tag on the page with the digest it serves, empty where the page does not give one."""
+        return {entry["name"]: entry.get("digest", "") for entry in self.entries}
 
-def _push_dates(entries: tuple[_TagJSON, ...]) -> dict[str, datetime]:
-    """Return each tag listed with the date it was pushed, leaving out a tag without a push date."""
-    return {
-        entry["name"]: published
-        for entry in entries
-        if (published := parse_timestamp(entry.get("tag_last_pushed"))) is not None
-    }
+    @property
+    def push_dates(self) -> dict[str, datetime]:
+        """Return each tag on the page with the date it was pushed, leaving out a tag without a push date."""
+        return {
+            entry["name"]: published
+            for entry in self.entries
+            if (published := parse_timestamp(entry.get("tag_last_pushed"))) is not None
+        }
 
 
 def _lists_every_alias(digests: dict[str, str], page: dict[str, str], tag: str) -> bool:
@@ -188,7 +192,7 @@ def newest_pushes(repository: str) -> dict[str, datetime]:
     date is left out.
     """
     listing_page = _listing_page(_listing_url(repository)).value
-    return _push_dates(listing_page.entries) if listing_page else {}
+    return listing_page.push_dates if listing_page else {}
 
 
 # The status Docker Hub's repository endpoint gives an archived repository.

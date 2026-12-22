@@ -1,11 +1,13 @@
-"""Read the files Update-time reads whole, and write the ones it changes."""
+"""Read the files Update-time reads whole, write the ones it changes, and hold the files another tool runs with."""
 
+import tempfile
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum, auto
+from pathlib import Path
 from typing import Self
-lazy from collections.abc import Callable
-lazy from pathlib import Path
+lazy from collections.abc import Callable, Generator
 
 from update_time.primitives.line import Line, located_lines
 
@@ -124,3 +126,12 @@ class WriteResult(Enum):
 def read_bytes(path: Path) -> bytes:
     """Return the bytes the file holds."""
     return path.read_bytes()
+
+
+@contextmanager
+def temporary_file(suffix: str, text: str = "") -> Generator[Path]:
+    """Hold a file with the suffix and the text while the context is open, and remove the file once it closes."""
+    with tempfile.NamedTemporaryFile("w", suffix=suffix, delete_on_close=False) as file:
+        file.write(text)
+        file.close()
+        yield Path(file.name)

@@ -4,7 +4,6 @@ The package has a folder per layer. An arrow points from a layer to a layer it i
 
 ```mermaid
 flowchart TD
-  domain --> formats
   domain --> primitives
   formats --> primitives
   io --> domain
@@ -32,7 +31,6 @@ flowchart TD
   package_managers --> primitives
   package_managers --> sources
   references --> domain
-  references --> formats
   references --> io
   references --> markers
   references --> primitives
@@ -45,7 +43,6 @@ flowchart TD
   updaters --> domain
   updaters --> formats
   updaters --> io
-  updaters --> lock_files
   updaters --> manifests
   updaters --> markers
   updaters --> package_managers
@@ -61,8 +58,6 @@ flowchart TD
   bound --> dependency
   bound --> image_tag
   bound --> version
-  changelog --> name
-  changelog --> version
   cooldown --> dependency
   cooldown --> release
   cooldown --> version
@@ -75,6 +70,7 @@ flowchart TD
   github_repository --> name
   image --> name
   image_tag --> dependency
+  image_tag --> release
   image_tag --> version
   marker --> bound
   marker --> version
@@ -84,6 +80,8 @@ flowchart TD
   project --> archival
   project --> name
   project --> release
+  project --> staleness
+  redundancy --> bound
   redundancy --> dependency
   redundancy --> marker
   redundancy --> reference
@@ -101,27 +99,21 @@ flowchart TD
   source --> bound
   source --> changelog
   source --> dependency
-  source --> name
   source --> project
-  source --> version
   source --> vulnerability
   source --> yank
-  staleness --> project
-  staleness --> release
-  yank --> name
-  yank --> version
 ```
 
 ## The `formats` layer
 
 ```mermaid
 flowchart TD
-  html
+  changelog --> html
+  changelog --> markdown
+  changelog --> restructured_text
   inline_script_metadata
   json
-  markdown
   parse_error
-  restructured_text
   toml
   xml
   yaml
@@ -163,7 +155,9 @@ flowchart TD
 ```mermaid
 flowchart TD
   catalogs_yaml --> npm_declaration
+  circle_ci_config --> yaml_image
   devcontainer_json --> image_reference
+  docker_compose --> yaml_image
   dockerfile --> image_reference
   inline_script --> pyproject_config
   inline_script --> python_dependency_toml
@@ -175,8 +169,6 @@ flowchart TD
   requirements_txt_source --> pyproject_toml
   requirements_txt_source --> requirements_txt
   yaml_image --> image_reference
-  circle_ci_config
-  docker_compose
   github_workflow
   nvmrc
   pom_xml
@@ -202,8 +194,8 @@ flowchart TD
   node --> manager_version
   node --> moved_versions
   python --> manager_cooldown
-  python --> moved_versions
   python --> manager_version
+  python --> moved_versions
   python --> manager_settings
   maven
 ```
@@ -224,7 +216,6 @@ flowchart TD
 ```mermaid
 flowchart TD
   bun --> package_manager
-  bun --> workspace
   manager_choice --> bun
   manager_choice --> npm
   manager_choice --> package_manager
@@ -232,7 +223,6 @@ flowchart TD
   manager_choice --> yarn
   npm --> list_output
   npm --> package_manager
-  npm --> workspace
   package_manager --> marker_policy
   package_manager --> project_update
   package_manager --> workspace
@@ -241,7 +231,6 @@ flowchart TD
   pnpm_workspace --> manager_choice
   pnpm_workspace --> pnpm
   yarn --> package_manager
-  yarn --> workspace
 ```
 
 ## The `package_managers/python` package
@@ -249,13 +238,13 @@ flowchart TD
 ```mermaid
 flowchart TD
   lock_update --> marker_policy
+  lock_update --> moved_versions
   manager_choice --> marker_policy
-  manager_choice --> pdm
-  manager_choice --> uv
   pdm --> lock_update
   pdm --> marker_policy
   pip_tools --> requirements_compiler
   poetry --> lock_update
+  requirements_compiler --> moved_versions
   requirements_txt_files --> manager_choice
   requirements_txt_files --> pip_tools
   requirements_txt_files --> requirements_compiler
@@ -274,6 +263,7 @@ flowchart TD
   environment
   iterables
   lookup
+  path
   text
   timestamp
 ```

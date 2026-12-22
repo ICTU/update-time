@@ -74,7 +74,7 @@ class _Rewriter:
             return self._keep_unresolved_floating_reference(match, latest, reference, latest.floating)
         if latest.floating is FloatingPin.RESOLVED:
             return self._pin_floating_reference(match, latest, reference)
-        pin_unpinned = _lacks_a_hash_pin(reference) and bool(latest.sha)
+        pin_unpinned = reference.lacks_a_hash_pin and bool(latest.sha)
         if latest.version == reference.current_version and not pin_unpinned:
             return self._drifted_pin(match, latest, reference) if reference.hash_drifted(latest.sha) else match.string
         return self._apply_update(match, latest, reference, pin_unpinned=pin_unpinned)
@@ -113,7 +113,7 @@ class _Rewriter:
             return match.string
         if drifted and not self._adopts_drift(latest, reference):
             return match.string
-        return self._apply_update(match, latest, reference, pin_unpinned=_lacks_a_hash_pin(reference))
+        return self._apply_update(match, latest, reference, pin_unpinned=reference.lacks_a_hash_pin)
 
     def _adopts_drift(self, latest: DependencyVersion, reference: Reference) -> bool:
         """Report the reference's digest as drifted and return whether the digest the registry serves is adopted."""
@@ -150,11 +150,6 @@ class _Rewriter:
         if reference.current_sha:
             replacements["sha"] = latest.sha
         return rewrite_string(match, replacements)
-
-
-def _lacks_a_hash_pin(reference: Reference) -> bool:
-    """Return whether the reference has a place for a hash pin, but records none."""
-    return reference.can_hold_a_hash_pin and not reference.current_sha
 
 
 def updated_lines(  # noqa: PLR0913 — a reference named elsewhere in the file cannot be read from the line

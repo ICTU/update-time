@@ -30,11 +30,6 @@ def matched_reference(
         match.groupdict().get("version", ""),
         location,
         match.groupdict().get("sha") or "",
-        can_hold_a_hash_pin(match),
+        can_hold_a_hash_pin="sha" in match.re.groupindex,
         marker=marker,
     )
-
-
-def can_hold_a_hash_pin(match: re.Match[str]) -> bool:
-    """Return whether the pattern that matched the reference has a place for a hash pin."""
-    return "sha" in match.re.groupindex
