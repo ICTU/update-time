@@ -1,16 +1,16 @@
 """A project's uv workspace: its root, its members, the dependencies it sources, and the order it is locked in."""
 
-import os
 from dataclasses import replace
 from graphlib import CycleError, TopologicalSorter
-from pathlib import Path
 from typing import Final
 lazy from collections.abc import Collection, Iterable, Mapping
+lazy from pathlib import Path
 
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.io.log import Logger, get_logger
-from update_time.manifests.pyproject_config import WorkspaceTable, nearest_workspace_root, read
+from update_time.manifests.pyproject_config import read, uv_workspace_root
 from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.primitives.path import normalized_path
 lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
@@ -19,7 +19,7 @@ _LOG: Final[Logger] = get_logger("pyproject.toml")
 def uv_workspace_pyproject_tomls(pyproject_toml: Path) -> list[Path]:
     """Return the pyproject.toml of each project in the uv workspace of the project, or the project's own alone."""
     root = uv_workspace_root(pyproject_toml)
-    if (workspace := _uv_workspace_table(root)) is None:
+    if (workspace := read(root).uv.workspace) is None:
         return [pyproject_toml]
     root_dir = root.parent
     members = {
@@ -29,16 +29,6 @@ def uv_workspace_pyproject_tomls(pyproject_toml: Path) -> list[Path]:
         if (member / "pyproject.toml").exists() and workspace.includes(root_dir, member)
     }
     return [root, *sorted(members - {root})]
-
-
-def uv_workspace_root(pyproject_toml: Path) -> Path:
-    """Return the pyproject.toml of the uv workspace root governing the project, or the project itself."""
-    return nearest_workspace_root(pyproject_toml, _uv_workspace_table)
-
-
-def _uv_workspace_table(pyproject_toml: Path) -> WorkspaceTable | None:
-    """Return the `[tool.uv.workspace]` table of the pyproject.toml, or None if it has none or can't be read."""
-    return read(pyproject_toml).uv.workspace
 
 
 def by_workspace(pyproject_tomls: Iterable[PyprojectToml]) -> list[dict[Path, list[PyprojectToml]]]:
@@ -110,7 +100,7 @@ def _path_sourced_projects(pyproject_toml: Path, declared: Collection[Dependency
     A source counts where its dependency is one of the dependencies declared.
     """
     return [
-        Path(os.path.normpath(pyproject_toml.parent / source.path)) / "pyproject.toml"
+        normalized_path(pyproject_toml.parent / source.path) / "pyproject.toml"
         for source in read(pyproject_toml).uv.path_sources
         if source.dependency in declared
     ]

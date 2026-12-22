@@ -6,11 +6,10 @@ from functools import partial
 from typing import ClassVar
 lazy from collections.abc import Iterable, Mapping, Sequence
 
-from update_time.domain.bound import MAX_UPDATE_LEVEL
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.redundancy import Cause
-from update_time.domain.reference import Reference, combined_marker
+from update_time.domain.reference import Reference, by_package, combined_marker, level_in_force
 from update_time.domain.version import is_valid
 from update_time.io.file import WriteResult, overwrite, read_text
 from update_time.io.log import FileContent, Logger, ToolTask, WriteFailureConsequence, get_logger
@@ -18,13 +17,14 @@ from update_time.io.process import run
 from update_time.lock_files import compiled_requirements_txt
 from update_time.manifests.requirements_txt_source import declarations
 from update_time.markers.report import warn_if_the_bound_is_redundant
-from update_time.package_managers.moved_versions import by_package, log_moved_versions
 from update_time.primitives.command import Command
 from update_time.primitives.text import line_ending
 lazy from update_time.domain.dependency import PinnedDependency
 lazy from update_time.domain.marker import Marker
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
+
+from .moved_versions import log_moved_versions
 
 type _ByPackage = Mapping[DependencyName, Sequence[Reference]]
 
@@ -195,5 +195,5 @@ def _marker_of(pin: PinnedDependency, declarations: _ByPackage) -> Marker:
 
 def _upgrade(pin: PinnedDependency, marker: Marker) -> str:
     """Return the pin's package as `--upgrade-package` takes it, narrowed by bound and level, or "" to hold it back."""
-    specifier = marker.update_specifier(pin.version, marker.max_update_level.value_or(MAX_UPDATE_LEVEL.get()))
+    specifier = marker.update_specifier(pin.version, level_in_force(marker))
     return "" if specifier is None else f"{pin.name}{specifier}"

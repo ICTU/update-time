@@ -16,21 +16,24 @@ from update_time.domain.file_type import (
     HELM_CHARTS,
     FileType,
 )
-from update_time.domain.redundancy import CauseAndConsequence, Consequence
-from update_time.domain.source import NotLookedUp
+from update_time.domain.redundancy import CauseAndConsequence, Consequence, floating_redundancy
+from update_time.domain.source import NotLookedUp, Source
 from update_time.formats import yaml
-from update_time.io.log import Logger
+from update_time.io.log import FileContent, Logger
 from update_time.manifests import devcontainer_json
-from update_time.manifests.circle_ci_config import machine_images
-from update_time.manifests.docker_compose import built_images
+from update_time.manifests.circle_ci_config import machine_images_not_pulled
+from update_time.manifests.docker_compose import built_images_not_pulled
+from update_time.manifests.yaml_image import ImagesNotPulled
 from update_time.primitives.location import Location
-from update_time.references.file import update_yaml_files
-from update_time.references.resolve import _warn_about_redundant_update_directives, _why_the_pin_never_floats
+from update_time.references.resolve import _warn_about_redundant_update_directives
+from update_time.updaters import update_container_images
 from update_time.updaters.update_container_images import _update_container_images
+lazy from update_time.domain.bound import NewVersionGetter
 
 from tests.file_mocks import mock_path
 from tests.update_time import registry
-from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2, STALE_DATE
+from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2, IMAGE_REGEXP, STALE_DATE
+from tests.update_time.references.getters import new_version_getter
 from tests.update_time.registry import mock_docker_registry, registry_serving_one_digest
 from tests.update_time.sources.docker_hub_answers import docker_hub_version, docker_tag
 
@@ -121,7 +124,9 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
                 mock_file = self.updated_file_of(file_type, line.format(f"{image}:{tag}"))
                 self.assert_left_alone_unqueried(mock_file, image, tag, 1, NotLookedUp.THROUGH_A_VARIABLE)
 
-    @kills.append(machine_images, '(image := node["machine"]["image"].string()) is not None', ' and ":" in image')
+    @kills.append(
+        machine_images_not_pulled, '(image := node["machine"]["image"].string()) is not None', ' and ":" in image'
+    )
     def test_machine_image_without_a_tag_is_skipped(self):
         """Test that a machine-executor image naming no tag is left unchanged and looked up nowhere."""
         self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
@@ -130,7 +135,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         self.requests.assert_not_called()
         self.assert_no_warnings_logged()
 
-    @kills.replace(_update_container_images, "MACHINE_EXECUTOR_IMAGE", "BUILT_IMAGE")
+    @kills.replace(machine_images_not_pulled, "MACHINE_EXECUTOR_IMAGE", "BUILT_IMAGE")
     def test_machine_image_skipped(self):
         """Test that a machine-executor image is left unchanged, not looked up on Docker Hub, and reported."""
         config = "jobs:\n  build:\n    machine:\n      image: ubuntu-2204:2024.01.1\n"
@@ -159,7 +164,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         """Return an `image:` line for the image."""
         return f"image: {image}\n"
 
-    @kills.append(built_images, 'for service in document["services"].values()', "[:1]")
+    @kills.append(built_images_not_pulled, 'for service in document["services"].values()', "[:1]")
     def test_every_reference_to_a_built_image_is_left_alone(self):
         """Test that a built image is left as it is, looked up nowhere, and reported, in each service naming it."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.3.0", DIGEST))
@@ -187,7 +192,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         self.assert_left_alone_unqueried(mock_manifest, "acme/api", "1.2.3", 4, NotLookedUp.BUILT_IMAGE)
 
     @kills.replace(
-        built_images,
+        built_images_not_pulled,
         '(image := service["image"].string()) is not None\n',
         '((image := service["image"].string()) or True)\n',
         raises="AttributeError: 'NoneType' object has no attribute 'partition'",
@@ -237,7 +242,6 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
             "3.0.0", compose.format("2.0.0"), compose.format(f"3.0.0@{DIGEST}"), image="acme/api", line=6
         )
 
-    @kills.append(update_yaml_files, "tag_source = ", 'tag_source = tag_source if "tag_source" in dir() else ')
     def test_a_file_builds_an_image_for_itself_only(self):
         """Test that an image one Compose file builds is updated in another Compose file that pulls it."""
         self.requests.side_effect = mock_docker_registry(docker_tag("1.3.0", DIGEST))
@@ -250,7 +254,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         self.assert_no_warnings_logged()
 
     @kills.delete(
-        _why_the_pin_never_floats,
+        floating_redundancy,
         "if not_looked_up is not None:\n"
         "        return CauseAndConsequence(not_looked_up, Consequence.NEVER_PINNED)\n"
         "    ",
@@ -387,7 +391,6 @@ def _update_container_images_in(file_type: FileType, *paths: Path) -> None:
 
     with (
         patch("update_time.updaters.update_container_images.glob_for", side_effect=walk),
-        patch("update_time.references.file.glob_for", side_effect=walk),
     ):
         _update_container_images()
 
@@ -419,3 +422,66 @@ class ScannedContainerImageFilesTest(unittest.TestCase):
         image_pattern, feature_pattern = mock_update_file.call_args.args[1:3]
         self.assertRegex('"image": "python:3.12"', image_pattern)
         self.assertRegex('"ghcr.io/devcontainers/features/node:1": {', feature_pattern)
+
+
+@patch("pathlib.Path.glob")
+class UpdateYamlFilesTest(unittest.TestCase):
+    """Unit tests for the update YAML files function."""
+
+    FILE_TYPE = FileType("YAML files", ("*.yml",))
+    # A reference the regexp matches, so skipping is what leaves it alone, followed by an unclosed flow sequence.
+    UNPARSABLE = "image: python:3.14\nbroken: [\n"
+
+    @kills.replace(update_container_images._update_yaml_files, "else:\n", "if True:\n")
+    @kills.append(
+        update_container_images._update_yaml_files, "parse_error(FORMAT), FileContent.DEPENDENCIES)", "; return"
+    )
+    def test_file_that_does_not_parse_is_reported_and_skipped(self, mock_glob: Mock):
+        """Test that a file whose YAML does not parse is reported and left as it is, and the walk goes on."""
+        unparsable_file = mock_path(self.UNPARSABLE)
+        next_file = mock_path("image: python:3.14\n")
+        mock_glob.return_value = [unparsable_file, next_file]
+        logger = Mock()
+        self.update(logger, new_version_getter("3.15"))
+        unparsable_file.write_text.assert_not_called()
+        next_file.write_text.assert_called_once_with("image: python:3.15\n")
+        logger.unreadable_file.assert_called_once()
+        path, error, content = logger.unreadable_file.call_args.args
+        self.assertEqual(
+            (path, str(error), content), (unparsable_file, "it is not valid YAML", FileContent.DEPENDENCIES)
+        )
+
+    def update(self, logger: Mock, get_new_version: NewVersionGetter) -> None:
+        """Update the discovered files, each with the given getter."""
+        with patch.object(
+            update_container_images, "image_source", Mock(return_value=Source(new_version=get_new_version))
+        ):
+            update_container_images._update_yaml_files(
+                self.FILE_TYPE,
+                regexp=IMAGE_REGEXP,
+                images_not_pulled=lambda _document: ImagesNotPulled(images=set(), reason=NotLookedUp.BUILT_IMAGE),
+                logger=logger,
+            )
+
+    @kills.replace(
+        update_container_images._update_yaml_files,
+        "FileContent.DEPENDENCIES)) is None:\n            continue",
+        "FileContent.DEPENDENCIES)) is None:\n            return",
+    )
+    @kills.replace(
+        update_container_images._update_yaml_files,
+        "(text := readable_text(path, logger, FileContent.DEPENDENCIES))",
+        '(text := path.read_text(newline=""))',
+        raises="PermissionError: [Errno 13] Permission denied: 'docker-compose.yml'",
+    )
+    def test_file_that_cannot_be_read_is_reported_and_skipped(self, mock_glob: Mock):
+        """Test that a file the walk cannot read is reported and left as it is, and the walk goes on."""
+        unreadable_file = mock_path("image: python:3.14\n")
+        denied = unreadable_file.read_text.side_effect = PermissionError(13, "Permission denied", "docker-compose.yml")
+        next_file = mock_path("image: python:3.14\n")
+        mock_glob.return_value = [unreadable_file, next_file]
+        logger = Mock()
+        self.update(logger, new_version_getter("3.15"))
+        unreadable_file.write_text.assert_not_called()
+        next_file.write_text.assert_called_once_with("image: python:3.15\n")
+        logger.unreadable_file.assert_called_once_with(unreadable_file, denied, FileContent.DEPENDENCIES)

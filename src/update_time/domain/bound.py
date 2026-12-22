@@ -1,4 +1,4 @@
-"""A reference's bound on the versions it may update to, and the getter that resolves a new version within one."""
+"""A reference's bound on its updates, the getter resolving a new version within one, and a directive's spelling."""
 
 import enum
 import itertools
@@ -7,8 +7,9 @@ from dataclasses import dataclass, field
 from typing import Final
 lazy from collections.abc import Callable, Iterable
 
+from nodesemver import Comparator, make_range
 from packaging.specifiers import SpecifierSet
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 
 from update_time.primitives.environment import EnvVar
 
@@ -56,6 +57,10 @@ class Verb(enum.StrEnum):
     IGNORE = "ignore"
     SET = "set"
 
+    def directive(self, item: str) -> str:
+        """Return the directive of this verb and the item, as the language spells it: `ignore[yanked]`."""
+        return f"{self}[{item}]"
+
 
 class UpdateLevel(enum.IntEnum):
     """The levels of update, each valued with the position of the version component it changes."""
@@ -91,7 +96,7 @@ class VersionBound:
 
     The bound holds one of four forms. A `specifier` is absolute (`update<3.13`). A `level` keeps the updates up to
     it, relative to whatever version is currently pinned (see `anchored`). A `joint_bound` holds `clauses`, and keeps
-    what each of them keeps. An `alternative_bound` holds `alternatives`, and keeps what any of them keeps.
+    what each of them keeps. An `_alternative_bound` holds `alternatives`, and keeps what any of them keeps.
     `redundancy` reads the specifiers of the alternatives, but not of the clauses. The `item` is the text its creator
     spelled, compared as no part of the bound, so two spellings of one bound are equal and cache alike.
     """
@@ -102,6 +107,11 @@ class VersionBound:
     item: str = field(compare=False, default="")
     clauses: tuple[VersionBound, ...] = ()
     alternatives: tuple[VersionBound, ...] = ()
+
+    @property
+    def directive(self) -> str:
+        """Return the bound as the directive that expresses it, e.g. `allow[update<3.13]`."""
+        return self.verb.directive(self.item)
 
     def specifier_in_allow_form(self, current_version: VersionString) -> str | None:
         """Return the specifier an `allow[update…]` item would carry to keep the same versions, or None if none can.
@@ -180,10 +190,9 @@ class VersionBound:
         boundaries = {current, _SENTINEL_VERSION}
         alternatives = (alternative.specifier or () for alternative in self.alternatives)
         for specifier in itertools.chain(self.specifier or (), *alternatives):
-            try:
-                boundaries.add(Version(specifier.version.removesuffix(".*")))
-            except InvalidVersion:
-                continue  # A non-PEP 440 boundary (e.g. an arbitrary-equality `===` clause) has no version to probe.
+            # A non-PEP 440 boundary (e.g. an arbitrary-equality `===` clause) has no version to probe.
+            if (boundary := parsed_version(specifier.version.removesuffix(".*"))) is not None:
+                boundaries.add(boundary)
         probes = set(boundaries)
         for boundary in boundaries:
             base = f"{boundary.epoch}!{'.'.join(str(part) for part in boundary.release)}"
@@ -191,6 +200,10 @@ class VersionBound:
         if current.local is not None:
             probes.add(Version(f"{current.public}+{_SENTINEL_VERSION}"))
         return {version for version in probes if version > current}
+
+    def admits(self, version: VersionString) -> bool:
+        """Return whether the bound keeps the version a reference is on, so leaving the reference there obeys it."""
+        return self.keeps(Version(version), version)
 
     def candidates(self, versions: Iterable[Version], current_version: VersionString) -> list[Version]:
         """Return the releases among the versions that are newer than the current version and that the bound keeps."""
@@ -237,6 +250,22 @@ def joint_bound(*bounds: VersionBound) -> VersionBound:
     return VersionBound(Verb.ALLOW, clauses=bounds) if bounds else NO_BOUND
 
 
-def alternative_bound(*bounds: VersionBound) -> VersionBound:
+def npm_range_bound(spec: str) -> VersionBound:
+    """Return the bound keeping the versions the npm range admits, one alternative per `||` in the range."""
+    return _alternative_bound(*(_comparators_bound(comparators) for comparators in make_range(spec, loose=False).set))
+
+
+def _alternative_bound(*bounds: VersionBound) -> VersionBound:
     """Return the bound keeping the versions any of the bounds keeps."""
     return VersionBound(Verb.ALLOW, alternatives=bounds) if bounds else BLOCK_ALL_UPDATES
+
+
+def _comparators_bound(comparators: list[Comparator]) -> VersionBound:
+    """Return the bound keeping the versions every comparator admits."""
+    specifiers = [f"=={each.semver}" if each.operator in ("", "=") else each.value for each in comparators]
+    return VersionBound(Verb.ALLOW, SpecifierSet(",".join(specifiers)))
+
+
+def pep_440_bound(specifier: str) -> VersionBound:
+    """Return the bound keeping the versions the PEP 440 specifier admits."""
+    return VersionBound(Verb.ALLOW, SpecifierSet(specifier))

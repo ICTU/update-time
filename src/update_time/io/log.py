@@ -26,7 +26,7 @@ from update_time.primitives.location import Location
 from update_time.primitives.text import prose_list
 from update_time.primitives.timestamp import days_since, utc_date_and_time
 lazy from update_time.domain.archival import Archival
-lazy from update_time.domain.redundancy import Reason
+lazy from update_time.domain.redundancy import NothingToSilence, Reason, RedundantBound
 lazy from update_time.domain.release import Release
 lazy from update_time.domain.source import NotLookedUp
 lazy from update_time.domain.version import VersionString
@@ -207,15 +207,6 @@ _WARNINGS: Final[frozendict[Scope, str]] = frozendict(
         Scope.YANKED: "yank",
         Scope.ARCHIVED: "archival",
         Scope.VULNERABLE: "{advisory} vulnerability",
-    }
-)
-
-# What an `ignore` that silences nothing finds in place of what it would silence, by its scope.
-_FINDINGS: Final[frozendict[Scope, str]] = frozendict(
-    {
-        Scope.YANKED: "version {} was not yanked",
-        Scope.VULNERABLE: "version {} has no such vulnerability",
-        Scope.ARCHIVED: "the {} is not archived",
     }
 )
 
@@ -632,14 +623,14 @@ class Logger:
         return self._reference_fields(resolved, version=resolved.version.version, reason=resolved.version.yank)
 
     def redundant_ignore(self, reference: Reference, scope: Scope, directive: str, judged: str) -> None:
-        """Warn that the marker's `ignore` of the scope silences nothing for what it judged (see `_finding`)."""
-        self.redundant_directive(reference, directive, _finding(scope, judged))
+        """Warn that the marker's `ignore` of the scope silences nothing for what it judged."""
+        self.redundant_directive(reference, directive, NothingToSilence(scope, judged))
 
     @_warning(
         "Redundant update-time directive %(directive)s for %(dependency)s in %(location)s: %(reason)s",
         "redundant-directive",
     )
-    def redundant_directive(self, reference: Reference, directive: str, reason: Reason | str) -> _Fields:
+    def redundant_directive(self, reference: Reference, directive: str, reason: Reason) -> _Fields:
         """Warn that a directive the marker carries decides nothing."""
         return self._reference_fields(reference, directive=directive, reason=reason)
 
@@ -770,7 +761,7 @@ class Logger:
 
     def redundant_bound(self, reference: Reference, redundancy: BoundRedundancy) -> None:
         """Warn that the marker's version bound is redundant at the reference's current version."""
-        reason = _bound_reason(redundancy, reference.current_version)
+        reason = RedundantBound(redundancy, reference.current_version)
         self.redundant_directive(reference, reference.marker.version_bound_directive, reason)
 
     def holding_back_range(self, reference: Reference, maven_range: str) -> None:
@@ -1224,11 +1215,6 @@ def _unnamed_ref_reason(comment: str) -> str:
     return f"its comment {comment} does not name a branch or tag of the repository"
 
 
-def _finding(scope: Scope, judged: str) -> str:
-    """Return what an `ignore` of the scope finds at what it judged: a version, or the subject a source archives."""
-    return _FINDINGS[scope].format(judged)
-
-
 def _release_commit_inquiry(dependency: str, version: str, url: str) -> _Inquiry:
     """Return what Update-time asked GitHub about the commit of a release, and what follows without an answer."""
     return _Inquiry(
@@ -1257,11 +1243,6 @@ def _undated_drift_inquiry(drifted: DriftedPin) -> _Inquiry:
     else:
         question = f"GitHub the date of commit {drifted.new_sha} that {pinned} now points at"
     return _Inquiry(question=question, consequence="not adopting the drift")
-
-
-def _bound_reason(redundancy: BoundRedundancy, version: str) -> str:
-    """Return why a bound is redundant at the version: it never has an effect there, or blocks every update."""
-    return f"this bound {redundancy} at version {version}"
 
 
 def _hold_back_cause(reference: Reference) -> str:

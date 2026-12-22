@@ -10,7 +10,7 @@ from packaging.utils import parse_sdist_filename, parse_wheel_filename
 lazy from packaging.version import Version
 
 from update_time.domain.archival import Archival
-from update_time.domain.changelog import NO_CHANGES, Changes, get_version_changes_from_changelog
+from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import (
     DependencyVersion,
@@ -24,6 +24,7 @@ from update_time.domain.source import Source, every_dependency
 from update_time.domain.version import is_valid, parsed_version
 from update_time.domain.vulnerability import Ecosystem
 from update_time.domain.yank import Yank
+from update_time.formats.changelog import get_version_changes_from_changelog
 from update_time.formats.markdown import is_content_type, is_file
 from update_time.io.fetch import failure_reason, fetch, fetch_json
 from update_time.io.log import Logger, get_logger
@@ -190,26 +191,26 @@ def _get_latest_version(pinned: PinnedDependency, version_bound: VersionBound, c
         current_version,
         cooldown_days,
     )
-    return latest.with_yank_state(current_version, partial(_yank_state, package))
+    return latest.with_yank_state(pinned, _yank_state)
 
 
-def _yank_state(package: str, version: str) -> Yank | None:
+def _yank_state(pinned: PinnedDependency) -> Yank | None:
     """Return the version's yank state (PEP 592), or None where the Index API can't be read or doesn't list it.
 
     The Index API lists each distribution file's yank state (`false`, `true`, or the reason string); a version is
     yanked when one of its files is. Files whose name doesn't parse to a version are skipped. So the Index API lists
     only versions that parse.
     """
-    if (pinned := parsed_version(version)) is None or pinned not in _versions(package):
+    if (version := parsed_version(pinned.version)) is None or version not in _versions(pinned.name):
         return None
-    return _yank(_release_files(package, pinned))
+    return _yank(_release_files(pinned.name, version))
 
 
 def _yank(files: list[_IndexFileJSON]) -> Yank:
     """Return the yank state of the release whose distribution files these are: yanked when one of them is."""
     for file in files:
         if yanked := file.get("yanked"):
-            return Yank(yanked=True, reason=yanked if isinstance(yanked, str) else "")
+            return Yank.from_flag(flag=yanked)
     return Yank()
 
 
@@ -239,14 +240,16 @@ def _eligible_release(package: str, version: Version, walk: CooldownWalk) -> Dep
     latest = str(version)
     if (published := _upload_time(files)) is None or walk.holds_back(latest, published):
         return None
-    return DependencyVersion(latest, changes=_get_changes(package, latest), publication=LookedUp(published))
+    changes = _get_changes(PinnedDependency(package, latest))
+    return DependencyVersion(latest, changes=changes, publication=LookedUp(published))
 
 
-def _get_changes(package: str, version: str) -> Changes:
-    """Return the changelog for the PyPI package and version.
+def _get_changes(pinned: PinnedDependency) -> Changes:
+    """Return the changelog for the pinned version of the PyPI package.
 
     Since there's no standardized way that PyPI packages refer to a changelog, apply several heuristics to find it.
     """
+    package, version = pinned.name, pinned.version
     url = f"{_PYPI}/pypi/{package}/{version}/json"
     if (metadata := fetch_json(url, _LOG, body=_ReleaseMetadata).value) is None:
         return NO_CHANGES
@@ -267,8 +270,9 @@ def _get_changes(package: str, version: str) -> Changes:
     return NO_CHANGES
 
 
-def _get_publication_datetime(package: str, version: str) -> datetime | None:
+def _get_publication_datetime(pinned: PinnedDependency) -> datetime | None:
     """Return the datetime the version was published, or None if it can't be read or has no distribution files."""
+    package, version = pinned.name, pinned.version
     return None if (parsed := parsed_version(version)) is None else _upload_time(_release_files(package, parsed))
 
 

@@ -3,8 +3,8 @@
 import re
 from dataclasses import dataclass, field, fields, replace
 from enum import Enum, StrEnum
-from typing import Final, Self
-lazy from collections.abc import Sequence
+from typing import Self
+lazy from collections.abc import Iterable, Sequence
 
 from update_time.primitives.digest import COMMIT_SHA
 lazy from update_time.primitives.location import Location
@@ -13,17 +13,11 @@ from .bound import MAX_UPDATE_LEVEL, UpdateLevel, VersionBound
 from .cooldown import COOLDOWN
 from .dependency import DependencyVersion, PinnedDependency
 from .marker import NO_MARKER, Marker, Scope, Threshold
+from .name import DependencyName, normalized_python_name
 from .project import NO_PROJECT, Project
 from .staleness import STALE_AFTER
 from .vulnerability import VULNERABILITY_LEVEL
-lazy from .name import DependencyName
 lazy from .version import VersionString
-
-# A variable or a template standing in for part of a reference, whose value Update-time does not know: a `$VAR` or
-# `${VAR}`, a Helm `{{ .Values.tag }}`, or a CircleCI `<< parameters.tag >>`. A `$VAR` takes every word character
-# after its `$` and gives none back. Otherwise the regex tries every split between a variable and the characters
-# around it, which takes seconds on a line that holds several variables and does not match.
-VARIABLE: Final[str] = r"\$\w++|\$\{[^}]*\}|\{\{[^}]*\}\}|<<[^>]*>>"
 
 
 @dataclass(frozen=True)
@@ -85,12 +79,17 @@ class Reference:
     @property
     def max_update_level(self) -> UpdateLevel:
         """Return the highest level of update the reference takes: its own, or the run's."""
-        return self.marker.max_update_level.value_or(MAX_UPDATE_LEVEL.get())
+        return level_in_force(self.marker)
 
     @property
     def names_a_full_sha(self) -> bool:
         """Return whether the reference names a full commit SHA alone, without a comment naming a version or ref."""
         return re.fullmatch(COMMIT_SHA, self.current_version) is not None
+
+    @property
+    def lacks_a_hash_pin(self) -> bool:
+        """Return whether the reference has a place for a hash pin, but records none."""
+        return self.can_hold_a_hash_pin and not self.current_sha
 
     def hash_drifted(self, resolved: str) -> bool:
         """Return whether the reference records a hash pin that differs from the resolved hash."""
@@ -99,6 +98,11 @@ class Reference:
     def is_held_back_by(self, bound: VersionBound) -> bool:
         """Return whether the bound holds the reference back, where its marker does not hold the update back already."""
         return bound.redundancy(self.current_version) is None and not self.marker.ignores(Scope.UPDATE)
+
+
+def level_in_force(marker: Marker) -> UpdateLevel:
+    """Return the highest level of update the marker lets a reference take: its own, or the run's."""
+    return marker.max_update_level.value_or(MAX_UPDATE_LEVEL.get())
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -120,6 +124,11 @@ class ResolvedReference(Reference):
     version: DependencyVersion
     project: Project = NO_PROJECT
 
+    @property
+    def version_moved(self) -> bool:
+        """Return whether the version resolved for the reference differs from the one the reference records."""
+        return self.version.version != self.current_version
+
 
 def combined_marker(references: Sequence[Reference], current_version: VersionString) -> Marker:
     """Return the references' markers combined into one, for a reference at the current version (see `Marker.combined`).
@@ -136,6 +145,18 @@ def combined_marker(references: Sequence[Reference], current_version: VersionStr
         return marker
     longest = max(references, key=lambda reference: reference.cooldown_days)
     return replace(marker, cooldown=Threshold(longest.cooldown_days, longest.marker.cooldown.directive))
+
+
+def by_package[ReferenceT: Reference](declarations: Iterable[ReferenceT]) -> dict[DependencyName, list[ReferenceT]]:
+    """Return the declarations, each with its marker, grouped by the normalized name of their package.
+
+    A normalized name finds every declaration of its package, whichever of the spellings that normalize to that name
+    each declaration uses.
+    """
+    grouped: dict[DependencyName, list[ReferenceT]] = {}
+    for declaration in declarations:
+        grouped.setdefault(normalized_python_name(declaration.dependency), []).append(declaration)
+    return grouped
 
 
 class RefKind(StrEnum):

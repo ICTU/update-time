@@ -12,10 +12,12 @@ from update_time.domain.bound import (
     UpdateLevel,
     Verb,
     VersionBound,
-    alternative_bound,
+    _alternative_bound,
+    _comparators_bound,
     joint_bound,
     keeping_each,
     level_bound,
+    npm_range_bound,
 )
 
 from tests.update_time.domain_objects import bound
@@ -38,7 +40,7 @@ class VersionBoundTest(unittest.TestCase):
 
     def test_an_alternative_bound_keeps_what_any_of_its_bounds_keeps(self):
         """Test that an alternative bound keeps a version one of its bounds keeps, and drops one none of them keeps."""
-        version_bound = alternative_bound(
+        version_bound = _alternative_bound(
             VersionBound(Verb.ALLOW, SpecifierSet(">=20,<21")), VersionBound(Verb.ALLOW, SpecifierSet(">=22,<23"))
         )
         self.assertTrue(version_bound.keeps(Version("20.5.0"), "20.1.0"))
@@ -49,15 +51,15 @@ class VersionBoundTest(unittest.TestCase):
     @kills.delete(VersionBound._probe_versions, ", *alternatives")
     def test_an_alternative_bound_excluding_the_versions_between_its_bounds_is_live(self):
         """Test that an alternative bound that drops the versions between its bounds is live rather than redundant."""
-        version_bound = alternative_bound(
+        version_bound = _alternative_bound(
             VersionBound(Verb.ALLOW, SpecifierSet("<21")), VersionBound(Verb.ALLOW, SpecifierSet(">=22"))
         )
         self.assertIsNone(version_bound.redundancy("20.1.0"))
 
-    @kills.replace(alternative_bound, "BLOCK_ALL_UPDATES", "NO_BOUND")
+    @kills.replace(_alternative_bound, "BLOCK_ALL_UPDATES", "NO_BOUND")
     def test_an_alternative_bound_without_bounds_keeps_nothing(self):
         """Test that an alternative bound without bounds drops every version."""
-        self.assertFalse(alternative_bound().keeps(Version("1.0"), "0.9"))
+        self.assertFalse(_alternative_bound().keeps(Version("1.0"), "0.9"))
 
     def test_is_hashable(self):
         """Test that a bound is hashable, so it can thread through the cached source lookups."""
@@ -189,3 +191,60 @@ class LevelBoundTest(unittest.TestCase):
             with self.subTest(case):
                 level_and_bound = joint_bound(level_bound(UpdateLevel.MINOR), version_bound)
                 self.assertEqual(level_and_bound.specifier_in_allow_form("1.0"), specifier)
+
+
+class SpellBoundTest(unittest.TestCase):
+    """Unit tests for spelling a version bound back as the marker directive that expresses it."""
+
+    def test_a_bound_is_spelled_as_its_item_was_written(self):
+        """Test that a bound parsed from a marker spells its item as the user wrote it, not normalised.
+
+        The specifier here is a compound one, which PEP 440 normalisation would reorder to `<3.13,>=3.10`.
+        """
+        self.assertEqual(bound(Verb.ALLOW, "update>=3.10,<3.13").directive, "allow[update>=3.10,<3.13]")
+
+    def test_a_bound_is_spelled_as_the_directive_expressing_it(self):
+        """Test that a bound is spelled as the marker directive that expresses it, whichever verb it carries."""
+        cases = (
+            (VersionBound(Verb.ALLOW, SpecifierSet("<3.13"), item="update<3.13"), "allow[update<3.13]"),
+            (VersionBound(Verb.IGNORE, SpecifierSet(">=3.13"), item="update>=3.13"), "ignore[update>=3.13]"),
+        )
+        for version_bound, expected in cases:
+            with self.subTest(verb=version_bound.verb):
+                self.assertEqual(version_bound.directive, expected)
+
+    def test_the_keep_all_bound_is_spelled_as_the_no_op_directive(self):
+        """Test that the keep-all NO_BOUND is spelled as the no-op allow[update] directive."""
+        self.assertEqual(NO_BOUND.directive, "allow[update]")
+
+
+class NpmRangeBoundTest(unittest.TestCase):
+    """Unit tests for the bound an npm range puts on a version."""
+
+    @kills.append(_comparators_bound, "in comparators", "[:1]", case=">=20 <25")
+    @kills.append(npm_range_bound, ".set", "[:1]", case="<21 || >=22")
+    @kills.replace(
+        _comparators_bound,
+        '("", "=")',
+        '("=",)',
+        raises="packaging.specifiers.InvalidSpecifier: Invalid specifier: '24.22.1'",
+        case="24.22.1",
+    )
+    @kills.delete(
+        _comparators_bound,
+        ', "="',
+        raises="packaging.specifiers.InvalidSpecifier: Invalid specifier: '=24.22.1'",
+        case="=24.22.1",
+    )
+    def test_the_bound_keeps_the_versions_the_range_admits(self):
+        """Test that the bound keeps the versions the npm range admits, and drops the others."""
+        for spec, kept, dropped in (
+            (">=20 <25", ("20.0.0", "24.22.3"), ("19.9.0", "25.0.0")),
+            ("<21 || >=22", ("20.1.0", "22.1.0"), ("21.0.0",)),
+            ("24.22.1", ("24.22.1",), ("24.22.2",)),
+            ("=24.22.1", ("24.22.1",), ("24.22.2",)),
+        ):
+            with self.subTest(spec=spec):
+                bound = npm_range_bound(spec)
+                verdicts = {version: bound.keeps(Version(version), "20.0.0") for version in kept + dropped}
+                self.assertEqual(verdicts, dict.fromkeys(kept, True) | dict.fromkeys(dropped, False))

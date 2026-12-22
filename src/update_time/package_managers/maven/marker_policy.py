@@ -6,7 +6,7 @@ from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing, scopes_the_source_cannot_apply
 from update_time.io.log import Logger, get_logger
-from update_time.manifests.pom_xml import Declaration, fully_resolved, is_resolved
+from update_time.manifests.pom_xml import Declaration, is_resolved
 from update_time.markers.report import report_marker, warn_about_redundant_directives, warn_if_the_bound_is_redundant
 from update_time.sources import maven_central
 
@@ -103,7 +103,7 @@ def _scopes_the_answers_leave_unchecked(declaration: Declaration) -> dict[Scope,
     Maven Central is asked about an artefact only where the marker writes a scope that its answer decides.
     """
     unchecked: dict[Scope, Cause] = {}
-    if not has_a_version_osv_can_match(declaration) and declaration.resolved_by_effective_pom:
+    if not declaration.is_fully_resolved and declaration.resolved_by_effective_pom:
         unchecked[Scope.VULNERABLE] = Cause.NO_RESOLVED_VERSION_TO_CHECK_FOR_A_VULNERABILITY
     marker = declaration.marker
     if marker.directive_for(Scope.ARCHIVED) and maven_central.lacks_a_github_repository(declaration.dependency):
@@ -113,8 +113,3 @@ def _scopes_the_answers_leave_unchecked(declaration: Declaration) -> dict[Scope,
     ):
         unchecked |= dict.fromkeys((Scope.STALE, Scope.ARCHIVED), Cause.NOT_ON_MAVEN_CENTRAL)
     return unchecked
-
-
-def has_a_version_osv_can_match(declaration: Declaration) -> bool:
-    """Return whether the pom names the declaration's version whole, which OSV needs to match an advisory to."""
-    return fully_resolved(declaration.pinned)

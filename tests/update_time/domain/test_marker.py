@@ -3,11 +3,10 @@
 import unittest
 
 from mutation_time.mutation import kills
-from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
-from update_time.domain.bound import NO_BOUND, BoundRedundancy, UpdateLevel, Verb, VersionBound
-from update_time.domain.marker import Marker, Scope, spell
+from update_time.domain.bound import BoundRedundancy, UpdateLevel, Verb
+from update_time.domain.marker import Marker, Scope
 from update_time.markers.parser import parse_directives
 
 from tests.update_time.domain_objects import bound
@@ -110,28 +109,3 @@ class BoundInForceTest(unittest.TestCase):
         self.assertTrue(bound_in_force.keeps(Version("3.5"), "3.2"))
         self.assertFalse(bound_in_force.keeps(Version("3.6"), "3.2"))
         self.assertFalse(bound_in_force.keeps(Version("4.0"), "3.2"))
-
-
-class SpellBoundTest(unittest.TestCase):
-    """Unit tests for spelling a version bound back as the marker directive that expresses it."""
-
-    def test_a_bound_is_spelled_as_its_item_was_written(self):
-        """Test that a bound parsed from a marker spells its item as the user wrote it, not normalised.
-
-        The specifier here is a compound one, which PEP 440 normalisation would reorder to `<3.13,>=3.10`.
-        """
-        self.assertEqual(spell(bound(Verb.ALLOW, "update>=3.10,<3.13")), "allow[update>=3.10,<3.13]")
-
-    def test_a_bound_is_spelled_as_the_directive_expressing_it(self):
-        """Test that a bound is spelled as the marker directive that expresses it, whichever verb it carries."""
-        cases = (
-            (VersionBound(Verb.ALLOW, SpecifierSet("<3.13"), item="update<3.13"), "allow[update<3.13]"),
-            (VersionBound(Verb.IGNORE, SpecifierSet(">=3.13"), item="update>=3.13"), "ignore[update>=3.13]"),
-        )
-        for version_bound, expected in cases:
-            with self.subTest(verb=version_bound.verb):
-                self.assertEqual(spell(version_bound), expected)
-
-    def test_the_keep_all_bound_is_spelled_as_the_no_op_directive(self):
-        """Test that the keep-all NO_BOUND is spelled as the no-op allow[update] directive."""
-        self.assertEqual(spell(NO_BOUND), "allow[update]")

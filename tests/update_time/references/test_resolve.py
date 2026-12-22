@@ -79,7 +79,7 @@ def _dating_every_dependency(get_new_version: NewVersionGetter) -> Source:
 
 def _with_a_yank_getter(get_new_version: NewVersionGetter) -> Source:
     """Return a source of the getter that looks up whether a version was yanked."""
-    return Source(yank=lambda _dependency, _version: None, new_version=get_new_version)
+    return Source(yank=lambda _pinned: None, new_version=get_new_version)
 
 
 def _with_a_project_getter_declaring_archival(get_new_version: NewVersionGetter) -> Source:
@@ -279,8 +279,8 @@ class LatestVersionTest(MockLoggerTestCase):
 
     @kills.replace(
         _warn_if_stale,
-        "stale_release(resolved.project, resolved.stale_after)",
-        "stale_release(resolved.project, STALE_AFTER.get())",
+        "resolved.project.stale_release(resolved.stale_after)",
+        "resolved.project.stale_release(STALE_AFTER.get())",
     )
     def test_the_markers_threshold_is_used_for_the_staleness_warning(self):
         """Test that a reference carrying its own staleness threshold is judged by that one, not the global one."""

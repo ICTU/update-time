@@ -15,7 +15,7 @@ from unittest.mock import (
 )
 lazy from collections.abc import Generator
 
-from update_time.domain.changelog import NO_CHANGES, ChangesGetter
+from update_time.domain.changelog import NO_CHANGES
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.project import Project
 from update_time.domain.release import Release
@@ -24,8 +24,11 @@ from update_time.primitives.command import Command
 from update_time.sources import maven_central
 from update_time.sources.maven_central import lacks_a_github_repository, project, serves
 from update_time.updaters.update_pom_xml import _update_pom_xmls
-lazy from update_time.domain.dependency import PublicationDateGetter
-lazy from update_time.domain.source import Source
+lazy from update_time.domain.source import (
+    Source,
+    _ChangesGetter,  # simplint: ignore[private-import-path] # annotates with it
+    _PublicationDateGetter,  # simplint: ignore[private-import-path] # annotates with it
+)
 
 from tests.file_mocks import mock_path
 from tests.process_mocks import SUBPROCESS_RUN_OPTIONS
@@ -208,16 +211,16 @@ class PomXmlTestCase(ScanTestCase, ExecutablesOnPathTestCase):
         self.rule_sets: list[str] = []
 
         @contextlib.contextmanager
-        def effective_pom_file() -> Generator[Mock]:
+        def effective_pom_file(_suffix: str) -> Generator[Mock]:
             yield written
 
         @contextlib.contextmanager
-        def rule_set_file(rule_set: str) -> Generator[Path]:
+        def rule_set_file(_suffix: str, rule_set: str) -> Generator[Path]:
             self.rule_sets.append(rule_set)
             yield RULE_SET_FILE
 
-        self.enterContext(patch.object(reactor, "_effective_pom_file", effective_pom_file))
-        self.enterContext(patch.object(versions_plugin, "_rule_set_file", rule_set_file))
+        self.enterContext(patch.object(reactor, "temporary_file", effective_pom_file))
+        self.enterContext(patch.object(versions_plugin, "temporary_file", rule_set_file))
         return poms
 
     def find_marked_pom(self, directives: str) -> Mock:
@@ -279,7 +282,7 @@ class PomXmlTestCase(ScanTestCase, ExecutablesOnPathTestCase):
 
 
 def maven_central_source(
-    changes: ChangesGetter | None = None, publication_date: PublicationDateGetter | None = None
+    changes: _ChangesGetter | None = None, publication_date: _PublicationDateGetter | None = None
 ) -> _patch[Source]:
     """Return a patch of Maven Central's record, with the getters given in place of its own."""
     source = maven_central.SOURCE

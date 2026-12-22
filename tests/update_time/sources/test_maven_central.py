@@ -10,6 +10,7 @@ from mutation_time.mutation import kills
 
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.cooldown import COOLDOWN
+from update_time.domain.dependency import PinnedDependency
 from update_time.domain.project import Project
 from update_time.domain.release import Release
 from update_time.io.log import _VERSION_LISTING, Logger
@@ -216,7 +217,7 @@ class ProjectTest(LoggingTestCase):
                     archival = project(GUAVA).archival
                 self.assert_github_unasked(mock_get, archival, _GUAVA_LISTING, _GUAVA_POM)
 
-    @kills.delete(_parent_pom, "    if scm_urls(pom):\n        return LookedUp(None, absent=True)\n")
+    @kills.delete(_parent_pom, "    if pom.scm_urls:\n        return LookedUp(None, absent=True)\n")
     def test_a_pom_naming_a_repository_on_another_host(self):
         """Test that an artefact whose pom names a repository outside GitHub leaves its parent and GitHub unasked."""
         served = maven_central_pom(GITBOX_SCM, parent=_GUAVA_PARENT)
@@ -278,8 +279,8 @@ class LacksAGitHubRepositoryTest(LoggingTestCase):
     )
     @kills.replace(
         _parent_pom,
-        "if scm_urls(pom):\n        return LookedUp(None, absent=True)",
-        "if scm_urls(pom):\n        return LookedUp(None)",
+        "if pom.scm_urls:\n        return LookedUp(None, absent=True)",
+        "if pom.scm_urls:\n        return LookedUp(None)",
         case="a pom naming a repository outside GitHub",
     )
     def test_an_artefact_lacks_a_github_repository_only_where_its_poms_say_so(self):
@@ -311,7 +312,7 @@ class GetChangesTest(LoggingTestCase):
     def test_an_artefact_without_a_github_repository_has_no_changes(self):
         """Test that an artefact whose pom does not name a GitHub repository lacks changes, and GitHub goes unasked."""
         with patch_maven_central(_DATED_LISTING, maven_central_pom()) as mock_get:
-            self.assertEqual(_get_changes(GUAVA, _GUAVA_VERSION), "")
+            self.assertEqual(_get_changes(PinnedDependency(GUAVA, _GUAVA_VERSION)), "")
         self.assertEqual(requested_urls(mock_get), [_GUAVA_LISTING, _GUAVA_POM])
 
     @kills.append(_get_changes, "_release_tags(artefact, repository, ", "_newest_release(artefact).")
@@ -322,12 +323,12 @@ class GetChangesTest(LoggingTestCase):
             github_release_json(f"v{_GUAVA_VERSION}", body="Changes in 33.7.1"),
         ]
         with patch_maven_central(_DATED_LISTING, maven_central_pom(GUAVA_SCM), releases=releases):
-            self.assertEqual(_get_changes(GUAVA, "33.6.0-jre"), "Changes in 33.6.0")
+            self.assertEqual(_get_changes(PinnedDependency(GUAVA, "33.6.0-jre")), "Changes in 33.6.0")
 
     def test_the_repository_is_read_from_the_newest_releases_pom(self):
         """Test that the pom naming the repository is the newest release's, whatever version the changes are for."""
         with patch_maven_central(_DATED_LISTING, maven_central_pom(GUAVA_SCM)) as mock_get:
-            _get_changes(GUAVA, "33.6.0-jre")
+            _get_changes(PinnedDependency(GUAVA, "33.6.0-jre"))
         self.assertIn(_GUAVA_POM, requested_urls(mock_get))
 
     @kills.replace(_release_tags, "(artifact_id,", "(artefact,", case="artifact name over repository name")
@@ -368,7 +369,7 @@ class GetChangesTest(LoggingTestCase):
                     github_release_json(more_specific, body="More specific"),
                 ]
                 with patch_maven_central(_listing_of(netty_version), maven_central_pom(netty_scm), releases=releases):
-                    self.assertEqual(_get_changes(netty_all, netty_version), "More specific")
+                    self.assertEqual(_get_changes(PinnedDependency(netty_all, netty_version)), "More specific")
 
     def test_a_release_tagged_with_the_version_without_its_qualifier_matches(self):
         """Test that a release tagged with the version less the qualifier Maven appends holds the version's changes."""
@@ -381,7 +382,7 @@ class GetChangesTest(LoggingTestCase):
             with self.subTest(case=case):
                 releases = [github_release_json(tag, body=f"Changes in {version}")]
                 with patch_maven_central(_listing_of(version), maven_central_pom(GUAVA_SCM), releases=releases):
-                    self.assertEqual(_get_changes(GUAVA, version), f"Changes in {version}")
+                    self.assertEqual(_get_changes(PinnedDependency(GUAVA, version)), f"Changes in {version}")
 
     @kills.replace(_release_tags, "in _VERSION_PREFIXES", "in ()", case="version-")
     @kills.replace(_release_tags, 'f"{prefix}{spelling}"', 'f"{prefix}{version}"', case="prefix without the qualifier")
@@ -402,7 +403,7 @@ class GetChangesTest(LoggingTestCase):
         """Test that the changes come from the changelog file when the repository did not release the version."""
         with patch_get() as mock_get:
             self.serve_releases_and_changelog(mock_get, [github_release_json("v33.6.0-jre")], "33.7.1")
-            self.assertEqual(_get_changes(GUAVA, _GUAVA_VERSION), markdown_changes("33.7.1"))
+            self.assertEqual(_get_changes(PinnedDependency(GUAVA, _GUAVA_VERSION)), markdown_changes("33.7.1"))
 
     @staticmethod
     def serve_releases_and_changelog(
@@ -431,7 +432,7 @@ class GetChangesTest(LoggingTestCase):
         releases = [github_release_json(f"v{_GUAVA_VERSION}", body="Changes in 33.7.1")]
         with patch_get() as mock_get:
             self.serve_releases_and_changelog(mock_get, releases)
-            self.assertEqual(_get_changes(GUAVA, _GUAVA_VERSION), "Changes in 33.7.1")
+            self.assertEqual(_get_changes(PinnedDependency(GUAVA, _GUAVA_VERSION)), "Changes in 33.7.1")
         self.assertNotIn(contents_url("google/guava"), requested_urls(mock_get))
 
     def test_the_changes_come_from_the_first_repository_on_github_the_pom_names(self):
@@ -448,7 +449,7 @@ class GetChangesTest(LoggingTestCase):
         for case, (pom, repository) in cases.items():
             with self.subTest(case=case):
                 with patch_maven_central(_DATED_LISTING, pom, releases=releases) as mock_get:
-                    self.assertEqual(_get_changes(GUAVA, _GUAVA_VERSION), "Changes in 33.7.1")
+                    self.assertEqual(_get_changes(PinnedDependency(GUAVA, _GUAVA_VERSION)), "Changes in 33.7.1")
                 self.assertIn(releases_url(repository), requested_urls(mock_get))
 
     @kills.replace(
@@ -463,7 +464,7 @@ class GetChangesTest(LoggingTestCase):
             _serve_guava_with_parent(
                 mock_get, maven_central_pom(GUAVA_SCM), {releases_url("google/guava"): mock_response(releases)}
             )
-            self.assertEqual(_get_changes(GUAVA, _GUAVA_VERSION), "Changes in 33.7.1")
+            self.assertEqual(_get_changes(PinnedDependency(GUAVA, _GUAVA_VERSION)), "Changes in 33.7.1")
 
 
 class VersionsHeldBackTest(LoggingTestCase):
@@ -559,13 +560,13 @@ class ServesTest(LoggingTestCase):
 class PublicationTest(LoggingTestCase):
     """Unit tests for finding a version's row in the listing to date the version by."""
 
-    @kills.delete(publication, " == version")
+    @kills.delete(publication, " == pinned.version")
     @kills.delete(publication, ", None", raises="StopIteration")
     def test_a_version_is_dated_by_its_own_row(self):
         """Test that a version the listing lacks is undated, rather than dated by another version's row."""
         older = maven_central_version_row("33.7.0-jre", datetime(2026, 9, 1, 8, 0, tzinfo=UTC))
         with patch_get_response(text=maven_central_listing(older)) as mock_get:
-            self.assertIsNone(publication(GUAVA, "33.7.1-jre"))
+            self.assertIsNone(publication(PinnedDependency(GUAVA, "33.7.1-jre")))
             self.assertEqual(requested_urls(mock_get), [_GUAVA_LISTING])
 
 

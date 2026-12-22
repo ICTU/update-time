@@ -7,9 +7,9 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import BoundRedundancy, Verb
 from update_time.domain.marker import Marker, Scope, Threshold
-from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
-from update_time.io.log import Logger, _bound_reason
-from update_time.manifests.pom_xml import _declaration
+from update_time.domain.redundancy import Cause, Reason, RedundantBound, bound_decides_nothing
+from update_time.io.log import Logger
+from update_time.manifests.pom_xml import PomXml
 from update_time.package_managers.maven.marker_policy import (
     _marker_policy,
     _scopes_the_answers_leave_unchecked,
@@ -101,7 +101,7 @@ class MarkerTest(PomXmlTestCase):
                     dependency=GUAVA,
                     location=Location(pom, 6),
                     directive=directives,
-                    reason=_bound_reason(redundancy, "33.0.0-jre"),
+                    reason=RedundantBound(redundancy, "33.0.0-jre"),
                 )
 
     @kills.replace(_update_pom_xml, "report_markers(distinct,", "report_markers(resolved,")
@@ -166,7 +166,7 @@ class MarkerTest(PomXmlTestCase):
         marker = Marker(ignored_scopes=Scope.UPDATE)
         self.assert_reported_as_redundant(Location(pom, 3), marker, "ignore[update]", Cause.VERSION_HELD_ELSEWHERE)
 
-    @kills.delete(_declaration, "versioned_by_its_pom and ", case="a parent's property")
+    @kills.delete(PomXml._declaration, "versioned_by_its_pom and ", case="a parent's property")
     @kills.replace(
         _marker_policy,
         "Cause.PLUGIN_NOT_UPDATED if declaration.literal_plugin_version else Cause.VERSION_HELD_ELSEWHERE",

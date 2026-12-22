@@ -1,13 +1,6 @@
-"""A version's withdrawal state, and a source's lookup of it."""
+"""A version's withdrawal state."""
 
 from dataclasses import dataclass
-lazy from collections.abc import Callable
-
-lazy from .name import DependencyName
-lazy from .version import VersionString
-
-# What a source answers the yank checks about a version: whether the source withdrew it, or None where it is unknown.
-type YankGetter = Callable[[DependencyName, VersionString], Yank | None]
 
 
 @dataclass(frozen=True)
@@ -16,6 +9,11 @@ class Yank:
 
     yanked: bool = False
     reason: str = ""  # The maintainer's reason, empty when none was given
+
+    @classmethod
+    def from_flag(cls, *, flag: str | bool | None) -> Yank:
+        """Return the state a registry's flag gives: withdrawn where it is set, for the reason it holds as text."""
+        return cls(yanked=bool(flag), reason=flag if isinstance(flag, str) else "")
 
     def __str__(self) -> str:
         """Render the withdrawal as the maintainer's reason, quoted, or `reason not specified` when they gave none."""

@@ -5,17 +5,14 @@ A requirements file uv or pip-compile compiled is recompiled once the pins in it
 
 from dataclasses import replace
 from typing import Final
-lazy from collections.abc import Callable, Iterable, Mapping, Sequence
+lazy from collections.abc import Callable, Mapping, Sequence
 lazy from pathlib import Path
 
 from update_time.domain.file_type import REQUIREMENTS_TXT
-from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.name import DependencyName, normalized_python_name
-from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.io.file import WriteResult, overwrite
 from update_time.io.filesystem import glob_for
 from update_time.io.log import Logger, WriteFailureConsequence, get_logger
-from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_dependency_toml import Declaration
 from update_time.manifests.requirements_txt import EXACT_PIN_REFERENCE, LOOSE_REQUIREMENT_REFERENCE, names_an_archive
@@ -32,30 +29,20 @@ from update_time.references.match import matched_references
 from update_time.references.resolve import latest_version, report_project_checks
 from update_time.references.vulnerability import warn_about_vulnerable_dependencies, warn_about_vulnerable_references
 from update_time.sources.pypi import SOURCE, project
+lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.domain.reference import Reference
 lazy from update_time.domain.version import VersionString
-lazy from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 lazy from update_time.primitives.line import Line
 
 _LOG: Final[Logger] = get_logger("requirements.txt")
 
 
-# Update-time leaves a requirement without an exact pin as it is where a compiler does not recompile its file. So this
-# policy finds that the requirement's marker steers nothing.
-_UNCOMPILED_POLICY: Final[MarkerPolicy[Reference]] = MarkerPolicy(
-    hold_back_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
-    bound_redundancy=lambda _reference: bound_decides_nothing(Cause.NO_VERSION_TO_UPDATE),
-    cooldown_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
-)
-
-
-def _check_loose_requirements(lines: list[Line], compiler: RequirementsCompiler | None) -> None:
+def _check_loose_requirements(lines: list[Line], policy: MarkerPolicy[Reference]) -> None:
     """Check each requirement that pins no exact version.
 
     Such a requirement pins no version to resolve an update for, so it takes the project checks instead. The items of
     its marker that steer the update are reported here, whether or not those checks run.
     """
-    policy = _UNCOMPILED_POLICY if compiler is None else compiler.steering_policy(_UNCOMPILED_POLICY)
     for reference in matched_references(lines, LOOSE_REQUIREMENT_REFERENCE):
         # No pass before this one reads these lines, so their markers are reported here.
         report_marker(reference, _LOG, steers_the_update=policy.steers_the_update(reference))
@@ -65,11 +52,11 @@ def _check_loose_requirements(lines: list[Line], compiler: RequirementsCompiler 
         report_project_checks(reference, _LOG, project)
 
 
-def _update_pins(requirements_txt: Path, compiler: RequirementsCompiler | None) -> None:
+def _update_pins(requirements_txt: Path, policy: MarkerPolicy[Reference]) -> None:
     """Update the exact pins in a single requirements file, and check its other requirements."""
     exact_pin = EXACT_PIN_REFERENCE
     lines = update_file(requirements_txt, exact_pin, source=SOURCE, logger=_LOG)
-    _check_loose_requirements(lines, compiler)
+    _check_loose_requirements(lines, policy)
     warn_about_vulnerable_references(lines, exact_pin, SOURCE, _LOG)
 
 
@@ -93,26 +80,24 @@ def _update_pyproject_toml_pins(pyproject_toml: PyprojectToml, updates_the_pin: 
 def _update_requirements_txts() -> None:
     """Find all requirements files, update the pins in them or in their sources, and recompile the compiled ones."""
     files = requirements_txt_files(glob_for(REQUIREMENTS_TXT), _LOG)
-    compiler_of = files.compiler_of()
     for declaring_file in files.declaring_files:
         if is_pyproject_toml(declaring_file):
             _update_pyproject_toml_pins(PyprojectToml(declaring_file), files.updates_the_pin)
         else:
-            _update_pins(declaring_file, compiler_of.get(declaring_file))
+            _update_pins(declaring_file, files.loose_requirement_policy(declaring_file))
     # The requirements are read before the recompile, since the recompile can write a line above them
     declared = {declaring_file: declarations(declaring_file) for declaring_file in files.declaring_files}
     for compiler in files.compilers:
         compiler.recompile()
-    _check_pinned_versions(declared, files.compiled_files, files.pins_from_missing_sources)
+    _check_pinned_versions(declared, files.pins_by_source(), files.pins_from_missing_sources)
 
 
 def _check_pinned_versions(
     declared: Mapping[Path, Sequence[Reference]],
-    compiled_files: Iterable[CompiledRequirementsTxt],
+    pins_of: Mapping[Path, Mapping[DependencyName, set[VersionString]]],
     pins_from_missing_sources: Sequence[Reference],
 ) -> None:
     """Check the versions compiled files pin for requirements without an exact pin, and the pins of missing sources."""
-    pins_of = _pins_by_source(compiled_files)
     pinned: list[Reference] = []
     for declaring_file, declarations_of_file in declared.items():
         pins = pins_of.get(declaring_file, {})
@@ -128,19 +113,6 @@ def _check_pinned_versions(
     for pin in pins_from_missing_sources:
         report_project_checks(pin, _LOG, project)
     warn_about_pinned_versions([*pinned, *pins_from_missing_sources], _LOG, SOURCE)
-
-
-def _pins_by_source(
-    compiled_files: Iterable[CompiledRequirementsTxt],
-) -> dict[Path, dict[DependencyName, set[VersionString]]]:
-    """Return the versions the compiled files pin, read anew, by the sources they name and by package."""
-    pins_of: dict[Path, dict[DependencyName, set[VersionString]]] = {}
-    for compiled in compiled_files:
-        pins = CompiledRequirementsTxt.read(compiled.path).pins
-        for source in compiled.sources:
-            for pin in pins:
-                pins_of.setdefault(source, {}).setdefault(normalized_python_name(pin.name), set()).add(pin.version)
-    return pins_of
 
 
 if __name__ == "__main__":

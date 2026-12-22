@@ -6,7 +6,7 @@ naming the action, and Update-time matches the version itself.
 """
 
 from dataclasses import dataclass
-from functools import cache, reduce
+from functools import cache
 from itertools import batched
 from typing import Final, NotRequired, Self, TypedDict
 lazy from collections.abc import Callable, Sequence
@@ -17,7 +17,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from update_time.domain.github_repository import GitHubRepository
-from update_time.domain.vulnerability import Ecosystem, Vulnerability
+from update_time.domain.vulnerability import Ecosystem, Vulnerability, distinct_vulnerabilities, risk_level
 from update_time.formats.json import JSON  # noqa: TC001 # get_type_hints reads it when the check runs
 from update_time.io.fetch import fetch_json, readable_part
 from update_time.io.log import Logger, get_logger
@@ -112,7 +112,10 @@ def _reported_vulnerabilities(query: _Query, version: str) -> list[Vulnerability
     """Return the vulnerabilities OSV reports for the version, or None when they can't be read."""
     if (records := _advisory_records(query)) is None:
         return None
-    return _folded([_vulnerability(record) for record in _records_naming_the_version(records, query, version)])
+    # OSV answers with an advisory per database, so `django@3.2.0` returns 62 advisories covering 36 CVEs.
+    return distinct_vulnerabilities(
+        [_vulnerability(record) for record in _records_naming_the_version(records, query, version)]
+    )
 
 
 @cache
@@ -153,22 +156,6 @@ class _Record(TypedDict):
     severity: NotRequired[list[_Severity] | None]
     database_specific: NotRequired[_RecordDatabaseJSON]
     affected: NotRequired[list[_Affected]]
-
-
-def _folded(vulnerabilities: list[Vulnerability]) -> list[Vulnerability]:
-    """Fold the advisories reporting one vulnerability into one, in the order they were first reported.
-
-    OSV answers with an advisory per database, so `django@3.2.0` returns 62 advisories covering 36 CVEs. An advisory
-    joins every vulnerability it shares an id with. Where a third advisory names two others, it folds them into one,
-    even when the two do not share an id. Where two rate alike, the fold keeps the earlier one.
-    """
-    folded: list[Vulnerability] = []
-    for vulnerability in vulnerabilities:
-        joined = [index for index, other in enumerate(folded) if other.names(vulnerability)]
-        merged = reduce(Vulnerability.merged, [folded[index] for index in joined] + [vulnerability])
-        folded = [other for index, other in enumerate(folded) if index not in joined]
-        folded.insert(joined[0] if joined else len(folded), merged)
-    return folded
 
 
 def _vulnerability(record: _Record) -> Vulnerability:
@@ -212,7 +199,7 @@ def _band(cvss: type[CVSS3 | CVSS4], vector: str, advisory: str) -> str:
     except CVSSError as error:
         _LOG.malformed_cvss_vector(advisory, error)
         return ""
-    return next(level for lowest, level in _RISK_LEVEL_BANDS if score >= lowest)
+    return risk_level(score)
 
 
 def _records_naming_the_version(records: list[_Record], query: _Query, version: str) -> list[_Record]:
@@ -372,17 +359,6 @@ _OSV_ECOSYSTEMS: Final[frozendict[Ecosystem, str]] = frozendict(
 # The CVSS vector versions OSV reports and the class that scores each, newest first, so an advisory carrying more
 # than one is read at its newest assessment. The two disagree on a quarter of the advisories carrying both.
 _CVSS_VERSIONS: Final[tuple[tuple[str, type[CVSS3 | CVSS4]], ...]] = (("CVSS_V4", CVSS4), ("CVSS_V3", CVSS3))
-
-# GitHub's risk levels, as the lowest CVSS base score each one covers, most severe first. A score below the `low`
-# band means the advisory reports no risk at all, which is no level to name. The levels are the ones `RISK_LEVELS`
-# orders, which the tests check these bands against, so that a level added to one is added to the other.
-_RISK_LEVEL_BANDS: Final[tuple[tuple[float, str], ...]] = (
-    (9.0, "critical"),
-    (7.0, "high"),
-    (4.0, "moderate"),
-    (0.1, "low"),
-    (0.0, ""),
-)
 
 
 _OSV: Final[str] = "https://osv.dev"

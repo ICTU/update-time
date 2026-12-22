@@ -10,6 +10,7 @@ from update_time.domain.dependency import PinnedDependency
 from update_time.domain.version import PEP_440, VersionString
 from update_time.formats.toml import TOMLTable, is_array, is_table
 from update_time.io.file import read_text, write_text
+from update_time.primitives.iterables import all_or_none
 lazy from update_time.domain.name import DependencyName
 
 # Each version a lock records for each dependency, in the lock's order.
@@ -66,14 +67,7 @@ def lowest_versions(recorded: RecordedVersions) -> list[PinnedDependency]:
 def package_tables(lock: TOMLTable) -> tuple[TOMLTable, ...] | None:
     """Return the lock's `[[package]]` tables, or None where its packages are not an array of tables."""
     packages = lock.get("package", [])
-    return all_read(package if is_table(package) else None for package in packages) if is_array(packages) else None
-
-
-def all_read[T](values: Iterable[T | None]) -> tuple[T, ...] | None:
-    """Return the values, or None where one of them is None."""
-    every = tuple(values)
-    read_values = tuple(value for value in every if value is not None)
-    return read_values if len(read_values) == len(every) else None
+    return all_or_none(package if is_table(package) else None for package in packages) if is_array(packages) else None
 
 
 def grouped(pins: Iterable[PinnedDependency]) -> RecordedVersions:

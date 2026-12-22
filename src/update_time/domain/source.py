@@ -3,17 +3,23 @@
 from dataclasses import dataclass
 from enum import StrEnum
 lazy from collections.abc import Callable
+lazy from datetime import datetime
 
 from update_time.primitives.lookup import LookedUp
 
-from .changelog import NO_CHANGES, ChangesGetter
-from .dependency import DependencyVersion, PinnedDependency, PublicationDateGetter
+from .changelog import NO_CHANGES, Changes
+from .dependency import DependencyVersion, PinnedDependency
 lazy from .bound import NewVersionGetter
-lazy from .name import DependencyName
 lazy from .project import ProjectGetter
-lazy from .version import VersionString
 lazy from .vulnerability import Ecosystem
-lazy from .yank import YankGetter
+lazy from .yank import Yank
+
+# What a source's changelog records for the version.
+type _ChangesGetter = Callable[[PinnedDependency], Changes]
+# When a source says it published the version, or None where it does not say.
+type _PublicationDateGetter = Callable[[PinnedDependency], datetime | None]
+# What a source answers the yank checks about the version: whether the source withdrew it, or None where it is unknown.
+type YankGetter = Callable[[PinnedDependency], Yank | None]
 
 
 def every_dependency(_pinned: PinnedDependency) -> bool:
@@ -42,8 +48,8 @@ class Source:
 
     project: ProjectGetter | None = None
     yank: YankGetter | None = None
-    changes: ChangesGetter | None = None
-    publication_date: PublicationDateGetter | None = None
+    changes: _ChangesGetter | None = None
+    publication_date: _PublicationDateGetter | None = None
     ecosystem: Ecosystem | None = None
     new_version: NewVersionGetter | None = None
     dates_versions_of: Callable[[PinnedDependency], bool] = _no_dependency
@@ -78,11 +84,11 @@ class Source:
         why = self.why_not_looked_up(pinned)
         return None if why is NotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE else why
 
-    def dependency_version(self, dependency: DependencyName, version: VersionString) -> DependencyVersion:
-        """Return the version, with the changes and the publication date the source reports for it."""
-        changes = NO_CHANGES if self.changes is None else self.changes(dependency, version)
-        published = None if self.publication_date is None else self.publication_date(dependency, version)
-        return DependencyVersion(version, changes, publication=LookedUp(published))
+    def dependency_version(self, pinned: PinnedDependency) -> DependencyVersion:
+        """Return the pinned version, with the changes and the publication date the source reports for it."""
+        changes = NO_CHANGES if self.changes is None else self.changes(pinned)
+        published = None if self.publication_date is None else self.publication_date(pinned)
+        return DependencyVersion(pinned.version, changes, publication=LookedUp(published))
 
 
 class NotLookedUp(StrEnum):

@@ -11,15 +11,17 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import BoundRedundancy, UpdateLevel
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.reference import combined_marker
+from update_time.domain.redundancy import RedundantBound
+from update_time.domain.reference import combined_marker, level_in_force
 from update_time.domain.version import VersionScheme
-from update_time.io.log import FileContent, Logger, ToolTask, WriteFailureConsequence, _bound_reason
+from update_time.io.log import FileContent, Logger, ToolTask, WriteFailureConsequence
 from update_time.lock_files import compiled_requirements_txt
 from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 from update_time.manifests.requirements_txt_source import declarations
-from update_time.package_managers.moved_versions import log_moved_versions, moved_versions
+from update_time.package_managers.moved_versions import moved_versions
 from update_time.package_managers.python import pip_tools
-from update_time.package_managers.python.requirements_compiler import RequirementsCompiler, _upgrade
+from update_time.package_managers.python.moved_versions import log_moved_versions
+from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 from update_time.package_managers.python.requirements_txt_files import _compiler_for
 from update_time.package_managers.python.uv.requirements_compiler import UvPipCompile
 from update_time.primitives.command import Command
@@ -468,7 +470,7 @@ class RecompileTest(UvSettingsTestCase):
                 upgrades = ("--upgrade-package", "flask==1.0.*", "--upgrade-package", "werkzeug")
                 self.assert_recompiled("--exclude-newer", "7 days", *upgrades, command=_UV_DEV_COMMAND)
 
-    @kills.replace(_upgrade, "value_or(MAX_UPDATE_LEVEL.get())", "value_or(MAX_UPDATE_LEVEL.default)")
+    @kills.replace(level_in_force, "value_or(MAX_UPDATE_LEVEL.get())", "value_or(MAX_UPDATE_LEVEL.default)")
     def test_a_package_no_source_declares_takes_the_runs_level(self):
         """Test that uv may upgrade a package the compiled file pins for another one only as far as the run's level."""
         with max_update_level(UpdateLevel.MINOR):
@@ -511,7 +513,7 @@ class RecompileTest(UvSettingsTestCase):
         }.items():
             with self.subTest(directive):
                 self.recompile(compiled_from(f"flask>=0.1  # update-time: {directive}\n"))
-                reason = _bound_reason(redundancy, "1.0")
+                reason = RedundantBound(redundancy, "1.0")
                 self.assert_redundant_directive_logged(
                     reason, "flask", Location(SOURCE_FILE, 1), directive, among_others=True
                 )

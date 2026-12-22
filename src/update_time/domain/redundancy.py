@@ -3,18 +3,19 @@
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
-lazy from collections.abc import Callable
+lazy from collections.abc import Callable, Iterator, Mapping
 
 from .marker import Marker, Scope
 from .source import NotLookedUp, Source
-lazy from .dependency import PinnedDependency
+lazy from .bound import BoundRedundancy
+lazy from .dependency import DependencyVersion, PinnedDependency
 lazy from .reference import Reference
 
 
 class Cause(StrEnum):
     """What makes a directive redundant, alone or with a consequence, valued with the words the warning reports it in.
 
-    `BoundRedundancy` names the two further ways a bound can be redundant, once there is a version to judge it against.
+    `RedundantBound` tells the two further ways a bound can be redundant, once there is a version to judge it against.
     """
 
     NO_VULNERABILITY_REPORTS = "OSV does not hold advisories for this kind of dependency"
@@ -99,8 +100,42 @@ class CauseAndConsequence:
         return f"{self.cause}, so {self.consequence}"
 
 
-# Why a directive is redundant: a cause, alone or with what follows from it.
-type Reason = Cause | CauseAndConsequence
+# What an `ignore` that silences nothing finds in place of what it would silence, by its scope.
+_FINDINGS: Final[frozendict[Scope, str]] = frozendict(
+    {
+        Scope.YANKED: "version {} was not yanked",
+        Scope.VULNERABLE: "version {} has no such vulnerability",
+        Scope.ARCHIVED: "the {} is not archived",
+    }
+)
+
+
+# Why a directive is redundant.
+type Reason = Cause | CauseAndConsequence | NothingToSilence | RedundantBound
+
+
+@dataclass(frozen=True)
+class NothingToSilence:
+    """Why an `ignore` is redundant: its scope finds nothing to silence at what it judged."""
+
+    scope: Scope
+    judged: str  # A version, or the subject a source archives
+
+    def __str__(self) -> str:
+        """Return what the scope finds, in the words the warning reports it in."""
+        return _FINDINGS[self.scope].format(self.judged)
+
+
+@dataclass(frozen=True)
+class RedundantBound:
+    """Why a bound is redundant at a version: it never has an effect there, or blocks every update."""
+
+    redundancy: BoundRedundancy
+    version: str
+
+    def __str__(self) -> str:
+        """Return how the bound is redundant at the version, in the words the warning reports it in."""
+        return f"this bound {self.redundancy} at version {self.version}"
 
 
 def bound_decides_nothing(cause: Cause) -> CauseAndConsequence:
@@ -212,6 +247,43 @@ def opt_in_redundancy(marker: Marker, scope: Scope, reason: Reason | None) -> Re
     return _HELD_BACK_OPT_INS[scope]
 
 
+def floating_redundancy(latest: DependencyVersion, not_looked_up: NotLookedUp | None) -> Reason | None:
+    """Return why the reference's pin never floats, or None where it may float."""
+    if not_looked_up is not None:
+        return CauseAndConsequence(not_looked_up, Consequence.NEVER_PINNED)
+    return None if latest.floating is not None else Cause.PIN_NOT_FLOATING
+
+
+def drift_adoption_redundancy(reference: Reference, source: Source) -> Reason | None:
+    """Return why the reference cannot adopt drift, whatever its marker says, or None where it can."""
+    if not source.adopts_hash_drift:
+        return Cause.INTEGRITY_MISMATCH_NEVER_ADOPTED
+    if (no_hash_pin := hash_drift_redundancy(reference)) is not None:
+        return no_hash_pin
+    if (not_looked_up := source.why_not_looked_up(reference.pinned)) is not None:
+        return CauseAndConsequence(not_looked_up, Consequence.HASH_PIN_NEVER_CHECKED)
+    return None
+
+
 def hash_drift_redundancy(reference: Reference) -> Cause | None:
     """Return why the reference has nothing to drift, or None where it has a place for a hash pin."""
     return None if reference.can_hold_a_hash_pin else Cause.NO_HASH_PIN
+
+
+def redundant_warning_directives(
+    reference: Reference, unchecked: Mapping[Scope, Cause], *, versions_checked_elsewhere: bool
+) -> Iterator[tuple[str, Reason]]:
+    """Yield each warning scope the reference's marker writes that holds nothing back, with the reason it is redundant.
+
+    A scope that Update-time leaves unchecked takes the reason `unchecked` gives for it. A check about the version a
+    reference is left on has none to run on where the reference pins none, so its scope holds nothing back there. The
+    exception is a reference whose version another file pins.
+    """
+    for directive in WARNING_DIRECTIVES:
+        if not (written := reference.marker.directive_for(directive.scope)):
+            continue
+        reason = unchecked.get(directive.scope)
+        if reason is None and not reference.current_version and not versions_checked_elsewhere:
+            reason = directive.without_a_version
+        if reason is not None:
+            yield written, reason

@@ -125,7 +125,7 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         version_file = self.update_file("3.10\n", latest=("3.11.9", "3.15.1"), directory=SCAN_ROOT / "src/lib")
         version_file.write_text.assert_called_once_with("3.15.1\n")
 
-    @kills.force_false(_report_requires_python, "not bound.keeps(Version(version), version)")
+    @kills.force_false(_report_requires_python, "not bound.admits(reference.current_version)")
     def test_an_entry_outside_the_requires_python_is_warned_about(self):
         """Test that an entry the `requires-python` excludes, and the run leaves there, is warned about."""
         self.write_pyproject_toml(">=3.10,<3.12")

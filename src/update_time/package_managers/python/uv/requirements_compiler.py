@@ -2,10 +2,11 @@
 
 from typing import ClassVar, override
 
+from update_time.lock_files.compiled_requirements_txt import EXCLUDE_NEWER_OPTION, EXCLUDE_NEWER_PACKAGE_OPTION
 from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 lazy from update_time.primitives.command import Command
 
-from .uv import EXCLUDE_NEWER_OPTION, EXCLUDE_NEWER_SETTING, exclude_newer_duration, settings_hold_exclude_newer
+from .uv import EXCLUDE_NEWER_SETTING, exclude_newer_duration, settings_hold_exclude_newer
 
 
 class UvPipCompile(RequirementsCompiler):
@@ -14,7 +15,7 @@ class UvPipCompile(RequirementsCompiler):
     tool: ClassVar[str] = "uv pip compile"
     setting: ClassVar[str] = EXCLUDE_NEWER_SETTING
     cutoff_option: ClassVar[str] = EXCLUDE_NEWER_OPTION
-    package_cooldown_option: ClassVar[str | None] = "--exclude-newer-package"
+    package_cooldown_option: ClassVar[str | None] = EXCLUDE_NEWER_PACKAGE_OPTION
 
     @override
     def settings_hold_cutoff(self, command: Command) -> bool:

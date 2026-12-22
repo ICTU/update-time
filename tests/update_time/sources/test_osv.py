@@ -1,6 +1,5 @@
 """Unit tests for the OSV module."""
 
-import unittest
 from http import HTTPStatus
 from pathlib import Path
 from typing import Final
@@ -10,12 +9,11 @@ lazy from unittest.mock import Mock
 from mutation_time.mutation import kills
 
 from update_time.domain.reference import Reference
-from update_time.domain.vulnerability import RISK_LEVELS, Ecosystem, Vulnerability
+from update_time.domain.vulnerability import Ecosystem, Vulnerability
 from update_time.io.log import _AFFECTED_VERSIONS, _CVSS_VECTOR
 from update_time.primitives.location import Location
 from update_time.sources.osv import (
     _BATCH_SIZE,
-    _RISK_LEVEL_BANDS,
     _advisory_records,
     _Affected,
     _entry_names,
@@ -518,15 +516,3 @@ def _action_vulnerabilities(version: str) -> list[list[Vulnerability] | None]:
 def _advisory_affecting(advisory: str, entry: dict[str, JSON]) -> dict[str, JSON]:
     """Return an OSV advisory record whose one `affected` entry is the given one."""
     return osv_advisory(advisory, _SUMMARY, level="HIGH") | {"affected": [entry]}
-
-
-class RiskLevelBandTest(unittest.TestCase):
-    """Test that the CVSS bands and the risk levels the domain orders name the same levels."""
-
-    def test_the_bands_name_every_risk_level(self):
-        """Test that the bands name each risk level once, most severe first, and no level the domain doesn't order.
-
-        A level added to one and not the other would leave scores banding to a level nothing compares against, or a
-        threshold no score can reach.
-        """
-        self.assertEqual([level for _lowest_score, level in _RISK_LEVEL_BANDS if level], list(reversed(RISK_LEVELS)))

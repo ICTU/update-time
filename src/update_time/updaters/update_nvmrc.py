@@ -5,13 +5,10 @@ from functools import cache, partial
 from typing import Final
 lazy from pathlib import Path
 
-from packaging.version import Version
-
-from update_time.domain.bound import NO_BOUND, VersionBound
+from update_time.domain.bound import NO_BOUND, VersionBound, npm_range_bound
 from update_time.domain.file_type import NVMRC
 from update_time.io.filesystem import glob_for, nearest_path
 from update_time.io.log import FileContent, Logger, get_logger
-from update_time.manifests.npm_declaration import range_bound
 from update_time.manifests.nvmrc import NODE, NVMRC_REFERENCE
 from update_time.manifests.package_json import PackageJson
 from update_time.references.file import update_file
@@ -27,7 +24,7 @@ def _update_nvmrcs() -> None:
     """Update the Node version in all `.nvmrc` files found recursively from the start directory."""
     for nvmrc in glob_for(NVMRC):
         node_engine = _node_engine(nvmrc.parent)
-        bound = NO_BOUND if node_engine is None else range_bound(node_engine.current_version)
+        bound = NO_BOUND if node_engine is None else npm_range_bound(node_engine.current_version)
         source = replace(SOURCE, new_version=bounded_tag_getter(bound))
         lines = update_file(nvmrc, NVMRC_REFERENCE, source=source, logger=_LOG, dependency=NODE)
         if node_engine is not None:
@@ -48,7 +45,7 @@ def _package_json_node_engine(path: Path) -> Reference | None:
         return None
     node_engine = replace(package_json.node_engine(), current_version=engine_range)
     try:
-        range_bound(engine_range)
+        npm_range_bound(engine_range)
     except ValueError:
         _LOG.invalid_node_engine(node_engine)
         return None
@@ -58,8 +55,7 @@ def _package_json_node_engine(path: Path) -> Reference | None:
 def _report_node_engine(lines: list[Line], node_engine: Reference, bound: VersionBound) -> None:
     """Warn about each version the run leaves outside the Node engine range, and log each one the range holds back."""
     for reference in matched_references(lines, NVMRC_REFERENCE, NODE):
-        version = reference.current_version
-        if not bound.keeps(Version(version), version):
+        if not bound.admits(reference.current_version):
             _LOG.node_version_outside_node_engine(reference, node_engine)
         elif reference.is_held_back_by(bound):
             _LOG.held_back_by_node_engine(reference, node_engine)

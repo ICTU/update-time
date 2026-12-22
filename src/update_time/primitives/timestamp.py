@@ -1,6 +1,6 @@
 """Reading and comparing timestamps, and the minutes and seconds in a day."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Final
 lazy from collections.abc import Iterable
 
@@ -15,6 +15,19 @@ def days_since(timestamp: datetime) -> int:
     size. Turning such a count into a `timedelta` instead would cap it at 999999999 days.
     """
     return (datetime.now(UTC) - timestamp).days
+
+
+def days_after(timestamp: datetime, days: int) -> datetime:
+    """Return the instant the number of days after the timestamp, or before it for a negative number of days.
+
+    The result stops at the earliest or the latest instant a date can express.
+    """
+    earliest, latest = datetime.min.replace(tzinfo=UTC), datetime.max.replace(tzinfo=UTC)
+    if days > (latest - timestamp).days:
+        return latest
+    if -days > (timestamp - earliest).days:
+        return earliest
+    return timestamp + timedelta(days=days)
 
 
 def utc_date_and_time(timestamp: datetime) -> str:

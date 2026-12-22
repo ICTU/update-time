@@ -5,10 +5,11 @@ from typing import Final
 from mutation_time.mutation import kills
 
 from update_time.domain.cooldown import COOLDOWN
+from update_time.domain.dependency import PinnedDependency
 from update_time.domain.reference import Reference
 from update_time.manifests.pom_xml import versioned_declarations, with_resolved_coordinates
 from update_time.package_managers.maven.reactor import _ReactorModule
-from update_time.package_managers.maven.versions_plugin import _cooldown_versions, _new_version
+from update_time.package_managers.maven.versions_plugin import _DeclaredArtefact, _Update
 from update_time.primitives.command import Command
 from update_time.updaters.update_pom_xml import _update_pom_xmls
 
@@ -55,7 +56,7 @@ class CooldownTest(PomXmlTestCase):
     """Unit tests for the versions the cooldown holds back, and for the artefacts it asks Maven Central about."""
 
     @kills.delete(with_resolved_coordinates, " if is_resolved(declaration.dependency)")
-    @kills.force_false(_new_version, "not fully_resolved(update.effective.pinned)")
+    @kills.force_true(_Update.new_version, "self.effective.is_fully_resolved")
     @kills.replace(_ReactorModule.update, "if result.succeeded:", "if effective_pom is not None:")
     @kills.delete(versioned_declarations, " and is_resolved(declaration.dependency)")
     def test_coordinates_without_an_effective_pom_are_not_asked_about(self):
@@ -77,8 +78,8 @@ class CooldownTest(PomXmlTestCase):
         self.assertEqual(first_arguments(self.mock_serves), [GUAVA])
         assert_osv_asked_about_maven(mock_post, (GUAVA, "33.7.1-jre"))
         self.assertEqual(first_arguments(self.mock_project), [GUAVA])
-        self.assertEqual(first_arguments(self.mock_changes), [GUAVA])
-        self.assertEqual(first_arguments(self.mock_publication_date), [GUAVA])
+        self.assertEqual(first_arguments(self.mock_changes), [PinnedDependency(GUAVA, "33.7.1-jre")])
+        self.assertEqual(first_arguments(self.mock_publication_date), [PinnedDependency(GUAVA, "33.7.1-jre")])
 
     def test_the_cooldown_skips_a_dependency_without_a_version(self):
         """Test that the repository is not asked which versions to hold back for a dependency Maven does not update."""
@@ -152,7 +153,7 @@ class CooldownTest(PomXmlTestCase):
         self.assert_maven_runs(_effective_pom_command())
         self.assert_no_warnings_logged()
 
-    @kills.replace(_cooldown_versions, "days <= 0", "days < 0")
+    @kills.replace(_DeclaredArtefact._cooldown_versions, "self.cooldown_days <= 0", "self.cooldown_days < 0")
     @kills.replace(
         Reference.cooldown_days,
         "self.marker.cooldown.value_or(COOLDOWN.get())",

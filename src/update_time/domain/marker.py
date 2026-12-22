@@ -6,8 +6,6 @@ from functools import reduce
 from typing import Final
 lazy from collections.abc import Sequence
 
-from packaging.version import Version
-
 from .bound import (
     BLOCK_ALL_UPDATES,
     NO_BOUND,
@@ -127,7 +125,7 @@ class Marker:
         The bound is named as the item the user wrote, since `ignore` and `allow` can each set one. An
         `ignore[update]` beside it leaves it named.
         """
-        return "" if self.version_bound == NO_BOUND else spell(self.version_bound)
+        return "" if self.version_bound == NO_BOUND else self.version_bound.directive
 
     def directive_for(self, scope: Scope) -> str:
         """Return the directive the marker carries for this scope, as the language spells it, or nothing for none.
@@ -163,7 +161,7 @@ class Marker:
         placements reaches them in the order they merged rather than the order they were written.
         """
         items = ", ".join(f"{Scope.VULNERABLE}={advisory}" for advisory in sorted(self.ignored_advisories))
-        return directive(Verb.IGNORE, items) if items else ""
+        return Verb.IGNORE.directive(items) if items else ""
 
     @property
     def cooldown_directive(self) -> str:
@@ -177,7 +175,7 @@ class Marker:
         an `ignore` naming the scope. Spelling it out leaves out a directive beside it that does hold something back,
         and names the scope alone when it was written in a bracket it shares with other items.
         """
-        return directive(Verb.IGNORE, str(scope)) if self.ignores(scope) else ""
+        return Verb.IGNORE.directive(str(scope)) if self.ignores(scope) else ""
 
     def ignores(self, scope: Scope) -> bool:
         """Return whether the marker holds the scope back outright.
@@ -195,7 +193,7 @@ class Marker:
         So does a bound that a specifier cannot carry.
         """
         bound = self.bound_at(level)
-        if not bound.keeps(Version(current_version), current_version):
+        if not bound.admits(current_version):
             return None
         return bound.specifier_in_allow_form(current_version)
 
@@ -221,7 +219,7 @@ class Marker:
         Spelled out rather than read back from the text the user wrote, for the reason `scope_directive` gives:
         spelling it out leaves out an `allow` directive beside it that opts into something else.
         """
-        return directive(Verb.ALLOW, str(scope)) if self.allows(scope) else ""
+        return Verb.ALLOW.directive(str(scope)) if self.allows(scope) else ""
 
     def allows(self, scope: Scope) -> bool:
         """Return whether an `allow` directive opts the reference into the scope, which is off without one."""
@@ -261,13 +259,3 @@ class Marker:
 
 # The marker of a reference whose marker is not read, which holds nothing back.
 NO_MARKER: Final[Marker] = Marker()
-
-
-def directive(verb: Verb, item: str) -> str:
-    """Return a directive as the language spells it: a verb and the bracketed item that sets a scope."""
-    return f"{verb}[{item}]"
-
-
-def spell(version_bound: VersionBound) -> str:
-    """Return the bound as the directive that expresses it, e.g. `allow[update<3.13]`."""
-    return directive(version_bound.verb, version_bound.item)

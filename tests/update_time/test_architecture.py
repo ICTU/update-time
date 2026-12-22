@@ -24,8 +24,7 @@ _READS_A_SETTING: Final[str] = "reads a setting the command line configures a ru
 # The layers, innermost rank first; the layers sharing a rank are siblings.
 _RANKS: Final[tuple[tuple[str, ...], ...]] = (
     ("primitives",),
-    ("formats",),
-    ("domain",),
+    ("formats", "domain"),
     ("io",),
     ("markers",),
     ("manifests",),
@@ -49,13 +48,13 @@ _MODULE_RANKS: Final[frozendict[str, tuple[tuple[str, ...], ...]]] = frozendict(
             ("pnpm_workspace",),
         ),
         "package_managers/python": (
-            ("marker_policy",),
+            ("marker_policy", "moved_versions"),
             ("lock_update", "requirements_compiler"),
             ("pip_tools", "poetry"),
             ("manager_choice",),
             ("requirements_txt_files",),
         ),
-        "package_managers/python/pdm": (("workspace",), ("pdm",)),
+        "package_managers/python/pdm": (("pdm",),),
         "package_managers/python/uv": (
             ("uv", "workspace"),
             ("lock", "requirements_compiler"),
@@ -198,8 +197,9 @@ class LayeringTest(unittest.TestCase):
 
     `manifests` rank before `sources` because a registry serves such a file too: Maven Central serves the pom an
     artefact was published with. `lock_files` rank after `manifests` because a compiled requirements file is written in
-    the format of the manifest it was compiled from. `package_managers` and `references` share a rank, since the marker
-    policies live in `domain` and neither layer needs the other.
+    the format of the manifest it was compiled from. `formats` and `domain` share a rank, since a file format does not
+    know the domain, and the domain does not read a file. `package_managers` and `references` share a rank, since the
+    marker policies live in `domain` and neither layer needs the other.
     """
 
     def test_no_layer_uses_an_outer_layer(self):

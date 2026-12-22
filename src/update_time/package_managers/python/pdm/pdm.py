@@ -6,10 +6,9 @@ from typing import Final
 lazy from collections.abc import Iterable
 lazy from pathlib import Path
 
-from update_time.domain.name import DependencyName, normalized_python_name
-from update_time.domain.reference import combined_marker
+from update_time.domain.reference import by_package, combined_marker
 from update_time.lock_files.pdm_lock import PdmLock
-from update_time.manifests.pyproject_config import read
+from update_time.manifests.pyproject_config import pdm_workspace_root, read
 from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_settings import ConfigKeys, UnreadableSettings
@@ -23,10 +22,9 @@ from update_time.package_managers.python.lock_update import (
 from update_time.package_managers.python.marker_policy import package_cooldown_redundancy
 from update_time.primitives.command import Command
 lazy from update_time.domain.marker_policy import MarkerPolicy
+lazy from update_time.domain.name import DependencyName
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
-
-from .workspace import pdm_workspace_root
 
 # A plain `pdm lock` re-resolves every package. With `--update-reuse`, PDM keeps the versions the lock records. PDM
 # runs on the Python Update-time runs on, without a virtualenv, so it does not write a `.venv` into the project.
@@ -91,13 +89,13 @@ def _package_cutoffs(pyproject_tomls: Iterable[PyprojectToml]) -> tuple[str, ...
     A declaration of the package without a cooldown of its own counts with the run's cooldown. A declaration that PDM
     does not lock from PyPI, such as a build requirement, does not count.
     """
-    by_package: dict[DependencyName, list[Declaration]] = {}
-    for pyproject_toml in pyproject_tomls:
-        for declaration in pyproject_toml.declarations():
-            if package_cooldown_redundancy(declaration):
-                continue
-            by_package.setdefault(normalized_python_name(declaration.dependency), []).append(declaration)
-    cooldowns = ((name, combined_marker(declarations, "").cooldown.value) for name, declarations in by_package.items())
+    locked = (
+        declaration
+        for pyproject_toml in pyproject_tomls
+        for declaration in pyproject_toml.declarations()
+        if not package_cooldown_redundancy(declaration)
+    )
+    cooldowns = ((name, combined_marker(group, "").cooldown.value) for name, group in by_package(locked).items())
     return tuple(option for name, days in cooldowns if days is not None for option in _package_cutoff(name, days))
 
 

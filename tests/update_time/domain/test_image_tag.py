@@ -5,7 +5,7 @@ import unittest
 from mutation_time.mutation import kills
 
 from update_time.domain import image_tag
-from update_time.domain.image_tag import ImageTag, ranked_aliases
+from update_time.domain.image_tag import ImageTag
 
 
 class ImageTagTest(unittest.TestCase):
@@ -105,8 +105,8 @@ class ImageTagTest(unittest.TestCase):
                 self.assertTrue(ImageTag(name=sibling).is_candidate_for(current_tag))
                 self.assertFalse(ImageTag(name=other_labels).is_candidate_for(current_tag))
 
-    @kills.delete(ranked_aliases, "label.name not in _CHANNEL_LABELS and ")
+    @kills.delete(ImageTag.ranked_aliases, "label.name not in _CHANNEL_LABELS and ")
     def test_the_alias_carrying_the_variant_ranks_above_the_one_carrying_the_channel(self):
         """Test that the aliases of a floating tag rank the one carrying its variant first, not its channel."""
         aliases = [ImageTag(name=name) for name in ("24-lts", "24-alpine")]
-        self.assertEqual(ranked_aliases(ImageTag(name="lts-alpine"), aliases)[0].name, "24-alpine")
+        self.assertEqual(ImageTag(name="lts-alpine").ranked_aliases(aliases)[0].name, "24-alpine")

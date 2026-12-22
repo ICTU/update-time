@@ -3,16 +3,17 @@
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from functools import cache, cached_property, total_ordering
+from functools import cached_property, total_ordering
 from typing import Final, cast
-lazy from collections.abc import Iterable
+lazy from collections.abc import Mapping
 
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 
 lazy from update_time.primitives.lookup import Lookup
 
 from .dependency import UNDATED
-from .version import LOWEST_VERSION, MAIN_VERSION
+from .release import Release
+from .version import LOWEST_VERSION, MAIN_VERSION, parsed_version
 
 # The tag Docker resolves a reference naming no tag to, which floats like any other channel.
 DEFAULT_TAG: Final[str] = "latest"
@@ -60,36 +61,20 @@ type _SortKey = tuple[Version, Version, int, int]
 _DATE_SPELLING_PATTERN: Final[re.Pattern[str]] = re.compile(r"\d")
 
 
-def ranked_aliases(current: ImageTag, aliases: list[ImageTag]) -> list[ImageTag]:
-    """Return the aliases naming a version of the image, the one to pin the reference to first.
+def newest_image_release(pushes: Mapping[str, datetime]) -> Release | None:
+    """Return the release that the newest of the tags' pushes made, or None where no tag was pushed.
 
-    An alias whose label prefix differs names a version of something the image bundles rather than of the image —
-    `php8.3` and `jdk25` are the PHP and JDK the build carries — so it is passed over, as `is_candidate_for` passes
-    over such a tag when updating a version pin.
-
-    `_alias_rank` ranks the rest by the labels of the floating tag that name a variant of the image, rather than a
-    channel it follows. A label no alias carries names a channel, and requiring it would leave no alias to pick from,
-    so it is left out. A label in `_CHANNEL_LABELS` is left out even where an alias carries it: keeping it would pin
-    the reference to a tag that floats on, `node:lts-alpine` landing on the `24-lts` that follows whichever 24
-    release is the LTS one instead of on `24-alpine`. Aliases that rank alike keep their order.
+    A tag is pushed together with the tags serving the same image, so one push date is shared by a tag naming a
+    version and its aliases. The release is named by the most precise of them, `3.14.7` rather than the `latest` or
+    `3` beside it. Where no tag pushed at that moment names a version, the release is named by the tag itself, such as
+    the `dev` of an image tagged `dev` and `prod`.
     """
-    concrete = [alias for alias in aliases if alias.version is not None and alias.prefix == current.prefix]
-    labels = [
-        label.name
-        for label in _labels(current)
-        if label.name not in _CHANNEL_LABELS and any(_carries(alias, label.name) for alias in concrete)
-    ]
-    return sorted(concrete, key=lambda alias: _alias_rank(alias, labels), reverse=True)
-
-
-@cache
-def _labels(tag: ImageTag) -> tuple[ImageTag, ...]:
-    """Return the tag's dash-separated labels, each parsed as a tag in its own right.
-
-    Cached because picking an alias asks the same tag for the same labels repeatedly: once to decide which of the
-    floating tag's labels name a variant, and again to keep the aliases carrying them.
-    """
-    return tuple(ImageTag(name=part) for part in tag.name.split("-"))
+    if not pushes:
+        return None
+    published = max(pushes.values())
+    pushed_together = [ImageTag(name=name) for name, pushed in pushes.items() if pushed == published]
+    most_precise = max(pushed_together, key=lambda tag: tag._alias_key(labels=[]))  # noqa: SLF001 — another tag of the same class
+    return Release(version=most_precise.name, published=published)
 
 
 @total_ordering
@@ -138,10 +123,7 @@ class ImageTag:
         """
         if not (match := self._match):
             return None
-        try:
-            return Version(_BUILD_NUMBER.sub(r"+\1", match.group("version").replace("-", "")))
-        except InvalidVersion:
-            return None
+        return parsed_version(_BUILD_NUMBER.sub(r"+\1", match.group("version").replace("-", "")))
 
     @cached_property
     def _match(self) -> re.Match[str] | None:
@@ -165,6 +147,11 @@ class ImageTag:
     def suffix(self) -> str:
         """Return the non-version suffix of the tag (e.g., 'slim' in '3.12-slim'), or empty string if none."""
         return self._match.group("suffix") if self._match else ""
+
+    @property
+    def is_floating(self) -> bool:
+        """Return whether the tag names a channel rather than a version, such as `latest` or `lts-alpine`."""
+        return self.version is None and not any(character.isdigit() for character in self.name)
 
     def is_candidate_for(self, current: ImageTag) -> bool:
         """Return whether this tag (known by name only) is a possible update of the current tag."""
@@ -235,41 +222,66 @@ class ImageTag:
             return True  # Neither side has a suffix, so there is no deeper version axis to compare.
         return self._suffix_tag.is_newer_or_equal(tag._suffix_tag)
 
+    def is_another_spelling_of(self, current: ImageTag) -> bool:
+        """Return whether this candidate names the current version under another spelling, `3.12.0` for `3.12`.
 
-def _carries(tag: ImageTag, label: str) -> bool:
-    """Return whether the tag's name holds the label as a label of its own, with or without a version attached.
+        `is_newer_or_equal` tells equality here, since a candidate is never older than the current tag (see
+        `is_candidate_for`).
+        """
+        return self.name != current.name and current.is_newer_or_equal(self)
 
-    A label carries a version of its own where the variant it names is versioned — `alpine3.24` is the `alpine`
-    variant on Alpine 3.24 — and such a label names `alpine` as much as the bare label does.
-    """
-    return any(part.name == label or (part.version is not None and part.prefix == label) for part in _labels(tag))
+    def ranked_aliases(self, aliases: list[ImageTag]) -> list[ImageTag]:
+        """Return the aliases naming a version of the image, the one to pin the reference to first.
 
+        An alias whose label prefix differs names a version of something the image bundles rather than of the image —
+        `php8.3` and `jdk25` are the PHP and JDK the build carries — so it is passed over, as `is_candidate_for` passes
+        over such a tag when updating a version pin.
 
-def _alias_rank(alias: ImageTag, labels: list[str]) -> tuple[int, _AliasKey]:
-    """Return what ranks the aliases of one digest: the variant labels the alias carries, then `_alias_key`.
+        `_alias_rank` ranks the rest by the labels of the floating tag that name a variant of the image, rather than a
+        channel it follows. A label no alias carries names a channel, and requiring it would leave no alias to pick
+        from, so it is left out. A label in `_CHANNEL_LABELS` is left out even where an alias carries it: keeping it
+        would pin the reference to a tag that floats on, `node:lts-alpine` landing on the `24-lts` that follows
+        whichever 24 release is the LTS one instead of on `24-alpine`. Aliases that rank alike keep their order.
+        """
+        concrete = [alias for alias in aliases if alias.version is not None and alias.prefix == self.prefix]
+        labels = [
+            label.name
+            for label in self._labels
+            if label.name not in _CHANNEL_LABELS and any(alias._carries(label.name) for alias in concrete)  # noqa: SLF001 — another tag of the same class
+        ]
+        return sorted(concrete, key=lambda alias: alias._alias_rank(labels), reverse=True)  # noqa: SLF001 — another tag of the same class
 
-    A floating tag's labels are kept where an alias carries them, so an alias carrying more of them outranks one
-    carrying fewer, and a tag whose labels no single alias carries together still lands on one carrying some.
-    """
-    return sum(_carries(alias, label) for label in labels), _alias_key(alias, labels)
+    @property
+    def _labels(self) -> tuple[ImageTag, ...]:
+        """Return the tag's dash-separated labels, each parsed as a tag in its own right."""
+        return tuple(ImageTag(name=part) for part in self.name.split("-"))
 
+    def _alias_rank(self, labels: list[str]) -> tuple[int, _AliasKey]:
+        """Return what ranks the aliases of one digest: the variant labels the alias carries, then `_alias_key`.
 
-def _alias_key(alias: ImageTag, labels: list[str]) -> _AliasKey:
-    """Return what orders the aliases of one digest, so the highest is the one to pin the reference to.
+        A floating tag's labels are kept where an alias carries them, so an alias carrying more of them outranks one
+        carrying fewer, and a tag whose labels no single alias carries together still lands on one carrying some.
+        """
+        return sum(self._carries(label) for label in labels), self._alias_key(labels)
 
-    The key is the version, then how precisely it is spelled, then the version of each label the floating tag asked
-    for, and last the shorter name.
-    """
-    variants = tuple(_variant_version(alias, label) for label in labels)
-    return (alias.sortable_version, len(alias.sortable_version.release), variants, -len(alias.name))
+    def _carries(self, label: str) -> bool:
+        """Return whether the tag's name holds the label as a label of its own, with or without a version attached.
 
+        A label carries a version of its own where the variant it names is versioned — `alpine3.24` is the `alpine`
+        variant on Alpine 3.24 — and such a label names `alpine` as much as the bare label does.
+        """
+        return any(part.name == label or (part.version is not None and part.prefix == label) for part in self._labels)
 
-def _variant_version(tag: ImageTag, label: str) -> Version:
-    """Return the version the tag attaches to the label, or the lowest sentinel when it attaches none."""
-    versions = [part.version for part in _labels(tag) if part.prefix == label and part.version is not None]
-    return max(versions, default=LOWEST_VERSION)
+    def _alias_key(self, labels: list[str]) -> _AliasKey:
+        """Return what orders the aliases of one digest, so the highest is the one to pin the reference to.
 
+        The key is the version, then how precisely it is spelled, then the version of each label the floating tag
+        asked for, and last the shorter name.
+        """
+        variants = tuple(self._variant_version(label) for label in labels)
+        return (self.sortable_version, len(self.sortable_version.release), variants, -len(self.name))
 
-def most_precise(tags: Iterable[ImageTag]) -> ImageTag:
-    """Return the tag naming the highest version, spelled most precisely: `3.14.7` rather than `3` or `latest`."""
-    return max(tags, key=lambda tag: _alias_key(tag, labels=[]))
+    def _variant_version(self, label: str) -> Version:
+        """Return the version the tag attaches to the label, or the lowest sentinel when it attaches none."""
+        versions = [part.version for part in self._labels if part.prefix == label and part.version is not None]
+        return max(versions, default=LOWEST_VERSION)

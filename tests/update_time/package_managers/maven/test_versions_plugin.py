@@ -110,14 +110,3 @@ class OtherVariantsPatternTest(unittest.TestCase):
         """Test that the pattern is empty for a version that does not start with a number, and beside one that does."""
         self.assertEqual(versions_plugin._other_variants("v1.2.3"), "")
         self.assertEqual(versions_plugin._other_variants("v1.2.3", "1.2.3"), "")
-
-
-class RuleSetFileTest(unittest.TestCase):
-    """Unit tests for the file Update-time writes the rule set to."""
-
-    def test_the_rule_set_is_readable_until_the_file_is_removed(self):
-        """Test that the file holds the rule set while the context is open, and is removed once it closes."""
-        rule_set = "<ruleset/>"
-        with versions_plugin._rule_set_file(rule_set) as path:
-            self.assertEqual(path.read_text(), rule_set)
-        self.assertFalse(path.exists())

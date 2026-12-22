@@ -11,7 +11,7 @@ from update_time.io.log import Logger, NotRunCause, get_logger
 from update_time.lock_files.pdm_lock import PdmLock
 from update_time.lock_files.poetry_lock import PoetryLock
 from update_time.lock_files.uv_lock import UvLock
-from update_time.manifests.pyproject_config import PyprojectConfig, read
+from update_time.manifests.pyproject_config import PyprojectConfig, pdm_workspace_root, read, uv_workspace_root
 from update_time.package_managers.manager_version import rules_out_the_update
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.lock_files.python_lock import PythonLock
@@ -23,8 +23,6 @@ from .marker_policy import (
     UNKEPT_LOCK_POLICY,
     UNMANAGED_FILE_POLICY,
 )
-from .pdm.workspace import pdm_workspace_root
-from .uv.workspace import uv_workspace_root
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
 

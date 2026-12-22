@@ -6,7 +6,7 @@ from typing import Final
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from update_time.domain.bound import UPDATE_LEVELS, Verb, VersionBound
-from update_time.domain.marker import Marker, Scope, Threshold, directive
+from update_time.domain.marker import Marker, Scope, Threshold
 from update_time.domain.vulnerability import NO_RISK_LEVEL, RISK_LEVELS
 lazy from update_time.primitives.line import Line
 
@@ -30,8 +30,8 @@ _KEYWORD_ITEMS: Final[frozendict[tuple[Verb, str], Marker]] = frozendict(
     | {(Verb.ALLOW, str(scope)): Marker(allowed_scopes=scope) for scope in _OPTIONAL_SCOPES}
     | {
         # A bare `allow[update]` and the `ignore` of an optional scope ask for the default, recorded as written.
-        item: Marker(default_directives=(directive(*item),))
-        for item in [(Verb.ALLOW, str(Scope.UPDATE)), *((Verb.IGNORE, str(scope)) for scope in _OPTIONAL_SCOPES)]
+        (verb, item): Marker(default_directives=(verb.directive(item),))
+        for verb, item in [(Verb.ALLOW, str(Scope.UPDATE)), *((Verb.IGNORE, str(scope)) for scope in _OPTIONAL_SCOPES)]
     }
 )
 
@@ -164,7 +164,7 @@ def _bracket_items(bracket: str) -> list[str]:
 
 def _parse_setting_item(item: str) -> Marker | None:
     """Return the marker a `set` bracket item expresses, or None when the item sets nothing Update-time knows."""
-    set_directive = directive(Verb.SET, item)
+    set_directive = Verb.SET.directive(item)
     if (match := _SETTING_RISK_LEVEL_ITEM.fullmatch(item)) is not None:
         return Marker(vulnerable=Threshold(value=match.group("level"), directive=set_directive))
     if (match := _SETTING_UPDATE_LEVEL_ITEM.fullmatch(item)) is not None:

@@ -1,4 +1,4 @@
-"""Read a JSON document whole, tell its objects and arrays apart, check its shape, and find where it declares an entry.
+"""Read JSON whole or by line, tell objects from arrays, follow keys to an object, check shapes, and find entries.
 
 Note: `import json` below resolves to the standard library's module, not this one — imports are absolute.
 """
@@ -44,12 +44,42 @@ def json_value(text: str) -> JSON:
     return json.loads(text)
 
 
+def json_lines(text: str) -> list[JSON]:
+    """Return the values the JSON Lines text holds, a line each, raising a `ValueError` where the text is not JSON."""
+    values: list[JSON] = []
+    index = _skip_whitespace(text, 0)
+    while index < len(text):
+        value, index = _DECODER.raw_decode(text, index)
+        values.append(value)
+        index = _skip_whitespace(text, index)
+    return values
+
+
+def _skip_whitespace(contents: str, index: int) -> int:
+    """Return the index of the first character at or after `index` that JSON does not ignore."""
+    whitespace: str = " \t\n\r"
+    while index < len(contents) and contents[index] in whitespace:
+        index += 1
+    return index
+
+
 def member_objects(value: JSON) -> dict[str, JSONObject] | None:
     """Return the members of the object, or None where the value is not an object whose members are all objects."""
     if not is_object(value):
         return None
     members = {name: member for name, member in value.items() if is_object(member)}
     return members if len(members) == len(value) else None
+
+
+def object_at(value: JSON, *keys: str) -> JSONObject | None:
+    """Return the object the keys lead to from the value, or None where a level on their path is not an object.
+
+    Where a level leaves a key out, the key reads as an empty object.
+    """
+    level: JSON = value
+    for key in keys:
+        level = level.get(key, {}) if is_object(level) else None
+    return level if is_object(level) else None
 
 
 def shape_problem(value: JSON, shape: _Shape, path: JSONPath = ()) -> str:
@@ -150,14 +180,6 @@ def entry_offset(contents: str, *keys: str) -> int | None:
             return None
         offset, value_offset = found
     return offset
-
-
-def _skip_whitespace(contents: str, index: int) -> int:
-    """Return the index of the first character at or after `index` that JSON does not ignore."""
-    whitespace: str = " \t\n\r"
-    while index < len(contents) and contents[index] in whitespace:
-        index += 1
-    return index
 
 
 def _members(contents: str, start: int) -> Iterator[tuple[str, int, int]]:

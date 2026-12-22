@@ -19,7 +19,6 @@ from update_time.manifests.python_dependency_toml import (
 )
 from update_time.markers.report import report_markers, warn_if_the_bound_is_redundant
 from update_time.package_managers.manager_cooldown import NO_COOLDOWN, CooldownArguments
-from update_time.package_managers.moved_versions import log_moved_versions, log_new_version
 from update_time.primitives.command import Command
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.lock_files.python_lock import PythonLock, RecordedVersions, lowest_versions
@@ -33,6 +32,7 @@ from .marker_policy import (
     kept_lock_policy,
     package_cooldown_redundancy,
 )
+from .moved_versions import log_moved_versions, log_new_version
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

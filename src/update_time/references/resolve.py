@@ -5,14 +5,13 @@ from update_time.domain.marker import Scope
 from update_time.domain.project import NO_PROJECT, Project, ProjectGetter
 from update_time.domain.redundancy import (
     DIRECTIVES,
-    Cause,
     CauseAndConsequence,
     Consequence,
-    Reason,
-    hash_drift_redundancy,
+    drift_adoption_redundancy,
+    floating_redundancy,
 )
 from update_time.domain.reference import Reference, ResolvedReference
-from update_time.domain.staleness import STALE_AFTER, stale_release, staleness_is_checked
+from update_time.domain.staleness import STALE_AFTER, staleness_is_checked
 from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.source import NotLookedUp, Source
@@ -39,9 +38,8 @@ def latest_version(reference: Reference, source: Source, log: Logger) -> Depende
     resolved = ResolvedReference.from_reference(reference, version=latest, project=project)
     _report_project(resolved, log)
     report_yank(resolved, log)
-    never_floats = _why_the_pin_never_floats(latest, not_looked_up)
-    warn_if_the_opt_in_is_redundant(reference, Scope.FLOATING_PIN, never_floats, log)
-    warn_if_the_opt_in_is_redundant(reference, Scope.HASH_DRIFT, _why_drift_is_never_adopted(reference, source), log)
+    warn_if_the_opt_in_is_redundant(reference, Scope.FLOATING_PIN, floating_redundancy(latest, not_looked_up), log)
+    warn_if_the_opt_in_is_redundant(reference, Scope.HASH_DRIFT, drift_adoption_redundancy(reference, source), log)
     return None if marker.ignores(Scope.UPDATE) and never_updated is None else latest
 
 
@@ -112,16 +110,16 @@ def _report_project(resolved: ResolvedReference, log: Logger) -> None:
 
 def _warn_if_stale(resolved: ResolvedReference, log: Logger) -> None:
     """Warn when the project's newest release is older than the reference's staleness threshold."""
-    if (newest := stale_release(resolved.project, resolved.stale_after)) is not None:
+    if (newest := resolved.project.stale_release(resolved.stale_after)) is not None:
         log.stale_dependency(resolved, newest, resolved.stale_after)
 
 
 def _log_if_the_staleness_threshold_silences_a_warning(resolved: ResolvedReference, log: Logger) -> None:
     """Log that the marker's staleness threshold keeps quiet about a newest release the run's threshold warns about."""
     threshold = resolved.marker.stale
-    if threshold.value is None or stale_release(resolved.project, threshold.value) is not None:
+    if threshold.value is None or resolved.project.stale_release(threshold.value) is not None:
         return
-    if stale_release(resolved.project, STALE_AFTER.get()) is not None:
+    if resolved.project.stale_release(STALE_AFTER.get()) is not None:
         log.ignored_warning(resolved, Scope.STALE, threshold.directive)
 
 
@@ -155,24 +153,6 @@ def report_yank(resolved: ResolvedReference, log: Logger) -> None:
         log.yanked_dependency(resolved)
     elif directive:
         log.redundant_ignore(resolved, Scope.YANKED, directive, resolved.version.version)
-
-
-def _why_the_pin_never_floats(latest: DependencyVersion, not_looked_up: NotLookedUp | None) -> Reason | None:
-    """Return why the reference's pin never floats, or None where it may float."""
-    if not_looked_up is not None:
-        return CauseAndConsequence(not_looked_up, Consequence.NEVER_PINNED)
-    return None if latest.floating is not None else Cause.PIN_NOT_FLOATING
-
-
-def _why_drift_is_never_adopted(reference: Reference, source: Source) -> Reason | None:
-    """Return why the reference cannot adopt drift, whatever its marker says, or None where it can."""
-    if not source.adopts_hash_drift:
-        return Cause.INTEGRITY_MISMATCH_NEVER_ADOPTED
-    if (no_hash_pin := hash_drift_redundancy(reference)) is not None:
-        return no_hash_pin
-    if (not_looked_up := source.why_not_looked_up(reference.pinned)) is not None:
-        return CauseAndConsequence(not_looked_up, Consequence.HASH_PIN_NEVER_CHECKED)
-    return None
 
 
 def report_project_checks(reference: Reference, log: Logger, get_project: ProjectGetter) -> None:

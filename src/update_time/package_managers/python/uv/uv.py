@@ -18,7 +18,6 @@ _LOG: Final[Logger] = get_logger("pyproject.toml")
 _EXCLUDE_NEWER: Final[str] = "exclude-newer"
 # The uv setting that holds a project's own cooldown, as the log names it.
 EXCLUDE_NEWER_SETTING: Final[str] = f"uv {_EXCLUDE_NEWER}"
-EXCLUDE_NEWER_OPTION: Final[str] = f"--{_EXCLUDE_NEWER}"
 # What `--show-settings` prints about `exclude-newer`: `Some(…)` where the project's config, the user's config, or
 # `UV_EXCLUDE_NEWER` sets one, and `None` where none of them does.
 _SETTINGS_EXCLUDE_NEWER: Final[re.Pattern[str]] = re.compile(

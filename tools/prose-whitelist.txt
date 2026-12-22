@@ -21,7 +21,6 @@ A file with no upload time is passed over, and so is one whose name holds no ver
 A flag rather than a plain enum, so the scopes a marker steers combine into one value: `Scope.STALE` is one scope and `Scope.STALE | Scope.YANKED` two.
 A floating tag's labels are kept where an alias carries them, so an alias carrying more of them outranks one carrying fewer, and a tag whose labels no single alias carries together still lands on one carrying some.
 A label no alias carries names a channel, and requiring it would leave no alias to pick from, so it is left out.
-A level added to one and not the other would leave scores banding to a level nothing compares against, or a threshold no score can reach.
 A line the regexp doesn't match is skipped, since it carries no reference and a marker on it belongs to the line below.
 A location a file format resolves for one entry names the column too, so an entry sharing its line with another is told apart from it.
 A marker that holds a scope back carries no text, because the scope has one spelling, which the warning spells out.
@@ -229,7 +228,6 @@ Test that no release is returned when the Index API lists no distribution files.
 Test that prose naming the name without backticks is no mention, since it may be an English word.
 Test that rendering a Markdown changelog at debug level adds no record of its own to the output.
 Test that switching the staleness check off leaves such a source unasked, so it costs no request.
-Test that the bands name each risk level once, most severe first, and no level the domain doesn't order.
 Test that the changes are empty if no changelog URL is returned by PyPI.
 Test that the changes are empty when the release GitHub answers carries no body.
 Test that the changes are returned when the changelog URL's server sends no Content-Type header.

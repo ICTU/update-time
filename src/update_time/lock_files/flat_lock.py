@@ -7,8 +7,9 @@ lazy from pathlib import Path
 from update_time.domain.dependency import PinnedDependency
 from update_time.formats.toml import TOMLTable, load
 from update_time.io.file import File, read_text
+from update_time.primitives.iterables import all_or_none
 
-from .python_lock import UNREADABLE_VALUE, PythonLock, RecordedVersions, all_read, grouped, package_tables
+from .python_lock import UNREADABLE_VALUE, PythonLock, RecordedVersions, grouped, package_tables
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,7 @@ class _Lock(File):
     def read(cls, path: Path) -> Self:
         """Return the lock at the path, raising a `ValueError` where it holds a value Update-time cannot read."""
         tables = package_tables(load(read_text(path)))
-        read_packages = None if tables is None else all_read(_package(table) for table in tables)
+        read_packages = None if tables is None else all_or_none(_package(table) for table in tables)
         if read_packages is None:
             raise ValueError(UNREADABLE_VALUE)
         return cls(path=path, packages=read_packages)

@@ -1,14 +1,17 @@
 """Read Dockerfiles: their `FROM` lines, build stages, and build arguments, and the lines with the arguments put in."""
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Final, cast
 lazy from collections.abc import Callable, Iterator, Sequence
 
 from update_time.domain.source import NotLookedUp
 from update_time.domain.version import VERSION_NUMBERS
+from update_time.markers.parser import parse_marker
 from update_time.primitives.line import Line
 lazy from update_time.domain.dependency import PinnedDependency
+lazy from update_time.domain.marker import Marker
 
 from .image_reference import DIGESTLESS_IMAGE_REFERENCE, OPTIONALLY_TAGGED_IMAGE_REFERENCE
 
@@ -72,7 +75,7 @@ class Dockerfile:
         text = "".join(line.text for line in self.lines)
         return frozenset(match.group("stage").lower() for match in _STAGE_NAME_RE.finditer(text))
 
-    def substituted_lines(self) -> list[SubstitutedLine | None]:
+    def substituted_lines(self) -> list[_SubstitutedLine | None]:
         """Return each line with its reference's build arguments substituted, or None where they cannot be."""
         arguments = self._build_arguments()
         return [_substituted_line(index, line, arguments) for index, line in enumerate(self.lines)]
@@ -110,7 +113,7 @@ class _BuildStages:
         return NotLookedUp.BUILD_STAGE if pinned.name.lower() in self.stages else None
 
 
-def _substituted_line(index: int, line: Line, arguments: dict[str, ReferencePart]) -> SubstitutedLine | None:
+def _substituted_line(index: int, line: Line, arguments: dict[str, ReferencePart]) -> _SubstitutedLine | None:
     """Return the line with its reference's build arguments substituted, or None where they cannot be substituted.
 
     They cannot be where the reference does not name a build argument, or names one without a default. Neither can
@@ -136,11 +139,13 @@ def _substituted_line(index: int, line: Line, arguments: dict[str, ReferencePart
     text += line.text[end:]
     if re.search(DIGESTLESS_BASE_IMAGE_REFERENCE, text) is None:
         return None
-    return SubstitutedLine(text, line.previous_text, line.location, _axis_parts(text, placed_parts))
+    return _SubstitutedLine(
+        text=text, previous_text=line.previous_text, location=line.location, axis_parts=_axis_parts(text, placed_parts)
+    )
 
 
-@dataclass(frozen=True)
-class SubstitutedLine(Line):
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _SubstitutedLine(Line):
     """A `FROM` line with its reference's build arguments substituted, and where each axis of its tag is written.
 
     The axis parts are empty where an axis is written across more than one line.
@@ -224,6 +229,49 @@ class ReferencePart:
         """Return the part as the line writes it."""
         start, end = self.span
         return self.line[start:end]
+
+
+def unwritable_reasons(substituted_lines: list[_SubstitutedLine | None]) -> list[NotLookedUp | None]:
+    """Return why each line's new version cannot be written, or None where it can or where the line substitutes none."""
+    shared_lines = _shared_lines(substituted_lines)
+    return [
+        None if substituted is None else _unwritable_reason(substituted, shared_lines)
+        for substituted in substituted_lines
+    ]
+
+
+def _shared_lines(substituted_lines: list[_SubstitutedLine | None]) -> set[int]:
+    """Return the indexes of the lines that write a version axis for references or markers that differ.
+
+    Each `FROM` line reads its own marker, so two lines sharing a reference can still ask for different versions.
+    """
+    writers: dict[int, set[tuple[str, Marker]]] = defaultdict(set)
+    for substituted in filter(None, substituted_lines):
+        for part in substituted.axis_parts:
+            writers[part.index].add((substituted.substituted_reference, parse_marker(substituted)))
+    return {index for index, line_writers in writers.items() if len(line_writers) > 1}
+
+
+def _unwritable_reason(substituted: _SubstitutedLine, shared_lines: set[int]) -> NotLookedUp | None:
+    """Return why the reference's new version cannot be written, or None where it can."""
+    if substituted.writes_version_across_lines:
+        return NotLookedUp.VERSION_ACROSS_LINES
+    if any(part.index in shared_lines for part in substituted.axis_parts):
+        return NotLookedUp.ARGUMENT_SHARED_WITH_ANOTHER_FROM_LINE
+    return None
+
+
+def lines_with_new_axes(lines: list[str], rewrites: dict[ReferencePart, str]) -> list[str]:
+    """Return the lines with each part replaced by its new version axis.
+
+    The parts are rewritten right to left, so a rewrite leaves the span of each part still to come on its line where it
+    was.
+    """
+    result = list(lines)
+    for part, new_axis in sorted(rewrites.items(), key=lambda rewrite: rewrite[0].span, reverse=True):
+        start, end = part.span
+        result[part.index] = result[part.index][:start] + new_axis + result[part.index][end:]
+    return result
 
 
 def pins_a_digest_beside_a_variable(line: str) -> bool:

@@ -15,18 +15,18 @@ lazy from collections.abc import Iterator
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.cooldown import within_cooldown
 from update_time.domain.github_repository import GitHubRepository
+from update_time.domain.name import DependencyName, maven_coordinates
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.domain.release import Release
 from update_time.domain.source import Source, every_dependency
 from update_time.domain.vulnerability import Ecosystem
-from update_time.formats.xml import FORMAT, XmlElement, parse
+from update_time.formats.xml import FORMAT, parse
 from update_time.io.fetch import look_up, parse_failure
 from update_time.io.log import Logger, get_logger
-from update_time.manifests import pom_xml
-from update_time.manifests.pom_xml import coordinates, is_resolved, parent, scm_urls, source_urls
+from update_time.manifests.pom_xml import Pom, is_resolved
 from update_time.primitives.iterables import unique
 from update_time.primitives.lookup import LookedUp
-lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.dependency import PinnedDependency
 lazy from update_time.domain.version import VersionString
 
 from .github.changelog import (
@@ -57,11 +57,12 @@ def project(artefact: DependencyName) -> Project:
     return Project(newest=_newest_release(artefact), archival=None if repository is None else archival(repository))
 
 
-def _get_changes(artefact: DependencyName, version: VersionString) -> Changes:
+def _get_changes(pinned: PinnedDependency) -> Changes:
     """Return the version's changes, from the release notes the artefact's GitHub repository published for it.
 
     The changes come from the repository's changelog file when it did not publish a release for the version.
     """
+    artefact, version = pinned.name, pinned.version
     repository = _repository(artefact).value
     if repository is None:
         return NO_CHANGES
@@ -85,7 +86,7 @@ def _release_tags(artefact: DependencyName, repository: GitHubRepository, versio
 
     A repository may tag a release by the artifact's name, without its group, or by its own name.
     """
-    _group_id, artifact_id = pom_xml.coordinates(artefact)
+    _group_id, artifact_id = maven_coordinates(artefact)
     tags = (
         *(
             *release_tags(artifact_id, spelling, repository.name),
@@ -139,37 +140,37 @@ def _pom_repository(artefact: DependencyName, version: VersionString) -> LookedU
     return _named_repository(parent_pom.value, artefact)
 
 
-def _parent_pom(pom: XmlElement) -> LookedUp[XmlElement]:
+def _parent_pom(pom: Pom) -> LookedUp[Pom]:
     """Return the parent pom to read the repository from, absent where there is none to read.
 
     There is none where the pom's `<scm>` names a URL of its own, or where the pom does not name a parent.
     """
-    if scm_urls(pom):
+    if pom.scm_urls:
         return LookedUp(None, absent=True)
-    parent_pom = parent(pom)
+    parent_pom = pom.parent
     return LookedUp(None, absent=True) if parent_pom is None else LookedUp(_pom(parent_pom.name, parent_pom.version))
 
 
-def _named_repository(pom: XmlElement, artefact: DependencyName) -> LookedUp[GitHubRepository]:
+def _named_repository(pom: Pom, artefact: DependencyName) -> LookedUp[GitHubRepository]:
     """Return the GitHub repository the pom names for the artefact, absent where it names none."""
-    for url in source_urls(pom, artefact):
+    for url in pom.source_urls(artefact):
         if (repository := GitHubRepository.from_url(url)) is not None and is_resolved(str(repository)):
             return LookedUp(repository)
     return LookedUp(None, absent=True)
 
 
 @cache
-def _pom(artefact: DependencyName, version: VersionString) -> XmlElement | None:
+def _pom(artefact: DependencyName, version: VersionString) -> Pom | None:
     """Return the pom served beside the artefact's version, or None where it is unserved or unparsable."""
-    _group_id, artifact_id = pom_xml.coordinates(artefact)
+    _group_id, artifact_id = maven_coordinates(artefact)
     url = f"{_artefact_url(artefact)}/{version}/{artifact_id}-{version}.pom"
     response = look_up(url, _LOG).value
     if response is None:
         return None
-    pom = parse(response.content)
-    if pom is None:
+    if (project := parse(response.content)) is None:
         _LOG.invalid_response(url, parse_failure(FORMAT))
-    return pom
+        return None
+    return Pom(project)
 
 
 def _newest_release(artefact: DependencyName) -> Release | None:
@@ -181,9 +182,9 @@ def _newest_release(artefact: DependencyName) -> Release | None:
     )
 
 
-def publication(artefact: DependencyName, version: VersionString) -> datetime | None:
-    """Return the date Maven Central's listing gives the artefact's version, or None where it does not list it."""
-    rows = (row for row in _rows(artefact) if row["version"] == version)
+def publication(pinned: PinnedDependency) -> datetime | None:
+    """Return the date Maven Central's listing gives the pinned version, or None where it does not list it."""
+    rows = (row for row in _rows(pinned.name) if row["version"] == pinned.version)
     return next((_published(row["published"]) for row in rows), None)
 
 
@@ -206,7 +207,7 @@ def _artefact_url(artefact: DependencyName) -> str:
 
     Maven names an artefact `groupId:artifactId`, and serves it under the group's dots spelled as directories.
     """
-    group_id, artifact_id = coordinates(artefact)
+    group_id, artifact_id = maven_coordinates(artefact)
     return f"https://repo1.maven.org/maven2/{group_id.replace('.', '/')}/{artifact_id}"
 
 

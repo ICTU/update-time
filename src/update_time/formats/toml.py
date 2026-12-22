@@ -70,6 +70,11 @@ def is_table(value: TOML) -> TypeIs[TOMLTable]:
     return isinstance(value, dict)
 
 
+def is_array_of_strings(value: TOML) -> TypeIs[Sequence[str]]:
+    """Return whether the value is a TOML array holding strings alone."""
+    return is_array(value) and all(isinstance(item, str) for item in value)
+
+
 def is_array(value: TOML) -> TypeIs[Sequence[TOML]]:
     """Return whether the value is a TOML array rather than another kind of value."""
     return isinstance(value, list)

@@ -5,6 +5,7 @@ from typing import Final
 lazy from collections.abc import Iterable, Iterator
 
 from update_time.primitives.environment import EnvVar
+from update_time.primitives.text import comma_separated
 lazy from update_time.domain.file_type import FileType
 
 lazy from .log import Logger
@@ -14,7 +15,7 @@ lazy from .log import Logger
 _EXCLUDE_PATHS: Final[EnvVar[list[Path]]] = EnvVar(
     "_UPDATE_TIME_EXCLUDE_PATHS",
     default=[],
-    parse=lambda value: [Path(entry) for entry in value.split(",") if entry],
+    parse=lambda value: [Path(entry) for entry in comma_separated(value)],
     serialize=lambda paths: ",".join(str(path) for path in paths),
 )
 

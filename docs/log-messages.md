@@ -322,7 +322,7 @@ The dependency's source declares it archived: its maintainer does not expect to 
 WARNING Could not read the output of npm list --json --depth=0 --include=dev --silent --package-lock-only (Expecting value: line 1 column 1 (char 0)) (command-output-unreadable)
 ```
 
-Update-time could not read what a command printed, such as output that is not JSON. The line names the command and the error. Update-time goes on without the information it wanted from the output. For `npm list` and `pnpm list`, it does not report the versions npm or pnpm moved. See [npm, pnpm, yarn, and bun dependencies › What versions are updated?](../README.md#what-versions-are-updated-1).
+Update-time could not read what a command printed, such as output that is not JSON. The line names the command and the error. Update-time goes on without the information it wanted from the output. For `npm list`, `pnpm list`, and `yarn info`, it does not report the versions the package manager moved. Where Update-time cannot read `yarn info` before an update, it does not run yarn's update. See [npm, pnpm, yarn, and bun dependencies › What versions are updated?](../README.md#what-versions-are-updated-1).
 
 ### command-stderr
 
@@ -520,7 +520,7 @@ The dependency's newest release is older than the staleness threshold, which may
 WARNING Could not read from pip's settings whether they set uploaded-prior-to for docs/requirements.txt ([Errno 2] No such file or directory: 'pip'); applying the cooldown (tool-settings-unreadable)
 ```
 
-A tool did not report its settings, so Update-time cannot tell whether they set a cooldown, and applies its own. The tool is npm, PDM, pip, pnpm, Poetry, uv, or yarn. The line gives the error the tool printed. For uv, the line can also say that uv lists its settings in a form Update-time does not read. The uv on the path is then a version Update-time does not support.
+A tool did not report its settings, so Update-time cannot tell whether they set a cooldown, and applies its own. The tool is npm, PDM, pip, pnpm, Poetry, uv, or yarn. The line gives the error the tool printed. For uv and yarn, the line can also say that the tool lists its settings in a form Update-time does not read. The tool on the path is then a version Update-time does not support.
 
 ### tool-version-unknown
 

@@ -29,7 +29,6 @@ from update_time.sources.oci import (
     _registry_token,
     _resolved_tag,
     _tag_names,
-    _unpinned_floating_tag,
     _walked_floating_tag,
     image_source,
 )
@@ -487,8 +486,8 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertEqual(len(listings), _MAX_TAG_LISTING_PAGES)
 
     @kills.append(
-        _unpinned_floating_tag,
-        "if reason in (FloatingPin.NOT_LISTED, FloatingPin.NO_MANIFEST",
+        FloatingPin,
+        "if self in (FloatingPin.NOT_LISTED, FloatingPin.NO_MANIFEST",
         ", FloatingPin.NOT_AMONG_EXAMINED",
     )
     def test_newest_release_when_the_listing_was_cut_short(self):

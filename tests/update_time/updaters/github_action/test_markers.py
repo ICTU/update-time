@@ -8,9 +8,16 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.dependency import DependencyVersion
-from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, Reason, bound_decides_nothing
+from update_time.domain.redundancy import (
+    Cause,
+    CauseAndConsequence,
+    Consequence,
+    Reason,
+    RedundantBound,
+    bound_decides_nothing,
+)
 from update_time.domain.reference import DriftKind, RefKind
-from update_time.io.log import Logger, _bound_reason
+from update_time.io.log import Logger
 from update_time.primitives.location import Location
 from update_time.references.git_ref import (
     PinUpdater,
@@ -211,7 +218,7 @@ class MarkerTest(LoggingTestCase):
         marker = "  # update-time: allow[update<4]"
         workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@main{marker}\n")
         workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA1} # v5.0.0{marker}\n")
-        reason = _bound_reason(BoundRedundancy.BLOCKS_ALL, "5.0.0")
+        reason = RedundantBound(BoundRedundancy.BLOCKS_ALL, "5.0.0")
         self.assert_redundant_directive_logged(reason, "actions/checkout", Location(workflow_yml, 1), "allow[update<4]")
 
     @patch_github(
@@ -232,7 +239,7 @@ class MarkerTest(LoggingTestCase):
         workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA2} # v4.3.0{marker}\n")
         location = Location(workflow_yml, 1)
         self.assert_pinned_logged("actions/checkout", "4.3.0", COMMIT_SHA2, location, among_others=True)
-        reason = _bound_reason(BoundRedundancy.BLOCKS_ALL, "4.3.0")
+        reason = RedundantBound(BoundRedundancy.BLOCKS_ALL, "4.3.0")
         self.assert_redundant_directive_logged(reason, "actions/checkout", location, "allow[update<4.1]")
 
     @patch_github(

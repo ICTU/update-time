@@ -6,7 +6,7 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import UpdateLevel
 from update_time.domain.marker import NO_MARKER
-from update_time.domain.reference import Reference
+from update_time.domain.reference import Reference, level_in_force
 from update_time.markers.parser import parse_directives
 
 from tests.update_time.io.log_fields import create_location
@@ -17,14 +17,14 @@ class MaxUpdateLevelTest(unittest.TestCase):
     """Unit tests for the highest level of update a reference takes."""
 
     @kills.replace(
-        Reference.max_update_level,
+        level_in_force,
         "value_or(MAX_UPDATE_LEVEL.get())",
         "value_or(UpdateLevel.MAJOR)",
         case="without a level of its own",
     )
     @kills.replace(
-        Reference.max_update_level,
-        "return self.marker.max_update_level.value_or(MAX_UPDATE_LEVEL.get())",
+        level_in_force,
+        "return marker.max_update_level.value_or(MAX_UPDATE_LEVEL.get())",
         "return MAX_UPDATE_LEVEL.get()",
         case="with a level of its own",
     )

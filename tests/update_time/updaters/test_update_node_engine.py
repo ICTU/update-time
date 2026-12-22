@@ -6,13 +6,13 @@ from typing import Final, override
 from mutation_time.mutation import kills
 
 from update_time.domain.redundancy import Cause
+from update_time.formats.json import JSON, object_at
 from update_time.io.log import FileContent, Logger
-from update_time.manifests.package_json import PackageJson, _field_spelling, _marker, _object_at
+from update_time.manifests.package_json import PackageJson, _field_spelling, _marker
 from update_time.markers.report import report_marker
 from update_time.primitives.location import Location
 from update_time.references.rewrite import _reference_match
 from update_time.updaters.update_node_engine import _update_node_engine, _update_node_engines
-lazy from update_time.formats.json import JSON
 
 from tests.file_mocks import mock_path
 from tests.update_time.fixtures import SCAN_ROOT
@@ -188,14 +188,14 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
     )
     @kills.replace(report_marker, "if str(marker):", "if marker.raw:", case="a field that is not an object")
     @kills.replace(
-        _object_at,
+        object_at,
         "level.get(key, {}) if is_object(level) else None",
         "level.get(key, {})",
         raises="AttributeError: 'str' object has no attribute 'get'",
         case="a field that is not an object",
     )
     @kills.replace(
-        _object_at,
+        object_at,
         "return level if is_object(level) else None",
         "return level",
         raises="AttributeError: 'str' object has no attribute 'get'",

@@ -42,11 +42,6 @@ class _ResolvedURL(ResolvedReference):
         self._warn_if_hash_mismatches()
         return match.string
 
-    @property
-    def version_moved(self) -> bool:
-        """Return whether the version resolved for the URL differs from the one the URL records."""
-        return self.version.version != self.current_version
-
     def _warn_if_hash_mismatches(self) -> None:
         """Warn when the hash the dictionary declares differs from the one jsDelivr serves for the URL's version.
 

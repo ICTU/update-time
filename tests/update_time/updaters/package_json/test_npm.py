@@ -11,7 +11,7 @@ from mutation_time.mutation import kills
 
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import FileContent, Logger, NotRunCause
-from update_time.io.process import json_output
+from update_time.io.process import parsed_output
 from update_time.package_managers.manager_settings import ConfigKeys
 from update_time.package_managers.moved_versions import log_moved_version
 from update_time.package_managers.node import npm
@@ -216,7 +216,7 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(package_json, 3), changes="Changelog")
 
     @kills.replace(
-        json_output,
+        parsed_output,
         "ValueError",
         "OSError",
         case="output that is not JSON",

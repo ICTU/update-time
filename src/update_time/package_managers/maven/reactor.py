@@ -1,13 +1,12 @@
 """Group the scanned poms into reactors, and run Maven over each pom of a reactor."""
 
 import re
-import tempfile
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
-lazy from collections.abc import Generator, Mapping
+lazy from collections.abc import Mapping
 
+from update_time.io.file import temporary_file
 from update_time.io.log import Logger, NotRunCause, ReactorCause, get_logger
 from update_time.io.process import is_installed, run_reporting_on_stdout
 from update_time.manifests.pom_xml import (
@@ -183,7 +182,7 @@ class _ReactorModule:
         self, options: tuple[str, ...] = (), goals: tuple[str, ...] = ()
     ) -> tuple[Result, XmlElement | None]:
         """Run Maven over the pom, the effective pom's goal first, and return the run's result and the effective pom."""
-        with _effective_pom_file() as output:
+        with temporary_file(".xml") as output:  # The file Maven writes the effective pom to
             # `verbose` writes the input location of each element of the effective pom after it: the pom and the line
             # declaring that element.
             result = self._run_goals((*options, *("-Dverbose", f"-Doutput={output}")), (_EFFECTIVE_POM_GOAL, *goals))
@@ -209,14 +208,6 @@ class _ReactorModule:
     def _selection(self) -> tuple[str, ...]:
         """Return the options that select the pom in the reactor, by its directory relative to the root."""
         return ("--projects", str(self.pom_xml.parent.relative_to(self.root, walk_up=True)))
-
-
-@contextmanager
-def _effective_pom_file() -> Generator[Path]:
-    """Name a file for Maven to write the effective pom to, and remove the file once the run is over."""
-    with tempfile.NamedTemporaryFile(suffix=".xml", delete_on_close=False) as file:
-        file.close()
-        yield Path(file.name)
 
 
 def _unreadable_cause(pom_xml: Path) -> ReactorCause | None:

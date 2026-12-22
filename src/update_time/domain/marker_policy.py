@@ -1,10 +1,10 @@
 """The policies that a file's markers are judged by."""
 
 from dataclasses import dataclass, replace
-lazy from collections.abc import Callable, Mapping
+lazy from collections.abc import Callable, Iterator, Mapping
 
 from .marker import Scope
-from .redundancy import WARNING_DIRECTIVES, Cause, Reason
+from .redundancy import WARNING_DIRECTIVES, Cause, Reason, hash_drift_redundancy, opt_in_redundancy
 from .reference import Reference
 
 
@@ -64,6 +64,43 @@ class MarkerPolicy[ReferenceT: Reference]:
         """Return whether the reference's marker steers the update, which it does where an `ignore[update]` keeps it."""
         return self.hold_back_redundancy(reference) is None
 
+    def redundant_update_directives(self, reference: ReferenceT) -> Iterator[tuple[str, Reason]]:
+        """Yield each redundant directive of the reference's marker about its update, with why it is redundant."""
+        yield from self._redundant_hold_back_directives(reference)
+        yield from self._redundant_cooldown_directive(reference)
+        yield from self._redundant_opt_ins(reference)
+
+    def _redundant_hold_back_directives(self, reference: ReferenceT) -> Iterator[tuple[str, Reason]]:
+        """Yield each redundant directive steering the update, with the reason it is redundant.
+
+        The policy says why an `ignore[update]`, a bound, or a level decides nothing for the reference. A redundant
+        `ignore[update]` is reported alone, since a bound or a level beside it adds nothing to that report.
+        """
+        marker = reference.marker
+        if marker.ignores(Scope.UPDATE) and (hold_back_reason := self.hold_back_redundancy(reference)):
+            yield marker.scope_directive(Scope.UPDATE), hold_back_reason
+            return
+        if (bound := marker.version_bound_directive) and (bound_reason := self.bound_redundancy(reference)):
+            yield bound, bound_reason
+        if (level := marker.max_update_level.directive) and (level_reason := self.level_redundancy_of(reference)):
+            yield level, level_reason
+
     def level_redundancy_of(self, reference: ReferenceT) -> Reason | None:
         """Return the reason a level decides nothing for the reference: the policy's own, or else the bound's."""
         return (self.level_redundancy or self.bound_redundancy)(reference)
+
+    def _redundant_cooldown_directive(self, reference: ReferenceT) -> Iterator[tuple[str, Reason]]:
+        """Yield the cooldown the marker sets, with the reason it holds nothing back, where the policy gives one."""
+        if (cooldown := reference.marker.cooldown_directive) and (reason := self.cooldown_redundancy(reference)):
+            yield cooldown, reason
+
+    def _redundant_opt_ins(self, reference: ReferenceT) -> Iterator[tuple[str, Reason]]:
+        """Yield each opt-in the reference's marker writes that decides nothing, with the reason it is redundant."""
+        marker = reference.marker
+        reasons = {
+            Scope.FLOATING_PIN: self.floating_pin_redundancy(reference),
+            Scope.HASH_DRIFT: hash_drift_redundancy(reference),
+        }
+        for scope, reason in reasons.items():
+            if (redundancy := opt_in_redundancy(marker, scope, reason)) is not None:
+                yield marker.allow_directive(scope), redundancy

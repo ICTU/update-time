@@ -14,7 +14,7 @@ from update_time.io.log import (
     _reactor_clauses,
     _unreadable_updated_pom_reason,
 )
-from update_time.manifests.pom_xml import module_directories
+from update_time.manifests.pom_xml import Pom
 from update_time.package_managers.maven import reactor as reactor_module
 from update_time.primitives.location import Location
 from update_time.updaters.update_pom_xml import _update_pom_xml, _update_pom_xmls
@@ -121,7 +121,7 @@ class MavenRunTest(PomXmlTestCase):
             _update_pom_xmls()
         self.assert_maven_runs(maven_command("./mvnw"), maven_command("./mvnw", directory="app"))
 
-    @kills.replace(module_directories, 'project.child("modules")', 'next(project.descendants("modules"), None)')
+    @kills.replace(Pom.modules, 'self.project.child("modules")', 'next(self.project.descendants("modules"), None)')
     def test_a_module_a_profile_lists_runs_maven_on_its_own(self):
         """Test that a module only a profile lists runs Maven from its own directory."""
         root = "<project><profiles><profile><modules><module>app</module></modules></profile></profiles></project>"

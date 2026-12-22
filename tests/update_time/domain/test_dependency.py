@@ -4,7 +4,7 @@ import unittest
 from datetime import UTC, datetime
 from unittest.mock import Mock
 
-from update_time.domain.dependency import DependencyVersion
+from update_time.domain.dependency import DependencyVersion, PinnedDependency
 from update_time.domain.yank import Yank
 from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import utc_date_and_time
@@ -37,13 +37,14 @@ class DependencyVersionTest(unittest.TestCase):
     def test_unchanged_version_carries_the_yank_state_looked_up_for_it(self):
         """Test that a version the run left the reference on comes back carrying its withdrawal state."""
         yank = Yank(yanked=True, reason="broke Python 3.10 support")
-        latest = DependencyVersion("1.0").with_yank_state("1.0", Mock(return_value=yank))
+        latest = DependencyVersion("1.0").with_yank_state(PinnedDependency("left-pad", "1.0"), Mock(return_value=yank))
         self.assertEqual(latest, DependencyVersion("1.0", yank=yank))
 
     def test_moved_version_is_not_yanked_without_a_yank_lookup(self):
         """Test that a version the run moved to comes back not yanked, and that its yank state is never looked up."""
         yank_state = Mock()
         self.assertEqual(
-            DependencyVersion("1.1").with_yank_state("1.0", yank_state), DependencyVersion("1.1", yank=Yank())
+            DependencyVersion("1.1").with_yank_state(PinnedDependency("left-pad", "1.0"), yank_state),
+            DependencyVersion("1.1", yank=Yank()),
         )
         yank_state.assert_not_called()

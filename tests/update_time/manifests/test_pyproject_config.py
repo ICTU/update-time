@@ -1,19 +1,26 @@
 """Unit tests for the config of a pyproject.toml or of inline script metadata."""
 
 import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
 
+from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_config import (
     PyprojectConfig,
-    WorkspaceTable,
     _PathSource,
     _pdm_table,
     _pdm_workspace,
     _poetry_dependency_tables,
+    _uv_workspace_table,
     _UvTable,
+    _WorkspaceTable,
     parse,
+    uv_workspace_root,
 )
+
+from tests.file_mocks import mock_path
 
 
 class UvTableTest(unittest.TestCase):
@@ -102,20 +109,83 @@ class PdmTableTest(unittest.TestCase):
     )
     @kills.force_true(
         _pdm_workspace,
-        "_is_array_of_strings(members)",
+        "is_array_of_strings(members)",
         case="the members",
         raises="TypeError: 'int' object is not iterable",
     )
     def test_a_pdm_workspace_of_another_type_names_no_member(self):
         """Test that the members of the workspace table are read, and a workspace or members of another type are not."""
         workspace = parse('[tool.pdm.workspace]\nmembers = ["packages/*"]\n') or PyprojectConfig()
-        self.assertEqual(workspace.pdm.workspace, WorkspaceTable(members=("packages/*",)))
+        self.assertEqual(workspace.pdm.workspace, _WorkspaceTable(members=("packages/*",)))
         cases = {
             "the workspace table": ("[tool.pdm]\nworkspace = 5\n", None),
-            "the members": ("[tool.pdm.workspace]\nmembers = 5\n", WorkspaceTable()),
+            "the members": ("[tool.pdm.workspace]\nmembers = 5\n", _WorkspaceTable()),
         }
         for case, (contents, expected) in cases.items():
             with self.subTest(case):
                 config = parse(contents)
                 self.assertIsNotNone(config)
                 self.assertEqual((config or PyprojectConfig()).pdm.workspace, expected)
+
+
+class WorkspaceRootTest(unittest.TestCase):
+    """Unit tests for resolving a project's uv workspace root, with the pyproject.toml reads mocked."""
+
+    def test_a_project_resolves_to_the_root_of_the_workspace_that_includes_it(self):
+        """Test that a project resolves to the root of the workspace including it, and to itself outside one."""
+        root = Path("/ws/pyproject.toml")
+        workspace = _WorkspaceTable(members=("packages/*",), exclude=("packages/vendor",))
+        for case, (project, expected) in {
+            "a member": (Path("/ws/packages/lib/pyproject.toml"), root),
+            "the root": (root, root),
+            "a project in no workspace": (Path("/elsewhere/pyproject.toml"),) * 2,
+            "an excluded member": (Path("/ws/packages/vendor/pyproject.toml"),) * 2,
+            "a project outside the members globs": (Path("/ws/tools/lib/pyproject.toml"),) * 2,
+        }.items():
+            with (
+                self.subTest(case=case),
+                patch(
+                    "update_time.manifests.pyproject_config._uv_workspace_table",
+                    side_effect=lambda pyproject_toml: workspace if pyproject_toml == root else None,
+                ),
+            ):
+                self.assertEqual(uv_workspace_root(project), expected)
+
+
+class WorkspaceTableTest(unittest.TestCase):
+    """Unit tests for reading the `[tool.uv.workspace]` table, with the pyproject.toml contents mocked."""
+
+    def test_returns_the_workspace_table(self):
+        """Test that a declared `[tool.uv.workspace]` table is returned."""
+        contents = '[project]\nname = "root"\n\n[tool.uv.workspace]\nmembers = ["packages/*"]\n'
+        self.assertEqual(_uv_workspace_table(mock_path(contents)), _WorkspaceTable(members=("packages/*",)))
+
+    def test_no_workspace_table(self):
+        """Test that a pyproject.toml without a workspace table yields None."""
+        self.assertIsNone(_uv_workspace_table(mock_path('[project]\nname = "solo"\n')))
+
+    def test_unreadable_file(self):
+        """Test that a missing/unreadable pyproject.toml (e.g. an ancestor with none) yields None, not an error."""
+        self.assertIsNone(_uv_workspace_table(Mock(read_text=Mock(side_effect=OSError))))
+
+    @kills.replace(
+        pyproject_config,
+        '"workspace"), is_table',
+        '"workspace"), bool',
+        raises="AttributeError: 'str' object has no attribute 'get'",
+        case="a workspace that is not a table",
+    )
+    @kills.delete(
+        pyproject_config.read,
+        ", ValueError",
+        raises="tomllib.TOMLDecodeError: Expected '=' after a key in a key/value pair (at line 1, column 6)",
+        case="not valid TOML",
+    )
+    def test_malformed_pyproject_toml(self):
+        """Test that an unrelated, malformed pyproject.toml up the tree yields None instead of crashing."""
+        for case, contents in (
+            ("not valid TOML", "this is not valid toml ="),
+            ("a workspace that is not a table", '[tool.uv]\nworkspace = "x"\n'),
+        ):
+            with self.subTest(case):
+                self.assertIsNone(_uv_workspace_table(mock_path(contents)))
