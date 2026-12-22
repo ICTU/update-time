@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Changed
 
+- Check a Python, npm, pnpm, yarn, or bun dependency declared with a range for a yank and a vulnerability. Update-time checks it at the version its lock records. Closes [#647](https://github.com/ICTU/update-time/issues/647).
 - Check a GitHub Action for vulnerabilities at the highest version tag that points at the commit it uses, also where the action names a branch or a commit SHA. Closes [#646](https://github.com/ICTU/update-time/issues/646).
 - Require bun 1.4 or later, the first bun that updates the entries of a workspace's catalogs. Closes [#634](https://github.com/ICTU/update-time/issues/634).
 

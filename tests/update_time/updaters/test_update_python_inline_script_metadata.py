@@ -130,7 +130,6 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertEqual(self.files_after_update(files, _script_lock("1.1"))[_SCRIPT], script("package==1.1"))
         self.assert_new_version_logged("package", NEW_VERSION, Location(_SCRIPT, 4))
 
-    @kills.delete(_LockUpdate._restore_lock, "log.file_not_removed if target.lock_text is None else ")
     def test_a_lock_the_run_cannot_remove_is_reported(self):
         """Test that a lock the run created and cannot remove is reported, and the script keeps its new pins."""
         files = FakeFiles({_SCRIPT: script("package==1.0")})
@@ -303,3 +302,30 @@ class ScriptRedundantDirectiveTest(_ScriptLockTestCase):
                 self.files_after_update({_SCRIPT: contents}, _script_lock("1.0"), lock_as_written=_script_lock("1.0"))
                 self.assertEqual(self.text_locked_with_upgrade(), contents)
                 self.assert_redundant_directive_logged(reason, dependency, Location(_SCRIPT, 4), bound)
+
+
+class ScriptCheckTest(_ScriptLockTestCase):
+    """Unit tests for the version a run checks a script's dependency at."""
+
+    def test_a_dependency_without_an_exact_pin_is_checked_at_the_version_the_scripts_lock_records(self):
+        """Test that a range is warned about where the script's lock that the run leaves records a yanked release."""
+        self.yank_releases("1.1")
+        self.files_after_update(
+            {_SCRIPT: script("package>=1.0"), _SCRIPT_LOCK: _script_lock("1.0")}, _script_lock("1.1")
+        )
+        self.assert_yanked_dependency_logged("package", "1.1", Location(_SCRIPT, 4))
+
+    @kills.replace(
+        _LockUpdate.results,
+        "lock_file.recorded_versions(member.before.project_directory)",
+        "(lock_file.recorded_versions(member.before.project_directory) if self.before.target.keeps_the_lock else None)",
+    )
+    def test_a_script_is_checked_at_the_lock_the_run_cannot_remove(self):
+        """Test that a range in a script is checked at the version in the lock the run wrote and could not remove."""
+        self.yank_releases("1.1")
+        files = FakeFiles({_SCRIPT: script("package>=1.0")})
+        error = PermissionError(13, "Permission denied", str(_SCRIPT_LOCK))
+        files.remove_errors[_SCRIPT_LOCK] = error
+        self.files_after_update(files, _script_lock("1.1"))
+        self.assert_error_logged(Logger.file_not_removed, location=Location(_SCRIPT_LOCK), error=str(error))
+        self.assert_yanked_dependency_logged("package", "1.1", Location(_SCRIPT, 4))

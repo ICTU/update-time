@@ -61,13 +61,21 @@ def _update_pyproject_tomls() -> None:
         **update_poetry_projects(projects_to_update[PythonManager.POETRY], _LOG),
         **update_pdm_projects(projects_to_update[PythonManager.PDM], _LOG),
     }
+    updated_policies = {file: result.policy for file, result in updated.items()}
     policies = {
         file: requirements_txts.source_policy(file.path, policy)
-        for file, policy in {**updated, **projects_left_as_they_are}.items()
+        for file, policy in {**updated_policies, **projects_left_as_they_are}.items()
     }
     for project in projects_left_as_they_are:
         report_markers(declarations_of(project), _LOG, policies[project])
-    warn_about_pins(pyproject_tomls, _LOG, policies, left_out=requirements_txts.updates_the_pin)
+    recorded_versions = {file: result.recorded_versions for file, result in updated.items()}
+    warn_about_pins(
+        pyproject_tomls,
+        _LOG,
+        policies,
+        left_out=requirements_txts.updates_the_pin,
+        recorded_versions=recorded_versions,
+    )
 
 
 if __name__ == "__main__":

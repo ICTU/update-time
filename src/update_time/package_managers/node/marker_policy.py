@@ -3,14 +3,16 @@
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Final
+lazy from collections.abc import Mapping, Sequence
 
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.redundancy import Cause, bound_decides_nothing, scopes_the_source_cannot_apply
 from update_time.lock_files.node_lock import WorkspaceLinks
+from update_time.manifests.npm_declaration import Catalogs, Declaration
 from update_time.sources.npmjs import SOURCE
 lazy from update_time.domain.marker import Scope
+lazy from update_time.domain.version import VersionString
 lazy from update_time.manifests.catalogs_yaml import CatalogsYaml
-lazy from update_time.manifests.npm_declaration import Catalogs, Declaration
 lazy from update_time.manifests.package_json import PackageJson
 
 
@@ -39,12 +41,16 @@ MARKER_POLICY: Final[MarkerPolicy[Declaration]] = MarkerPolicy(
 class CheckedFile[FileT: PackageJson | CatalogsYaml]:
     """A file to check, as its package manager left it, with the policy its markers are judged by.
 
-    The links are the dependencies that the lock links to a member of the file's workspace, rather than fetches.
+    The links are the dependencies that the lock links to a member of the file's workspace, rather than fetches. The
+    catalogs are those of the file's workspace. The versions to check are the versions a lock records for each
+    dependency without an exact pin.
     """
 
     file: FileT
     policy: MarkerPolicy[Declaration]
     links: WorkspaceLinks = field(default_factory=WorkspaceLinks)
+    catalogs: Catalogs = field(default_factory=Catalogs)
+    versions_to_check: Mapping[Declaration, Sequence[VersionString]] = field(default_factory=dict)
 
     @property
     def registry_declarations(self) -> list[Declaration]:
@@ -60,15 +66,25 @@ class CheckedFile[FileT: PackageJson | CatalogsYaml]:
         """Return the dependencies the file declares, read once for every check."""
         return list(self.file.declarations())
 
+    @property
+    def locked_references(self) -> list[Declaration]:
+        """Return each dependency without an exact pin once at each of the versions to check it at."""
+        return [*declaration.at_versions(versions) for declaration, versions in self.versions_to_check.items()]
+
     def judged_by(self, catalogs: Catalogs) -> CheckedFile[FileT]:
-        """Return the package.json, with a policy checking a `catalog:` dependency where the catalogs hold its entry."""
+        """Return the file, with its workspace's catalogs, and a policy checking a `catalog:` dependency they hold."""
         policy = self.policy.policy_leaving_unchecked(
             lambda declaration: declaration.catalog is not None and catalogs.location_of(declaration) is None,
             Cause.CATALOG_ENTRY_NOT_FOUND,
         )
-        return replace(self, policy=policy)
+        return replace(self, policy=policy, catalogs=catalogs)
 
     def linked_to(self, links: WorkspaceLinks) -> CheckedFile[FileT]:
         """Return the file, with the links of its lock, and a policy leaving a linked dependency unchecked."""
         policy = self.policy.policy_leaving_unchecked(links.holds, Cause.WORKSPACE_MEMBER)
         return replace(self, policy=policy, links=links)
+
+    def locked_at(self, versions_to_check: Mapping[Declaration, Sequence[VersionString]]) -> CheckedFile[FileT]:
+        """Return the file, with the versions to check its dependencies at, and a policy checking those dependencies."""
+        policy = self.policy.policy_checking_versions(versions_to_check)
+        return replace(self, policy=policy, versions_to_check=versions_to_check)

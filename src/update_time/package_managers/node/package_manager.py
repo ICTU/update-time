@@ -1,6 +1,6 @@
 """Model a Node package manager and its workspace, and read the catalogs a file holds."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache, partial
 from typing import Final
 lazy from collections.abc import Callable, Mapping
@@ -16,6 +16,7 @@ from update_time.manifests.package_json import PackageJson
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.primitives.command import Command, Result
 lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
 lazy from update_time.package_managers.manager_cooldown import ManagerCooldown
 
 from .project_update import ProjectBeforeUpdate, ProjectUpdate, log_updates
@@ -84,7 +85,7 @@ class PackageManager:
         """Return the workspace that the project in the directory belongs to."""
         return _Workspace(manager=self, root=self.find_workspace_root(directory))
 
-    def update_package_json(self, package_json: PackageJson) -> PackageJson | None:
+    def update_package_json(self, package_json: PackageJson) -> ManagedPackageJson | None:
         """Update the package.json with this manager, log what it moved and rewrote, and return the file as left.
 
         The update moves the dependencies of the workspace's members as well, so a member is left to the run for its
@@ -93,12 +94,12 @@ class PackageManager:
         path = package_json.path
         workspace = self.workspace_of(path.parent)
         if not workspace.runs_for(path):
-            return package_json
+            return ManagedPackageJson(package_json)
         if not workspace.can_update():
             return None
         if not workspace.is_root_of(path):
             _LOG.manager_not_run(path, self.name, NotRunCause.UPDATED_BY_THE_WORKSPACE_ROOT, workspace.root_file())
-            return package_json
+            return ManagedPackageJson(package_json)
         return workspace.update(package_json)
 
 
@@ -172,7 +173,7 @@ class _Workspace:
         """Return whether a package.json sits at the root."""
         return (self.root / "package.json").exists()
 
-    def update(self, package_json: PackageJson | None) -> PackageJson | None:
+    def update(self, package_json: PackageJson | None) -> ManagedPackageJson:
         """Update the workspace's projects at its root, log what moved, and return the root's package.json as left.
 
         A pnpm workspace root can hold a pnpm-workspace.yaml without a package.json.
@@ -190,15 +191,15 @@ class _Workspace:
                 member_path = directory / member / "package.json"
                 projects.append(ProjectBeforeUpdate(member, member_path, PackageJson.readable(member_path), locked))
         if (packages := manager.updated_packages(listed_before)) is None:
-            return package_json
+            return ManagedPackageJson(package_json)
         update_command = Command(*manager.update, *cooldown.options, *packages)
         if not manager.run_command(update_command, directory, cooldown.environment).succeeded:
             _LOG.tool_failed(path, ToolTask.UPDATE, manager.name)
-            return package_json
+            return ManagedPackageJson(package_json, {project.path: project.locked for project in projects})
         listed_after = manager.lock.versions(directory)
         updates = [ProjectUpdate.of(project, listed_after) for project in projects]
         log_updates(manager.name, updates, catalogs_before, self.catalogs())
-        return updates[0].after
+        return ManagedPackageJson(updates[0].after, {update.before.path: update.locked_after for update in updates})
 
     def catalogs(self) -> Catalogs:
         """Return the catalogs the file at the root holds, or none where the manager has no catalogs."""
@@ -233,6 +234,18 @@ def _member_names(workspace: _Workspace) -> frozenset[DependencyName]:
 def _linking_lock(workspace: _Workspace, path: Path) -> LinkingLock | None:
     """Return the workspace's lock at the path, which records links to members, warning once where it cannot be read."""
     return workspace.manager.lock.read_lock(path, _UNREADABLE_LOCK)
+
+
+@dataclass(frozen=True)
+class ManagedPackageJson:
+    """A package.json as its package manager left it, and the versions the lock records for the projects it updated.
+
+    The file is None where it cannot be read after the update, or where a workspace root holds none. The locked
+    versions hold the version of each dependency of each project the update reached, by the path of its package.json.
+    """
+
+    file: PackageJson | None
+    locked_versions: Mapping[Path, Mapping[DependencyName, VersionString]] = field(default_factory=dict)
 
 
 def catalogs_of(catalog_file: PackageJson | CatalogsYaml | None) -> Catalogs:

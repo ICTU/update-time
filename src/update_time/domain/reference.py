@@ -57,6 +57,11 @@ class Reference:
         return PinnedDependency(self.dependency, self.current_version)
 
     @property
+    def declaration(self) -> tuple[Location, DependencyName]:
+        """Return what tells this reference's declaration apart: its location, and the dependency it declares there."""
+        return self.location, self.dependency
+
+    @property
     def cooldown_days(self) -> int:
         """Return the number of days the reference holds back what was published: its own cooldown, or the run's."""
         return self.marker.cooldown.value_or(COOLDOWN.get())
@@ -90,6 +95,10 @@ class Reference:
     def lacks_a_hash_pin(self) -> bool:
         """Return whether the reference has a place for a hash pin, but records none."""
         return self.can_hold_a_hash_pin and not self.current_sha
+
+    def at_versions(self, versions: Iterable[VersionString]) -> list[Self]:
+        """Return this reference once at each of the versions."""
+        return [replace(self, current_version=version) for version in versions]
 
     def hash_drifted(self, resolved: str) -> bool:
         """Return whether the reference records a hash pin that differs from the resolved hash."""

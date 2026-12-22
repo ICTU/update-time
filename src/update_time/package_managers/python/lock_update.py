@@ -16,6 +16,7 @@ from update_time.manifests.python_dependency_toml import (
     Declaration,
     PythonDependencyToml,
     declarations_naming_a_release,
+    locked_declarations,
 )
 from update_time.markers.report import report_markers, warn_if_the_bound_is_redundant
 from update_time.package_managers.manager_cooldown import NO_COOLDOWN, CooldownArguments
@@ -142,8 +143,8 @@ class LockTarget:
 
 def update(
     groups: Sequence[Sequence[LockBeforeUpdate | LockNotRead]],
-) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
-    """Update what the managers lock for each group of locks, and return the policy each file's markers are judged by.
+) -> dict[PythonDependencyToml, LockResult]:
+    """Update what the managers lock for each group of locks, and return what the update leaves for each file.
 
     A manager locks the files of every lock as written before it upgrades any. So uv reads the pins of a project that
     another sources by path as the run found them, when it locks the other's files as written. The markers of a file
@@ -156,7 +157,7 @@ def update(
     ]
     for lock_updates in lock_update_groups:
         _update_together(lock_updates)
-    updated = {**lock_update.policies for lock_updates in lock_update_groups for lock_update in lock_updates}
+    updated = {**lock_update.results for lock_updates in lock_update_groups for lock_update in lock_updates}
     return left_for_a_later_run | updated
 
 
@@ -168,11 +169,23 @@ class LockNotRead:
     files: tuple[PythonDependencyToml, ...]
     log: Logger
 
-    def report_markers_for_a_later_run(self) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
-        """Report the markers of the files, and return the policy of a later run, which judges them."""
+    def report_markers_for_a_later_run(self) -> dict[PythonDependencyToml, LockResult]:
+        """Report the markers of the files, and return the result of each, with the policy of a later run."""
         for file in self.files:
             report_markers(self.manager.declarations(file), self.log, LATER_RUN_POLICY)
-        return dict.fromkeys(self.files, LATER_RUN_POLICY)
+        return dict.fromkeys(self.files, LockResult(LATER_RUN_POLICY, None))
+
+
+@dataclass(frozen=True, slots=True)
+class LockResult:
+    """What updating a lock leaves for a file it locks: the policy its markers are judged by, and the locked versions.
+
+    The versions are those the lock records for each dependency of the file after the run. They are None where no
+    lock remains after the run, or the run cannot read it.
+    """
+
+    policy: MarkerPolicy[Declaration]
+    recorded_versions: RecordedVersions | None
 
 
 def _update_together(lock_updates: Sequence[_LockUpdate]) -> None:
@@ -225,7 +238,7 @@ class LockBeforeUpdate:
                 file=file,
                 project_directory=project_directory,
                 text=file.text(),
-                recorded=target.lock_file.recorded_versions(project_directory),
+                recorded_versions=target.lock_file.recorded_versions(project_directory),
             )
             for file, project_directory in project_directories.items()
         ]
@@ -267,7 +280,7 @@ class LockBeforeUpdate:
         versions locked for the files as written, of which there are none where the manager did not lock them.
         """
         if self.target.locks_as_written_afresh:
-            return before.recorded
+            return before.recorded_versions
         return self.target.lock_file.recorded_versions(before.project_directory) if locked else None
 
 
@@ -282,12 +295,12 @@ class _MemberBeforeUpdate:
     # The member's directory relative to the uv workspace root, as the uv.lock names it, or else None.
     project_directory: str | None
     text: str
-    recorded: RecordedVersions | None
+    recorded_versions: RecordedVersions | None
 
     @property
     def locked(self) -> list[PinnedDependency] | None:
         """Return the lowest version the lock recorded for each dependency, or None where there was no lock."""
-        return None if self.recorded is None else lowest_versions(self.recorded)
+        return None if self.recorded_versions is None else lowest_versions(self.recorded_versions)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -327,15 +340,6 @@ class _Member:
         return [declaration for declaration in self.declarations if self.policy.bound_redundancy(declaration) is None]
 
     @property
-    def reportable_declarations(self) -> list[Declaration]:
-        """Return the declarations the manager locks in the file that PyPI serves a release for."""
-        return [
-            declaration
-            for declaration in declarations_naming_a_release(self.declarations)
-            if not declaration.build_requirement
-        ]
-
-    @property
     def bounds(self) -> dict[Declaration, str]:
         """Return the specifier of the bound each narrowable declaration's marker sets."""
         return {declaration: self._bound_specifier(declaration) for declaration in self.narrowable_declarations}
@@ -370,9 +374,13 @@ class _LockUpdate:
     lock_as_written_succeeded: bool
 
     @property
-    def policies(self) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
-        """Return the policy each member's markers are judged by."""
-        return {member.before.file: member.policy for member in self.members}
+    def results(self) -> dict[PythonDependencyToml, LockResult]:
+        """Return what the update leaves for each member."""
+        lock_file = self.before.target.lock_file
+        return {
+            member.before.file: LockResult(member.policy, lock_file.recorded_versions(member.before.project_directory))
+            for member in self.members
+        }
 
     @property
     def paths(self) -> list[Path]:
@@ -521,7 +529,7 @@ class _LockUpdate:
             if member.before.locked is None:
                 continue
             locked_after = self.before.target.lock_file.locked_versions(member.before.project_directory) or []
-            reportable = member.reportable_declarations
+            reportable = locked_declarations(member.declarations)
             log_moved_versions(
                 self.before.log, self.before.target.manager.name, member.before.locked, locked_after, reportable
             )

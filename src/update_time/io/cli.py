@@ -75,7 +75,7 @@ def parse_args() -> argparse.Namespace:
         type=str.lower,
         choices=RISK_LEVELS,
         default=VULNERABILITY_LEVEL.default,
-        help="warn about a known vulnerability in the version a dependency is pinned to when the advisory's risk "
+        help="warn about a known vulnerability in the version a dependency resolves to when the advisory's risk "
         "level is at least this severe, except for references that set a level of their own with an `# update-time: "
         "set[vulnerability-level=LEVEL]` marker. A vulnerability whose risk level cannot be read is warned about at "
         "every level (default: %(default)s)",

@@ -7,11 +7,11 @@ lazy from collections.abc import Iterable
 lazy from pathlib import Path
 
 from update_time.domain.dependency import PinnedDependency
+from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.version import PEP_440, VersionString
 from update_time.formats.toml import TOMLTable, is_array, is_table
 from update_time.io.file import read_text, write_text
 from update_time.primitives.iterables import all_or_none
-lazy from update_time.domain.name import DependencyName
 
 # Each version a lock records for each dependency, in the lock's order.
 type RecordedVersions = dict[DependencyName, list[VersionString]]
@@ -62,6 +62,12 @@ class PythonLock(ABC):
 def lowest_versions(recorded: RecordedVersions) -> list[PinnedDependency]:
     """Return the lowest of the versions recorded for each dependency."""
     return [PinnedDependency(name, PEP_440.lowest(versions)) for name, versions in recorded.items()]
+
+
+def recorded_versions_of(recorded: RecordedVersions, dependency: DependencyName) -> list[VersionString]:
+    """Return each version recorded for the dependency, under whichever spelling of its name the lock writes."""
+    by_name = {normalized_python_name(name): versions for name, versions in recorded.items()}
+    return by_name.get(normalized_python_name(dependency), [])
 
 
 def package_tables(lock: TOMLTable) -> tuple[TOMLTable, ...] | None:

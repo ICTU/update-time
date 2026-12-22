@@ -273,6 +273,13 @@ def _rewritten_spec(spec: str, declaration: Declaration, new_version: VersionStr
     return re.sub(rf"(==\s*){re.escape(current)}", lambda match: match[1] + new_version, spec, count=1)
 
 
+def locked_declarations(declarations: Iterable[Declaration]) -> list[Declaration]:
+    """Return the declarations a manager locks at a release: those pointing at one, less the build requirements."""
+    return [
+        declaration for declaration in declarations_naming_a_release(declarations) if not declaration.build_requirement
+    ]
+
+
 def declarations_naming_a_release(declarations: Iterable[Declaration]) -> list[Declaration]:
     """Return the declarations that point at a release of the package they name."""
     return [declaration for declaration in declarations if declaration.names_a_release]

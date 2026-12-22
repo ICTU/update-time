@@ -448,11 +448,12 @@ class LoggingTestCase(CacheClearingTestCase):
         self.assertEqual(self.records_of(stale) if among_others else self._records_at_level_of(stale), expected)
 
     def assert_yanked_dependency_logged(
-        self, dependency: str, version: str, location: Location, reason: Yank = ANY
+        self, dependency: str, version: str, location: Location, reason: Yank = ANY, *, among_others: bool = False
     ) -> None:
-        """Assert that a pin left on a yanked version was warned about once for the file."""
-        self.assert_logged(
+        """Assert that a pin left on a yanked version was warned about, as the file's only warning by default."""
+        self._assert_reported(
             Logger.yanked_dependency,
+            among_others=among_others,
             dependency=dependency,
             location=location,
             version=version,

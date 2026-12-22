@@ -107,7 +107,7 @@ def _check_pinned_versions(
             if isinstance(declaration, Declaration) and not declaration.names_a_release:
                 continue  # A source of its own serves it, so PyPI and OSV know a different package
             if versions := pins.get(normalized_python_name(declaration.dependency)):
-                pinned.extend(replace(declaration, current_version=version) for version in sorted(versions))
+                pinned.extend(declaration.at_versions(sorted(versions)))
             elif not is_pyproject_toml(declaring_file):  # The command may leave out the extra or group declaring it
                 warn_about_redundant_warning_directives(declaration, _LOG, {})
     for pin in pins_from_missing_sources:

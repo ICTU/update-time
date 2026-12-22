@@ -10,22 +10,26 @@ from unittest.mock import ANY, Mock, patch
 from mutation_time.mutation import kills
 
 from update_time.domain.cooldown import COOLDOWN
+from update_time.domain.marker import Scope
+from update_time.domain.yank import Yank
 from update_time.io.log import FileContent, Logger, NotRunCause
 from update_time.io.process import parsed_output
 from update_time.package_managers.manager_settings import ConfigKeys
 from update_time.package_managers.moved_versions import log_moved_version
 from update_time.package_managers.node import npm
 from update_time.package_managers.node.list_output import listed_dependencies
+from update_time.package_managers.node.marker_policy import CheckedFile
 from update_time.package_managers.node.package_manager import _Workspace
 from update_time.package_managers.node.project_update import _log_range_rewrites
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
-from update_time.updaters.update_package_json import _update_package_jsons
+from update_time.updaters.update_package_json import _update_package_jsons, _versions_to_check
 
 from tests.http_mocks import patch_get, requested_urls
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import not_run
+from tests.update_time.sources.npm_answers import npm_registry
 from tests.update_time.updaters.scanning import PACKAGE_JSON
 
 from .package_json_test_cases import (
@@ -206,6 +210,38 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assertIn("https://registry.npmjs.org/package", urls)
         self.assertEqual([url for url in urls if "baz" in url], [])
 
+    @patch_get(Mock(return_value=npm_registry({}, deprecated={"1.1": "broken"})))
+    def test_a_range_is_checked_for_a_deprecation_at_the_version_npm_locks(self):
+        """Test that a range is warned about where npm locks it, after the update, at a version npm deprecates."""
+        package_json = self.create_package_json(PACKAGE_RANGE)
+        self.mock_run.side_effect = npm_runs(*listed_update(_npm_lock(package="1.0"), _npm_lock(package="1.1")))
+        _update_package_jsons()
+        deprecation = Yank(yanked=True, reason="broken")
+        self.assert_yanked_dependency_logged("package", "1.1", Location(package_json, 3), deprecation)
+
+    @kills.replace(CheckedFile.locked_at, "self.policy.policy_checking_versions(versions_to_check)", "self.policy")
+    @patch_get(Mock(return_value=npm_registry({}, deprecated={"1.1": "broken"})))
+    def test_a_yank_directive_on_a_range_silences_the_deprecation_of_the_version_npm_locks(self):
+        """Test that an `ignore[yanked]` on a range silences the deprecation of the version npm locks, and is needed."""
+        marker = '"update-time": {"dependencies": {"package": "ignore[yanked]"}}'
+        package_json = self.create_package_json(
+            f'{{\n  "dependencies": {{\n    "package": "^1.0.0"\n  }},\n  {marker}\n}}\n'
+        )
+        self.mock_run.side_effect = npm_runs(*listed_update(_npm_lock(package="1.0"), _npm_lock(package="1.1")))
+        _update_package_jsons()
+        self.assert_no_warnings_logged()
+        self.assert_ignored_warning_logged(Scope.YANKED, "package", Location(package_json, 3), "ignore[yanked]")
+
+    @kills.replace(_versions_to_check, "if not declaration.current_version\n        and ", "if ")
+    @patch_get(Mock(return_value=npm_registry({}, deprecated={"1.0.0": "broken"})))
+    def test_an_exact_pin_is_checked_at_its_pin_alone(self):
+        """Test that an exact pin on a version npm deprecates is warned about once, not again at the locked version."""
+        package_json = self.create_package_json('{\n  "dependencies": {\n    "package": "1.0.0"\n  }\n}\n')
+        self.mock_run.side_effect = npm_unmoved(_npm_lock(package="1.0.0"))
+        _update_package_jsons()
+        deprecation = Yank(yanked=True, reason="broken")
+        self.assert_yanked_dependency_logged("package", "1.0.0", Location(package_json, 3), deprecation)
+
     @patch_get(package_lookup_responses())
     def test_new_version_alone_is_logged_at_the_line_declaring_the_dependency(self):
         """Test that the new version alone is logged at the line declaring the dependency, whose range npm rewrote."""
@@ -251,8 +287,7 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         "log.version_moved_back(manager, reference, new_version)",
         "log.version_moved_back(manager, references[0], new_version)",
     )
-    @patch_get()
-    def test_version_moved_back_is_logged_as_moved_back_at_each_line_declaring_the_dependency(self, get: Mock):
+    def test_version_moved_back_is_logged_as_moved_back_at_each_line_declaring_the_dependency(self):
         """Test that a locked version npm moved back is logged as moved back, without a changelog or a range rewrite."""
         original = declared_twice("package", "^1.1.0")
         package_json = self.create_package_json(original)
@@ -262,7 +297,6 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_moved_back_logged(
             "npm", "package", "1.1", "1.0", Location(package_json, 3), Location(package_json, 6)
         )
-        get.assert_not_called()
 
     @patch_get(package_lookup_responses())
     def test_version_moved_back_from_a_pre_release_is_logged_as_moved_back(self):
@@ -380,10 +414,15 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_unreadable_package_json_warned(package_json)
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(package_json))
 
-    @kills.replace(_Workspace.update, "manager.name)\n            return package_json", "manager.name)")
+    @kills.replace(_Workspace.update, "return ManagedPackageJson(package_json, {", "ManagedPackageJson(package_json, {")
+    @kills.replace(_Workspace.update, "{project.path: project.locked for project in projects}", "{}")
+    @patch_get(Mock(return_value=npm_registry({}, deprecated={"1.0": "broken"})))
     def test_failed_update_logs_its_failure_and_no_new_version(self):
-        """Test that a failed update is logged, and that the run neither lists the lock again nor logs a new version."""
-        package_json = self.create_package_json()
+        """Test that a failed update is logged, and that the run neither lists the lock again nor logs a new version.
+
+        The range is checked at the version the lock still holds.
+        """
+        package_json = self.create_package_json(PACKAGE_RANGE)
         self.mock_run.side_effect = npm_runs(
             _npm_lock(package="1.0"),
             subprocess.CalledProcessError(cmd="", returncode=1, output="", stderr="npm error network"),
@@ -391,9 +430,13 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         )
         _update_package_jsons()
         self.assertEqual(executed_commands(self.mock_run).count(_NPM_LIST), 1)
-        self.assertEqual(self.files[package_json], json.dumps(GIT_DEPENDENCY))
-        self.assert_command_stderr_logged(stderr="npm error network")
+        self.assertEqual(self.files[package_json], PACKAGE_RANGE)
+        self.assert_logged_among_others(Logger.command_stderr, command=ANY, stderr="npm error network")
         self.assert_dependencies_not_updated_logged(package_json, "npm")
+        deprecation = Yank(yanked=True, reason="broken")
+        self.assert_yanked_dependency_logged(
+            "package", "1.0", Location(package_json, 3), deprecation, among_others=True
+        )
 
     @kills.replace(ConfigKeys.setting, "return key", "return self.keys[0]")
     def test_project_cooldown_respected_and_named(self):
@@ -457,6 +500,19 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
                 self.assertEqual([len(member_reports) for member_reports in reports], [1, 1])
                 self.assertEqual(len(self.new_version_records()), len(members))
                 self.assert_none_logged(Logger.manager_not_run, "skipped package manager", location=Location(root))
+
+    @kills.replace(_Workspace.update, "for update in updates}", "for update in updates[:1]}")
+    @patch_get(Mock(return_value=npm_registry({}, deprecated={"1.1": "broken"})))
+    def test_a_members_range_is_checked_for_a_deprecation_at_the_version_the_roots_update_locks(self):
+        """Test that a member's range is warned about where npm, updating the root, locks it at a deprecated version."""
+        self.write_package_json(WORKSPACE_ROOT_WITHOUT_DEPENDENCIES)
+        name, directory = _MEMBERS["unscoped"]
+        member = self.write_package_json(_member_contents(name), SCAN_ROOT / directory)
+        before = _npm_workspace_lock(_npm_member(name, directory, package="1.0"))
+        after = _npm_workspace_lock(_npm_member(name, directory, package="1.1"))
+        self.mock_run.side_effect = npm_runs(*listed_update(before, after))
+        _update_package_jsons()
+        self.assert_yanked_dependency_logged("package", "1.1", Location(member, 4), Yank(yanked=True, reason="broken"))
 
     def test_member_is_left_to_the_run_of_its_workspace_root(self):
         """Test that npm updates a workspace root, and not again for a member, which the root's run updates."""

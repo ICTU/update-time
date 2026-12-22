@@ -29,8 +29,6 @@ from update_time.package_managers.python.marker_policy import (
     _bound_redundancy,
     _current_version_redundancy,
     _hold_back_redundancy,
-    _unchecked_scopes,
-    _versions_locked_for,
     current_version,
     kept_lock_policy,
     package_cooldown_redundancy,
@@ -100,11 +98,6 @@ class MarkerTest(UpdatedPyprojectTomlTestCase):
         location = Location(PYPROJECT_TOML, 2)
         self.assert_redundant_directive_logged(reason, "package", location, directive, among_others=True)
 
-    @kills.replace(
-        _versions_locked_for,
-        "by_name.get(normalized_python_name(declaration.dependency), [])",
-        "by_name.get(declaration.dependency, [])",
-    )
     def test_a_level_on_a_name_spelled_its_own_way_narrows_the_requirement_uv_locks(self):
         """Test that a level on a name the file spells its own way joins the requirement uv locks.
 
@@ -521,18 +514,6 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 self.assertEqual({files[PYPROJECT_TOML] for _command, files in self.locks}, {contents})
                 self.assert_redundant_directive_logged(reason, "pytest", Location(PYPROJECT_TOML, 4), directive)
 
-    @kills.delete(_unchecked_scopes, "Scope.YANKED: Cause.POETRY_TABLE, ", case="ignore[yanked]")
-    @kills.delete(_unchecked_scopes, ", Scope.VULNERABLE: Cause.POETRY_TABLE", case="set[vulnerability-level=none]")
-    def test_a_version_check_on_a_dependency_poetrys_own_table_declares_is_reported(self):
-        """Test that a directive about the version of a dependency in Poetry's own table is redundant."""
-        lock = locked_package("package", "1.0") + locked_package("pytest", "8.0")
-        for directive in ("ignore[yanked]", "set[vulnerability-level=none]"):
-            with self.subTest(directive=directive):
-                table = f'[tool.poetry.group.dev.dependencies]\npytest = "8.0"  # update-time: {directive}\n'
-                self.files_after_update({PYPROJECT_TOML: pyproject("package>=1.0") + table, POETRY_LOCK: lock}, lock)
-                location = Location(PYPROJECT_TOML, 4)
-                self.assert_redundant_directive_logged(Cause.POETRY_TABLE, "pytest", location, directive)
-
     def test_an_ignore_update_on_a_build_requirement_of_a_poetry_project_that_declares_nothing_is_reported(self):
         """Test that the `ignore[update]` is redundant because Update-time keeps the build requirement's pin."""
         requirement = 'requires = ["poetry-core==2.1.0"]  # update-time: ignore[update]'
@@ -616,7 +597,10 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
 
     @kills.replace(_read_workspace, "files=tuple(members)", "files=()", case="uv")
     @kills.replace(
-        LockNotRead.report_markers_for_a_later_run, "dict.fromkeys(self.files, LATER_RUN_POLICY)", "{}", case="uv"
+        LockNotRead.report_markers_for_a_later_run,
+        "dict.fromkeys(self.files, LockResult(LATER_RUN_POLICY, None))",
+        "{}",
+        case="uv",
     )
     @kills.replace(_read_poetry_project, "files=(pyproject_toml,)", "files=()", case="Poetry")
     @kills.replace(_read_pdm_workspace, "files=tuple(projects)", "files=()", case="PDM")

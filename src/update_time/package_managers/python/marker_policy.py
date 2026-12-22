@@ -5,22 +5,18 @@ from typing import Final
 
 from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
-from update_time.domain.name import normalized_python_name
 from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
+from update_time.lock_files.python_lock import RecordedVersions, recorded_versions_of
 lazy from update_time.domain.version import VersionString
-lazy from update_time.lock_files.python_lock import RecordedVersions
 lazy from update_time.manifests.python_dependency_toml import Declaration
 
 
 def _unchecked_scopes(declaration: Declaration) -> dict[Scope, Cause]:
     """Return each warning scope that Update-time leaves unchecked for the declaration, with the reason.
 
-    Where PyPI does not serve a release for the declaration, Update-time leaves every warning scope unchecked. It reads
-    the name alone of a dependency in Poetry's own table, so it leaves the checks of a version unchecked there.
+    Where PyPI does not serve a release for the declaration, Update-time leaves every warning scope unchecked.
     """
-    if not declaration.names_a_release:
-        return MarkerPolicy.every_warning_scope(Cause.NO_PYPI_RELEASE)
-    return {Scope.YANKED: Cause.POETRY_TABLE, Scope.VULNERABLE: Cause.POETRY_TABLE} if declaration.poetry_table else {}
+    return {} if declaration.names_a_release else MarkerPolicy.every_warning_scope(Cause.NO_PYPI_RELEASE)
 
 
 def _hold_back_redundancy(declaration: Declaration) -> Cause | None:
@@ -146,8 +142,7 @@ def current_version(declaration: Declaration, locked_as_written: RecordedVersion
 
 def _versions_locked_for(declaration: Declaration, locked_as_written: RecordedVersions | None) -> set[VersionString]:
     """Return the versions locked for the declaration's dependency as written."""
-    by_name = {normalized_python_name(name): versions for name, versions in (locked_as_written or {}).items()}
-    return set(by_name.get(normalized_python_name(declaration.dependency), []))
+    return set(recorded_versions_of(locked_as_written or {}, declaration.dependency))
 
 
 def _unkept_lock_bound_redundancy(declaration: Declaration) -> Reason | None:

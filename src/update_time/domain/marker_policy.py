@@ -1,7 +1,7 @@
 """The policies that a file's markers are judged by."""
 
 from dataclasses import dataclass, replace
-lazy from collections.abc import Callable, Iterator, Mapping
+lazy from collections.abc import Callable, Container, Iterator, Mapping
 
 from .marker import Scope
 from .redundancy import WARNING_DIRECTIVES, Cause, Reason, hash_drift_redundancy, opt_in_redundancy
@@ -55,6 +55,13 @@ class MarkerPolicy[ReferenceT: Reference]:
     def every_warning_scope(cause: Cause) -> dict[Scope, Cause]:
         """Return every warning scope, each left unchecked for the cause."""
         return {directive.scope: cause for directive in WARNING_DIRECTIVES}
+
+    def policy_checking_versions(self, references: Container[ReferenceT]) -> MarkerPolicy[ReferenceT]:
+        """Return the policy, checking the references at a version another file pins as well."""
+        checks_elsewhere = self.versions_checked_elsewhere
+        return replace(
+            self, versions_checked_elsewhere=lambda reference: reference in references or checks_elsewhere(reference)
+        )
 
     def keeps_the_version(self, reference: ReferenceT) -> bool:
         """Return whether the reference's marker carries an `ignore[update]` that keeps its version where it is."""

@@ -5,15 +5,14 @@ from typing import Final
 lazy from collections.abc import Iterable
 
 from update_time.lock_files.poetry_lock import PoetryLock
-from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
+from update_time.manifests.python_dependency_toml import PythonDependencyToml
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_settings import ConfigKeys
 from update_time.primitives.command import Command
-lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
 
-from .lock_update import LockBeforeUpdate, LockingManager, LockNotRead, LockTarget, update
+from .lock_update import LockBeforeUpdate, LockingManager, LockNotRead, LockResult, LockTarget, update
 
 # Poetry takes the cooldown in its environment, as a number of days. It reports its setting as 0 where nothing sets it.
 _COOLDOWN: Final[ManagerCooldown] = ManagerCooldown(
@@ -32,8 +31,8 @@ _POETRY: Final[LockingManager] = LockingManager(
 
 def update_poetry_projects(
     pyproject_tomls: Iterable[PyprojectToml], log: Logger
-) -> dict[PythonDependencyToml, MarkerPolicy[Declaration]]:
-    """Update each Poetry project on its own, and return the policy each project's markers are judged by.
+) -> dict[PythonDependencyToml, LockResult]:
+    """Update each Poetry project on its own, and return what the update leaves for each project.
 
     A project with an unreadable lock is left as it is.
     """
