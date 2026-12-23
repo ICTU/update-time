@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.72 - 2026-12-24
+
 ### Added
 
 - Update an exact pin in Poetry's own tables, such as `humanize = "4.15.0"`, to the version Poetry locks. Let an `ignore[update]`, a bound, or a level steer the dependencies in those tables, and read the legacy `[tool.poetry.dev-dependencies]` as well. Closes [#648](https://github.com/ICTU/update-time/issues/648).
