@@ -8,14 +8,17 @@ lazy from unittest.mock import Mock
 from mutation_time.mutation import kills
 
 from update_time.domain.marker import Marker, Scope
-from update_time.formats.toml import replace_value
+from update_time.formats.toml import _is_table_without_header, replace_nested_value
+from update_time.manifests import pyproject_config
 from update_time.manifests.inline_script import InlineScript
-from update_time.manifests.pyproject_config import _names_a_source, _UvTable
+from update_time.manifests.pyproject_config import PoetryDependency, _exact_version, _poetry_dependencies, _UvTable
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_dependency_toml import (
     Declaration,
     PythonDependencyToml,
     _pinned_version,
+    _replace_by_placeholders,
+    _replaceable_specs,
     _rewritten_spec,
     declarations_naming_a_release,
 )
@@ -77,7 +80,6 @@ class RewriteDeclarationsTest(unittest.TestCase):
         outside = 'keywords = ["pkg==1.0"]\n[tool.uv]\nconstraint-dependencies = ["pkg==1.0"]\n'
         self.assertEqual(self.rewrite(pyproject("pkg==1.0") + outside, {1: "1.1"}), pyproject("pkg==1.1") + outside)
 
-    @kills.replace(PythonDependencyToml._replaced_specs, "string(new_spec, quoted_as=spec)", "new_spec")
     def test_preserves_the_formatting_around_a_rewritten_pin(self):
         """Test that the quoting, comment, and indentation of a rewritten declaration come back as the file had them."""
         declaration = "    'pkg=={0}',  # keep\n"
@@ -100,12 +102,48 @@ class RewriteDeclarationsTest(unittest.TestCase):
         """Test that a declaration is left alone where the mapping does not hold a version for it."""
         self.assertEqual(self.rewrite('dependencies = ["pkg==1.0"]\n', {}), 'dependencies = ["pkg==1.0"]\n')
 
-    @kills.replace(PythonDependencyToml.with_pinned_versions, "return None", "return spec")
-    def test_leaves_the_entries_of_poetrys_tables_as_they_are(self):
-        """Test that rewriting a pin leaves the entries of Poetry's own tables as the file spells them."""
-        poetry_table = '[tool.poetry.dependencies]\nhumanize = "4.9.0"  # pinned\n'
-        contents = f'[project]\ndependencies = ["pkg==1.0"]\n{poetry_table}'
-        self.assertEqual(self.rewrite(contents, {1: "1.1"}), f'[project]\ndependencies = ["pkg==1.1"]\n{poetry_table}')
+    @kills.replace(PythonDependencyToml._with_replaced_specs, "return contents", 'return ""')
+    def test_leaves_contents_that_are_not_valid_toml(self):
+        """Test that contents that are not valid TOML come back as they are."""
+        self.assertEqual(self.rewrite('dependencies = ["pkg==1.0"\n', {}), 'dependencies = ["pkg==1.0"\n')
+
+    @kills.replace(
+        _rewritten_spec, "spec.replace(current, new_version)", "new_version", case="an operator, quotes, and a comment"
+    )
+    @kills.replace(
+        _replaceable_specs,
+        "dependency.version_keys",
+        "dependency.keys",
+        case="an inline table",
+        raises="AttributeError: 'InlineTable' object has no attribute 'replace'",
+    )
+    @kills.replace(
+        _replaceable_specs,
+        "dependency.version_keys",
+        "dependency.keys",
+        case="dotted keys",
+        raises="AttributeError: 'OutOfOrderTableProxy' object has no attribute 'replace'",
+    )
+    @kills.replace(
+        _replaceable_specs,
+        "if dependency.version_constraint",
+        "if True",
+        case="a table of its own",
+        raises="tomlkit.exceptions.NonExistentKey: 'Key \"version\" does not exist.'",
+    )
+    def test_rewrites_the_version_of_a_pin_in_poetrys_table_and_keeps_the_rest_of_the_entry(self):
+        """Test that a pin in Poetry's own table keeps its operator, quotes, comment, and other keys."""
+        cases = {
+            "an operator, quotes, and a comment": "humanize = '== 4.9.0'  # pinned\n",
+            "an inline table": 'humanize = { version = "4.9.0", optional = true }  # pinned\n',
+            "a table of its own": '[tool.poetry.dependencies.humanize]\noptional = true\nversion = "4.9.0"  # pinned\n',
+            "dotted keys": 'humanize.version = "4.9.0"  # pinned\nhumanize.optional = true\n',
+        }
+        poetry_table = '[tool.poetry.dependencies]\nother = { git = "https://example.org/other" }\n'
+        before = f'[project]\ndependencies = ["humanize==4.9.0"]\n{poetry_table}'
+        for case, entry in cases.items():
+            with self.subTest(case):
+                self.assertEqual(self.rewrite(before + entry, {3: "4.10.0"}), before + entry.replace("4.9.0", "4.10.0"))
 
 
 class DeclarationsTest(unittest.TestCase):
@@ -139,12 +177,14 @@ class DeclarationsTest(unittest.TestCase):
         """Return the reference each dependency the file declares makes."""
         return list(kind(path).declarations())
 
+    @kills.delete(_poetry_dependencies, '("tool", "poetry", "dev-dependencies"),')
     def test_reads_the_dependencies_poetrys_own_tables_declare(self):
         """Test that each dependency Poetry's own tables declare is read at its line, without the Python version."""
         contents = (
             '[project]\ndependencies = ["pkg>=1.0"]\n'
-            '[tool.poetry.dependencies]\npython = "^3.12"\nhumanize = "4.9.0"\n'
-            '[tool.poetry.group.dev.dependencies]\npytest = ">=8.0"\n'
+            '[tool.poetry.dependencies]\npython = "^3.12"\nhumanize = "^4.9"\n'
+            '[tool.poetry.group.dev.dependencies]\npytest = { version = ">=8.0", python = "<3.13" }\n'
+            '[tool.poetry.dev-dependencies]\nmypy = "1.0"\n'  # Poetry's legacy table, which Poetry still locks
         )
         path = mock_path(contents)
         self.assertEqual(
@@ -152,23 +192,24 @@ class DeclarationsTest(unittest.TestCase):
             [
                 declaration("pkg", "", path, 2, 1),
                 declaration("humanize", "", path, 5, 2, poetry_table=True),
-                declaration("pytest", "", path, 7, 3, poetry_table=True),
+                declaration("pytest", "", path, 7, 3, poetry_table=True, has_environment_marker=True),
+                declaration("mypy", "1.0", path, 9, 4, poetry_table=True),
             ],
         )
 
-    @kills.replace(replace_value, "{value.trivia.comment} {text}", " {text}")
+    @kills.replace(replace_nested_value, "{value.trivia.comment} {text}", " {text}")
     def test_reads_a_dependency_poetrys_table_declares_in_a_table_of_its_own_at_its_header(self):
-        """Test that a dependency Poetry declares in a table of its own is read at the table's header, with its marker.
+        """Test that a dependency without a version in a table of its own is read at the header, with its marker.
 
         The dependencies after that table keep their lines.
         """
         contents = (
             '[project]\ndependencies = ["pkg>=1.0"]\n'
-            '[tool.poetry.dependencies.pytest-cov]  # update-time: ignore[archived]\nversion = ">=4.0"\n'
+            "[tool.poetry.dependencies.pytest-cov]  # update-time: ignore[archived]\noptional = true\n"
             '[tool.poetry.group.dev.dependencies]\npytest = ">=8.0"\n'
         )
         path = mock_path(contents)
-        pytest_cov = declaration("pytest-cov", "", path, 3, 2, poetry_table=True)
+        pytest_cov = declaration("pytest-cov", "", path, 3, 2, poetry_table=True, lacks_single_constraint=True)
         self.assertEqual(
             self.references(path),
             [
@@ -178,30 +219,128 @@ class DeclarationsTest(unittest.TestCase):
             ],
         )
 
-    @kills.replace(_names_a_source, '("git", "path", "url", "source")', '("path", "url", "source")', case="git")
-    @kills.replace(_names_a_source, '("git", "path", "url", "source")', '("git", "url", "source")', case="path")
-    @kills.replace(_names_a_source, '("git", "path", "url", "source")', '("git", "path", "source")', case="url")
-    @kills.replace(_names_a_source, '("git", "path", "url", "source")', '("git", "path", "url")', case="source")
+    @kills.replace(_exact_version, '"= "', '"="')
+    def test_reads_the_version_poetrys_table_pins_with_one_equals_sign(self):
+        """Test that an exact pin in Poetry's own table is read with its version after one `=` amid spaces."""
+        path = mock_path('[tool.poetry.dependencies]\nhumanize = " = 4.9.0 "\n')
+        self.assertEqual(self.references(path), [declaration("humanize", "4.9.0", path, 2, 1, poetry_table=True)])
+
+    def test_reads_a_constraint_of_poetrys_that_allows_several_versions_without_a_version(self):
+        """Test that a constraint in Poetry's own table that allows more than one version is read without a version."""
+        cases = {"a tilde": "~4.9", "a wildcard": "==4.9.*", "a union of exact versions": "4.9.0 || 4.10.0"}
+        for case, constraint in cases.items():
+            with self.subTest(case):
+                path = mock_path(f'[tool.poetry.dependencies]\nhumanize = "{constraint}"\n')
+                self.assertEqual(self.references(path), [declaration("humanize", "", path, 2, 1, poetry_table=True)])
+
     @kills.replace(
-        _names_a_source, "value if is_array(value) else [value]", "[value]", case="one of several constraints"
+        _replace_by_placeholders,
+        "dependency.version_keys if dependency.version_constraint else dependency.keys",
+        "dependency.keys",
+        case="a table of its own",
+    )
+    @kills.replace(
+        _replace_by_placeholders,
+        "dependency.version_keys if dependency.version_constraint else dependency.keys",
+        "dependency.keys",
+        case="dotted keys",
+    )
+    def test_reads_a_dependency_poetrys_table_gives_a_version_at_the_line_of_its_version(self):
+        """Test that a dependency whose version sits below other keys is read at the version's line, with its marker."""
+        marked = 'version = ">=4.0"  # update-time: ignore[archived]\n'
+        cases = {
+            "a table of its own": (
+                f"[tool.poetry.dependencies.humanize]\noptional = true\n{marked}",
+                "[tool.poetry.group.dev.dependencies]\n",
+            ),
+            "dotted keys": (f"[tool.poetry.dependencies]\nhumanize.optional = true\nhumanize.{marked}", ""),
+        }
+        for case, (entry, next_table) in cases.items():
+            with self.subTest(case):
+                path = mock_path(f'{entry}{next_table}pytest = ">=8.0"\n')
+                humanize = declaration("humanize", "", path, 3, 1, poetry_table=True)
+                self.assertEqual(
+                    self.references(path),
+                    [
+                        replace(humanize, marker=Marker(ignored_scopes=Scope.ARCHIVED)),
+                        declaration("pytest", "", path, 4 + next_table.count("\n"), 2, poetry_table=True),
+                    ],
+                )
+
+    @kills.force_false(
+        _is_table_without_header,
+        "value.is_super_table()",
+        case="one key",
+        raises="ValueError: substring not found",
+    )
+    @kills.force_false(
+        _is_table_without_header,
+        "isinstance(value, tomlkit.container.OutOfOrderTableProxy)",
+        case="several keys",
+        raises="AttributeError: 'OutOfOrderTableProxy' object has no attribute 'as_string'",
+    )
+    @kills.replace(
+        replace_nested_value,
+        "tomlkit.item(value).as_string",
+        "value.as_string",
+        case="a boolean first",
+        raises="AttributeError: 'bool' object has no attribute 'as_string'",
+    )
+    def test_reads_a_dependency_poetrys_table_declares_with_dotted_keys_at_its_first_key(self):
+        """Test that a dependency without a version that dotted keys declare is read at the first, with its marker.
+
+        The dependencies after those keys keep their lines.
+        """
+        cases = {
+            "one key": ('extras = ["tests"]', ""),
+            "several keys": ('extras = ["tests"]', "humanize.optional = true\n"),
+            "a boolean first": ("optional = true", 'humanize.extras = ["tests"]\n'),
+        }
+        for case, (first_key, more_keys) in cases.items():
+            with self.subTest(case):
+                marked = f"humanize.{first_key}  # update-time: ignore[archived]\n"
+                path = mock_path(f'[tool.poetry.dependencies]\n{marked}{more_keys}pytest = ">=8.0"\n')
+                humanize = declaration("humanize", "", path, 2, 1, poetry_table=True, lacks_single_constraint=True)
+                self.assertEqual(
+                    self.references(path),
+                    [
+                        replace(humanize, marker=Marker(ignored_scopes=Scope.ARCHIVED)),
+                        declaration("pytest", "", path, 3 + more_keys.count("\n"), 2, poetry_table=True),
+                    ],
+                )
+
+    @kills.delete(pyproject_config, '"file", ', case="file")
+    @kills.delete(pyproject_config, '"git", ', case="git")
+    @kills.delete(pyproject_config, '"path", ', case="path")
+    @kills.delete(pyproject_config, ', "url"', case="url")
+    @kills.delete(PoetryDependency.is_sourced, ', "source"', case="source")
+    @kills.replace(
+        PoetryDependency.is_sourced,
+        "self.constraint if is_array(self.constraint) else [self.constraint]",
+        "[self.constraint]",
+        case="one of several constraints",
     )
     def test_a_dependency_poetrys_table_gives_a_source_of_its_own_is_read_as_sourced(self):
         """Test that a dependency Poetry's table resolves from a git, path, URL, or index of its own is sourced."""
         cases = {
-            "git": ('{ git = "https://github.com/org/pkg" }', True),
-            "path": ('{ path = "../pkg" }', True),
-            "url": ('{ url = "https://example.org/pkg.whl" }', True),
-            "source": ('{ version = "^1", source = "private" }', True),
-            "one of several constraints": ('[{ version = "^1" }, { path = "../pkg", python = ">=3.10" }]', True),
+            "git": ('{ git = "https://github.com/org/pkg" }', {"direct_url": True}),
+            "path": ('{ path = "../pkg" }', {"direct_url": True}),
+            "file": ('{ file = "pkg.whl" }', {"direct_url": True}),
+            "url": ('{ url = "https://example.org/pkg.whl" }', {"direct_url": True}),
+            "source": ('{ version = "^1", source = "private" }', {}),
+            "one of several constraints": (
+                '[{ version = "^1" }, { path = "../pkg", python = ">=3.10" }]',
+                {"lacks_single_constraint": True},
+            ),
         }
-        for case, (value, sourced) in cases.items():
+        for case, (value, facts) in cases.items():
             with self.subTest(case):
                 path = mock_path(f"[tool.poetry.dependencies]\npkg = {value}\n")
-                expected = declaration("pkg", "", path, 2, 1, sourced=sourced, poetry_table=True)
+                expected = declaration("pkg", "", path, 2, 1, sourced=True, poetry_table=True, **facts)
                 self.assertEqual(self.references(path), [expected])
 
-    @kills.force_false(replace_value, "isinstance(value, tomlkit.items.AoT)")
-    @kills.replace(replace_value, "if extra_lines else text", "if False else text")
+    @kills.force_false(replace_nested_value, "isinstance(value, tomlkit.items.AoT)")
+    @kills.replace(replace_nested_value, "if extra_lines else text", "if False else text")
     def test_reads_a_dependency_poetrys_table_declares_over_several_lines_at_its_key(self):
         """Test that a dependency Poetry's table constrains over several lines is read at its key's line.
 
@@ -218,9 +357,9 @@ class DeclarationsTest(unittest.TestCase):
             self.references(path),
             [
                 declaration("pkg", "", path, 12, 1),
-                declaration("foo", "", path, 2, 2, poetry_table=True),
+                declaration("foo", "", path, 2, 2, poetry_table=True, lacks_single_constraint=True),
                 declaration("bar", "", path, 6, 3, poetry_table=True),
-                declaration("baz", "", path, 7, 4, poetry_table=True),
+                declaration("baz", "", path, 7, 4, poetry_table=True, lacks_single_constraint=True),
             ],
         )
 
@@ -232,7 +371,7 @@ class DeclarationsTest(unittest.TestCase):
             [declaration("pkg", "1.0", path, 4, 1), declaration("other", "", path, 5, 2)],
         )
 
-    @kills.replace(InlineScript.config, "replace(config, poetry_dependency_tables=())", "config")
+    @kills.replace(InlineScript.config, "replace(config, poetry_dependencies=())", "config")
     def test_reads_no_poetry_table_in_an_inline_script_metadata_block(self):
         """Test that a Poetry table in a `# /// script` block declares nothing, since uv reads none there."""
         path = mock_path(script("pkg==1.0", toml='[tool.poetry.dependencies]\nflask = { git = "https://x/flask" }'))
@@ -421,7 +560,7 @@ class PinnedDeclarationsTest(unittest.TestCase):
             self.pins(path),
             [
                 declaration("package", "1.0", path, 3, 1),
-                declaration("marked", "2.0", path, 4, 2, environment_marker='python_version < "3.13"'),
+                declaration("marked", "2.0", path, 4, 2, has_environment_marker=True),
                 declaration("spaced", "3.0", path, 5, 3),
             ],
         )

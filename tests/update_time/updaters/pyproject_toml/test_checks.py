@@ -1,11 +1,14 @@
 """Unit tests for the checks the pyproject.toml updater runs at the versions the lock records."""
 
+from typing import Final
+
 from mutation_time.mutation import kills
 
 from update_time.domain.marker import Scope
 from update_time.io.log import Logger
 from update_time.lock_files.python_lock import recorded_versions_of
-from update_time.package_managers.python.lock_update import _LockUpdate
+from update_time.manifests.pyproject_config import PoetryDependency
+from update_time.package_managers.python.lock_update import LockingManager, _LockUpdate
 from update_time.primitives.location import Location
 from update_time.references.delegated import warn_about_pinned_versions
 from update_time.updaters.uv_pins import _versions_to_check, warn_about_pins
@@ -28,6 +31,11 @@ from .pyproject_toml_test_cases import (
     uv_lock_contents,
 )
 
+# A project that declares `package` as a dependency on line 2, and as a build requirement on line 4.
+_BUILD_REQUIREMENT_NAMED_AS_A_DEPENDENCY: Final[str] = (
+    '[project]\ndependencies = ["package>=1.0"]\n[build-system]\nrequires = ["package>=1.0"]\n'
+)
+
 
 class LockedVersionCheckTest(PyprojectTomlTestCase):
     """Unit tests for the version a dependency is checked at: its exact pin, or else each version its lock records."""
@@ -41,7 +49,7 @@ class LockedVersionCheckTest(PyprojectTomlTestCase):
         self.assert_yanked_dependency_logged("package", "1.1", location, among_others=True)
         self.assert_vulnerable_dependency_logged("package", "1.1", VULNERABILITY, location, among_others=True)
 
-    @kills.append(_versions_to_check, "recorded_versions_of(versions, declaration.dependency)", "[:1]")
+    @kills.append(_versions_to_check, "lock_result.versions_locked_for(declaration)", "[:1]")
     def test_a_dependency_locked_at_several_versions_is_checked_at_each(self):
         """Test that a range uv locks at a version per Python is warned about at each version the lock records."""
         self.yank_releases("1.2", "1.5")
@@ -102,14 +110,10 @@ class LockedVersionCheckTest(PyprojectTomlTestCase):
         self.files_after_update(files, uv_lock_contents("1.1", "typing-extensions"))
         self.assert_yanked_dependency_logged("typing_extensions", "1.1", Location(PYPROJECT_TOML, 2))
 
-    @kills.replace(
-        _versions_to_check, "locked_declarations(declarations)", "declarations_naming_a_release(declarations)"
-    )
     def test_a_build_requirement_is_not_checked_at_the_version_the_lock_records_for_a_dependency_of_its_name(self):
         """Test that a range among the build requirements, which uv does not lock, goes without the lock's version."""
         self.yank_releases("1.1")
-        contents = '[project]\ndependencies = ["package>=1.0"]\n[build-system]\nrequires = ["package>=1.0"]\n'
-        self.files_after_update(locked_project(contents), uv_lock_contents("1.1"))
+        self.files_after_update(locked_project(_BUILD_REQUIREMENT_NAMED_AS_A_DEPENDENCY), uv_lock_contents("1.1"))
         self.assert_yanked_dependency_logged("package", "1.1", Location(PYPROJECT_TOML, 2))
 
     def test_a_yank_directive_on_a_dependency_without_an_exact_pin_silences_the_yank_of_the_locked_version(self):
@@ -145,3 +149,29 @@ class PoetryLockedVersionCheckTest(PyprojectTomlTestCase):
         )
         self.assert_no_warnings_logged()
         self.assert_ignored_warning_logged(Scope.YANKED, "package", Location(PYPROJECT_TOML, 4), "ignore[yanked]")
+
+    @kills.replace(
+        LockingManager.locks,
+        "not declaration.build_requirement and (self.locks_poetry_tables or not declaration.poetry_table)",
+        "self.locks_poetry_tables or not (declaration.poetry_table or declaration.build_requirement)",
+    )
+    def test_a_build_requirement_is_not_checked_at_the_version_the_poetry_lock_records(self):
+        """Test that a range among the build requirements, which Poetry does not lock, goes without its version."""
+        self.yank_releases("1.1")
+        self.files_after_update(
+            {PYPROJECT_TOML: _BUILD_REQUIREMENT_NAMED_AS_A_DEPENDENCY, POETRY_LOCK: locked_package("package", "1.0")},
+            locked_package("package", "1.1"),
+        )
+        self.assert_yanked_dependency_logged("package", "1.1", Location(PYPROJECT_TOML, 2))
+
+    @kills.force_empty_string(PoetryDependency._version, "_exact_version(self.version_constraint)")
+    def test_an_exact_pin_in_poetrys_own_table_is_checked_without_a_poetry_lock(self):
+        """Test that a yanked, vulnerable pin in Poetry's own table is warned about where Poetry does not run."""
+        self.yank_releases("1.0")
+        contents = '[tool.poetry.dependencies]\npackage = "1.0"\n'
+        with osv(ADVISORY):
+            left = self.files_after_update({PYPROJECT_TOML: contents}, None)
+        self.assertEqual(dict(left), {PYPROJECT_TOML: contents})
+        location = Location(PYPROJECT_TOML, 2)
+        self.assert_yanked_dependency_logged("package", "1.0", location, among_others=True)
+        self.assert_vulnerable_dependency_logged("package", "1.0", VULNERABILITY, location, among_others=True)

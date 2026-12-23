@@ -31,9 +31,8 @@ class Cause(StrEnum):
     UNMANAGED_FILE = (
         "Update-time does not run a package manager for this file, so it leaves its dependencies as they are"
     )
-    POETRY_TABLE = (
-        "Update-time reads this dependency's name alone from Poetry's own table, and leaves its version to Poetry"
-    )
+    POETRY_TABLE = "Update-time leaves the version of a dependency in Poetry's own table to Poetry"
+    NO_SINGLE_CONSTRAINT = "Poetry's own table does not give this dependency a single version constraint"
     UPDATE_HELD_BACK = "this reference's update is held back"
     FOLLOWS_A_BRANCH = "this reference follows a branch or a floating tag rather than a version"
     PINS_A_COMMIT = "this reference pins a commit rather than a version"

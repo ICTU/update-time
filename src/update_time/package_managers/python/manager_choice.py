@@ -22,6 +22,7 @@ from .marker_policy import (
     MARKER_POLICY,
     UNKEPT_LOCK_POLICY,
     UNMANAGED_FILE_POLICY,
+    kept_lock_policy,
 )
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
@@ -126,7 +127,10 @@ def _other_manager_choice(
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, root)
     else:
         _LOG.signals_of_more_than_one_manager(pyproject_toml, names.lock_files, names.tables)
-    return LATER_RUN_POLICY if "uv" in managers else UNMANAGED_FILE_POLICY
+    if "uv" not in managers:
+        return UNMANAGED_FILE_POLICY
+    # A later run may run Poetry, which locks the dependencies in its own tables as well.
+    return kept_lock_policy(None) if "poetry" in managers else LATER_RUN_POLICY
 
 
 def _poetry_choice(pyproject_toml: Path, config: PyprojectConfig) -> PythonManager | MarkerPolicy[Declaration] | None:

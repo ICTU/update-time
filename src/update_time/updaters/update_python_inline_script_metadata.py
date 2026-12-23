@@ -21,9 +21,7 @@ def _update_python_inline_script_metadatas() -> None:
     """
     scripts = updatable_scripts(_scripts(), _LOG)
     results = update_scripts(scripts, _LOG)
-    policies = {script: result.policy for script, result in results.items()}
-    recorded_versions = {script: result.recorded_versions for script, result in results.items()}
-    warn_about_pins(scripts, _LOG, policies, recorded_versions=recorded_versions)
+    warn_about_pins(scripts, _LOG, {script: result.policy for script, result in results.items()}, lock_results=results)
 
 
 def _scripts() -> list[InlineScript]:

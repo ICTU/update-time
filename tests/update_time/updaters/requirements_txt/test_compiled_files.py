@@ -193,7 +193,7 @@ class CompiledFileTest(RequirementsTxtTestCase):
     @kills.append(
         _is_updated_pin,
         "return declaration.pins_a_version and",
-        " not declaration.environment_marker and",
+        " not declaration.has_environment_marker and",
         case="an environment marker",
     )
     @kills.delete(_is_updated_pin, " and not declaration.build_requirement", case="a build requirement")

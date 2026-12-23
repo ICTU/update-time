@@ -68,13 +68,12 @@ def _update_pyproject_tomls() -> None:
     }
     for project in projects_left_as_they_are:
         report_markers(declarations_of(project), _LOG, policies[project])
-    recorded_versions = {file: result.recorded_versions for file, result in updated.items()}
     warn_about_pins(
         pyproject_tomls,
         _LOG,
         policies,
         left_out=requirements_txts.updates_the_pin,
-        recorded_versions=recorded_versions,
+        lock_results=updated,
     )
 
 

@@ -282,7 +282,7 @@ class CheckedPinsTest(PyprojectTomlTestCase):
             self.update()
         self.mock_get.assert_not_called()
         warn.assert_called_once_with(
-            [PyprojectToml(path) for path in self.mock_glob.return_value], ANY, ANY, left_out=ANY, recorded_versions=ANY
+            [PyprojectToml(path) for path in self.mock_glob.return_value], ANY, ANY, left_out=ANY, lock_results=ANY
         )
 
     @kills.replace(manager_version, "(0, 9, 17)", "(0, 9, 16)", case="uv")

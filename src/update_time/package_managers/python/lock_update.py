@@ -9,29 +9,28 @@ lazy from pathlib import Path
 from update_time.domain.dependency import DependencyVersion, PinnedDependency
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
-from update_time.domain.version import PEP_440
+from update_time.domain.version import PEP_440, VersionString
 from update_time.io.log import Logger, ToolTask, WriteFailureConsequence
 from update_time.io.process import run
 from update_time.manifests.python_dependency_toml import (
     Declaration,
     PythonDependencyToml,
     declarations_naming_a_release,
-    locked_declarations,
 )
 from update_time.markers.report import report_markers, warn_if_the_bound_is_redundant
 from update_time.package_managers.manager_cooldown import NO_COOLDOWN, CooldownArguments
 from update_time.primitives.command import Command
 lazy from update_time.domain.marker_policy import MarkerPolicy
-lazy from update_time.lock_files.python_lock import PythonLock, RecordedVersions, lowest_versions
+lazy from update_time.lock_files.python_lock import PythonLock, RecordedVersions, lowest_versions, recorded_versions_of
 lazy from update_time.primitives.location import Location
 
 from .marker_policy import (
-    LATER_RUN_POLICY,
     UNKEPT_LOCK_POLICY,
     current_version,
     is_narrowable,
     kept_lock_policy,
     package_cooldown_redundancy,
+    policy_leaving_poetry_tables,
 )
 from .moved_versions import log_moved_versions, log_new_version
 
@@ -43,7 +42,8 @@ class LockingManager:
     A command names its target first, then holds the arguments, and ends in the options every command takes. The
     declarations are those of a file as the manager reads them. A manager whose cooldown makes it re-resolve every
     package locks the files as written without the cooldown. `cooldown_per_package` says whether the manager takes a
-    cooldown per package as well. Each command runs with the variables in `environment`.
+    cooldown per package as well. `locks_poetry_tables` says whether the manager locks the dependencies in Poetry's own
+    tables. Each command runs with the variables in `environment`.
     """
 
     command: Command
@@ -53,12 +53,21 @@ class LockingManager:
     declarations: Callable[[PythonDependencyToml], list[Declaration]]
     cooldown_re_resolves: bool = False
     cooldown_per_package: bool = False
+    locks_poetry_tables: bool = False
     environment: Mapping[str, str] = frozendict()
 
     @property
     def name(self) -> str:
         """Return the manager's name: the executable its command runs."""
         return self.command.executable
+
+    def locks(self, declaration: Declaration) -> bool:
+        """Return whether the manager locks the declaration, which no manager does for a build requirement."""
+        return not declaration.build_requirement and (self.locks_poetry_tables or not declaration.poetry_table)
+
+    def marker_policy(self, policy: MarkerPolicy[Declaration]) -> MarkerPolicy[Declaration]:
+        """Return the policy, adapted to whether the manager locks the dependencies in Poetry's own tables."""
+        return policy if self.locks_poetry_tables else policy_leaving_poetry_tables(policy)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -171,21 +180,29 @@ class LockNotRead:
 
     def report_markers_for_a_later_run(self) -> dict[PythonDependencyToml, LockResult]:
         """Report the markers of the files, and return the result of each, with the policy of a later run."""
+        policy = self.manager.marker_policy(kept_lock_policy(None))
         for file in self.files:
-            report_markers(self.manager.declarations(file), self.log, LATER_RUN_POLICY)
-        return dict.fromkeys(self.files, LockResult(LATER_RUN_POLICY, None))
+            report_markers(self.manager.declarations(file), self.log, policy)
+        return dict.fromkeys(self.files, LockResult(self.manager, policy, None))
 
 
 @dataclass(frozen=True, slots=True)
 class LockResult:
-    """What updating a lock leaves for a file it locks: the policy its markers are judged by, and the locked versions.
+    """What updating a lock leaves for a file: its manager, the policy for its markers, and the locked versions.
 
     The versions are those the lock records for each dependency of the file after the run. They are None where no
     lock remains after the run, or the run cannot read it.
     """
 
+    manager: LockingManager
     policy: MarkerPolicy[Declaration]
     recorded_versions: RecordedVersions | None
+
+    def versions_locked_for(self, declaration: Declaration) -> list[VersionString]:
+        """Return each version the lock records for a declaration the manager locks, and none for another."""
+        if not self.manager.locks(declaration):
+            return []
+        return recorded_versions_of(self.recorded_versions or {}, declaration.dependency)
 
 
 def _update_together(lock_updates: Sequence[_LockUpdate]) -> None:
@@ -254,7 +271,9 @@ class LockBeforeUpdate:
         members = []
         for before in self.members:
             locked_as_written = self._versions_to_anchor_at(before, locked=locked)
-            policy = kept_lock_policy(locked_as_written) if self.target.keeps_the_lock else UNKEPT_LOCK_POLICY
+            policy = self.target.manager.marker_policy(
+                kept_lock_policy(locked_as_written) if self.target.keeps_the_lock else UNKEPT_LOCK_POLICY
+            )
             if self.target.manager.cooldown_per_package:
                 policy = replace(policy, cooldown_redundancy=package_cooldown_redundancy)
             declarations = self.target.manager.declarations(before.file)
@@ -378,7 +397,11 @@ class _LockUpdate:
         """Return what the update leaves for each member."""
         lock_file = self.before.target.lock_file
         return {
-            member.before.file: LockResult(member.policy, lock_file.recorded_versions(member.before.project_directory))
+            member.before.file: LockResult(
+                self.before.target.manager,
+                member.policy,
+                lock_file.recorded_versions(member.before.project_directory),
+            )
             for member in self.members
         }
 
@@ -411,7 +434,11 @@ class _LockUpdate:
         """Log each locked pin in the files that Update-time leaves as it is, since it has an environment marker."""
         for member in self.members:
             for declaration in member.declarations:
-                if declaration.pins_a_version and declaration.environment_marker and not declaration.build_requirement:
+                if (
+                    declaration.pins_a_version
+                    and declaration.has_environment_marker
+                    and self.before.target.manager.locks(declaration)
+                ):
                     self.before.log.pin_with_environment_marker_left_as_is(declaration)
 
     def _update_pins(self) -> bool:
@@ -525,14 +552,17 @@ class _LockUpdate:
 
         Without a lock before the run, no version is logged.
         """
+        manager = self.before.target.manager
         for member in self.members:
             if member.before.locked is None:
                 continue
             locked_after = self.before.target.lock_file.locked_versions(member.before.project_directory) or []
-            reportable = locked_declarations(member.declarations)
-            log_moved_versions(
-                self.before.log, self.before.target.manager.name, member.before.locked, locked_after, reportable
-            )
+            reportable = [
+                declaration
+                for declaration in declarations_naming_a_release(member.declarations)
+                if manager.locks(declaration)
+            ]
+            log_moved_versions(self.before.log, manager.name, member.before.locked, locked_after, reportable)
 
 
 def _log_new_pins(moved_pins: Mapping[Declaration, PinnedDependency], log: Logger) -> None:

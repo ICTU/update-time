@@ -12,7 +12,7 @@ from update_time.manifests.pyproject_config import (
     _PathSource,
     _pdm_table,
     _pdm_workspace,
-    _poetry_dependency_tables,
+    _poetry_dependencies,
     _uv_workspace_table,
     _UvTable,
     _WorkspaceTable,
@@ -43,28 +43,28 @@ class PoetryTablesTest(unittest.TestCase):
     """Unit tests for the packages that Poetry's own dependency tables declare."""
 
     @kills.force_false(
-        _poetry_dependency_tables,
+        _poetry_dependencies,
         "not is_table(poetry)",
         case="Poetry's table",
         raises="AttributeError: 'int' object has no attribute 'get'",
     )
     @kills.force_true(
-        _poetry_dependency_tables,
+        _poetry_dependencies,
         "is_table(groups)",
         case="the table of the groups",
         raises="AttributeError: 'int' object has no attribute 'items'",
     )
     @kills.delete(
-        _poetry_dependency_tables,
+        _poetry_dependencies,
         " if is_table(group)",
         case="a group's table",
         raises="TypeError: argument of type 'int' is not a container or iterable",
     )
     @kills.delete(
-        _poetry_dependency_tables,
-        " if is_table(dependencies)",
+        _poetry_dependencies,
+        "if is_table(constraints)",
         case="the dependencies table",
-        raises="TypeError: 'int' object is not iterable",
+        raises="AttributeError: 'int' object has no attribute 'items'",
     )
     def test_a_poetry_table_of_another_type_declares_no_package(self):
         """Test that a Poetry table of another type than a table is passed over, and a group's table is read."""
@@ -82,7 +82,7 @@ class PoetryTablesTest(unittest.TestCase):
                 self.assertIsNotNone(config)
                 self.assertFalse((config or PyprojectConfig()).declares_a_poetry_dependency)
 
-    @kills.replace(_poetry_dependency_tables, 'name.lower() != "python"', 'name != "python"')
+    @kills.replace(_poetry_dependencies, 'name.lower() != "python"', 'name != "python"')
     def test_the_python_version_is_not_a_package_however_the_key_is_spelled(self):
         """Test that the `python` key of a Poetry table, whatever its case, does not name a package, as for Poetry."""
         config = parse('[tool.poetry.dependencies]\nPython = "^3.12"\n') or PyprojectConfig()

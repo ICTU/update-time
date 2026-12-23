@@ -24,7 +24,7 @@ class InlineScript(PythonDependencyToml):
     def config(self, toml_table: Mapping) -> PyprojectConfig | None:
         """Return the config the script's TOML declares, without Poetry's own tables, which uv does not read there."""
         config = super().config(toml_table)
-        return None if config is None else replace(config, poetry_dependency_tables=())
+        return None if config is None else replace(config, poetry_dependencies=())
 
     @override
     def with_toml(self, contents: str, /, toml_text: str) -> str:

@@ -24,8 +24,9 @@ def declaration(  # noqa: PLR0913 — a declaration is that many facts
     sourced: bool = False,
     direct_url: bool = False,
     build_requirement: bool = False,
-    environment_marker: str = "",
+    has_environment_marker: bool = False,
     poetry_table: bool = False,
+    lacks_single_constraint: bool = False,
 ) -> Declaration:
     """Return the declaration a file makes at the line, by default of a dependency PyPI serves a release for."""
     return Declaration(
@@ -35,9 +36,10 @@ def declaration(  # noqa: PLR0913 — a declaration is that many facts
         sourced=sourced,
         direct_url=direct_url,
         build_requirement=build_requirement,
-        environment_marker=environment_marker,
+        has_environment_marker=has_environment_marker,
         position=position,
         poetry_table=poetry_table,
+        lacks_single_constraint=lacks_single_constraint,
     )
 
 

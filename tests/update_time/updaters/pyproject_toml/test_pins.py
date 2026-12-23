@@ -7,7 +7,7 @@ from mutation_time.mutation import kills
 
 from update_time.io.log import Logger
 from update_time.lock_files.uv_lock import _dependencies, _Dependency
-from update_time.manifests.python_dependency_toml import PythonDependencyToml, locked_declarations
+from update_time.manifests.python_dependency_toml import PythonDependencyToml
 from update_time.package_managers.python.lock_update import _LockUpdate
 from update_time.package_managers.python.uv.uv import _LOG
 from update_time.primitives.location import Location
@@ -96,7 +96,7 @@ class PinTest(UpdatedPyprojectTomlTestCase):
         self.mock_get.assert_not_called()
         self.assert_new_version_logged("other", "0.2", Location(MEMBER, 2))
 
-    @kills.delete(locked_declarations, "if not declaration.build_requirement")
+    @kills.delete(_LockUpdate._report_moved_versions, "if manager.locks(declaration)")
     def test_a_version_the_lock_moves_is_reported_at_the_dependency_and_not_at_a_build_requirement(self):
         """Test that a version uv lock moves is reported at the dependency, as uv does not lock a build requirement."""
         contents = '[project]\ndependencies = ["package>=1.0"]\n[build-system]\nrequires = ["package>=1.0"]\n'
@@ -113,7 +113,9 @@ class PinTest(UpdatedPyprojectTomlTestCase):
             Logger.pin_with_environment_marker_left_as_is, dependency="package", location=Location(PYPROJECT_TOML, 2)
         )
 
-    @kills.delete(_LockUpdate._report_pins_with_environment_markers, "and not declaration.build_requirement")
+    @kills.delete(
+        _LockUpdate._report_pins_with_environment_markers, "and self.before.target.manager.locks(declaration)"
+    )
     def test_a_build_requirement_with_an_environment_marker_is_not_reported(self):
         """Test that a pinned build requirement with an environment marker goes without the report."""
         marked = "package==1.0; python_version < '3.13'"

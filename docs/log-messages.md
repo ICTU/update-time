@@ -277,7 +277,7 @@ Update-time updated the reference to a newer version. Below the line, it shows w
 INFO Leaving humanize in pyproject.toml:3 as it is: Update-time does not update a pin with an environment marker (pin-with-environment-marker-left-as-is)
 ```
 
-A `pyproject.toml` that uv manages, or a script's inline metadata, pins a dependency with an environment marker, such as `; python_version < "3.13"`. Update-time does not update such a pin, so update it yourself. See [Python dependencies › What versions are updated?](../README.md#what-versions-are-updated).
+A `pyproject.toml` that uv, Poetry, or PDM manages, or a script's inline metadata, pins a dependency with an environment marker, such as `; python_version < "3.13"`. In Poetry's own tables, that is a pin with a `python`, `markers`, or `platform` key. Update-time does not update such a pin, so update it yourself. See [Python dependencies › What versions are updated?](../README.md#what-versions-are-updated).
 
 ### pinned
 

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from functools import reduce
 from operator import getitem
 from typing import Final, TypeIs, cast
-lazy from collections.abc import Mapping, Sequence
+lazy from collections.abc import Iterator, Mapping, MutableMapping, Sequence
 lazy from datetime import date, time
 
 import tomlkit
@@ -22,6 +22,8 @@ FORMAT: Final[str] = "TOML"
 type TOML = Mapping[str, TOML] | Sequence[TOML] | str | int | float | bool | date | time
 # A table of a TOML document, which maps each of its keys to a value.
 type TOMLTable = Mapping[str, TOML]
+# A parsed TOML text that preserves the layout.
+type Document = tomlkit.TOMLDocument
 
 
 def parse(text: str) -> TOMLTable | None:
@@ -37,7 +39,7 @@ def load(text: str) -> TOMLTable:
     return tomllib.loads(text)
 
 
-def parse_document(text: str) -> tomlkit.TOMLDocument | None:
+def parse_document(text: str) -> Document | None:
     """Return the TOML parsed into a document that preserves the layout, or None when the text isn't valid TOML."""
     try:
         return tomlkit.parse(text)
@@ -45,12 +47,17 @@ def parse_document(text: str) -> tomlkit.TOMLDocument | None:
         return None
 
 
-def load_document(text: str) -> tomlkit.TOMLDocument:
+def load_document(text: str) -> Document:
     """Return the TOML parsed into a document that preserves the layout, raising where the text is not valid TOML."""
     return tomlkit.parse(text)
 
 
-def dumps(document: tomlkit.TOMLDocument) -> str:
+def plain_table(document: Document) -> TOMLTable:
+    """Return a copy of the document as a table without the layout."""
+    return document.unwrap()
+
+
+def dumps(document: Document) -> str:
     """Return the document as the TOML text it stands for."""
     return tomlkit.dumps(document)
 
@@ -60,9 +67,40 @@ def line_of(text: str, table: str, key: str) -> int:
     document = tomlkit.parse(text)
     # The text that stands in for a value, so the line holding the value can be found.
     placeholder = "update-time: placeholder"
-    cast("dict[str, object]", document[table])[key] = placeholder
+    replace_nested_value(document, table, key, text=placeholder)
     placed = tomlkit.dumps(document)
     return line_number(placed, placed.index(placeholder))
+
+
+def replace_nested_value(document: Document, *keys: str, text: str) -> None:
+    """Put the text in the place of the value the nested keys lead to, on the line that declares the value.
+
+    The lines of the document stay as they are. So a value that is a table of its own, or an array of tables, stays, and
+    the text goes into the comment on its first header line, after the comment that line holds. A table that dotted keys
+    declare does not have a header, so the text replaces the value of its first key. A value that spans several lines
+    makes way for a string spanning as many.
+    """
+    *table_keys, key = keys
+    table = cast("tomlkit.items.Table", reduce(getitem, table_keys, document))
+    value = table[key]
+    if _is_table_without_header(value):
+        replace_nested_value(document, *keys, next(iter(value)), text=text)
+        return
+    if isinstance(value, tomlkit.items.AoT):
+        value = value.body[0]
+    if isinstance(value, tomlkit.items.Table):
+        value.trivia.comment = f"{value.trivia.comment} {text}"
+        return
+    # A boolean is not an item of its own in the document, so it is made one.
+    extra_lines = tomlkit.item(value).as_string().count("\n")
+    table[key] = tomlkit.string(text + "\n" * extra_lines, multiline=True) if extra_lines else text
+
+
+def _is_table_without_header(value: tomlkit.items.Item | tomlkit.container.OutOfOrderTableProxy) -> bool:
+    """Return whether the value is a table that dotted keys declare, which is a proxy where several keys do."""
+    return isinstance(value, tomlkit.container.OutOfOrderTableProxy) or (
+        isinstance(value, tomlkit.items.Table) and value.is_super_table()
+    )
 
 
 def is_table(value: TOML) -> TypeIs[TOMLTable]:
@@ -80,41 +118,38 @@ def is_array(value: TOML) -> TypeIs[Sequence[TOML]]:
     return isinstance(value, list)
 
 
-def is_string(value: object) -> TypeIs[tomlkit.items.String]:
-    """Return whether the value is a TOML string rather than another kind of item."""
-    return isinstance(value, tomlkit.items.String)
+def array_strings(document: Document, *keys: str) -> Iterator[DocumentString]:
+    """Yield each string in the array with the given keys, which the document has to declare."""
+    array = cast("tomlkit.items.Array", reduce(getitem, keys, document))
+    for index, item in enumerate(array):
+        if isinstance(item, tomlkit.items.String):
+            yield DocumentString(array, index, item)
 
 
-def nested_array(document: tomlkit.TOMLDocument, *keys: str) -> tomlkit.items.Array:
-    """Return the array the nested keys lead to, which the document has to declare."""
-    return cast("tomlkit.items.Array", reduce(getitem, keys, document))
+@dataclass(frozen=True)
+class DocumentString:
+    """A string in an array or a table of a TOML document, with its index or key there."""
+
+    container: tomlkit.items.Array | tomlkit.items.Table
+    key: int | str
+    text: tomlkit.items.String
+
+    def replace(self, text: str) -> None:
+        """Put the text in the place of the string, quoted the way the string is quoted."""
+        container = cast("MutableMapping[int | str, tomlkit.items.String]", self.container)
+        container[self.key] = tomlkit.string(text, literal=self.text.as_string().startswith("'"))
 
 
-def nested_table(document: tomlkit.TOMLDocument, *keys: str) -> tomlkit.items.Table:
-    """Return the table the nested keys lead to, which the document has to declare."""
-    return cast("tomlkit.items.Table", reduce(getitem, keys, document))
+def nested_string(document: Document, *keys: str) -> DocumentString:
+    """Return the string the nested keys lead to, which the document has to declare."""
+    *table_keys, key = keys
+    table = cast("tomlkit.items.Table", reduce(getitem, table_keys, document))
+    return DocumentString(table, key, cast("tomlkit.items.String", table[key]))
 
 
-def replace_value(table: tomlkit.items.Table, key: str, text: str) -> None:
-    """Put the text in the place of the value of the table's key, on the line that declares the key.
-
-    The lines of the document stay as they are. So a value that is a table of its own, or an array of tables, stays, and
-    the text goes into the comment on its first header line, after the comment that line holds. A value that spans
-    several lines makes way for a string spanning as many.
-    """
-    value = table[key]
-    if isinstance(value, tomlkit.items.AoT):
-        value = value.body[0]
-    if isinstance(value, tomlkit.items.Table):
-        value.trivia.comment = f"{value.trivia.comment} {text}"
-        return
-    extra_lines = value.as_string().count("\n")
-    table[key] = tomlkit.string(text + "\n" * extra_lines, multiline=True) if extra_lines else text
-
-
-def nested_value(document: tomlkit.TOMLDocument, *keys: str) -> CommentedValue | None:
+def nested_value(document: Document, *keys: str) -> CommentedValue | None:
     """Return the value the nested keys hold and the comment trailing it, or None when they hold nothing."""
-    item: tomlkit.TOMLDocument | tomlkit.items.Item | None = document
+    item: Document | tomlkit.items.Item | None = document
     for key in keys:
         item = item.get(key) if isinstance(item, dict) else None
     if not isinstance(item, tomlkit.items.Item):
@@ -130,7 +165,7 @@ class CommentedValue:
     comment: str
 
 
-def set_nested_value(document: tomlkit.TOMLDocument, *keys: str, value: str, comment: str = "") -> bool:
+def set_nested_value(document: Document, *keys: str, value: str, comment: str = "") -> bool:
     """Set `[<super table>.<table>] <key>` to the value, with an optional comment trailing it, adding the tables.
 
     An inline table cannot hold a comment, so either table written inline becomes a table. Return False, changing
@@ -153,7 +188,7 @@ def set_nested_value(document: tomlkit.TOMLDocument, *keys: str, value: str, com
     return True
 
 
-def _expand_inline_tables(document: tomlkit.TOMLDocument, super_table: str, table: str) -> None:
+def _expand_inline_tables(document: Document, super_table: str, table: str) -> None:
     """Turn the super table, and the table in it, into tables wherever the document writes them inline."""
     parent = document.get(super_table)
     if isinstance(parent, tomlkit.items.InlineTable):
@@ -164,7 +199,7 @@ def _expand_inline_tables(document: tomlkit.TOMLDocument, super_table: str, tabl
         _add_table(document, super_table, table, _table_from(child))
 
 
-def _remove_root_key(document: tomlkit.TOMLDocument, key: str) -> None:
+def _remove_root_key(document: Document, key: str) -> None:
     """Remove the key from the document, and the blank lines after it when it is the document's first key."""
     body = document.body
     index = next(index for index, (name, _) in enumerate(body) if name is not None and name.key == key)
@@ -200,7 +235,7 @@ def _holds_commented_keys(item: object) -> TypeIs[tomlkit.items.Table | tomlkit.
     return isinstance(item, tomlkit.items.Table | tomlkit.container.OutOfOrderTableProxy)
 
 
-def _add_table(document: tomlkit.TOMLDocument, super_table: str, name: str, table: tomlkit.items.Table) -> None:
+def _add_table(document: Document, super_table: str, name: str, table: tomlkit.items.Table) -> None:
     """Add the table after the last table of the first part of the super table, and a blank line after it if needed.
 
     The blank lines and comments ending the table before it lead into what follows, so they move after the new table.
@@ -240,8 +275,3 @@ def _last_table(table: tomlkit.items.Table) -> tomlkit.items.Table:
             break
         table = last
     return table
-
-
-def string(text: str, *, quoted_as: tomlkit.items.String) -> tomlkit.items.String:
-    """Return the text as a TOML string, quoted the way the given string is quoted."""
-    return tomlkit.string(text, literal=quoted_as.as_string().startswith("'"))
