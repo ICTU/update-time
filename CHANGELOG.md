@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- Update an exact pin in Poetry's own tables, such as `humanize = "4.15.0"`, to the version Poetry locks. Let an `ignore[update]`, a bound, or a level steer the dependencies in those tables, and read the legacy `[tool.poetry.dev-dependencies]` as well. Closes [#648](https://github.com/ICTU/update-time/issues/648).
+
 ### Changed
 
 - Update a Maven plugin whose `<version>` element holds a version, and log each release of it that Maven skips at `DEBUG`. Closes [#649](https://github.com/ICTU/update-time/issues/649).
@@ -15,10 +19,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Fixed
 
+- Leave the dependencies in Poetry's own tables out of the cooldown Update-time passes to PDM, which does not lock them, and report a `set[cooldown=DAYS]` on one as redundant. Fixes [#648](https://github.com/ICTU/update-time/issues/648).
 - Report a marker that steers the update as redundant on a Maven dependency whose version holds a property in part, such as `33.${minor}.0-jre`, since Maven does not update that version. Fixes [#649](https://github.com/ICTU/update-time/issues/649).
 - Stop running uv for a project whose `[tool.uv]` table holds `[tool.uv.build-backend]` alone, such as a project that Poetry or PDM manages and that builds with uv_build. Fixes [#636](https://github.com/ICTU/update-time/issues/636).
 - Stop warning that a project names more than one package manager where its `[tool.pdm]` table holds pdm-backend's `[tool.pdm.build]` or `[tool.pdm.version]` alone, such as a project that Poetry manages and that builds with pdm-backend. Fixes [#636](https://github.com/ICTU/update-time/issues/636).
 - Report the markers of a script or a `pyproject.toml` whose lock Update-time cannot read, as it reports those of any other file it leaves as it is. Fixes [#635](https://github.com/ICTU/update-time/issues/635).
+- Stop crashing on a dependency that Poetry's own table declares with several dotted keys, such as `humanize.version` and `humanize.optional`. Fixes [#648](https://github.com/ICTU/update-time/issues/648).
+- Stop reporting the version uv or PDM locks for a dependency at the entry of that dependency in Poetry's own tables, which uv and PDM do not read. Fixes [#648](https://github.com/ICTU/update-time/issues/648).
 
 ## 0.0.71 - 2026-12-20
 

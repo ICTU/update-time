@@ -6,6 +6,7 @@ lazy from collections.abc import Callable, Mapping
 lazy from pathlib import Path, PurePosixPath
 
 from update_time.domain.name import DependencyName, normalized_python_name
+from update_time.domain.version import VersionString, is_valid
 from update_time.formats import toml
 from update_time.formats.toml import TOML, is_array, is_array_of_strings, is_table, load
 from update_time.io.file import read_text
@@ -35,6 +36,9 @@ _SHAPE: Final[tuple[tuple[_Keys, Callable[[TOML], bool]], ...]] = (
 # The `[project]` fields that a project can list as `dynamic`, leaving the build backend to fill in the dependencies
 # that uv then resolves.
 _DYNAMIC_DEPENDENCY_FIELDS: Final[tuple[str, ...]] = ("dependencies", "optional-dependencies")
+
+# The keys that point an entry in Poetry's own tables at the package itself, rather than at a release on an index.
+_DIRECT_URL_KEYS: Final[tuple[str, ...]] = ("file", "git", "path", "url")
 
 # The keys that a build backend reads from the table of a package manager under `[tool]`: uv_build's and pdm-backend's.
 _BUILD_BACKEND_KEYS: Final[frozendict[str, frozenset[str]]] = frozendict(
@@ -109,7 +113,7 @@ def from_table(table: Mapping) -> PyprojectConfig | None:
         dynamic=tuple(project.get("dynamic", [])),
         tools=frozenset(table.get("tool", {})),
         build_backend_tables=_build_backend_tables(table.get("tool", {})),
-        poetry_dependency_tables=_poetry_dependency_tables(table),
+        poetry_dependencies=_poetry_dependencies(table),
         pdm=_pdm_table(table),
         uv=_UvTable.from_mapping(table.get("tool", {}).get("uv", {})),
     )
@@ -192,11 +196,12 @@ def _build_backend_tables(tools: Mapping) -> frozenset[str]:
     )
 
 
-def _poetry_dependency_tables(table: Mapping) -> tuple[_DependencyTable, ...]:
-    """Return the dependency tables of Poetry's own that the file declares, each with the packages it names.
+def _poetry_dependencies(table: Mapping) -> tuple[PoetryDependency, ...]:
+    """Return the dependencies that Poetry's own tables declare.
 
-    Poetry declares the dependencies of the project in one table, and those of each group in one table per group. The
-    `python` key of a table names the Python version rather than a package.
+    Poetry declares the dependencies of the project in one table, and those of each group in one table per group. Poetry
+    still locks the dependencies in its legacy `[tool.poetry.dev-dependencies]`, so that table is read like the rest.
+    The `python` key of a table names the Python version rather than a package.
     """
     poetry = table.get("tool", {}).get("poetry", {})
     if not is_table(poetry):
@@ -206,39 +211,88 @@ def _poetry_dependency_tables(table: Mapping) -> tuple[_DependencyTable, ...]:
     table_keys = [
         ("tool", "poetry", "dependencies"),
         *(("tool", "poetry", "group", name, "dependencies") for name in group_names),
+        ("tool", "poetry", "dev-dependencies"),
     ]
     declared = [declared for keys in table_keys for declared in _declared(table, keys)]
     return tuple(
-        _DependencyTable(
-            keys=keys,
-            names=tuple(name for name in dependencies if name.lower() != "python"),
-            sourced=frozenset(name for name, value in dependencies.items() if _names_a_source(value)),
-        )
-        for keys, dependencies in declared
-        if is_table(dependencies)
+        PoetryDependency(keys=(*keys, name), constraint=constraint)
+        for keys, constraints in declared
+        if is_table(constraints)
+        for name, constraint in constraints.items()
+        if name.lower() != "python"
     )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _DependencyTable:
-    """A table of Poetry's that declares dependencies by name, the keys that lead to it, and the packages it names.
-
-    `sourced` holds the packages that the table gives a source of their own.
-    """
+class PoetryDependency:
+    """A dependency in one of Poetry's own tables, with the keys that lead to it and its constraint."""
 
     keys: _Keys
-    names: tuple[str, ...]
-    sourced: frozenset[str]
+    constraint: TOML
+
+    @property
+    def spec(self) -> str:
+        """Return the PEP 508 spec of the package, with its version where the constraint pins one exactly."""
+        return f"{self.name}=={self._version}" if self._version else self.name
+
+    @property
+    def name(self) -> str:
+        """Return the name of the package, which is the key that declares it."""
+        return self.keys[-1]
+
+    @property
+    def _version(self) -> VersionString:
+        """Return the version the constraint pins exactly, or the empty string when it pins none."""
+        return _exact_version(self.version_constraint)
+
+    @property
+    def version_constraint(self) -> str:
+        """Return the constraint on the version, or the empty string where the entry does not hold one of its own."""
+        constraint = self.constraint.get("version") if is_table(self.constraint) else self.constraint
+        return constraint if isinstance(constraint, str) else ""
+
+    @property
+    def version_keys(self) -> _Keys:
+        """Return the keys that lead to the constraint on the version, which a table holds under a key of its own."""
+        return (*self.keys, "version") if is_table(self.constraint) else self.keys
+
+    @property
+    def has_environment_marker(self) -> bool:
+        """Return whether the constraint applies to some environments alone."""
+        return _holds_a_key(self.constraint, "python", "markers", "platform")
+
+    @property
+    def lacks_single_constraint(self) -> bool:
+        """Return whether the entry names a release without one constraint on its version: it holds several, or none."""
+        return not (self.version_constraint or self.is_direct_url)
+
+    @property
+    def is_direct_url(self) -> bool:
+        """Return whether the constraint names a file, a git repository, a path, or a URL rather than a release."""
+        return _holds_a_key(self.constraint, *_DIRECT_URL_KEYS)
+
+    @property
+    def is_sourced(self) -> bool:
+        """Return whether Poetry resolves the package from elsewhere than PyPI, in any of its constraints.
+
+        A constraint names a file, a git repository, a path, a URL, or an index of its own.
+        """
+        constraints = self.constraint if is_array(self.constraint) else [self.constraint]
+        return any(_holds_a_key(constraint, *_DIRECT_URL_KEYS, "source") for constraint in constraints)
 
 
-def _names_a_source(value: TOML) -> bool:
-    """Return whether a dependency in Poetry's own table has Poetry resolve it from elsewhere than PyPI.
+def _exact_version(constraint: str) -> VersionString:
+    """Return the version a constraint of Poetry's pins exactly, or the empty string when it pins none.
 
-    The value names a git repository, a path, a URL, or an index of its own, in any of its constraints.
+    Poetry reads a version as an exact pin with `==` or `=` before it, and without an operator.
     """
-    constraints = value if is_array(value) else [value]
-    sources = ("git", "path", "url", "source")
-    return any(is_table(constraint) and any(key in constraint for key in sources) for constraint in constraints)
+    version = constraint.strip("= ")
+    return version if is_valid(version) else ""
+
+
+def _holds_a_key(constraint: TOML, *keys: str) -> bool:
+    """Return whether the constraint is a table that holds one of the keys."""
+    return is_table(constraint) and any(key in constraint for key in keys)
 
 
 def _pdm_table(table: Mapping) -> _PdmTable:
@@ -333,7 +387,7 @@ class PyprojectConfig:
     is read in.
     `build_requirements` holds the `[build-system] requires` array, where the config declares one. `tools` names the
     tables under `[tool]`, and `build_backend_tables` names those that hold a build backend's settings alone.
-    `poetry_dependency_tables` are Poetry's own tables of dependencies, of the project and of each group.
+    `poetry_dependencies` are the dependencies that Poetry's own tables declare.
     """
 
     resolved_dependency_arrays: tuple[_DependencyArray, ...] = ()
@@ -342,20 +396,20 @@ class PyprojectConfig:
     dynamic: tuple[str, ...] = ()
     tools: frozenset[str] = frozenset()
     build_backend_tables: frozenset[str] = frozenset()
-    poetry_dependency_tables: tuple[_DependencyTable, ...] = ()
+    poetry_dependencies: tuple[PoetryDependency, ...] = ()
     pdm: _PdmTable = field(default_factory=_PdmTable)
     uv: _UvTable = field(default_factory=_UvTable)
 
     @property
     def declares_a_poetry_dependency(self) -> bool:
         """Return whether Poetry's own dependency tables declare a package."""
-        return any(table.names for table in self.poetry_dependency_tables)
+        return bool(self.poetry_dependencies)
 
     @property
     def poetry_sourced(self) -> frozenset[DependencyName]:
         """Return the normalised name of each package Poetry's own tables give a source of its own."""
         return frozenset(
-            normalized_python_name(name) for table in self.poetry_dependency_tables for name in table.sourced
+            normalized_python_name(dependency.name) for dependency in self.poetry_dependencies if dependency.is_sourced
         )
 
     @property

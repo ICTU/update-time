@@ -6,8 +6,8 @@ rewriting the dependencies works alike for both kinds of file. Formatting, comme
 
 import re
 from dataclasses import dataclass, replace
-from typing import NamedTuple
-lazy from collections.abc import Callable, Iterable, Mapping
+from typing import Final
+lazy from collections.abc import Callable, Iterable, Iterator, Mapping
 lazy from pathlib import Path
 
 from packaging.requirements import InvalidRequirement, Requirement
@@ -16,7 +16,16 @@ from packaging.specifiers import SpecifierSet
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
 from update_time.domain.version import VersionString, is_valid
-from update_time.formats.toml import dumps, is_string, nested_array, nested_table, parse_document, replace_value, string
+from update_time.formats.toml import (
+    Document,
+    DocumentString,
+    array_strings,
+    dumps,
+    nested_string,
+    parse_document,
+    plain_table,
+    replace_nested_value,
+)
 from update_time.io.file import read_text, write_text
 from update_time.markers.parser import parse_marker
 from update_time.primitives.line import Line, located_lines
@@ -24,9 +33,12 @@ from update_time.primitives.location import Location
 from update_time.primitives.text import line_number
 lazy from update_time.domain.marker import Marker
 
-from .pyproject_config import PyprojectConfig, from_table
+from .pyproject_config import PoetryDependency, PyprojectConfig, from_table
 
 type _DeclarationPosition = int
+
+# What stands in for the entry in Poetry's own tables where a declaration sits in an array: none of its facts hold.
+_OUTSIDE_POETRYS_TABLES: Final[PoetryDependency] = PoetryDependency(keys=(), constraint="*")
 
 
 @dataclass(frozen=True)
@@ -54,24 +66,20 @@ class PythonDependencyToml:
     def declarations(self) -> list[Declaration]:
         """Return every dependency the file declares, each parsed once and located and marked at the line declaring it.
 
-        Only the dependency arrays, and the names in Poetry's own dependency tables, are read, so a string spelled like
-        a spec elsewhere in the file is not one. A spec another declaration spells identically, and one TOML spells with
-        an escape, are each located at their own line too. A spec that does not parse is left out, without shifting the
+        Only the dependency arrays, and Poetry's own dependency tables, are read, so a string spelled like a spec
+        elsewhere in the file is not one. A spec another declaration spells identically, and one TOML spells with an
+        escape, are each located at their own line too. A spec that does not parse is left out, without shifting the
         positions of the declarations after it.
         """
         contents = self.text()
-        specs: dict[_DeclarationPosition, str] = {}
-
-        def place(position: _DeclarationPosition, spec: str) -> str:
-            specs[position] = spec
-            return _placeholder(position)
-
-        if (rewrite := self._replaced_specs(contents, place)) is None:
+        if (parsed := self._parsed(contents)) is None:
             return []
-        placed, config = rewrite
+        document, config = parsed
+        specs = _replace_by_placeholders(document, config)
+        placed = self.with_toml(contents, dumps(document))
         # Positions run through the resolved arrays first, then the build requirements, and Poetry's tables last.
         resolved = sum(len(array.specs) for array in config.resolved_dependency_arrays)
-        in_arrays = sum(len(array.specs) for array in config.dependency_arrays)
+        poetry_dependencies = _poetry_dependencies(config)
         sourced = config.uv.sources | config.poetry_sourced
         requirements = {
             position: requirement for position, spec in specs.items() if (requirement := _requirement(spec)) is not None
@@ -88,51 +96,27 @@ class PythonDependencyToml:
                 _pinned_version(requirement),
                 locations[position],
                 sourced=normalized_python_name(requirement.name) in sourced,
-                direct_url=bool(requirement.url),
-                build_requirement=resolved < position <= in_arrays,
-                poetry_table=position > in_arrays,
-                environment_marker=str(requirement.marker or ""),
+                direct_url=bool(requirement.url) or poetry_dependency.is_direct_url,
+                build_requirement=position > resolved and position not in poetry_dependencies,
+                poetry_table=position in poetry_dependencies,
+                has_environment_marker=bool(requirement.marker) or poetry_dependency.has_environment_marker,
+                lacks_single_constraint=poetry_dependency.lacks_single_constraint,
                 position=position,
                 marker=_marker(lines, position, locations[position]),
             )
             for position, requirement in requirements.items()
+            for poetry_dependency in [poetry_dependencies.get(position, _OUTSIDE_POETRYS_TABLES)]
         ]
 
-    def _replaced_specs(
-        self, contents: str, replace: Callable[[_DeclarationPosition, str], str | None]
-    ) -> _Rewrite | None:
-        """Return the file's text with each declared spec `replace` gives a replacement for, or None when it gives none.
+    def _parsed(self, contents: str) -> tuple[Document, PyprojectConfig] | None:
+        """Return the document and the config of the TOML, or None where it is not valid TOML or not well formed.
 
-        Every call walks the arrays, and then Poetry's own dependency tables, in the same order, so a spec has the same
-        position in each of them. An entry of Poetry's tables is handed over by its name, and its value is what changes.
-
-        Only the specs in the dependency arrays, and the values in Poetry's tables, change. A string spelled like a
-        spec elsewhere in the file, and the comments, quoting, and whitespace around the specs, come back as they were.
-        A file that is not valid TOML, or not well formed, comes back as None as well, so one malformed file does not
-        abort the run.
+        The config is read from a copy of the document, so it stays the same when the document changes.
         """
         document = parse_document(self.toml(contents))
-        if document is None or (config := self.config(document)) is None:
+        if document is None or (config := self.config(plain_table(document))) is None:
             return None
-        replaced = False
-        position = 0
-        for dependency_array in config.dependency_arrays:
-            array = nested_array(document, *dependency_array.keys)
-            for index, spec in enumerate(array):
-                if not is_string(spec):
-                    continue
-                position += 1
-                if (new_spec := replace(position, spec)) is not None:
-                    array[index] = string(new_spec, quoted_as=spec)
-                    replaced = True
-        for dependency_table in config.poetry_dependency_tables:
-            table = nested_table(document, *dependency_table.keys)
-            for name in dependency_table.names:
-                position += 1
-                if (new_value := replace(position, name)) is not None:
-                    replace_value(table, name, new_value)
-                    replaced = True
-        return _Rewrite(self.with_toml(contents, dumps(document)), config) if replaced else None
+        return document, config
 
     def config(self, toml_table: Mapping) -> PyprojectConfig | None:
         """Return the config the file's TOML declares, or None when a table or an array it reads is of another type."""
@@ -160,34 +144,73 @@ class PythonDependencyToml:
             rewritten = _rewritten_spec(spec, declaration, versions[declaration])
             return rewritten if rewritten != spec else None
 
-        return contents if (rewrite := self._replaced_specs(contents, new_spec)) is None else rewrite.text
+        return self._with_replaced_specs(contents, new_spec)
+
+    def _with_replaced_specs(self, contents: str, new_spec: Callable[[_DeclarationPosition, str], str | None]) -> str:
+        """Return the contents with each spec replaced by its new spec, where it has one.
+
+        A string spelled like a spec elsewhere in the file, and the comments, quoting, and whitespace around the specs,
+        come back as they were. So does a file that is not valid TOML, or not well formed.
+        """
+        if (parsed := self._parsed(contents)) is None:
+            return contents
+        document, config = parsed
+        replaced = False
+        for position, spec in _replaceable_specs(document, config).items():
+            if (replacement := new_spec(position, spec.text)) is not None:
+                spec.replace(replacement)
+                replaced = True
+        return self.with_toml(contents, dumps(document)) if replaced else contents
 
     def with_locked_requirements(self, contents: str, bounds: Mapping[Declaration, str]) -> str:
         """Return the contents with the requirement of each declaration narrowed by the specifier `bounds` holds for it.
 
         An exact pin is relaxed from `==version` to `>=version` first. The name, the extras, and the environment marker
-        stay, spelled the way `packaging` spells a requirement.
+        stay, spelled the way `packaging` spells a requirement. In Poetry's own table, the constraint is narrowed.
         """
         by_position = {declaration.position: declaration for declaration in bounds}
 
         def new_spec(position: _DeclarationPosition, spec: str) -> str | None:
             if (declaration := by_position.get(position)) is None:
                 return None
+            if declaration.poetry_table:
+                constraint = f">={declaration.current_version}" if declaration.pins_a_version else spec
+                return _narrowed_constraint(constraint, bounds[declaration])
             requirement = Requirement(spec)
             if current_version := declaration.current_version:
                 requirement.specifier = SpecifierSet(f">={current_version}")
             requirement.specifier &= SpecifierSet(bounds[declaration])
             return str(requirement)
 
-        return contents if (rewrite := self._replaced_specs(contents, new_spec)) is None else rewrite.text
+        return self._with_replaced_specs(contents, new_spec)
 
 
-def _placeholder(position: _DeclarationPosition) -> str:
-    """Return the text put in a spec's place to find the line declaring it, distinct from every other spec's.
+def _replace_by_placeholders(document: Document, config: PyprojectConfig) -> dict[_DeclarationPosition, str]:
+    """Put a placeholder in the place of each declaration, and return the spec each position held.
 
-    The position is wrapped rather than appended, so one placeholder is never the start of another.
+    In Poetry's own tables, the placeholder replaces the version of an entry, or the whole entry where it has none.
     """
-    return f"update-time-spec-{position}-update-time-spec"
+    specs: dict[_DeclarationPosition, str] = {}
+    for position, spec in enumerate(_array_specs(document, config), start=1):
+        specs[position] = spec.text
+        spec.replace(_placeholder(position))
+    for position, dependency in _poetry_dependencies(config).items():
+        specs[position] = dependency.spec
+        keys = dependency.version_keys if dependency.version_constraint else dependency.keys
+        replace_nested_value(document, *keys, text=_placeholder(position))
+    return specs
+
+
+def _array_specs(document: Document, config: PyprojectConfig) -> Iterator[DocumentString]:
+    """Yield each spec in the document's dependency arrays, in the order of their positions."""
+    for dependency_array in config.dependency_arrays:
+        yield from array_strings(document, *dependency_array.keys)
+
+
+def _poetry_dependencies(config: PyprojectConfig) -> dict[_DeclarationPosition, PoetryDependency]:
+    """Return the dependencies in Poetry's own tables by their positions, which follow those of the array specs."""
+    in_arrays = sum(len(array.specs) for array in config.dependency_arrays)
+    return dict(enumerate(config.poetry_dependencies, start=in_arrays + 1))
 
 
 def _requirement(spec: str) -> Requirement | None:
@@ -198,27 +221,37 @@ def _requirement(spec: str) -> Requirement | None:
         return None
 
 
+def _placeholder(position: _DeclarationPosition) -> str:
+    """Return the text put in a spec's place to find the line declaring it, distinct from every other spec's.
+
+    The position is wrapped rather than appended, so one placeholder is never the start of another.
+    """
+    return f"update-time-spec-{position}-update-time-spec"
+
+
 @dataclass(frozen=True, kw_only=True)
 class Declaration(Reference):
     """A dependency a file declares, and where the file says its release comes from.
 
     `sourced` says the file names a source of its own for this dependency, in uv's `[tool.uv] sources` table or in
-    Poetry's own table, so the manager resolves it from a path, a workspace member, a git repository, a URL, or an
-    index of its own. `direct_url` says the declaration points at a URL or a git repository rather than at a release.
+    Poetry's own table, so the manager resolves it from a path, a workspace member, a git repository, a URL, or an index
+    of its own. `direct_url` says the declaration names a file, a git repository, a path, or a URL instead of a release.
     `build_requirement` says the declaration sits in the `[build-system] requires` array, which no package manager
-    locks. `environment_marker` is the condition after the `;`, such as `python_version < "3.13"`, or the empty string
-    where the declaration has none.
+    locks. `has_environment_marker` says the declaration applies to some environments alone, as one with
+    `; python_version < "3.13"` after its version does.
 
     `position` says which spec of the file this declaration is, counting from one. `poetry_table` says the declaration
-    sits in one of Poetry's own dependency tables, which Update-time reads the name of the package from alone.
+    sits in one of Poetry's own dependency tables, and `lacks_single_constraint` that it holds several version
+    constraints there, or none.
     """
 
     sourced: bool
     direct_url: bool
     build_requirement: bool
-    environment_marker: str
+    has_environment_marker: bool
     position: _DeclarationPosition
     poetry_table: bool = False
+    lacks_single_constraint: bool = False
 
     @property
     def names_a_release(self) -> bool:
@@ -255,29 +288,43 @@ def _marker(lines: list[Line], position: _DeclarationPosition, location: Locatio
     return parse_marker(replace(next(line for line in lines if _placeholder(position) in line.text), location=location))
 
 
-class _Rewrite(NamedTuple):
-    """The file's text with specs replaced, and the config of the TOML whose specs were replaced."""
-
-    text: str
-    config: PyprojectConfig
-
-
 def _rewritten_spec(spec: str, declaration: Declaration, new_version: VersionString) -> str:
     """Return the spec with the version the declaration pins exactly replaced by the new version.
 
     A declaration pinning no exact version has none to replace, so its spec comes back as it was. Only the version is
-    replaced, so whatever the declaration spells around it stays as it is.
+    replaced, so whatever the declaration spells around it stays as it is. The spec of a declaration in Poetry's own
+    table holds the version and, where the file writes one, its operator.
     """
     if not (current := declaration.current_version):
         return spec
+    if declaration.poetry_table:
+        return spec.replace(current, new_version)
     return re.sub(rf"(==\s*){re.escape(current)}", lambda match: match[1] + new_version, spec, count=1)
 
 
-def locked_declarations(declarations: Iterable[Declaration]) -> list[Declaration]:
-    """Return the declarations a manager locks at a release: those pointing at one, less the build requirements."""
-    return [
-        declaration for declaration in declarations_naming_a_release(declarations) if not declaration.build_requirement
-    ]
+def _replaceable_specs(document: Document, config: PyprojectConfig) -> dict[_DeclarationPosition, DocumentString]:
+    """Return the specs a new spec can replace, by their positions.
+
+    The spec of an entry in Poetry's own table is its constraint on the version. A list of constraints does not have
+    such a spec, and neither does a dependency on a git repository, a path, or a URL.
+    """
+    return dict(enumerate(_array_specs(document, config), start=1)) | {
+        position: nested_string(document, *dependency.version_keys)
+        for position, dependency in _poetry_dependencies(config).items()
+        if dependency.version_constraint
+    }
+
+
+def _narrowed_constraint(constraint: str, bound: str) -> str:
+    """Return the constraint of Poetry's narrowed by the bound, or as it is where the bound is empty.
+
+    The bound joins each alternative of a union, since Poetry applies it to that alternative alone. One or two bars
+    separate the alternatives.
+    """
+    if not bound:
+        return constraint
+    alternatives = [alternative.strip(", ") for alternative in constraint.split("|")]
+    return " || ".join(f"{alternative},{bound}" for alternative in alternatives if alternative)
 
 
 def declarations_naming_a_release(declarations: Iterable[Declaration]) -> list[Declaration]:

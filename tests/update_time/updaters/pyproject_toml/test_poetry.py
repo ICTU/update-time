@@ -10,11 +10,12 @@ from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import Logger, NotRunCause
 from update_time.manifests import pyproject_config
-from update_time.manifests.pyproject_config import _poetry_dependency_tables
+from update_time.manifests.pyproject_config import PoetryDependency, _poetry_dependencies
+from update_time.manifests.python_dependency_toml import PythonDependencyToml, _narrowed_constraint
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_cooldown import ManagerCooldown
 from update_time.package_managers.python import poetry
-from update_time.package_managers.python.lock_update import _LockUpdate
+from update_time.package_managers.python.lock_update import LockingManager, _LockUpdate
 from update_time.package_managers.python.manager_choice import _poetry_choice
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
@@ -127,7 +128,7 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         self.assert_debug_logged_after_path(MEMBER, Logger.manager_not_run, **fields)
 
     @kills.force_false(_poetry_choice, "not (config.declares_a_dependency or config.declares_a_poetry_dependency)")
-    @kills.delete(_poetry_dependency_tables, ' if name.lower() != "python"')
+    @kills.delete(_poetry_dependencies, 'if name.lower() != "python"')
     @kills.delete_statement(
         _poetry_choice, '_LOG.manager_not_run(pyproject_toml, "poetry", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)'
     )
@@ -141,11 +142,6 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         self.assert_debug_logged_after_path(PYPROJECT_TOML, Logger.manager_not_run, **fields)
         self.assert_no_warnings_logged()
 
-    @kills.replace(
-        _poetry_choice,
-        "config.declares_a_dependency or config.declares_a_poetry_dependency",
-        "config.declares_a_dependency",
-    )
     def test_poetry_runs_for_a_project_that_declares_its_dependencies_in_poetry_tables_alone(self):
         """Test that Poetry runs where only Poetry's own tables declare dependencies, and the moves are reported."""
         contents = '[tool.poetry.dependencies]\npython = "^3.12"\npackage = ">=1.0"\n'
@@ -171,7 +167,7 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         )
         self.assert_new_version_logged("package", NEW_VERSION, Location(PYPROJECT_TOML, 4))
 
-    @kills.replace(_LockUpdate._report_moved_versions, "self.before.target.manager.name,", '"uv",')
+    @kills.replace(_LockUpdate._report_moved_versions, "manager.name,", '"uv",')
     def test_a_version_poetry_moves_back_is_reported_as_moved_back(self):
         """Test that a version Poetry moves back for the cooldown is reported as moved back, without a changelog."""
         self.files_after_update(_PROJECT | {POETRY_LOCK: locked_package("package", "1.1")}, _LOCKED)
@@ -188,6 +184,40 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         self.assert_new_version_logged("package", NEW_VERSION, Location(PYPROJECT_TOML, 2))
         cooldown = os.environ | {"POETRY_SOLVER_MIN_RELEASE_AGE": str(COOLDOWN.default)}
         self.assertEqual(self.project_commands(), [(_LOCK, cooldown), (_UPGRADE, cooldown), (_LOCK, None)])
+
+    @kills.force_false(LockingManager.marker_policy, "self.locks_poetry_tables")
+    @kills.replace(
+        PythonDependencyToml.with_locked_requirements,
+        'f">={declaration.current_version}" if declaration.pins_a_version else spec',
+        "spec",
+    )
+    @kills.force_false(_narrowed_constraint, "not bound")
+    def test_an_exact_pin_in_poetrys_own_table_moves_to_the_version_poetry_locks(self):
+        """Test that Poetry locks an exact pin in its own table as a minimum, and that the pin moves and is reported."""
+        contents = '[tool.poetry.dependencies]\npackage = "1.0"\n'
+        left = self.files_after_update(_PINNED_PROJECT | {PYPROJECT_TOML: contents}, locked_package("package", "1.1"))
+        self.assertEqual(self.text_locked_with_upgrade(), contents.replace("1.0", ">=1.0"))
+        self.assertEqual(left[PYPROJECT_TOML], contents.replace("1.0", "1.1"))
+        self.assert_new_version_logged("package", NEW_VERSION, Location(PYPROJECT_TOML, 2))
+
+    @kills.delete(PoetryDependency.has_environment_marker, ', "python"', case="python")
+    @kills.delete(PoetryDependency.has_environment_marker, ', "markers"', case="markers")
+    @kills.delete(PoetryDependency.has_environment_marker, ', "platform"', case="platform")
+    def test_a_pin_poetrys_own_table_gives_an_environment_marker_is_left_as_it_is_and_reported(self):
+        """Test that a pin in Poetry's own table that applies to some environments stays, and is reported at info."""
+        cases = {"python": '"<3.13"', "markers": "\"python_version < '3.13'\"", "platform": '"linux"'}
+        for key, condition in cases.items():
+            with self.subTest(key=key):
+                contents = f'[tool.poetry.dependencies]\npackage = {{ version = "1.0", {key} = {condition} }}\n'
+                left = self.files_after_update(
+                    _PINNED_PROJECT | {PYPROJECT_TOML: contents}, locked_package("package", "1.1")
+                )
+                self.assertEqual(left[PYPROJECT_TOML], contents)
+                self.assert_logged(
+                    Logger.pin_with_environment_marker_left_as_is,
+                    dependency="package",
+                    location=Location(PYPROJECT_TOML, 2),
+                )
 
     def test_a_failed_update_is_reported_and_the_files_get_their_text_back(self):
         """Test that a failed `poetry update --lock` is reported, and that the files get back the text they held."""

@@ -26,6 +26,7 @@ _POETRY: Final[LockingManager] = LockingManager(
     upgrade=("update", "--lock"),
     options=("--no-interaction", "--quiet"),
     declarations=PythonDependencyToml.declarations,
+    locks_poetry_tables=True,
 )
 
 

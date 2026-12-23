@@ -43,7 +43,6 @@ flowchart TD
   updaters --> domain
   updaters --> formats
   updaters --> io
-  updaters --> lock_files
   updaters --> manifests
   updaters --> markers
   updaters --> package_managers
