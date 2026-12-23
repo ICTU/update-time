@@ -1,4 +1,4 @@
-"""The versions plugin's goals, their options and rule sets, the pom settings winning over them, and what it moved."""
+"""The versions plugin's goals, options, and rule sets, the pom settings winning over them, and a run's outcome."""
 
 import re
 from contextlib import contextmanager
@@ -57,14 +57,31 @@ _BUILD_DATE: Final[str] = r"v[0-9]{8}(-[0-9]{4})?"
 _PLAIN_RELEASE_QUALIFIER: Final[str] = rf"(?i:[-.](ga|final|release|sp[0-9]*|{_BUILD_DATE})|-[0-9]+)?"
 
 # The versions plugin's goals take these options. `generateBackupPoms` stops the versions plugin writing a backup pom
-# beside the one it rewrites.
-_VERSIONS_OPTIONS: Final[tuple[str, ...]] = ("-DgenerateBackupPoms=false", f"-Dmaven.version.ignore={_PRE_RELEASES}")
+# beside the one it rewrites. `processPlugins` has `use-latest-releases` advance plugins, which it leaves alone
+# otherwise.
+_VERSIONS_OPTIONS: Final[tuple[str, ...]] = (
+    "-DgenerateBackupPoms=false",
+    "-DprocessPlugins=true",
+    f"-Dmaven.version.ignore={_PRE_RELEASES}",
+)
 
-# `use-latest-releases` advances the version in a dependency's `<version>` element, `update-properties` the property a
-# `<version>` element names.
+# `use-latest-releases` advances the version in the `<version>` element of a dependency or plugin, `update-properties`
+# the property a `<version>` element names.
 VERSIONS_GOALS: Final[tuple[str, ...]] = (
     f"{VERSIONS_PLUGIN}:use-latest-releases",
     f"{VERSIONS_PLUGIN}:update-properties",
+)
+
+# `use-latest-releases` reports in this line that it skipped a release of a plugin, and why. An example of a reason is
+# that the release requires a newer Maven than the project does.
+_SKIPPED_RELEASE: Final[re.Pattern[str]] = re.compile(
+    r"""
+    Not\ updating\ (?P<plugin>[^:\s]+:[^:\s]+)  # the plugin's group and artifact
+    :\S+                                        # its type and the version it is on
+    \ to\ (?P<version>\S+)                      # the release skipped
+    :\ (?P<reason>.+)                           # Maven's reason
+    """,
+    re.VERBOSE,
 )
 
 
@@ -233,7 +250,7 @@ _EVERY_VERSION: Final[_IgnoredVersion] = _IgnoredVersion(text=".*", matching=_Ma
 
 
 class OverrideConsequence(StrEnum):
-    """What Maven may do once a pom overrides an option of the versions plugin that Update-time sets or relies on."""
+    """What changes once a pom overrides an option of the versions plugin that Update-time sets or relies on."""
 
     RULES = (
         "Maven may adopt versions of another variant, versions inside the cooldown, and versions a marker holds back"
@@ -243,12 +260,13 @@ class OverrideConsequence(StrEnum):
     BACKUP_POMS = "Maven leaves a pom.xml.versionsBackup beside each pom it rewrites"
     SNAPSHOTS = "Maven may advance a property to a snapshot"
     PARENT = "Maven may update the version of the parent pom, which neither the cooldown nor a marker holds back"
+    PLUGINS = "Maven does not update a plugin whose version element holds a version"
 
 
 # The settings of the versions plugin's configuration that win over an option Update-time sets or relies on, and the
 # consequence. A rules URI or a rule set replaces the rule set, ignored versions the pre-release pattern, and included
 # properties the properties the declarations name. Generating backup poms, allowing snapshots, and processing the parent
-# switch on what Update-time keeps off.
+# switch on what Update-time keeps off, and processing plugins can switch off what Update-time switches on.
 _OVERRIDING_SETTINGS: Final[frozendict[str, OverrideConsequence]] = frozendict(
     {
         "rulesUri": OverrideConsequence.RULES,
@@ -258,6 +276,7 @@ _OVERRIDING_SETTINGS: Final[frozendict[str, OverrideConsequence]] = frozendict(
         "generateBackupPoms": OverrideConsequence.BACKUP_POMS,
         "allowSnapshots": OverrideConsequence.SNAPSHOTS,
         "processParent": OverrideConsequence.PARENT,
+        "processPlugins": OverrideConsequence.PLUGINS,
     }
 )
 
@@ -287,10 +306,19 @@ class OverridingSettings:
     @property
     def names_rules_of_its_own(self) -> bool:
         """Return whether the pom names rules that replace Update-time's rule set."""
-        return any(_OVERRIDING_SETTINGS[name] == OverrideConsequence.RULES for name in self.settings)
+        return self._has_consequence(OverrideConsequence.RULES)
+
+    def _has_consequence(self, consequence: OverrideConsequence) -> bool:
+        """Return whether any of the settings has the consequence."""
+        return any(_OVERRIDING_SETTINGS[name] == consequence for name in self.settings)
+
+    @property
+    def switches_plugin_updates_off(self) -> bool:
+        """Return whether the pom keeps Maven from updating the plugins whose `<version>` element holds a version."""
+        return self._has_consequence(OverrideConsequence.PLUGINS)
 
     def report(self, pom_xml: Path) -> None:
-        """Report each setting, with what Maven may do now that it wins over Update-time."""
+        """Report each setting, with what changes now that it wins over Update-time."""
         for name, setting in self.settings.items():
             consequence, set_at = _OVERRIDING_SETTINGS[name], setting.set_at
             _LOG.option_overridden_by_the_pom(pom_xml, name, consequence, set_at.pom_name, set_at.line)
@@ -298,9 +326,18 @@ class OverridingSettings:
 
 def _overrides_the_option(name: str, setting: PluginSetting) -> bool:
     """Return whether the setting of that name wins over Update-time."""
+    switched_on = setting.text.lower() == "true"  # Maven reads every other value as switched off.
     if name in ("generateBackupPoms", "allowSnapshots", "processParent"):
-        return setting.text.lower() == "true"
+        return switched_on
+    if name == "processPlugins" and switched_on:
+        return False
     return name in _OVERRIDING_WHEN_EMPTY or not setting.is_empty
+
+
+def report_skipped_releases(pom_xml: Path, output: str) -> None:
+    """Report each plugin release that Maven's output says it skipped, with Maven's reason."""
+    for skipped in _SKIPPED_RELEASE.finditer(output):
+        _LOG.plugin_release_skipped(pom_xml, skipped["plugin"], skipped["version"], skipped["reason"])
 
 
 def report_new_versions(before: list[Declaration], after: list[Declaration], resolved: list[Declaration]) -> None:

@@ -322,6 +322,12 @@ def _debug_left_as_it_is_samples(log: Logger) -> None:
     log.substituted_reference(reference("python", _DOCKERFILE, "$PY"), "python:3.14")
     guava = reference("com.google.guava:guava", Location(Path("pom.xml"), 12), "33.0.0-jre")
     log.new_version_not_reported(guava, "guava.version", "33.5.0-jre")
+    log.plugin_release_skipped(
+        Path("pom.xml"),
+        "org.apache.maven.plugins:maven-compiler-plugin",
+        "3.16.0",
+        "it requires Maven 3.6.3, but the project requires Maven 3.2.5",
+    )
     compose = Location(Path("docker-compose.yml"), 7)
     log.unpinned_floating_tag(
         reference("acme/api", compose, "dev"), DependencyVersion("dev"), FloatingPin.NO_VERSION_TAG

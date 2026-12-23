@@ -292,9 +292,9 @@ def maven_central_source(
     return patch.object(maven_central, "SOURCE", patched)
 
 
-def maven_succeeded() -> Mock:
-    """Return the result of a Maven run that exits zero, having written nothing."""
-    return Mock(stdout="", stderr="")
+def maven_succeeded(output: str = "") -> Mock:
+    """Return the result of a Maven run that exits zero, having written its output to stdout."""
+    return Mock(stdout=output, stderr="")
 
 
 def pom_marking_guava(directives: str) -> str:
@@ -330,7 +330,8 @@ def versions_options(rules: Path | None, properties: str) -> tuple[str, ...]:
     """Return the options the versions plugin's goals take, naming the rule set file where a run holds versions back."""
     rules_option = (f"-Dmaven.version.rules={rules.as_uri()}",) if rules else ()
     pre_releases = f"-Dmaven.version.ignore={versions_plugin._PRE_RELEASES}"
-    return ("-DgenerateBackupPoms=false", pre_releases, f"-DincludeProperties={properties}", *rules_option)
+    options = ("-DgenerateBackupPoms=false", "-DprocessPlugins=true", pre_releases)
+    return (*options, f"-DincludeProperties={properties}", *rules_option)
 
 
 def maven_run(command: Command, directory: Path = PROJECT_DIRECTORY) -> _Call:

@@ -59,7 +59,7 @@ def _update_pom_xml(pom_xml: Path, scanned_poms: Mapping[str, Path], reactor: Re
     # Two declarations of one artefact naming one property share that property's line, which makes them equal.
     distinct = unique(resolved)
     declared = without_versions_left_to(with_resolved_coordinates(distinct), scanned_poms)
-    report_markers(distinct, declared, pom_names_rules=overriding.names_rules_of_its_own)
+    report_markers(distinct, declared, overriding)
     report_new_versions(before, after, resolved)
     warn_about_projects(declared, maven_central.project, _LOG)
     declarations_to_check = [declaration for declaration in declared if declaration.is_fully_resolved]

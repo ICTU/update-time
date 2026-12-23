@@ -8,12 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Changed
 
+- Update a Maven plugin whose `<version>` element holds a version, and log each release of it that Maven skips at `DEBUG`. Closes [#649](https://github.com/ICTU/update-time/issues/649).
 - Check a Python, npm, pnpm, yarn, or bun dependency declared with a range for a yank and a vulnerability. Update-time checks it at the version its lock records. Closes [#647](https://github.com/ICTU/update-time/issues/647).
 - Check a GitHub Action for vulnerabilities at the highest version tag that points at the commit it uses, also where the action names a branch or a commit SHA. Closes [#646](https://github.com/ICTU/update-time/issues/646).
 - Require bun 1.4 or later, the first bun that updates the entries of a workspace's catalogs. Closes [#634](https://github.com/ICTU/update-time/issues/634).
 
 ### Fixed
 
+- Report a marker that steers the update as redundant on a Maven dependency whose version holds a property in part, such as `33.${minor}.0-jre`, since Maven does not update that version. Fixes [#649](https://github.com/ICTU/update-time/issues/649).
 - Stop running uv for a project whose `[tool.uv]` table holds `[tool.uv.build-backend]` alone, such as a project that Poetry or PDM manages and that builds with uv_build. Fixes [#636](https://github.com/ICTU/update-time/issues/636).
 - Stop warning that a project names more than one package manager where its `[tool.pdm]` table holds pdm-backend's `[tool.pdm.build]` or `[tool.pdm.version]` alone, such as a project that Poetry manages and that builds with pdm-backend. Fixes [#636](https://github.com/ICTU/update-time/issues/636).
 - Report the markers of a script or a `pyproject.toml` whose lock Update-time cannot read, as it reports those of any other file it leaves as it is. Fixes [#635](https://github.com/ICTU/update-time/issues/635).
