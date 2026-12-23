@@ -1078,6 +1078,11 @@ class Logger:
         set_at = f", set on line {line} of {pom}," if pom else ""
         return self._file_fields(path, setting=setting, consequence=consequence, set_at=set_at)
 
+    @_debug("Maven did not update %(dependency)s in %(location)s to %(version)s: %(reason)s", "plugin-release-skipped")
+    def plugin_release_skipped(self, path: Path, dependency: str, version: str, reason: str) -> _Fields:
+        """Log that Maven skipped a release of a plugin the pom declares, and the reason Maven gives."""
+        return self._file_fields(path, dependency=dependency, version=version, reason=reason)
+
     @_debug(
         "Not reporting a new version for %(dependency)s in %(location)s: Maven moved the property %(property)s to "
         "%(version)s for the other artefacts naming it, and Maven Central does not serve this artefact",

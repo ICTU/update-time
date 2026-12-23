@@ -29,15 +29,12 @@ from tests.update_time.manifests.manifest_contents import (
     EFFECTIVE_GUAVA,
     GUAVA,
     PARENT_POM_ID,
-    SUREFIRE,
-    build_element,
     dependency_element,
     dependency_management_element,
     effective_dependency_element,
     effective_pom_declaring,
     guava_element,
     marked_at_its_version,
-    plugin_element,
     pom_declaring,
     properties_element,
 )
@@ -166,26 +163,13 @@ class MarkerTest(PomXmlTestCase):
         marker = Marker(ignored_scopes=Scope.UPDATE)
         self.assert_reported_as_redundant(Location(pom, 3), marker, "ignore[update]", Cause.VERSION_HELD_ELSEWHERE)
 
-    @kills.delete(PomXml._declaration, "versioned_by_its_pom and ", case="a parent's property")
-    @kills.replace(
-        _marker_policy,
-        "Cause.PLUGIN_NOT_UPDATED if declaration.literal_plugin_version else Cause.VERSION_HELD_ELSEWHERE",
-        "Cause.VERSION_HELD_ELSEWHERE",
-        case="a literal version",
-    )
-    def test_a_marker_on_a_plugin_maven_does_not_update_is_redundant(self):
-        """Test that a marker steering a plugin's update is redundant where Maven does not update its version."""
-        cases = {
-            "a literal version": ("3.5.0", Cause.PLUGIN_NOT_UPDATED),
-            "a parent's property": ("${parent.surefire.version}", Cause.VERSION_HELD_ELSEWHERE),
-        }
-        for case, (version, reason) in cases.items():
-            with self.subTest(case=case):
-                surefire = marked_at_its_version(plugin_element("maven-surefire-plugin", version), "ignore[update]")
-                location = Location(self.updated_pom(pom_declaring(build=build_element(surefire))), 9)
-                self.assert_recognised_marker_logged(SUREFIRE, location, Marker(ignored_scopes=Scope.UPDATE))
-                self.assert_no_ignored_logged()
-                self.assert_redundant_directive_logged(reason, SUREFIRE, location, "ignore[update]")
+    @kills.delete(PomXml._declaration, " and holds_or_names_version")
+    def test_a_marker_on_a_version_holding_a_property_in_part_is_redundant(self):
+        """Test that a marker steering the update of a version such as `33.${minor}.0-jre` is redundant."""
+        guava = marked_at_its_version(guava_element("33.${minor}.0-jre"), "ignore[update]")
+        pom = self.updated_pom(pom_declaring(guava, properties=properties_element({"minor": "0"})))
+        marker = Marker(ignored_scopes=Scope.UPDATE)
+        self.assert_reported_as_redundant(Location(pom, 9), marker, "ignore[update]", Cause.VERSION_HELD_ELSEWHERE)
 
     def test_a_marker_silences_the_staleness_warning(self):
         """Test that a dependency whose marker sets `stale-after=0` is reported as silenced rather than as stale."""

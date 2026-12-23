@@ -75,6 +75,10 @@ Maven moved a property that several artefacts name. Maven Central does not serve
 
 `--exclude-path` excludes a directory from the scan. See [What is updated](../README.md#-what-is-updated).
 
+@@plugin-release-skipped@@
+
+Maven skipped a release of a plugin, and the line quotes Maven's reason. Either the release needs a newer Maven than the project's minimum, or Maven could not read the release's pom to check that. See [Maven dependencies › What versions are updated?](../README.md#what-versions-are-updated-2).
+
 @@reference-left-as-is@@
 
 Update-time leaves a reference as it is, and the line says why. The reasons:
@@ -112,7 +116,7 @@ Update-time holds back versions of a reference, and the line says what holds the
 
 @@versions-plugin-setting-wins@@
 
-A setting of the versions plugin's configuration, such as a `rulesUri`, wins over what Update-time tells the plugin. The line says what Maven may adopt as a result. Where Update-time can tell which pom sets the setting, the line names that pom and the line. See [Maven dependencies › What versions are updated?](../README.md#what-versions-are-updated-2).
+A setting of the versions plugin's configuration, such as a `rulesUri`, wins over what Update-time tells the plugin. The line says what Maven does or may do as a result. Where Update-time can tell which pom sets the setting, the line names that pom and the line. See [Maven dependencies › What dependencies are updated?](../README.md#what-dependencies-are-updated-2) and [What versions are updated?](../README.md#what-versions-are-updated-2).
 
 @@warning-ignored@@
 

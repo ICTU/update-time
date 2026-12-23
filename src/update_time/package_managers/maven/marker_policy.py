@@ -10,7 +10,7 @@ from update_time.manifests.pom_xml import Declaration, is_resolved
 from update_time.markers.report import report_marker, warn_about_redundant_directives, warn_if_the_bound_is_redundant
 from update_time.sources import maven_central
 
-from .versions_plugin import range_held_back
+from .versions_plugin import OverridingSettings, range_held_back
 
 _LOG: Final[Logger] = get_logger("pom.xml")
 
@@ -19,14 +19,16 @@ _CHECK_SCOPES: Final[tuple[Scope, ...]] = (Scope.STALE, Scope.ARCHIVED, Scope.VU
 
 
 def report_markers(
-    declared: list[Declaration], declarations_checked_at_their_own_line: list[Declaration], *, pom_names_rules: bool
+    declared: list[Declaration],
+    declarations_checked_at_their_own_line: list[Declaration],
+    overriding: OverridingSettings,
 ) -> None:
     """Report the marker of each dependency and plugin, named as Maven resolves it, and the range a bound holds back.
 
     Where Maven does not update the version, or follows rules the pom names, a marker holds nothing back. A bound that
     the rule set cannot express holds every version back, as an `ignore[update]` does.
     """
-    policy = _marker_policy(declarations_checked_at_their_own_line, pom_names_rules=pom_names_rules)
+    policy = _marker_policy(declarations_checked_at_their_own_line, overriding)
     for declaration in declared:
         steers_the_update = policy.steers_the_update(declaration)
         held_back = range_held_back(declaration) if steers_the_update else ""
@@ -42,7 +44,7 @@ def report_markers(
 
 
 def _marker_policy(
-    declarations_checked_at_their_own_line: list[Declaration], *, pom_names_rules: bool
+    declarations_checked_at_their_own_line: list[Declaration], overriding: OverridingSettings
 ) -> MarkerPolicy[Declaration]:
     """Return the policy for the markers of a pom's dependencies and plugins.
 
@@ -51,9 +53,11 @@ def _marker_policy(
 
     def reason(declaration: Declaration) -> Cause | None:
         """Return why the declaration's marker steers nothing of what Maven adopts, or None where it does."""
-        if not declaration.maven_updates_the_version:
-            return Cause.PLUGIN_NOT_UPDATED if declaration.literal_plugin_version else Cause.VERSION_HELD_ELSEWHERE
-        return Cause.RULES_OF_THE_POM if pom_names_rules else None
+        if not declaration.versioned_by_its_pom:
+            return Cause.VERSION_HELD_ELSEWHERE
+        if declaration.literal_plugin_version and overriding.switches_plugin_updates_off:
+            return Cause.PLUGIN_UPDATES_SWITCHED_OFF
+        return Cause.RULES_OF_THE_POM if overriding.names_rules_of_its_own else None
 
     def bound_redundancy(declaration: Declaration) -> Reason | None:
         cause = reason(declaration)

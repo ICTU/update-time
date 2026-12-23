@@ -21,7 +21,7 @@ from update_time.primitives.command import Command, Result
 lazy from update_time.formats.xml import XmlElement
 
 from .plugins import HELP_PLUGIN
-from .versions_plugin import VERSIONS_GOALS, versions_options
+from .versions_plugin import VERSIONS_GOALS, report_skipped_releases, versions_options
 
 _LOG: Final[Logger] = get_logger("pom.xml")
 
@@ -198,11 +198,13 @@ class _ReactorModule:
         return result, effective_pom
 
     def _run_goals(self, options: tuple[str, ...], goals: tuple[str, ...]) -> Result:
-        """Run Maven over the pom, and return what the run wrote and whether it succeeded."""
+        """Run Maven over the pom, report the plugin releases it skipped, and return the run's output and success."""
         # Every Maven run takes these options, whichever goals it runs.
         command = Command(self.maven, *("--batch-mode", "--no-transfer-progress"), *self._selection, *options, *goals)
         # Maven writes its [ERROR] lines to stdout and leaves stderr empty.
-        return run_reporting_on_stdout(command, self.root)
+        result = run_reporting_on_stdout(command, self.root)
+        report_skipped_releases(self.pom_xml, result.stdout)
+        return result
 
     @property
     def _selection(self) -> tuple[str, ...]:

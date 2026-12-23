@@ -60,7 +60,7 @@ class Cause(StrEnum):
         "no version tag points at this reference's commit to check for a vulnerability"
     )
     VERSION_HELD_ELSEWHERE = "this declaration does not hold its version, so Maven does not update that version here"
-    PLUGIN_NOT_UPDATED = "Maven does not update this plugin's version"
+    PLUGIN_UPDATES_SWITCHED_OFF = "the versions plugin's configuration keeps Maven from updating this plugin's version"
     RULES_OF_THE_POM = (
         "the versions plugin's configuration names rules of its own, which Maven follows instead of the marker"
     )

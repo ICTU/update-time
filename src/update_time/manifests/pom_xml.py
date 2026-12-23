@@ -121,16 +121,18 @@ class PomXml(File):
         )
         managed_at = effective.version_managed_at if effective and version is None else _InputLocation()
         location = Location(self.path, versioned_by.line, versioned_by.column)
-        versioned_by_its_pom = bool(own_version) and is_resolved(own_version)
         named_property = None if version is None else _PROPERTY_REFERENCE.fullmatch(version.text)
+        holds_version = version is not None and is_resolved(version.text)
+        # Maven does not update a version that holds a property in part, such as `3.${minor}.0`.
+        holds_or_names_version = holds_version or named_property is not None
         return Declaration(
             pinned.name,
             pinned.version,
             location,
             version_managed_at=managed_at,
             version_property="" if named_property is None else named_property["name"],
-            versioned_by_its_pom=versioned_by_its_pom,
-            literal_plugin_version=versioned_by_its_pom and element.tag == "plugin" and versioned_by is version,
+            versioned_by_its_pom=bool(own_version) and is_resolved(own_version) and holds_or_names_version,
+            literal_plugin_version=element.tag == "plugin" and holds_version,
             resolved_by_effective_pom=effective is not None,
         )
 
@@ -591,9 +593,9 @@ class Declaration(Reference):
     """A dependency or plugin a pom declares, its marker, and where the version the declaration leaves out is managed.
 
     The input location is empty where the declaration declares a version, or where the effective pom, if any, does not
-    give it one. `versioned_by_its_pom` tells whether the declaring pom gives the version, in the `<version>` element
-    or in one of its own properties. `literal_plugin_version` tells whether a plugin's `<version>` element holds the
-    version itself. `version_property` names the property the `<version>` element names, if any.
+    give it one. `versioned_by_its_pom` tells whether the declaring pom gives the whole version, in the `<version>`
+    element or in one of its own properties. `literal_plugin_version` tells whether a plugin's `<version>` element holds
+    the version itself. `version_property` names the property the `<version>` element names, if any.
     `resolved_by_effective_pom` tells whether the effective pom gives the declaration its coordinates and version.
     """
 
@@ -608,14 +610,9 @@ class Declaration(Reference):
         """Return whether the pom names the declaration whole: its group, its artifact, and its version."""
         return _fully_resolved(self.pinned)
 
-    @property
-    def maven_updates_the_version(self) -> bool:
-        """Return whether Maven updates the version the declaration gives."""
-        return self.versioned_by_its_pom and not self.literal_plugin_version
-
 
 def versioned_declarations(path: Path, effective_pom: XmlElement | None = None) -> list[Declaration]:
-    """Return the declaration of each dependency and plugin whose version Maven updates.
+    """Return the declaration of each dependency and plugin whose version the pom itself gives.
 
     The effective pom, where one is given, supplies the coordinates.
     """
@@ -623,7 +620,7 @@ def versioned_declarations(path: Path, effective_pom: XmlElement | None = None) 
     return [
         declaration
         for declaration in declared
-        if declaration.maven_updates_the_version and is_resolved(declaration.dependency)
+        if declaration.versioned_by_its_pom and is_resolved(declaration.dependency)
     ]
 
 

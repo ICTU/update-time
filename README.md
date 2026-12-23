@@ -1123,13 +1123,13 @@ Update-time reads every `<dependency>` element the pom declares, wherever it sit
 
 Update-time also reads every `<plugin>` element the pom declares: under `<plugins>`, under `<pluginManagement>`, and in a `<profile>`. It checks each plugin as it checks a dependency.
 
-Maven advances a dependency whose `<version>` element holds a version, and leaves a plugin whose `<version>` element holds a version alone. It advances a dependency or plugin whose `<version>` element names one of the pom's properties by advancing that property. Maven advances such a property only in a pom that both declares and names it, so a property that a parent pom declares for its modules alone stays where it is.
+Maven advances a dependency or plugin whose `<version>` element holds a version. A pom keeps Maven from advancing such a plugin by setting `processPlugins` to `false` in the versions plugin's configuration. Where the `<version>` element names one of the pom's properties, Maven advances that property. Maven advances such a property only in a pom that both declares and names it, so a property that a parent pom declares for its modules alone stays where it is.
 
 Where a scanned pom manages a version, Update-time checks that version once, at the managing declaration. Where a pom outside the scan manages the version, such as a released parent pom or an imported BOM, Update-time checks each declaration that leaves its `<version>` out.
 
 #### What versions are updated?
 
-Maven moves each dependency and plugin it advances to the newest release. It does not adopt a snapshot, and Update-time keeps it from adopting a pre-release, such as a release candidate.
+Maven moves each dependency and plugin it advances to the newest release. It does not adopt a snapshot, and Update-time keeps it from adopting a pre-release, such as a release candidate. Where a plugin's `<version>` element holds a version, Maven skips the releases that need a newer Maven than the project's minimum. A pom names that minimum in its `<prerequisites>` or in the Enforcer plugin's `requireMavenVersion` rule. Without either, the minimum is 3.9.0.
 
 Some projects publish a release in several variants, which a suffix after the version tells apart. Byte Buddy publishes `1.18.14-jdk5` beside `1.18.14`, and Spock publishes `2.5-groovy-4.0` beside `2.5-groovy-5.0`. Update-time keeps each dependency and plugin on its variant: `1.18.10` moves to `1.18.14`, and `2.4-groovy-4.0` to `2.5-groovy-4.0`.
 

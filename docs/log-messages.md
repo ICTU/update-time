@@ -131,6 +131,14 @@ DEBUG Excluding vendor from the scan (--exclude-path) (path-excluded)
 
 `--exclude-path` excludes a directory from the scan. See [What is updated](../README.md#-what-is-updated).
 
+### plugin-release-skipped
+
+```console
+DEBUG Maven did not update org.apache.maven.plugins:maven-compiler-plugin in pom.xml to 3.16.0: it requires Maven 3.6.3, but the project requires Maven 3.2.5 (plugin-release-skipped)
+```
+
+Maven skipped a release of a plugin, and the line quotes Maven's reason. Either the release needs a newer Maven than the project's minimum, or Maven could not read the release's pom to check that. See [Maven dependencies › What versions are updated?](../README.md#what-versions-are-updated-2).
+
 ### reference-left-as-is
 
 ```console
@@ -192,7 +200,7 @@ Update-time holds back versions of a reference, and the line says what holds the
 DEBUG The versions plugin's rulesUri, set on line 12 of org.example:parent:1.0, wins over Update-time for pom.xml, so Maven may adopt versions of another variant, versions inside the cooldown, and versions a marker holds back (versions-plugin-setting-wins)
 ```
 
-A setting of the versions plugin's configuration, such as a `rulesUri`, wins over what Update-time tells the plugin. The line says what Maven may adopt as a result. Where Update-time can tell which pom sets the setting, the line names that pom and the line. See [Maven dependencies › What versions are updated?](../README.md#what-versions-are-updated-2).
+A setting of the versions plugin's configuration, such as a `rulesUri`, wins over what Update-time tells the plugin. The line says what Maven does or may do as a result. Where Update-time can tell which pom sets the setting, the line names that pom and the line. See [Maven dependencies › What dependencies are updated?](../README.md#what-dependencies-are-updated-2) and [What versions are updated?](../README.md#what-versions-are-updated-2).
 
 ### warning-ignored
 
