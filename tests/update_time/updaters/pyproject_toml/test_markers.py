@@ -30,8 +30,8 @@ from update_time.package_managers.python.lock_update import (
     _Member,
 )
 from update_time.package_managers.python.manager_choice import (
+    _locking_choice,
     _other_manager_choice,
-    _pdm_choice,
     manager_choice,
 )
 from update_time.package_managers.python.marker_policy import (
@@ -536,8 +536,12 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         )
         self.assert_no_ignored_logged()
 
-    @kills.force_false(_other_manager_choice, '"uv" not in managers', case="the tables of Poetry and PDM")
-    @kills.force_true(_other_manager_choice, '"poetry" in managers', case="the lock files of uv and PDM")
+    @kills.force_false(_other_manager_choice, "UV not in managers", case="the tables of Poetry and PDM")
+    @kills.force_true(
+        _other_manager_choice,
+        "any(manager.locks_poetry_tables for manager in managers)",
+        case="the lock files of uv and PDM",
+    )
     def test_an_ignore_update_that_neither_of_two_managers_obeys_is_reported(self):
         """Test that an `ignore[update]` is redundant where two managers are named, and neither would obey it."""
         marked = pyproject("package==1.0", marker="ignore[update]")
@@ -570,10 +574,14 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         "UvLock.beside(root).path.is_file()",
         case="a workspace root outside the scan",
     )
-    @kills.force_false(_other_manager_choice, '"poetry" in managers', case="the lock files of uv and Poetry")
+    @kills.force_false(
+        _other_manager_choice,
+        "any(manager.locks_poetry_tables for manager in managers)",
+        case="the lock files of uv and Poetry",
+    )
     @kills.replace(_other_manager_choice, "LATER_RUN_POLICY", "MARKER_POLICY", case="the lock files of uv and PDM")
     @kills.replace(
-        _pdm_choice,
+        _locking_choice,
         "NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)\n        return LATER_RUN_POLICY",
         "NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)\n        return UNMANAGED_FILE_POLICY",
         case="a PDM workspace root outside the scan",

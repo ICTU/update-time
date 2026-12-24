@@ -12,11 +12,9 @@ from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.requirements_txt_source import is_pyproject_toml
-from update_time.package_managers.python.manager_choice import PythonManager, manager_choice
-from update_time.package_managers.python.pdm import update_pdm_projects
-from update_time.package_managers.python.poetry import update_poetry_projects
+from update_time.package_managers.python.lock_update import LockingManager
+from update_time.package_managers.python.manager_choice import MANAGERS, manager_choice
 from update_time.package_managers.python.requirements_txt_files import requirements_txt_files
-from update_time.package_managers.python.uv.lock import update_workspaces
 from update_time.package_managers.python.uv.workspace import declarations_of
 from update_time.references.marker_report import report_markers
 from update_time.updaters.python_dependency_checks import warn_about_python_dependencies
@@ -34,7 +32,7 @@ def _update_pyproject_tomls() -> None:
     whose compiled file's tool is not on the path or too old.
     """
     pyproject_tomls: list[PyprojectToml] = []
-    projects_to_update: dict[PythonManager, list[PyprojectToml]] = {manager: [] for manager in PythonManager}
+    projects_to_update: dict[LockingManager, list[PyprojectToml]] = {manager: [] for manager in MANAGERS}
     projects_left_as_they_are: dict[PythonDependencyToml, MarkerPolicy[Declaration]] = {}
     requirements_txts = requirements_txt_files(
         glob_for(REQUIREMENTS_TXT), SILENT_LOGGER, compiled_from=is_pyproject_toml
@@ -52,14 +50,14 @@ def _update_pyproject_tomls() -> None:
         elif (choice := manager_choice(path, config)) is not None:
             pyproject_toml = PyprojectToml(path)
             pyproject_tomls.append(pyproject_toml)
-            if isinstance(choice, PythonManager):
+            if isinstance(choice, LockingManager):
                 projects_to_update[choice].append(pyproject_toml)
             else:
                 projects_left_as_they_are[pyproject_toml] = choice
     updated = {
-        **update_workspaces(projects_to_update[PythonManager.UV], _LOG),
-        **update_poetry_projects(projects_to_update[PythonManager.POETRY], _LOG),
-        **update_pdm_projects(projects_to_update[PythonManager.PDM], _LOG),
+        file: result
+        for manager, projects in projects_to_update.items()
+        for file, result in manager.update_projects(projects, _LOG).items()
     }
     updated_policies = {file: result.policy for file, result in updated.items()}
     policies = {

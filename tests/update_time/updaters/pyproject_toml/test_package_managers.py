@@ -19,11 +19,10 @@ from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.package_managers.python.manager_choice import (
+    _locking_choice,
     _manager_names,
     _ManagerNames,
     _other_manager_choice,
-    _pdm_choice,
-    _poetry_choice,
     manager_choice,
 )
 from update_time.primitives.location import Location
@@ -253,7 +252,7 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
                 self.files_after_update(locked_project(contents), uv_lock_contents("1.0"))
                 self.assertTrue(uv_locks(self.mock_run))
 
-    @kills.delete(_ManagerNames.managers, '("uv",) if "uv" in self.tables else ')
+    @kills.delete(_ManagerNames.managers, "(UV,) if UV in self.tables else ")
     @kills.replace(pyproject_config._build_backend_tables, "tool.keys() <= keys", "tool.keys() & keys")
     def test_uv_runs_for_a_project_it_manages_whose_build_backend_has_a_table_of_its_own(self):
         """Test that uv moves the pin where `[tool.uv]` holds a uv setting beside `[tool.poetry]`, without a lock."""
@@ -293,18 +292,12 @@ class CheckedManifestsTest(PyprojectTomlTestCase):
     @kills.replace(manager_version, "(0, 9, 17)", "(0, 9, 16)", case="uv")
     @kills.replace(manager_version, "(2, 4)", "(2, 3)", case="poetry")
     @kills.replace(
-        _poetry_choice,
-        "return None if rules_out_the_update",
-        "return LATER_RUN_POLICY if rules_out_the_update",
+        _locking_choice,
+        "return None if _rules_out_the_update_at",
+        "return LATER_RUN_POLICY if _rules_out_the_update_at",
         case="poetry",
     )
     @kills.replace(manager_version, "(2, 29, 1)", "(2, 29, 0)", case="pdm")
-    @kills.replace(
-        _pdm_choice,
-        "return None if _rules_out_the_update_at",
-        "return LATER_RUN_POLICY if _rules_out_the_update_at",
-        case="pdm",
-    )
     def test_a_project_whose_manager_is_older_than_its_minimum_is_not_checked(self):
         """Test that a manager before its minimum runs its version query alone, and leaves the project unchecked."""
         self.printed_uv_version = UV_BEFORE_ITS_MINIMUM

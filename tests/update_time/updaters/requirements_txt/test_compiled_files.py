@@ -250,7 +250,7 @@ class CompiledFileTest(RequirementsTxtTestCase):
         case="a workspace member uv locks",
     )
     @kills.replace(names_no_manager, ".managers()", ".name_uv_alone", case="a pyproject.toml Poetry locks")
-    @kills.delete(manager_choice, ', PdmLock.file_name: "pdm"', case="a pyproject.toml PDM locks")
+    @kills.delete(manager_choice, ", PDM", case="a pyproject.toml PDM locks")
     def test_a_compiled_file_whose_pyproject_toml_source_a_manager_locks_is_recompiled_and_its_pins_left_alone(self):
         """Test that a file compiled from a pyproject.toml that uv, Poetry, or PDM locks is recompiled, its pin kept."""
         member = WORKING_DIRECTORY / "packages" / "a"

@@ -229,7 +229,11 @@ flowchart TD
 flowchart TD
   lock_update --> marker_policy
   lock_update --> moved_versions
+  manager_choice --> lock_update
   manager_choice --> marker_policy
+  manager_choice --> pdm
+  manager_choice --> poetry
+  manager_choice --> uv
   pdm --> lock_update
   pdm --> marker_policy
   pip_tools --> requirements_compiler

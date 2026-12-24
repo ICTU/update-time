@@ -22,6 +22,8 @@ from update_time.primitives.command import Command
 from update_time.references.marker_report import report_markers, warn_if_the_bound_is_redundant
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.lock_files.python_lock import PythonLock, RecordedVersions, lowest_versions, recorded_versions_of
+lazy from update_time.manifests.pyproject_config import PyprojectConfig
+lazy from update_time.manifests.pyproject_toml import PyprojectToml
 lazy from update_time.primitives.location import Location
 
 from .marker_policy import (
@@ -44,6 +46,9 @@ class LockingManager:
     package locks the files as written without the cooldown. `cooldown_per_package` says whether the manager takes a
     cooldown per package as well. `locks_poetry_tables` says whether the manager locks the dependencies in Poetry's own
     tables. Each command runs with the variables in `environment`.
+
+    `lock_type` is the lock the manager writes beside the `workspace_root` of a project. A manager without workspaces
+    locks each project on its own.
     """
 
     command: Command
@@ -51,6 +56,9 @@ class LockingManager:
     upgrade: tuple[str, ...]
     options: tuple[str, ...]
     declarations: Callable[[PythonDependencyToml], list[Declaration]]
+    lock_type: type[PythonLock]
+    update_projects: Callable[[Iterable[PyprojectToml], Logger], dict[PythonDependencyToml, LockResult]]
+    workspace_root: Callable[[Path], Path] = lambda pyproject_toml: pyproject_toml
     cooldown_re_resolves: bool = False
     cooldown_per_package: bool = False
     locks_poetry_tables: bool = False
@@ -64,6 +72,10 @@ class LockingManager:
     def locks(self, declaration: Declaration) -> bool:
         """Return whether the manager locks the declaration, which no manager does for a build requirement."""
         return not declaration.build_requirement and (self.locks_poetry_tables or not declaration.poetry_table)
+
+    def locks_a_dependency_of(self, config: PyprojectConfig) -> bool:
+        """Return whether the config declares a dependency that the manager locks."""
+        return config.declares_a_dependency or (self.locks_poetry_tables and config.declares_a_poetry_dependency)
 
     def marker_policy(self, policy: MarkerPolicy[Declaration]) -> MarkerPolicy[Declaration]:
         """Return the policy, adapted to whether the manager locks the dependencies in Poetry's own tables."""

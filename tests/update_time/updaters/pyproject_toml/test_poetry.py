@@ -16,7 +16,7 @@ from update_time.package_managers import manager_version
 from update_time.package_managers.manager_cooldown import ManagerCooldown
 from update_time.package_managers.python import poetry
 from update_time.package_managers.python.lock_update import LockingManager, _LockUpdate
-from update_time.package_managers.python.manager_choice import _poetry_choice
+from update_time.package_managers.python.manager_choice import _locking_choice
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 
@@ -125,10 +125,10 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         fields = not_run("poetry", NotRunCause.NO_LOCK_FILE, MEMBER.with_name("poetry.lock"))
         self.assert_debug_logged_after_path(MEMBER, Logger.manager_not_run, **fields)
 
-    @kills.force_false(_poetry_choice, "not (config.declares_a_dependency or config.declares_a_poetry_dependency)")
+    @kills.force_false(_locking_choice, "not manager.locks_a_dependency_of(config)")
     @kills.delete(_poetry_dependencies, 'if name.lower() != "python"')
     @kills.delete_statement(
-        _poetry_choice, '_LOG.manager_not_run(pyproject_toml, "poetry", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)'
+        _locking_choice, "_LOG.manager_not_run(pyproject_toml, manager.name, NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)"
     )
     def test_poetry_does_not_run_for_a_project_that_declares_nothing_to_lock(self):
         """Test that Poetry does not run for a project whose Poetry table names the Python version alone."""

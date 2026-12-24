@@ -8,6 +8,7 @@ lazy from pathlib import Path
 from update_time.domain.cooldown import cooldown_cutoff
 from update_time.lock_files.compiled_requirements_txt import EXCLUDE_NEWER_OPTION
 from update_time.lock_files.uv_lock import UvLock
+from update_time.manifests.pyproject_config import uv_workspace_root
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.package_managers.python.lock_update import (
@@ -27,16 +28,8 @@ lazy from update_time.manifests.python_dependency_toml import PythonDependencyTo
 from .uv import configure_cooldown, exclude_newer_setting
 from .workspace import by_workspace, declarations_of
 
-_UV: Final[LockingManager] = LockingManager(
-    command=Command("uv", "lock"),
-    lock=(),
-    upgrade=("--upgrade",),
-    options=("--quiet", "--no-progress"),
-    declarations=declarations_of,
-)
 
-
-def update_workspaces(pyproject_tomls: Iterable[PyprojectToml], log: Logger) -> dict[PythonDependencyToml, LockResult]:
+def _update_workspaces(pyproject_tomls: Iterable[PyprojectToml], log: Logger) -> dict[PythonDependencyToml, LockResult]:
     """Update the uv workspaces of the projects, and return what the update leaves for each project.
 
     Each workspace is read, and gets its cooldown, before uv locks any of them. A workspace with an unreadable lock is
@@ -60,8 +53,8 @@ def _read_workspace(
     lock is unreadable.
     """
     members = list(pyproject_tomls)
-    if (target := LockTarget.read(_UV, ("--directory", str(root.parent)), UvLock.beside(root), log=log)) is None:
-        return LockNotRead(manager=_UV, files=tuple(members), log=log)
+    if (target := LockTarget.read(UV, ("--directory", str(root.parent)), UvLock.beside(root), log=log)) is None:
+        return LockNotRead(manager=UV, files=tuple(members), log=log)
     if target.keeps_the_lock:
         configure_cooldown(root)
     else:
@@ -83,7 +76,7 @@ def _with_cutoff(target: LockTarget, file: Path, log: Logger) -> LockTarget:
 
 def updatable_scripts(scripts: Iterable[InlineScript], log: Logger) -> list[InlineScript]:
     """Return the scripts that uv is on the path for and new enough to update, and log why it is not for the others."""
-    return [script for script in scripts if not rules_out_the_update(_UV.name, script.path, log)]
+    return [script for script in scripts if not rules_out_the_update(UV.name, script.path, log)]
 
 
 def update_scripts(scripts: Iterable[InlineScript], log: Logger) -> dict[PythonDependencyToml, LockResult]:
@@ -100,7 +93,19 @@ def _read_script(script: InlineScript, log: Logger) -> LockBeforeUpdate | LockNo
     The script gets the cooldown as a cutoff, unless uv's settings for it hold an `exclude-newer` already.
     """
     path = script.path
-    target = LockTarget.read(_UV, ("--script", str(path)), UvLock(path.with_name(f"{path.name}.lock")), log=log)
+    target = LockTarget.read(UV, ("--script", str(path)), UvLock(path.with_name(f"{path.name}.lock")), log=log)
     if target is None:
-        return LockNotRead(manager=_UV, files=(script,), log=log)
+        return LockNotRead(manager=UV, files=(script,), log=log)
     return LockBeforeUpdate.read(_with_cutoff(target, path, log), {script: None}, log)
+
+
+UV: Final[LockingManager] = LockingManager(
+    command=Command("uv", "lock"),
+    lock=(),
+    upgrade=("--upgrade",),
+    options=("--quiet", "--no-progress"),
+    declarations=declarations_of,
+    lock_type=UvLock,
+    update_projects=_update_workspaces,
+    workspace_root=uv_workspace_root,
+)

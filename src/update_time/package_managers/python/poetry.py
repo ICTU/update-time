@@ -20,18 +20,8 @@ _COOLDOWN: Final[ManagerCooldown] = ManagerCooldown(
     arguments=lambda days: CooldownArguments(environment={"POETRY_SOLVER_MIN_RELEASE_AGE": str(days)}),
 )
 
-# With `--quiet`, Poetry does not print why it fails.
-_POETRY: Final[LockingManager] = LockingManager(
-    command=Command("poetry"),
-    lock=("lock",),
-    upgrade=("update", "--lock"),
-    options=("--no-interaction",),
-    declarations=PythonDependencyToml.declarations,
-    locks_poetry_tables=True,
-)
 
-
-def update_poetry_projects(
+def _update_poetry_projects(
     pyproject_tomls: Iterable[PyprojectToml], log: Logger
 ) -> dict[PythonDependencyToml, LockResult]:
     """Update each Poetry project on its own, and return what the update leaves for each project.
@@ -44,8 +34,21 @@ def update_poetry_projects(
 def _read_poetry_project(pyproject_toml: PyprojectToml, log: Logger) -> LockBeforeUpdate | LockNotRead:
     """Return the Poetry project, as it is before Poetry runs, or the lock not read where it is unreadable."""
     path = pyproject_toml.path
-    target = LockTarget.read(_POETRY, ("--directory", str(path.parent)), PoetryLock.beside(path), log=log)
+    target = LockTarget.read(POETRY, ("--directory", str(path.parent)), PoetryLock.beside(path), log=log)
     if target is None:
-        return LockNotRead(manager=_POETRY, files=(pyproject_toml,), log=log)
-    target = replace(target, cooldown=_COOLDOWN.arguments_for(path, _POETRY.name, log))
+        return LockNotRead(manager=POETRY, files=(pyproject_toml,), log=log)
+    target = replace(target, cooldown=_COOLDOWN.arguments_for(path, POETRY.name, log))
     return LockBeforeUpdate.read(target, {pyproject_toml: None}, log)
+
+
+# With `--quiet`, Poetry does not print why it fails.
+POETRY: Final[LockingManager] = LockingManager(
+    command=Command("poetry"),
+    lock=("lock",),
+    upgrade=("update", "--lock"),
+    options=("--no-interaction",),
+    declarations=PythonDependencyToml.declarations,
+    locks_poetry_tables=True,
+    lock_type=PoetryLock,
+    update_projects=_update_poetry_projects,
+)
