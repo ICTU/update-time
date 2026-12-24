@@ -124,7 +124,7 @@ def _other_manager_choice(
     if managers == ("pdm",):
         return _pdm_choice(pyproject_toml, config)
     if pyproject_toml != root and is_scanned(root):
-        _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, root)
+        _LOG.manager_not_run(pyproject_toml, "a package manager", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, root)
     else:
         _LOG.signals_of_more_than_one_manager(pyproject_toml, names.lock_files, names.tables)
     if "uv" not in managers:

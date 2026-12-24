@@ -6,15 +6,15 @@ lazy from collections.abc import Callable
 
 from update_time.domain.dependency import DependencyVersion, FloatingPin, Unserved
 from update_time.domain.marker import Marker, Scope
+from update_time.domain.marker_parser import parse_marker
 from update_time.domain.reference import DriftKind, Reference
-from update_time.markers.parser import parse_marker
-from update_time.markers.report import report_marker
 from update_time.primitives.line import Line, located_lines
 from update_time.primitives.text import rewrite_string
 lazy from update_time.domain.source import Source
 lazy from update_time.io.log import Logger
 
 from .drift import adopts_drift
+from .marker_report import report_marker
 from .match import matched_reference
 from .resolve import latest_version
 

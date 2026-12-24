@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 
-from update_time.domain.marker import Marker, Threshold
+from update_time.domain.marker import Marker, Override
 from update_time.domain.yank import Yank
 from update_time.io.log import FileContent, Logger, NotRunCause
 from update_time.manifests.npm_declaration import declaration
@@ -194,7 +194,7 @@ class StaleDependencyTest(NoUpdateTestCase):
         """Test that a `set[stale-after=0]` marker is recognised, quoted as the field, and silences the warning."""
         package_json = self.run_on_package_json(self.clipboard_contents(marker="set[stale-after=0]"), STALE_DATE)
         self.assert_no_warnings_logged()
-        self.assert_recognised_marker_logged("clipboard", Location(package_json, 4), Marker(stale=Threshold(value=0)))
+        self.assert_recognised_marker_logged("clipboard", Location(package_json, 4), Marker(stale=Override(value=0)))
         self.assert_recognised_marker_spelled('{"dependencies": {"clipboard": "set[stale-after=0]"}}')
 
     def test_catalog_entry_warned_unless_the_marker_its_catalog_names_silences_it(self):
@@ -208,7 +208,7 @@ class StaleDependencyTest(NoUpdateTestCase):
         )
         package_json = self.run_on_package_json(contents, STALE_DATE)
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(package_json, 4))
-        self.assert_recognised_marker_logged("clipboard", Location(package_json, 8), Marker(stale=Threshold(value=0)))
+        self.assert_recognised_marker_logged("clipboard", Location(package_json, 8), Marker(stale=Override(value=0)))
 
     def test_recent_dependency_not_warned(self):
         """Test that a direct dependency whose newest release is recent is not warned about as stale."""

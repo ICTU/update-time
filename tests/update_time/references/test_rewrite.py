@@ -7,7 +7,7 @@ lazy from unittest.mock import Mock
 from update_time.domain.bound import NO_BOUND, NewVersionGetter, UpdateLevel, Verb, VersionBound, level_bound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, FloatingPin, PinnedDependency
-from update_time.domain.marker import NO_MARKER, Marker, Scope, Threshold
+from update_time.domain.marker import NO_MARKER, Marker, Override, Scope
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind, Reference
 from update_time.domain.source import Source
@@ -84,7 +84,7 @@ class UpdateReferencesTest(MockLoggerTestCase):
         lines = ["line1", "# update-time: set[stale-after=0]", "image: python:3.14"]
         self.rewrite(lines, IMAGE_REGEXP, new_version_getter("3.15"))
         # The marker sits on line 2 and applies to the reference on line 3; the reported line is the reference's.
-        marker = Marker(stale=Threshold(0))
+        marker = Marker(stale=Override(0))
         self.logger.new_version.assert_called_with(
             self.reference(line=3, marker=marker), DependencyVersion(version="3.15")
         )
@@ -203,7 +203,7 @@ class UpdateReferencesTest(MockLoggerTestCase):
         yanked = mock_new_version_getter(DependencyVersion("3.14", yank=Yank(yanked=True)))
         lines = ["image: python:3.14  # update-time: ignore[update] set[stale-after=0]"]
         self.assertEqual(self.rewrite(lines, IMAGE_REGEXP, yanked), lines)  # version left as-is
-        marker = Marker(ignored_scopes=Scope.UPDATE, stale=Threshold(value=0))
+        marker = Marker(ignored_scopes=Scope.UPDATE, stale=Override(value=0))
         # The source is queried for the yank, and the warning is handed the reference carrying the marker.
         self.assert_marker_reaches(self.logger.yanked_dependency, marker)
 
@@ -217,7 +217,7 @@ class UpdateReferencesTest(MockLoggerTestCase):
         lines = ["image: python:3.14  # update-time: set[stale-after=0]"]
         new_lines = self.rewrite(lines, IMAGE_REGEXP, new_version_getter("3.15"), mock_project_getter(STALE_PROJECT))
         self.assertEqual(new_lines, ["image: python:3.15  # update-time: set[stale-after=0]"])  # version bumped
-        self.assert_marker_reaches(self.logger.ignored_warning, Marker(stale=Threshold(value=0)))
+        self.assert_marker_reaches(self.logger.ignored_warning, Marker(stale=Override(value=0)))
         self.logger.ignored.assert_not_called()  # the update is not held back, so nothing is logged as ignored
 
     def test_allow_hash_drift_marker_adopts_new_digest(self):

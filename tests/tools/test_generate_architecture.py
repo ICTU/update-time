@@ -93,11 +93,7 @@ class MainTest(unittest.TestCase):
             main()
         self.assertIn("docs/architecture.md out of date, run `just architecture` to regenerate", str(raised.exception))
 
-    @kills.replace(
-        _packages,
-        "(parts := PurePosixPath(label).parts)[0] == _PACKAGE and len(parts)",
-        "len(parts := PurePosixPath(label).parts)",
-    )
+    @kills.delete(_packages, "[0] == _PACKAGE")
     @patch("tools.generate_architecture.write_or_check")
     def test_the_document_draws_every_layer_and_package_below_the_layers(
         self, write_or_check: Mock, project_graph: Mock
@@ -108,8 +104,8 @@ class MainTest(unittest.TestCase):
             layers=(_edge("io", "domain"),),
             modules=(
                 _edge("sources/github/refs.py", "sources/github/api.py"),
-                _edge("package_managers/uv/lock.py", "package_managers/uv/uv.py"),
-                _edge("package_managers/uv/lock.py", "sources/github/api.py"),
+                _edge("package_managers/python/uv/lock.py", "package_managers/python/uv/uv.py"),
+                _edge("package_managers/python/uv/lock.py", "sources/github/api.py"),
                 _edge("package_managers/maven/reactor.py", "io/process.py"),
             ),
             files=("update_time/formats/xml.py", "mutation_time/checks/mutation.py"),
@@ -123,7 +119,8 @@ class MainTest(unittest.TestCase):
                 ("io", "layer"),
                 ("package_managers", "layer"),
                 ("package_managers/maven", "package"),
-                ("package_managers/uv", "package"),
+                ("package_managers/python", "package"),
+                ("package_managers/python/uv", "package"),
                 ("sources", "layer"),
                 ("sources/github", "package"),
             ],
@@ -134,8 +131,9 @@ class MainTest(unittest.TestCase):
                 "flowchart TD\n  io --> domain\n",
                 "flowchart TD\n  xml\n",
                 "flowchart TD\n  process\n",
-                "flowchart TD\n  maven\n  uv\n",
+                "flowchart TD\n  maven\n  python\n",
                 "flowchart TD\n  reactor\n",
+                "flowchart TD\n  uv\n",
                 "flowchart TD\n  lock --> uv\n",
                 "flowchart TD\n  github\n",
                 "flowchart TD\n  refs --> api\n",

@@ -4,8 +4,8 @@ import re
 lazy from collections.abc import Iterator
 
 from update_time.domain.marker import NO_MARKER, Marker
+from update_time.domain.marker_parser import parse_marker
 from update_time.domain.reference import Reference
-from update_time.markers.parser import parse_marker
 lazy from update_time.primitives.line import Line
 lazy from update_time.primitives.location import Location
 

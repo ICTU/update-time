@@ -38,11 +38,11 @@ class RunTests(LoggingTestCase):
     """Unit tests for the run function and its Result."""
 
     def test_the_result_of_a_clean_exit_holds_what_the_command_wrote(self, mock_run: Mock):
-        """Test that a clean exit is ok, and that its result holds the command's stdout and stderr."""
+        """Test that a clean exit is a success, and that its result holds the command's stdout and stderr."""
         for case, (stdout, stderr, attribute, expected) in {
             "the stdout": ("output", "", "stdout", "output"),
             "the stderr without its trailing newline": ("", "boom\n", "stderr", "boom"),
-            "an ok result without output": ("", "", "ok", True),
+            "a success without output": ("", "", "succeeded", True),
         }.items():
             with self.subTest(case=case):
                 mock_run.return_value = Mock(stdout=stdout, stderr=stderr)
@@ -70,22 +70,12 @@ class RunTests(LoggingTestCase):
             run(Command("yarn", "up"))
         self.assertIsNone(mock_run.call_args.kwargs["env"])
 
-    def test_non_zero_exit_with_output_is_ok_without_warning(self, mock_run: Mock):
-        """Test that a non-zero exit is ok as long as output was produced, and isn't logged even with stderr chatter."""
-        error = subprocess.CalledProcessError(returncode=1, cmd="", output='{"pkg": {}}', stderr="[WARN] deprecated\n")
-        mock_run.side_effect = error
-        result = run(Command("pnpm", "outdated"))
-        self.assertEqual(result.stdout, '{"pkg": {}}')
-        self.assertTrue(result.ok)
-        self.mock_log.assert_not_called()
-
-    def test_failure_without_output_is_not_ok_and_is_logged(self, mock_run: Mock):
-        """Test that a command that both failed and produced nothing is not ok, and its stderr is surfaced."""
-        mock_run.side_effect = subprocess.CalledProcessError(returncode=1, cmd="", output="", stderr="boom\n")
-        result = run(Command("uv", "lock"))
-        self.assertEqual(result.stdout, "")
-        self.assertFalse(result.ok)
-        self.assert_command_stderr_logged(Command("uv", "lock"), "boom")
+    def test_the_stderr_of_a_failed_command_that_wrote_to_stdout_is_logged(self, mock_run: Mock):
+        """Test that a command that exits with an error has its stderr logged, although it wrote to stdout as well."""
+        mock_run.side_effect = subprocess.CalledProcessError(1, "", output="Lock failed.", stderr="boom\n")
+        result = run(Command("pdm", "lock"))
+        self.assertEqual((result.stdout, result.succeeded), ("Lock failed.", False))
+        self.assert_command_stderr_logged(Command("pdm", "lock"), "boom")
 
     def test_whitespace_only_stderr_is_not_logged(self, mock_run: Mock):
         """Test that a failure whose stderr holds only whitespace logs nothing, rather than an empty warning."""
@@ -99,7 +89,7 @@ class RunTests(LoggingTestCase):
         mock_run.side_effect = refused
         result = run(Command("./mvnw", "--version"))
         self.assertEqual(result.stdout, "")
-        self.assertFalse(result.ok)
+        self.assertFalse(result.succeeded)
         self.assert_error_logged(Logger.command_not_run, command=Command("./mvnw", "--version"), reason=str(refused))
 
     def test_missing_executable_is_logged(self, mock_run: Mock):
@@ -107,7 +97,7 @@ class RunTests(LoggingTestCase):
         mock_run.side_effect = FileNotFoundError(2, "No such file or directory", "npm")
         result = run(Command("npm", "outdated"))
         self.assertEqual(result.stdout, "")
-        self.assertFalse(result.ok)
+        self.assertFalse(result.succeeded)
         self.assert_error_logged(Logger.command_not_run, command=Command("npm", "outdated"), reason="is npm installed?")
 
     @kills.delete(_report_unrunnable, " and error.filename == command.executable")

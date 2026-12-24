@@ -17,9 +17,9 @@ from update_time.manifests.python_dependency_toml import (
     PythonDependencyToml,
     declarations_naming_a_release,
 )
-from update_time.markers.report import report_markers, warn_if_the_bound_is_redundant
 from update_time.package_managers.manager_cooldown import NO_COOLDOWN, CooldownArguments
 from update_time.primitives.command import Command
+from update_time.references.marker_report import report_markers, warn_if_the_bound_is_redundant
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.lock_files.python_lock import PythonLock, RecordedVersions, lowest_versions, recorded_versions_of
 lazy from update_time.primitives.location import Location

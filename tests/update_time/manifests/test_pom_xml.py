@@ -5,7 +5,7 @@ from typing import Final
 
 from mutation_time.mutation import kills
 
-from update_time.domain.marker import Marker, Threshold
+from update_time.domain.marker import Marker, Override
 from update_time.formats.xml import parse
 from update_time.manifests.pom_xml import (
     Pom,
@@ -201,7 +201,7 @@ class DeclarationsTest(unittest.TestCase):
             "carriage return and line feed": pom.replace("\n", "\r\n"),
             "carriage return": pom.replace("\n", "\r"),
         }
-        stale = Marker(stale=Threshold(value=0))
+        stale = Marker(stale=Override(value=0))
         for case, contents in cases.items():
             with self.subTest(case=case):
                 declared = PomXml.read(mock_path(contents)).declarations()

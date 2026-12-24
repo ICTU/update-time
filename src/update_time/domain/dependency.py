@@ -98,5 +98,5 @@ class DependencyVersion:
         return replace(self, yank=yank_state(pinned))
 
 
-# A reference carries this release where the run does not resolve a version for it.
+# A reference carries this version where the run does not resolve one for it.
 NO_VERSION: Final[DependencyVersion] = DependencyVersion(version="")

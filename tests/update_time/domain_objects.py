@@ -5,11 +5,11 @@ lazy from unittest.mock import Mock
 
 from update_time.domain.dependency import NO_VERSION, DependencyVersion
 from update_time.domain.marker import NO_MARKER, Marker
+from update_time.domain.marker_parser import _parse_bound
 from update_time.domain.project import NO_PROJECT, Project
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.vulnerability import Vulnerability
 from update_time.manifests.python_dependency_toml import Declaration
-from update_time.markers.parser import _parse_bound
 from update_time.primitives.location import Location
 lazy from update_time.domain.bound import Verb, VersionBound
 

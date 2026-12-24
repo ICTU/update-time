@@ -248,6 +248,23 @@ Update-time updates the following types of dependencies, found in the listed fil
 
 Update-time skips hidden directories and files, such as `.git/` and `.venv/`, except the ones Update-time looks for, such as `.github/`, `.circleci/`, and `.nvmrc`. It also skips the directories `build`, `target`, `node_modules`, and `__pycache__`, and the directories `--exclude-path` names.
 
+#### What applies to each dependency type
+
+The table shows for which dependency types Update-time adds a [hash pin](#-pinning), honours the [cooldown](#-cooldown), and gives each of the [warnings](#️-warnings). A cell that names a source, such as Docker Hub, applies to the dependencies that source hosts. The [details per dependency type](#-details-per-dependency-type) explain each cell:
+
+| Dependency type | Hash pin | Cooldown | Stale | Yanked | Vulnerable | Archived |
+| :-------------- | :------: | :------: | :---: | :----: | :--------: | :------: |
+| [Python dependencies](#python-dependencies) | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | — | ✅ | ✅ | ✅ | ✅ | — |
+| [Maven dependencies](#maven-dependencies) | — | Maven Central | Maven Central | — | ✅ | GitHub |
+| [Node engine version](#node-engine-version-node-version-and-python-version) | — | ✅ | ✅ | — | — | ✅ |
+| [Node version](#node-engine-version-node-version-and-python-version) | — | ✅ | ✅ | — | — | ✅ |
+| [Python version](#node-engine-version-node-version-and-python-version) | — | ✅ | ✅ | — | — | ✅ |
+| [Docker images](#docker-images) | ✅ | Docker Hub | Docker Hub | — | — | Docker Hub |
+| [GitHub Actions](#github-actions-and-pre-commit-hooks) | ✅ | ✅ | ✅ | — | ✅ | ✅ |
+| [Pre-commit hooks](#github-actions-and-pre-commit-hooks) | ✅ | ✅ | ✅ | — | — | ✅ |
+| [jsDelivr npm URLs](#jsdelivr-npm-urls) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+
 #### Package managers
 
 Where Update-time would run a package manager, the package manager has to be on the path and reach its minimum version. Otherwise, Update-time neither runs the package manager nor checks the dependencies it manages, and reports why at `ERROR`. Maven also runs from the project's own `./mvnw`, without a `mvn` on the path.
@@ -273,36 +290,23 @@ Where Update-time cannot read the version, it runs the package manager anyway, a
 
 pip-compile also needs pip 26.1 or later to apply the cooldown. Update-time does not check pip's version, so with an older pip the recompile fails. Update-time does not require a minimum version of Maven, since it applies the cooldown of a Maven dependency itself.
 
+Update-time does not run a package manager for every project, such as one without a lock file. It logs why, as [`manager-not-run`](https://github.com/ICTU/update-time/blob/main/docs/log-messages.md#manager-not-run) at `DEBUG` or [`manager-cannot-run`](https://github.com/ICTU/update-time/blob/main/docs/log-messages.md#manager-cannot-run) at `WARNING`. The index of the log messages lists the reasons.
+
+Update-time still checks the dependencies of such a project. A dependency without an exact pin gets the staleness and archival checks alone, since Update-time reads the versions the lock records only where the package manager runs. Update-time skips a `package.json` whose `packageManager` field names a package manager it does not support.
+
 ### 📌 Pinning
 
 *Pinning* means specifying exactly what a reference should resolve to, rather than leaving that to whatever its source serves at the time. Two things can be pinned: the version a reference resolves to, and the artefact that the version resolves to.
 
 A **version pin** names an exact version, such as `python:3.14` or `humanize==4.15.0`. Its opposite is a **floating pin**, which leaves the version to the source: a floating image tag such as `python:latest`, a range such as `humanize>=4` or npm's `^17.0.0`, a branch such as the `main` in `actions/checkout@main`, or a tag such as `stable-2024`. Update-time updates version pins. It pins a floating image tag to the version and digest the tag serves, and a branch or a tag such as `stable-2024` to the commit it points at (see [Floating image tags](#floating-image-tags) and [GitHub Actions and pre-commit hooks](#github-actions-and-pre-commit-hooks)). It does not pin a range, because the range states which versions the project accepts. Where the project has a lock file, the package manager records there which version the range resolves to.
 
-A **hash pin** adds a cryptographic hash of the artefact the version resolves to — an image digest, a commit SHA, or an integrity hash. The difference with a version pin is immutability. A version pin can be re-pointed under you, because a tag can be moved or re-pushed. A hash pin can only match the one thing it was computed from. That is what protects against a supply chain attack, and Update-time adds a hash pin wherever it can.
+A **hash pin** adds a cryptographic hash of the artefact the version resolves to — an image digest, a commit SHA, or an integrity hash. The difference with a version pin is immutability. A version pin can be re-pointed under you, because a tag can be moved or re-pushed. A hash pin can only match the one thing it was computed from. That is what protects against a supply chain attack, and Update-time adds a hash pin wherever it can (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
 
 #### Version precision
 
 When Update-time updates a version, it picks the most precise spelling of the new version that the source offers. So `python:3.12` moves to `python:3.13.0` where both `3.13` and `3.13.0` exist, and a `.python-version` entry of `3.12` becomes `3.13.2`. Where the source offers only `python:3.13`, `python:3.12` moves to that.
 
 A version that is not updated keeps its spelling, so `python:3.12` stays as it is when the newest matching tag is `3.12.0`.
-
-#### Which dependencies get a hash pin
-
-What Update-time adds depends on what the reference can hold:
-
-| Dependency type | What Update-time adds |
-| :-------------- | :-------------------- |
-| [Python dependencies](#python-dependencies) | nothing: the hashes live in the package manager's lock file and in the `--hash=` lines of a compiled `requirements.txt` |
-| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | nothing: the integrity hashes live in the package manager's lock file |
-| [Maven dependencies](#maven-dependencies) | nothing: a pom names a version, and Maven records an artefact's checksum beside the artefact |
-| [Node engine version](#node-engine-version-node-version-and-python-version) | nothing: it names a Node version, not an artefact that could be hashed |
-| [Node version](#node-engine-version-node-version-and-python-version) | nothing: it names a Node version, not an artefact that could be hashed |
-| [Python version](#node-engine-version-node-version-and-python-version) | nothing: it names a Python version, not an artefact that could be hashed |
-| [Docker images](#docker-images) | the `@sha256:digest` of the tag, appended to the reference |
-| [GitHub Actions](#github-actions-and-pre-commit-hooks) | the commit SHA the version, branch, or tag points at, with a trailing comment naming the version, branch, or tag. A short commit SHA is replaced by the full one |
-| [Pre-commit hooks](#github-actions-and-pre-commit-hooks) | the commit SHA the version, branch, or tag points at, with a `# frozen:` comment naming the version, branch, or tag. A short commit SHA is replaced by the full one |
-| [jsDelivr npm URLs](#jsdelivr-npm-urls) | the SRI `integrity` hash of the file the URL points at |
 
 #### Hash drift
 
@@ -326,20 +330,9 @@ Update-time warns about a moved tag or a re-pushed image right away, without wai
 
 ### ⏳ Cooldown
 
-To avoid adopting releases that are too fresh to trust, Update-time honours a cooldown period. It holds back a version published inside that period. The cooldown defaults to **7 days**. Change it with the `--cooldown` option, for example `update-time --cooldown 14`. A marker can set the cooldown of a single reference (see [Setting a cooldown period](#setting-a-cooldown-period)). Who applies the cooldown depends on the dependency type:
+To avoid adopting releases that are too fresh to trust, Update-time honours a cooldown period. It holds back a version published inside that period. The cooldown defaults to **7 days**. Change it with the `--cooldown` option, for example `update-time --cooldown 14`. A marker can set the cooldown of a single reference (see [Setting a cooldown period](#setting-a-cooldown-period)).
 
-| Dependency type | Applied by | Measured against |
-| :-------------- | :--------- | :--------------- |
-| [Python dependencies](#python-dependencies) | Update-time for `requirements.txt` and the sources of a compiled one that no package manager manages, pip-compile for a compiled file it recompiles, Poetry for a project Poetry manages, PDM for a project PDM manages, uv for the rest | the release's publication date on PyPI |
-| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | npm, pnpm, yarn, and bun | the release's age on the npm registry |
-| [Maven dependencies](#maven-dependencies) | Update-time, for an artefact Maven Central serves. An artefact from another repository gets no cooldown | the version's publication date on Maven Central |
-| [Node engine version](#node-engine-version-node-version-and-python-version) | Update-time | the Node image tag's push date |
-| [Node version](#node-engine-version-node-version-and-python-version) | Update-time | the Node image tag's push date |
-| [Python version](#node-engine-version-node-version-and-python-version) | Update-time | the Python image tag's push date |
-| [Docker images](#docker-images) | Update-time, for an image on Docker Hub. An image on another registry gets no cooldown | the image tag's push date |
-| [GitHub Actions](#github-actions-and-pre-commit-hooks) | Update-time | the release's publication date, or the date of the commit a tag or branch points at |
-| [Pre-commit hooks](#github-actions-and-pre-commit-hooks) | Update-time | the release's publication date, or the date of the commit a tag or branch points at |
-| [jsDelivr npm URLs](#jsdelivr-npm-urls) | Update-time | the release's publication date on the npm registry |
+Some sources do not report when a version was published, so the cooldown does not reach every dependency (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
 
 Where a package manager applies the cooldown, Update-time hands it the value. Each package manager takes the value per run rather than per dependency, except uv when it recompiles a requirements file, and PDM. Update-time does not hand the value over where the package manager's own settings already hold a cooldown.
 
@@ -376,20 +369,7 @@ WARNING Stale dependency humanize in docs/requirements.txt:12: newest release 4.
 
 The date compared against the threshold is the publication date of the dependency's *newest* release. So Update-time never reports a project that just published a release as stale, not even when that release is still within the [cooldown](#-cooldown).
 
-Update-time measures staleness against the date the dependency's source reports:
-
-| Dependency type | Measured against |
-| :-------------- | :--------------- |
-| [Python dependencies](#python-dependencies) | the newest release of the package on PyPI |
-| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | the newest release on the npm registry, for the dependencies that resolve to one |
-| [Maven dependencies](#maven-dependencies) | the newest release on Maven Central, of each `pom.xml` dependency and plugin |
-| [Node engine version](#node-engine-version-node-version-and-python-version) | the newest Node release on Docker Hub |
-| [Node version](#node-engine-version-node-version-and-python-version) | the newest Node release on Docker Hub |
-| [Python version](#node-engine-version-node-version-and-python-version) | the newest Python release on Docker Hub |
-| [Docker images](#docker-images) | the image's newest release on Docker Hub. Other registries do not expose a publication date |
-| [GitHub Actions](#github-actions-and-pre-commit-hooks) | the newest release of the action's repository |
-| [Pre-commit hooks](#github-actions-and-pre-commit-hooks) | the newest release of the hook's repository |
-| [jsDelivr npm URLs](#jsdelivr-npm-urls) | the newest release of the package on the npm registry |
+Update-time checks the dependencies whose source reports a publication date (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
 
 ### 🚫 Yanked dependencies
 
@@ -405,20 +385,7 @@ Where Update-time picks the new version itself, it skips a withdrawn one.
 
 To silence the warning, mark the reference `# update-time: ignore[yanked]` (see [Controlling updates and warnings per reference](#️-controlling-updates-and-warnings-per-reference)).
 
-Which dependencies are checked follows from where a yank can be observed. PyPI reports one as [PEP 592](https://peps.python.org/pep-0592/) yank metadata. On npm there is no yank, but a per-version *deprecation* is the same signal, and Update-time reports it in the same wording as a yank:
-
-| Dependency type | Yank check |
-| :-------------- | :--------- |
-| [Python dependencies](#python-dependencies) | the exact pin of each dependency of `requirements.txt`, the sources of a compiled one, `pyproject.toml`, and inline script metadata, or else the version its lock or compiled file records, against PyPI's yank metadata |
-| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | the exact pin of each dependency of a `package.json` and of each catalog entry, or else the version the lock file records, against the npm registry's deprecation of that version |
-| [Maven dependencies](#maven-dependencies) | none: Maven Central does not report a withdrawal |
-| [Node engine version](#node-engine-version-node-version-and-python-version) | none: its source does not record a yank |
-| [Node version](#node-engine-version-node-version-and-python-version) | none: its source does not record a yank |
-| [Python version](#node-engine-version-node-version-and-python-version) | none: its source does not record a yank |
-| [Docker images](#docker-images) | none: its source does not record a yank |
-| [GitHub Actions](#github-actions-and-pre-commit-hooks) | none: its source does not record a yank |
-| [Pre-commit hooks](#github-actions-and-pre-commit-hooks) | none: its source does not record a yank |
-| [jsDelivr npm URLs](#jsdelivr-npm-urls) | against the npm registry's deprecation of the pinned version |
+Which dependencies are checked follows from where a yank can be observed. PyPI reports one as [PEP 592](https://peps.python.org/pep-0592/) yank metadata. On npm there is no yank, but a per-version *deprecation* is the same signal, and Update-time reports it in the same wording as a yank. The other sources do not report a yank (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
 
 ### 🛡️ Vulnerable dependencies
 
@@ -438,20 +405,7 @@ A reference that takes a marker can set a risk level of its own, silence one adv
 
 To silence an advisory across the whole run, pass it to `--ignore-vulnerability`. To hear only about the more severe vulnerabilities, raise the threshold with `--vulnerability-level`, for example `--vulnerability-level high`.
 
-Which dependencies are checked follows from what OSV holds advisories for:
-
-| Dependency type | Vulnerability check |
-| :-------------- | :------------------ |
-| [Python dependencies](#python-dependencies) | the exact pin of each dependency of `requirements.txt`, the sources of a compiled one, `pyproject.toml`, and inline script metadata, or else the version its lock or compiled file records, against OSV's PyPI advisories |
-| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | the exact pin of each dependency of a `package.json` and of each catalog entry, or else the version the lock file records, against OSV's npm advisories |
-| [Maven dependencies](#maven-dependencies) | the version each `pom.xml` dependency and plugin is left on, against OSV's Maven advisories |
-| [Node engine version](#node-engine-version-node-version-and-python-version) | none: it names a runtime version rather than a package release |
-| [Node version](#node-engine-version-node-version-and-python-version) | none: it names a runtime version rather than a package release |
-| [Python version](#node-engine-version-node-version-and-python-version) | none: it names a runtime version rather than a package release |
-| [Docker images](#docker-images) | none: OSV has no ecosystem for container images |
-| [GitHub Actions](#github-actions-and-pre-commit-hooks) | the highest version tag at the commit each `uses:` is left on, or else the version its comment names, against OSV's GitHub Actions advisories |
-| [Pre-commit hooks](#github-actions-and-pre-commit-hooks) | none: a hook repository is not an OSV package |
-| [jsDelivr npm URLs](#jsdelivr-npm-urls) | the version in the URL, against OSV's npm advisories |
+OSV does not hold advisories for every dependency type (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
 
 ### 🗄️ Archived dependencies
 
@@ -466,20 +420,7 @@ The warning quotes a reason if the source publishes one.
 
 An archived dependency is still updated to its newest release, if one is available. To silence the warning for a dependency you decided to keep using, mark it `# update-time: ignore[archived]` (see [Silencing a warning](#silencing-a-warning)).
 
-Which dependencies are checked follows from where an archival declaration can be read:
-
-| Dependency type | Archival check |
-| :-------------- | :------------- |
-| [Python dependencies](#python-dependencies) | the project status PyPI publishes for the package a Python file declares |
-| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | none: the npm registry does not publish an archival signal |
-| [Maven dependencies](#maven-dependencies) | whether GitHub reports the source repository of each `pom.xml` dependency and plugin as archived |
-| [Node engine version](#node-engine-version-node-version-and-python-version) | whether Docker Hub reports the `library/node` repository as archived |
-| [Node version](#node-engine-version-node-version-and-python-version) | whether Docker Hub reports the `library/node` repository as archived |
-| [Python version](#node-engine-version-node-version-and-python-version) | whether Docker Hub reports the `library/python` repository as archived |
-| [Docker images](#docker-images) | whether Docker Hub reports the image's repository as archived, for an image on Docker Hub |
-| [GitHub Actions](#github-actions-and-pre-commit-hooks) | whether GitHub reports the action's repository as archived |
-| [Pre-commit hooks](#github-actions-and-pre-commit-hooks) | whether GitHub reports the hook's repository as archived |
-| [jsDelivr npm URLs](#jsdelivr-npm-urls) | none: the npm registry does not publish an archival signal |
+Not every source reports whether a dependency is archived (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
 
 ## 🎛️ Controlling updates and warnings per reference
 
@@ -753,65 +694,11 @@ Run with `--log-level DEBUG` to see what a marker held back or silenced. Update-
 
 ### Redundant markers
 
-A directive is redundant when it decides nothing for the reference it sits on. Update-time reports each redundant directive at `WARNING`, and the warning says why.
-
-#### The warning scopes
-
-The `stale`, `yanked`, `vulnerable`, and `archived` scopes each silence a warning. Update-time reports such a scope as redundant on a reference it does not check for that warning. For example, Update-time never checks a Docker image for a yank, nor a `requirements.txt` requirement without an exact pin:
+A directive is redundant when it decides nothing for the reference it sits on. The directive can steer something that does not apply to the reference, such as a yank of a Docker image. Or the directive can outlive what it was written for, such as a yank that an update left behind. A directive that asks for what Update-time does by default is redundant as well, such as `ignore[hash-drift]`. Update-time reports each redundant directive at `WARNING`, and the warning says why:
 
 ```console
 WARNING Redundant update-time directive ignore[yanked] for python in Dockerfile:2: this dependency's source does not record a yank (redundant-directive)
-WARNING Redundant update-time directive ignore[yanked] for humanize in docs/requirements.txt:12: this requirement does not pin a version to check for a yank (redundant-directive)
-```
-
-Update-time also reports an `ignore[yanked]` or an `ignore[archived]` as redundant where its check finds nothing to silence, since a suppression can outlive what it was written for:
-
-```console
 WARNING Redundant update-time directive ignore[yanked] for humanize in docs/requirements.txt:12: version 4.15.0 was not yanked (redundant-directive)
-```
-
-#### The `vulnerable` scope
-
-An `ignore[vulnerable=…]` is redundant when none of the advisories it names matches a vulnerability of the version, or of any version the lock records for the dependency. An update fixed the vulnerability, or the identifier was mistyped:
-
-```console
-WARNING Redundant update-time directive ignore[vulnerable=CVE-2022-28346] for django in docs/requirements.txt:12: version 4.2.0 has no such vulnerability (redundant-directive)
-```
-
-#### Where a marker does not steer the update
-
-An `ignore[update]`, a bound, a level, and a `set[cooldown=…]` each steer the update. Update-time reports each of them as redundant on a reference it does not update, such as an image the file builds, or a `requirements.txt` requirement without an exact pin outside the source of a compiled file. It also reports them where something else decides the update, such as the rules a pom's versions plugin configuration names:
-
-```console
-WARNING Redundant update-time directive allow[update<5] for humanize in docs/requirements.txt:12: this requirement does not pin a version to update, so a bound decides nothing (redundant-directive)
-WARNING Redundant update-time directive ignore[update] for com.google.guava:guava in pom.xml:6: the versions plugin's configuration names rules of its own, which Maven follows instead of the marker (redundant-directive)
-```
-
-#### The `cooldown` scope
-
-A `set[cooldown=…]` is redundant where the cooldown holds nothing back. That is the case where a package manager takes one cooldown per run, and where the source does not report a publication date:
-
-```console
-WARNING Redundant update-time directive set[cooldown=30] for humanize in pyproject.toml:12: the package manager applies the cooldown per run rather than per dependency (redundant-directive)
-WARNING Redundant update-time directive set[cooldown=30] for ghcr.io/astral-sh/uv in Dockerfile:2: this dependency's source does not report a publication date to measure a cooldown against (redundant-directive)
-```
-
-#### The `floating-pin` scope
-
-An `allow[floating-pin]` is redundant on a reference Update-time would not pin anyway. Those are a reference whose pin does not float, a range such as `humanize>=4`, a reference whose update an `ignore[update]` holds back, and a reference Update-time never updates, such as an image the file builds:
-
-```console
-WARNING Redundant update-time directive allow[floating-pin] for python in Dockerfile:2: this reference's pin does not float (redundant-directive)
-WARNING Redundant update-time directive allow[floating-pin] for humanize in docs/requirements.txt:12: this reference names a range, which Update-time never pins (redundant-directive)
-```
-
-#### The `hash-drift` scope
-
-An `allow[hash-drift]` is redundant on a reference without a hash pin that can drift, such as a Python dependency. It is also redundant where Update-time never adopts the drift: on a jsDelivr URL, and on a reference whose update an `ignore[update]` holds back:
-
-```console
-WARNING Redundant update-time directive allow[hash-drift] for humanize in docs/requirements.txt:12: this reference does not carry a hash pin that could drift (redundant-directive)
-WARNING Redundant update-time directive allow[hash-drift] for clipboard in docs/conf.py:4: Update-time never adopts an integrity hash mismatch (redundant-directive)
 ```
 
 #### A bound or a level
@@ -828,21 +715,7 @@ WARNING Redundant update-time directive allow[update>=3.12] for python in Docker
 WARNING Redundant update-time directive ignore[update>=3.12] for python in Dockerfile:2: this bound blocks every update at version 3.12 (redundant-directive)
 ```
 
-A bound or a level is also redundant on a reference whose version Update-time cannot narrow. The package manager moves a `package.json` dependency within the range the file declares. A GitHub Action or pre-commit hook can pin a commit whose comment does not name a version, tag, or branch, or follow a branch or tag that `allow[floating-pin]` keeps floating:
-
-```console
-WARNING Redundant update-time directive allow[update<5] for actions/checkout in .github/workflows/ci.yml:17: this reference pins a commit rather than a version, so a bound decides nothing (redundant-directive)
-WARNING Redundant update-time directive allow[update<6] for actions/setup-python in .github/workflows/ci.yml:18: this reference follows a branch or a floating tag rather than a version, so a bound decides nothing (redundant-directive)
-```
-
-#### A directive asking for the default
-
-Three directives ask for what Update-time does by default: `ignore[hash-drift]`, `ignore[floating-pin]`, and a bare `allow[update]`. Update-time reports each of them as redundant on every reference, and updates the reference as usual:
-
-```console
-WARNING Redundant update-time directive ignore[hash-drift] for python in Dockerfile:2: Update-time does this by default (redundant-directive)
-WARNING Redundant update-time directive allow[update] for humanize in docs/requirements.txt:12: Update-time does this by default (redundant-directive)
-```
+A bound or a level is also redundant on a reference whose version Update-time cannot narrow, such as a GitHub Action whose marker keeps it on a branch.
 
 ### Invalid markers
 
@@ -882,13 +755,7 @@ A lock file decides over the table of another package manager, so a `pdm.lock` b
 
 A build backend reads its settings from the table of a package manager: uv_build from `[tool.uv.build-backend]`, and pdm-backend from `[tool.pdm.build]` and `[tool.pdm.version]`. Those tables do not name the package manager, so a Poetry project that builds with uv_build or pdm-backend can hold them.
 
-Update-time does not run the package manager in the cases below. It still checks the dependencies, and says why it did not run the package manager. A dependency without an exact pin then gets the staleness and archival checks alone, since Update-time reads the versions the lock records only where the package manager runs:
-
-- The `[tool.poetry]` table names Poetry, but the project does not have a `poetry.lock` beside it. Or a `[tool.pdm]` table besides `[tool.pdm.build]` and `[tool.pdm.version]` names PDM, but the root of its PDM workspace does not have a `pdm.lock`. The package manager would write one. Run `poetry lock` or `pdm lock` once to have Update-time update the project.
-- The project uses uv but has neither a `uv.lock` nor a `[tool.uv]` table besides `[tool.uv.build-backend]`. Run `uv lock` once to have Update-time update the project.
-- The root of the project's workspace lies outside the scan root.
-- The lock files or the tables name more than one package manager. Update-time warns about that once per workspace.
-- The `[tool.uv]` table sets `managed = false`.
+Poetry and PDM would write a lock file where the project does not have one, so Update-time does not run them there. It does not run uv for a project that has neither a `uv.lock` nor a `[tool.uv]` table that names uv. Run `poetry lock`, `pdm lock`, or `uv lock` once to have Update-time update the project (see [Package managers](#package-managers)).
 
 Update-time leaves every other `pyproject.toml` as it is, such as one that only configures tools, unless it is the source of a compiled file.
 
@@ -928,7 +795,7 @@ Update-time adds no hash pin to a Python dependency. The hashes live in the `uv.
 
 #### Cooldown
 
-For a `requirements.txt` pin, Update-time enforces the cooldown itself, against the release's publication date on PyPI.
+For an exact pin in a `requirements.txt`, or in a source of a compiled file that no package manager manages, Update-time enforces the cooldown itself, against the release's publication date on PyPI.
 
 For a compiled file Update-time recompiles, the tool that recompiles it applies the cooldown, and records it in the file's header: uv as an `exclude-newer`, pip-compile as an `uploaded-prior-to`. Update-time writes a line at the top of the first source the header names, saying that it manages that cooldown.
 
@@ -1007,12 +874,7 @@ Update-time looks for `package.json`, `pnpm-workspace.yaml`, and `.yarnrc.yml` f
 
 Update-time runs the package manager for the root of a workspace, and for a `package.json` outside a workspace that declares dependencies.
 
-Update-time does not run the package manager in the cases below. It still checks the dependencies, and says why it did not run the package manager. A dependency without an exact pin then gets the staleness and archival checks alone, since Update-time reads the versions the lock records only where the package manager runs:
-
-- No lock file sits beside the root of the project's workspace, or beside the `package.json` of a project outside a workspace. The package manager would write one. Run `npm install`, `pnpm install`, `yarn install`, or `bun install` once to have Update-time update the project.
-- The project is locked in a binary `bun.lockb`, which bun wrote before version 1.2 and Update-time cannot read.
-- The files of a directory name more than one package manager, as a `pnpm-lock.yaml` beside a `bun.lockb` does.
-- The root of the project's workspace lies outside the scan root, as when the scan starts in a member of the workspace. The package manager would write the lock file outside the scan.
+The package manager would write a lock file where the project does not have one, so Update-time does not run it there. Run `npm install`, `pnpm install`, `yarn install`, or `bun install` once to have Update-time update the project (see [Package managers](#package-managers)).
 
 A workspace can name the versions of its dependencies once, in a catalog at its root. bun keeps its catalogs in the root's `package.json`: the unnamed catalog under `workspaces.catalog` and a named one under `workspaces.catalogs.<name>`, or else at the top level, as `catalog` and `catalogs`. pnpm keeps them in `pnpm-workspace.yaml`, under `catalog` and `catalogs.<name>`, and yarn keeps them in `.yarnrc.yml`, under the same keys.
 
@@ -1042,7 +904,7 @@ Update-time does not add a hash pin to an npm, pnpm, yarn, or bun dependency. Th
 
 #### Cooldown
 
-Update-time passes the cooldown to each package manager as the table says. The last column names the settings where Update-time looks for a cooldown of your own (see [Cooldown](#-cooldown)):
+Update-time passes the cooldown to each package manager as the table says. The package manager measures it against the release's age on the npm registry. The last column names the settings where Update-time looks for a cooldown of your own (see [Cooldown](#-cooldown)):
 
 | Package manager | Passed as | Your setting |
 | :-------------- | :-------- | :----------- |
@@ -1091,25 +953,11 @@ catalog:
 
 A marker steers the checks rather than the update, since npm, pnpm, yarn, and bun move a dependency within the range its `package.json` or its catalog declares. Declare an upper bound or an exact version to opt a dependency out of updates. The `stale` scope applies to every dependency that resolves to a registry release, and the `yanked` and `vulnerable` scopes apply to a dependency pinned to an exact version or recorded in the lock file. Update-time reports every other scope as [redundant](#redundant-markers).
 
-Update-time reports every scope as redundant on a dependency that does not resolve to a registry release, such as a git URL or a dependency the lock file links to a member of the workspace:
+Update-time reports every scope as redundant on a dependency that does not resolve to a registry release, such as a git URL or a dependency the lock file links to a member of the workspace.
 
-```console
-WARNING Redundant update-time directive set[stale-after=0] for bats in package.json:4: the npm registry does not serve a release for this dependency (redundant-directive)
-WARNING Redundant update-time directive set[stale-after=0] for a in packages/b/package.json:3: the package manager links this dependency to a member of its workspace (redundant-directive)
-```
+A marker naming a dependency that its section does not declare decides nothing, and Update-time reports it as redundant.
 
-A marker naming a dependency that its section does not declare decides nothing, and Update-time reports it as redundant:
-
-```console
-WARNING Redundant update-time directive set[stale-after=0] for lodash in package.json:9: this dependency is not declared in the section the update-time field names it under (redundant-directive)
-```
-
-A `catalog:` dependency takes its version from the catalog, and Update-time checks that version at the catalog's entry. So it reports every warning scope as redundant on the dependency itself. Where Update-time does not find the entry, it does not check the version, and the warning says so:
-
-```console
-WARNING Redundant update-time directive set[stale-after=0] for semver in packages/a/package.json:4: Update-time checks this dependency at the catalog that names its version (redundant-directive)
-WARNING Redundant update-time directive set[stale-after=0] for semver in packages/a/package.json:4: Update-time does not find a catalog entry that names this dependency's version (redundant-directive)
-```
+A `catalog:` dependency takes its version from the catalog, and Update-time checks that version at the catalog's entry. So it reports every warning scope as redundant on the dependency itself. Where Update-time does not find the entry, it does not check the version.
 
 ### Maven dependencies
 
@@ -1149,7 +997,7 @@ Update-time adds no hash pin to a Maven dependency, since a pom has nowhere to h
 
 #### Cooldown
 
-Update-time reads each artefact's publication dates from [Maven Central](https://repo1.maven.org/maven2/). It holds back every version published inside the cooldown, for each dependency and plugin whose version Maven updates.
+Update-time reads each artefact's publication dates from [Maven Central](https://repo1.maven.org/maven2/). It holds back every version published inside the cooldown, for each dependency and plugin whose version Maven updates. The cooldown does not reach an artefact that Maven Central does not serve.
 
 #### Stale dependencies
 
@@ -1193,23 +1041,11 @@ A Maven dependency or plugin takes a marker in an XML comment at the end of its 
   <dependency>  <!-- update-time: ignore[archived] -->
   ```
 
-Where a scanned pom manages a declaration's version, Update-time checks that version at the managing declaration. So the `stale`, `archived`, and `vulnerable` scopes go on the managing declaration's line. Update-time reports them as redundant on a declaration that leaves its version to the managing declaration:
+Where a scanned pom manages a declaration's version, Update-time checks that version at the managing declaration. So the `stale`, `archived`, and `vulnerable` scopes go on the managing declaration's line. Update-time reports them as redundant on a declaration that leaves its version to the managing declaration.
 
-```console
-WARNING Redundant update-time directive set[stale-after=0] for commons-io:commons-io in child/pom.xml:5: Update-time checks this dependency at the declaration that manages its version (redundant-directive)
-```
+Update-time reports the `cooldown`, `stale`, and `archived` scopes as redundant for a dependency or plugin that Maven Central does not serve. The `vulnerable` scope still applies, since OSV holds the advisories.
 
-Update-time reports the `cooldown`, `stale`, and `archived` scopes as redundant for a dependency or plugin that Maven Central does not serve. The `vulnerable` scope still applies, since OSV holds the advisories:
-
-```console
-WARNING Redundant update-time directive set[cooldown=30] for nl.example:internal-lib in pom.xml:12: Maven Central does not serve this dependency (redundant-directive)
-```
-
-Update-time reports the `cooldown`, `stale`, `archived`, and `vulnerable` scopes as redundant for a dependency or plugin whose coordinates name a property it cannot resolve, as where it cannot read the effective pom:
-
-```console
-WARNING Redundant update-time directive set[stale-after=0] for ${spring.group}:spring-core in pom.xml:18: this dependency's coordinates name a property Update-time cannot resolve (redundant-directive)
-```
+Update-time reports the `cooldown`, `stale`, `archived`, and `vulnerable` scopes as redundant for a dependency or plugin whose coordinates name a property it cannot resolve, as where it cannot read the effective pom.
 
 A bound compares the number of a version alone, so `allow[update<=32.1.3]` keeps guava's `32.1.3-jre`. A bound that names a version other than a release, such as `34.1rc1`, holds back every version. So does a level on a version that does not hold a number, such as `RELEASE`.
 

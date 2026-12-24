@@ -6,8 +6,8 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import UpdateLevel
 from update_time.domain.marker import NO_MARKER
+from update_time.domain.marker_parser import parse_directives
 from update_time.domain.reference import Reference, level_in_force
-from update_time.markers.parser import parse_directives
 
 from tests.update_time.io.log_fields import create_location
 from tests.update_time.run_settings import max_update_level

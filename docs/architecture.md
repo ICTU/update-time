@@ -1,6 +1,6 @@
 # Architecture
 
-The package has a folder per layer. An arrow points from a layer to a layer it imports. The architecture tests in `tests/update_time/test_architecture.py` let a layer import only the layers ranked before it. Each layer, and each package below a layer, gets a diagram of its modules too. There, an arrow points from a module to another module that it imports, and a package below the layer is one node. Run `just architecture` to regenerate this document.
+The package has a folder per layer. An arrow points from a layer to a layer it imports. The architecture tests in `tests/update_time/test_architecture.py` let a layer import only the layers ranked before it. Each layer, and each package below a layer, gets a diagram of its modules too. There, an arrow points from a module to another module that it imports, and a nested package is one node. Run `just architecture` to regenerate this document.
 
 ```mermaid
 flowchart TD
@@ -17,22 +17,17 @@ flowchart TD
   manifests --> domain
   manifests --> formats
   manifests --> io
-  manifests --> markers
   manifests --> primitives
-  markers --> domain
-  markers --> io
-  markers --> primitives
   package_managers --> domain
   package_managers --> formats
   package_managers --> io
   package_managers --> lock_files
   package_managers --> manifests
-  package_managers --> markers
   package_managers --> primitives
+  package_managers --> references
   package_managers --> sources
   references --> domain
   references --> io
-  references --> markers
   references --> primitives
   references --> sources
   sources --> domain
@@ -44,7 +39,6 @@ flowchart TD
   updaters --> formats
   updaters --> io
   updaters --> manifests
-  updaters --> markers
   updaters --> package_managers
   updaters --> primitives
   updaters --> references
@@ -74,6 +68,9 @@ flowchart TD
   image_tag --> version
   marker --> bound
   marker --> version
+  marker_parser --> bound
+  marker_parser --> marker
+  marker_parser --> vulnerability
   marker_policy --> marker
   marker_policy --> redundancy
   marker_policy --> reference
@@ -176,14 +173,6 @@ flowchart TD
   sphinx_config
 ```
 
-## The `markers` layer
-
-```mermaid
-flowchart TD
-  parser
-  report
-```
-
 ## The `package_managers` layer
 
 ```mermaid
@@ -254,6 +243,15 @@ flowchart TD
   uv --> requirements_compiler
 ```
 
+## The `package_managers/python/uv` package
+
+```mermaid
+flowchart TD
+  lock --> uv
+  lock --> workspace
+  requirements_compiler --> uv
+```
+
 ## The `primitives` layer
 
 ```mermaid
@@ -277,10 +275,13 @@ flowchart TD
   delegated --> vulnerability
   file --> rewrite
   git_ref --> drift
+  git_ref --> marker_report
   git_ref --> match
   git_ref --> resolve
   git_ref --> vulnerability
+  resolve --> marker_report
   rewrite --> drift
+  rewrite --> marker_report
   rewrite --> match
   rewrite --> resolve
   vulnerability --> match
@@ -319,8 +320,8 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  update_pyproject_toml --> uv_pins
-  update_python_inline_script_metadata --> uv_pins
+  update_pyproject_toml --> python_dependency_checks
+  update_python_inline_script_metadata --> python_dependency_checks
   update
   update_container_images
   update_dockerfile_base_image

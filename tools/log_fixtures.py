@@ -33,7 +33,7 @@ def resolved(
 
 
 def stale_publication_date() -> datetime:
-    """Return a date that renders as `_STALE_DAYS` whole days ago, whenever the samples are generated.
+    """Return a date that renders as 512 whole days ago, whenever the samples are generated.
 
     The extra hour puts it past the whole day the message counts, so the age never renders one day short.
     """

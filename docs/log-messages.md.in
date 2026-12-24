@@ -24,7 +24,7 @@ Update-time leaves a compiled or hash-pinned requirements file as it is, and the
 - The scan leaves out a source of the file, so Update-time leaves that source as it is too.
 - The source is a `pyproject.toml` that uv manages, and the scan leaves out the root of its uv workspace. uv locks a workspace as a whole.
 
-@@cooldown-set-by-project@@
+@@cooldown-already-set@@
 
 A package manager's own settings already set a cooldown for a file, or the header of a compiled requirements file records a cooldown that Update-time does not manage. So Update-time does not hand the package manager its `--cooldown`. The line names the setting. See [Cooldown](../README.md#-cooldown) and [Python dependencies › Cooldown](../README.md#cooldown).
 
@@ -270,7 +270,7 @@ A source answered a request with a body that Update-time cannot read, so Update-
 
 Update-time cannot run a package manager for a file until you fix what the line names. It still checks the file's dependencies, except in a `package.json` that a package manager Update-time does not support manages. The reasons:
 
-- The project locks its dependencies in the binary `bun.lockb` bun wrote before version 1.2, which Update-time cannot read. Convert the lock with the command the line names. See [npm, pnpm, yarn, and bun dependencies › What files are updated?](../README.md#what-files-are-updated-1).
+- The project locks its dependencies in the binary `bun.lockb` bun wrote before version 1.2, which Update-time cannot read. Convert the lock with the command the line names.
 - The files of a directory name more than one package manager, as a `pnpm-lock.yaml` beside a `bun.lockb` does. Set the `packageManager` field to the one to run.
 - A `pyproject.toml`'s workspace names more than one package manager in the lock files beside its root, or else in the root's `[tool.*]` tables. A `uv.lock` beside a `poetry.lock` is an example. Remove the lock file or the table of the package manager the project no longer uses. See [Python dependencies › What files are updated?](../README.md#what-files-are-updated).
 - The `packageManager` field of a `package.json` names a package manager Update-time does not support. Update-time skips such a `package.json`. The line names the ones Update-time supports.
@@ -287,13 +287,17 @@ Maven Central lists a publication date for a version that Update-time cannot rea
 
 A directive in a reference's marker decides nothing for that reference, and the line says why. Remove the directive to silence this warning. The reasons include:
 
-- The reference is never checked or updated the way the directive steers, such as an `ignore[yanked]` on a source that does not record a yank.
+- Update-time does not check the reference for what the directive silences, such as an `ignore[yanked]` on a source that does not record a yank.
+- The version was not yanked, or the source does not archive the dependency, so an `ignore[yanked]` or an `ignore[archived]` finds nothing to silence. The directive may have outlived what it was written for.
+- The version does not have a vulnerability that answers to the advisory an `ignore[vulnerable=…]` names. An update fixed the vulnerability, or the identifier is mistyped.
+- Update-time does not update the reference, such as an image the file builds, or something else decides the update, such as the rules a pom's versions plugin configuration names. An `ignore[update]`, a bound, a level, and a `set[cooldown=…]` then decide nothing.
 - A bound never has an effect at the reference's version, or blocks every update. Write `ignore[update]` where you mean to hold every update back. See [A bound or a level](../README.md#a-bound-or-a-level).
-- The version was not yanked, so an `ignore[yanked]` finds nothing to silence. The directive may have outlived what it was written for. See [The warning scopes](../README.md#the-warning-scopes).
-- The source does not archive the dependency, so an `ignore[archived]` finds nothing to silence. The directive may have outlived what it was written for.
-- The version does not have a vulnerability that answers to the advisory an `ignore[vulnerable=…]` names. An update fixed the vulnerability, or the identifier is mistyped. See [The vulnerable scope](../README.md#the-vulnerable-scope).
-- The cooldown holds nothing back, or the reference has no floating pin or hash pin for the directive to steer. See [The cooldown scope](../README.md#the-cooldown-scope), [The floating-pin scope](../README.md#the-floating-pin-scope), and [The hash-drift scope](../README.md#the-hash-drift-scope).
-- The directive asks for what Update-time does by default. See [A directive asking for the default](../README.md#a-directive-asking-for-the-default).
+- The reference names a commit, a branch, or a floating tag rather than a version, so a bound or a level has nothing to narrow.
+- The cooldown holds nothing back, since the package manager takes one cooldown per run, or the source does not report a publication date.
+- An `allow[floating-pin]` sits on a reference that Update-time would not pin anyway, such as a range or a reference whose pin does not float.
+- An `allow[hash-drift]` sits on a reference without a hash pin that can drift, or on a jsDelivr URL, whose drift Update-time never adopts.
+- An `allow[floating-pin]` or an `allow[hash-drift]` sits beside an `ignore[update]`, which holds the update back.
+- The directive asks for what Update-time does by default, as `ignore[hash-drift]`, `ignore[floating-pin]`, and a bare `allow[update]` do.
 
 See [Redundant markers](../README.md#redundant-markers).
 
@@ -423,7 +427,7 @@ A signal, such as Ctrl-C, stopped the run, or the update of one dependency type,
 A tool ran for a file and failed. Where the tool printed an error, Update-time logs it above this line. npm can fail without printing anything. What Update-time leaves depends on the tool:
 
 - Where npm, pnpm, yarn, or bun could not update a `package.json`, Update-time does not report a new version for it.
-- Where uv could not lock a `pyproject.toml` or a script, Update-time left its pins and its lock as they were. A pin on a version younger than the cooldown, or a registry uv cannot reach, causes this.
+- Where uv, Poetry, or PDM could not lock a `pyproject.toml` or a script, Update-time left its pins and its lock as they were. This happens where a pin names a version younger than the cooldown, or where the package manager cannot reach a registry.
 - Where uv or pip-compile could not recompile a requirements file, Update-time left the file as it was. pip-compile fails this way with a pip before 26.1.
 
 See [Package managers](../README.md#package-managers).

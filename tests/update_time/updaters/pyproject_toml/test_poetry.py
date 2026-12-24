@@ -56,10 +56,8 @@ _PINNED_PROJECT: Final[frozendict[Path, str]] = frozendict(
 )
 
 # The commands that have Poetry lock the project at the scan root, and upgrade its lock.
-_LOCK: Final[Command] = Command("poetry", "--directory", str(SCAN_ROOT), "lock", "--no-interaction", "--quiet")
-_UPGRADE: Final[Command] = Command(
-    "poetry", "--directory", str(SCAN_ROOT), "update", "--lock", "--no-interaction", "--quiet"
-)
+_LOCK: Final[Command] = Command("poetry", "--directory", str(SCAN_ROOT), "lock", "--no-interaction")
+_UPGRADE: Final[Command] = Command("poetry", "--directory", str(SCAN_ROOT), "update", "--lock", "--no-interaction")
 
 
 class PoetryTest(UpdatedPyprojectTomlTestCase):
@@ -69,7 +67,7 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
     upgrade_word = "update"
 
     @kills.replace(poetry, 'upgrade=("update", "--lock")', 'upgrade=("lock",)')
-    @kills.replace(poetry, 'options=("--no-interaction", "--quiet")', "options=()")
+    @kills.replace(poetry, 'options=("--no-interaction",)', "options=()")
     @kills.replace(poetry, "str(days)", '"7"')
     @patch_environ({COOLDOWN.name: _COOLDOWN})
     def test_poetry_updates_the_lock_of_a_project_beside_a_poetry_lock_in_its_directory_under_the_cooldown(self):
@@ -77,7 +75,7 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         self.files_after_update(_PROJECT, _LOCKED)
         self.assertEqual(self.upgrade_environments(), [os.environ | _POETRY_COOLDOWN])
         self.assertEqual(uv_locks(self.mock_run), [])
-        self.assert_none_logged(Logger.project_cooldown, "cooldown set by Poetry's settings")
+        self.assert_none_logged(Logger.cooldown_already_set, "cooldown set by Poetry's settings")
 
     def upgrade_environments(self) -> list[Mapping[str, str] | None]:
         """Return the environment of each command that had Poetry upgrade the lock."""
@@ -99,7 +97,7 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
             [call.kwargs["cwd"] for call in self.mock_run.call_args_list if call.args[0] == config], [SCAN_ROOT]
         )
         self.assertEqual(self.upgrade_environments(), [None])
-        self.assert_project_cooldown_logged(PYPROJECT_TOML, "poetry solver.min-release-age")
+        self.assert_cooldown_already_set_logged(PYPROJECT_TOML, "poetry solver.min-release-age")
 
     @kills.replace(pyproject_config, '"build", "version"', '"version"')
     @kills.replace(pyproject_config, '"build", "version"', '"build"')

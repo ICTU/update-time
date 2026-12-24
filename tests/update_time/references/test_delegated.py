@@ -8,6 +8,7 @@ from mutation_time.mutation import kills
 
 from update_time.domain.archival import Archival
 from update_time.domain.dependency import PinnedDependency
+from update_time.domain.marker_parser import parse_directives
 from update_time.domain.project import Project
 from update_time.domain.reference import Reference
 from update_time.domain.release import Release
@@ -15,7 +16,6 @@ from update_time.domain.source import Source
 from update_time.domain.staleness import STALE_AFTER
 from update_time.domain.vulnerability import Ecosystem
 from update_time.domain.yank import Yank
-from update_time.markers.parser import parse_directives
 from update_time.primitives.location import Location
 from update_time.references import delegated
 from update_time.references import vulnerability as vulnerability_module

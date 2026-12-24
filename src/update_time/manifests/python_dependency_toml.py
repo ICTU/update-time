@@ -13,6 +13,7 @@ lazy from pathlib import Path
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
 
+from update_time.domain.marker_parser import parse_marker
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
 from update_time.domain.version import VersionString, is_valid, public_version
@@ -27,7 +28,6 @@ from update_time.formats.toml import (
     replace_nested_value,
 )
 from update_time.io.file import read_text, write_text
-from update_time.markers.parser import parse_marker
 from update_time.primitives.line import Line, located_lines
 from update_time.primitives.location import Location
 from update_time.primitives.text import line_number

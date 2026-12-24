@@ -22,7 +22,8 @@ from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.dependency import DependencyVersion, FloatingPin
 from update_time.domain.marker import Marker, Scope
-from update_time.domain.redundancy import Cause, bound_decides_nothing
+from update_time.domain.marker_parser import parse_directives
+from update_time.domain.redundancy import Cause
 from update_time.domain.reference import DriftedPin, DriftKind
 from update_time.domain.release import Release
 from update_time.domain.staleness import STALE_AFTER
@@ -39,7 +40,6 @@ from update_time.io.log import (
     WriteFailureConsequence,
 )
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
-from update_time.markers.parser import parse_directives
 from update_time.package_managers.manager_version import MINIMUM_VERSIONS
 from update_time.package_managers.maven.versions_plugin import OverrideConsequence
 from update_time.primitives.command import Command
@@ -148,67 +148,20 @@ def _blocks(log: Logger, capture: _Capture) -> dict[str, str]:
 
     for samples in (
         _redundant_directives,
-        _redundant_update_directives,
         _invalid_items,
         _understood_markers,
-        _redundant_suppressions,
-        _redundant_package_json_markers,
         _bounds_deciding_nothing,
-        _directives_asking_for_the_default,
     ):
         samples(log, capture)
     return capture.blocks
 
 
 def _redundant_directives(log: Logger, capture: _Capture) -> None:
-    """Log a sample per warning about a marker directive that holds nothing back, under the block's placeholder."""
+    """Log a directive that does not apply to its reference and one that outlived its use, under their placeholder."""
     log.redundant_directive(reference("python", _DOCKERFILE), "ignore[yanked]", Cause.NO_YANK_CONCEPT)
-    log.redundant_directive(
-        reference("humanize", _REQUIREMENTS), "ignore[yanked]", Cause.NO_VERSION_TO_CHECK_FOR_A_YANK
-    )
-    capture.block("@@REDUNDANT_YANK_SCOPE_WARNINGS@@")
-
-    internal_lib = reference("nl.example:internal-lib", Location(Path("pom.xml"), 12))
-    log.redundant_directive(internal_lib, "set[cooldown=30]", Cause.NOT_ON_MAVEN_CENTRAL)
-    capture.block("@@REDUNDANT_UNSERVED_MAVEN_ARTEFACT_WARNING@@")
-
-    unresolved = reference("${spring.group}:spring-core", Location(Path("pom.xml"), 18))
-    log.redundant_directive(unresolved, "set[stale-after=0]", Cause.UNRESOLVED_COORDINATES)
-    capture.block("@@REDUNDANT_UNRESOLVED_MAVEN_ARTEFACT_WARNING@@")
-
-    held_elsewhere = reference("commons-io:commons-io", Location(Path("child/pom.xml"), 5))
-    log.redundant_directive(held_elsewhere, "set[stale-after=0]", Cause.CHECKED_AT_THE_MANAGING_DECLARATION)
-    capture.block("@@REDUNDANT_SCOPE_ON_A_MANAGED_VERSION_WARNING@@")
-
-    log.redundant_directive(reference("python", _DOCKERFILE), "allow[floating-pin]", Cause.PIN_NOT_FLOATING)
-    log.redundant_directive(reference("humanize", _REQUIREMENTS), "allow[floating-pin]", Cause.RANGE_NEVER_PINNED)
-    capture.block("@@REDUNDANT_FLOATING_PIN_WARNINGS@@")
-
-
-def _redundant_update_directives(log: Logger, capture: _Capture) -> None:
-    """Log a sample per redundant update directive, cooldown, drift opt-in, and bound, under the block's placeholder."""
-    loose = reference("humanize", _REQUIREMENTS)
-    under_rules = reference("com.google.guava:guava", Location(Path("pom.xml"), 6))
-    log.redundant_directive(loose, "allow[update<5]", bound_decides_nothing(Cause.NO_VERSION_TO_UPDATE))
-    log.redundant_directive(under_rules, "ignore[update]", Cause.RULES_OF_THE_POM)
-    capture.block("@@REDUNDANT_UPDATE_DIRECTIVE_WARNINGS@@")
-
-    log.redundant_directive(
-        reference("humanize", Location(Path("pyproject.toml"), 12)), "set[cooldown=30]", Cause.COOLDOWN_PER_RUN
-    )
-    log.redundant_directive(reference("ghcr.io/astral-sh/uv", _DOCKERFILE), "set[cooldown=30]", Cause.NO_COOLDOWN_DATES)
-    capture.block("@@REDUNDANT_COOLDOWN_WARNINGS@@")
-
-    log.redundant_directive(loose, "allow[hash-drift]", Cause.NO_HASH_PIN)
-    clipboard = reference("clipboard", Location(Path("docs/conf.py"), 4))
-    log.redundant_directive(clipboard, "allow[hash-drift]", Cause.INTEGRITY_MISMATCH_NEVER_ADOPTED)
-    capture.block("@@REDUNDANT_HASH_DRIFT_WARNINGS@@")
-
-    commit = reference("actions/checkout", _WORKFLOW)
-    branch = reference("actions/setup-python", Location(Path(".github/workflows/ci.yml"), 18))
-    log.redundant_directive(commit, "allow[update<5]", bound_decides_nothing(Cause.PINS_A_COMMIT))
-    log.redundant_directive(branch, "allow[update<6]", bound_decides_nothing(Cause.FOLLOWS_A_BRANCH))
-    capture.block("@@REDUNDANT_BOUND_WARNINGS@@")
+    standing = DependencyVersion("4.15.0", yank=Yank())
+    log.redundant_ignore(resolved("humanize", _REQUIREMENTS, standing), Scope.YANKED, "ignore[yanked]", "4.15.0")
+    capture.block("@@REDUNDANT_DIRECTIVE_WARNINGS@@")
 
 
 def _invalid_items(log: Logger, capture: _Capture) -> None:
@@ -224,38 +177,6 @@ def _understood_markers(log: Logger, capture: _Capture) -> None:
     capture.block("@@RECOGNISED_MARKER@@")
 
 
-def _redundant_suppressions(log: Logger, capture: _Capture) -> None:
-    """Log a sample warning per suppression that finds nothing to silence."""
-    standing = DependencyVersion("4.15.0", yank=Yank())
-    log.redundant_ignore(resolved("humanize", _REQUIREMENTS, standing), Scope.YANKED, "ignore[yanked]", "4.15.0")
-    capture.block("@@REDUNDANT_YANK_SUPPRESSION_WARNING@@")
-    suppression = Marker(ignored_advisories=frozenset({"CVE-2022-28346"}))
-    django = reference("django", _REQUIREMENTS, "4.2.0", suppression)
-    log.redundant_ignore(django, Scope.VULNERABLE, suppression.advisory_directives, "4.2.0")
-    capture.block("@@REDUNDANT_VULNERABLE_ADVISORY_WARNING@@")
-
-
-def _redundant_package_json_markers(log: Logger, capture: _Capture) -> None:
-    """Log a sample per redundancy warning particular to a package.json marker, under the block's placeholder."""
-    log.redundant_directive(
-        reference("bats", Location(Path("package.json"), 4)), "set[stale-after=0]", Cause.NO_NPM_RELEASE
-    )
-    capture.block("@@REDUNDANT_UNSERVED_NPM_DEPENDENCY_WARNING@@")
-
-    member = reference("a", Location(Path("packages/b/package.json"), 3))
-    log.redundant_directive(member, "set[stale-after=0]", Cause.WORKSPACE_MEMBER)
-    capture.block("@@REDUNDANT_WORKSPACE_MEMBER_WARNING@@")
-
-    undeclared = reference("lodash", Location(Path("package.json"), 9))
-    log.redundant_directive(undeclared, "set[stale-after=0]", Cause.UNDECLARED_DEPENDENCY)
-    capture.block("@@REDUNDANT_UNDECLARED_DEPENDENCY_WARNING@@")
-
-    catalog_dependency = reference("semver", Location(Path("packages/a/package.json"), 4))
-    log.redundant_directive(catalog_dependency, "set[stale-after=0]", Cause.CHECKED_AT_THE_CATALOG)
-    log.redundant_directive(catalog_dependency, "set[stale-after=0]", Cause.CATALOG_ENTRY_NOT_FOUND)
-    capture.block("@@REDUNDANT_CATALOG_DEPENDENCY_WARNING@@")
-
-
 def _bounds_deciding_nothing(log: Logger, capture: _Capture) -> None:
     """Log a bound that never has an effect and one that blocks every update, under the block's placeholder."""
     for directives, redundancy in (
@@ -264,13 +185,6 @@ def _bounds_deciding_nothing(log: Logger, capture: _Capture) -> None:
     ):
         log.redundant_bound(reference("python", _DOCKERFILE, "3.12", parse_directives(directives)), redundancy)
     capture.block("@@BOUNDS_DECIDING_NOTHING@@")
-
-
-def _directives_asking_for_the_default(log: Logger, capture: _Capture) -> None:
-    """Log a directive asking for what Update-time does without it, on an image and on a requirement."""
-    log.redundant_directive(reference("python", _DOCKERFILE), "ignore[hash-drift]", Cause.ASKS_FOR_THE_DEFAULT)
-    log.redundant_directive(reference("humanize", _REQUIREMENTS), "allow[update]", Cause.ASKS_FOR_THE_DEFAULT)
-    capture.block("@@DIRECTIVES_ASKING_FOR_THE_DEFAULT@@")
 
 
 def _index_samples(log: Logger, capture: _Capture) -> None:
@@ -309,7 +223,7 @@ def _debug_held_back_samples(log: Logger) -> None:
     published = datetime(2026, 10, 8, 13, 1, tzinfo=UTC)
     workflow = Location(Path(".github/workflows/ci.yml"), 5)
     log.held_back_by_cooldown(reference("github/codeql-action/init", workflow), Release("4.38.3", published), 7, "")
-    log.project_cooldown(Path("package.json"), "bun minimumReleaseAge")
+    log.cooldown_already_set(Path("package.json"), "bun minimumReleaseAge")
     log.keeping_floating_pin(
         reference("python", _DOCKERFILE, "latest"),
         DependencyVersion("3.14.7", sha=_ELIDED_DIGEST),
@@ -338,19 +252,7 @@ def _debug_project_samples(log: Logger) -> None:
     """Log a sample of each debug message about a file or a project that Update-time does not run a tool for."""
     log.source_outside_the_scan(Path("docs/requirements.txt"), Path("vendor/requirements.in"))
     log.manager_not_run(Path("pyproject.toml"), "uv", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
-    log.manager_not_run(Path("legacy/pyproject.toml"), "uv", NotRunCause.NOT_A_UV_PROJECT, Path("legacy/uv.lock"))
-    log.manager_not_run(
-        Path("vendored/pyproject.toml"), "uv", NotRunCause.MARKED_UNMANAGED, Path("vendored/pyproject.toml")
-    )
-    log.manager_not_run(
-        Path("pyproject.toml"), "uv", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, Path("../pyproject.toml")
-    )
     log.path_source_cycle([Path("lib/pyproject.toml"), Path("app/pyproject.toml")])
-    log.manager_not_run(Path("web/package.json"), "npm", NotRunCause.NO_LOCK_FILE, Path("web/package-lock.json"))
-    log.manager_not_run(
-        Path("packages/ui/package.json"), "yarn", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, Path("package.json")
-    )
-    log.manager_not_run(Path("sub/pom.xml"), "Maven", NotRunCause.REACTOR_UNREADABLE)
     log.option_overridden_by_the_pom(
         Path("pom.xml"), "rulesUri", OverrideConsequence.RULES, "org.example:parent:1.0", 12
     )
@@ -366,16 +268,9 @@ def _index_info_samples(log: Logger) -> None:
     log.configured_cooldown(compiled, Path("docs/requirements.in"), "7 days", "uv exclude-newer")
     log.new_version(reference("internal-lib", Location(Path("pyproject.toml"), 2)), DependencyVersion("1.3.0"))
     log.pin_with_environment_marker_left_as_is(reference("humanize", Location(Path("pyproject.toml"), 3), "4.15.0"))
-    package_json = Location(Path("dev/package.json"), 5)
-    log.range_rewrite("npm", reference("minimatch", package_json, "^3.1.2"), "^3.1.5", "3.1.5")
-    log.range_rewrite("npm", reference("minimatch", package_json, "^3.0.0"), "^3.1.5", "")
+    log.range_rewrite("npm", reference("minimatch", Location(Path("dev/package.json"), 5), "^3.1.2"), "^3.1.5", "3.1.5")
     tag_drift = DriftedPin("actions/checkout", "4.1.1", _WORKFLOW, _ELIDED, kind=DriftKind.TAG, new_sha=_ELIDED)
     log.adopted_drift(tag_drift, "allow[hash-drift]")
-    dockerfile = Location(Path("Dockerfile"), 1)
-    digest_drift = DriftedPin(
-        "python", "3.14", dockerfile, _ELIDED_DIGEST, kind=DriftKind.DIGEST, new_sha=_ELIDED_DIGEST
-    )
-    log.adopted_drift(digest_drift, "allow[hash-drift]")
 
 
 def _index_warning_samples(log: Logger) -> None:
@@ -423,14 +318,12 @@ def _warning_fetch_samples(log: Logger) -> None:
     url = "https://pypi.org/pypi/humanize/json"
     log.request_failed(url, "HTTP 503 Service Unavailable")
     log.invalid_response(url, parse_failure(FORMAT))
-    log.invalid_response(url, 'the response lacks a value at ["info"]')
 
 
 def _index_error_samples(log: Logger) -> None:
     """Log a sample of each error the README does not quote."""
     log.stopped(Signals.SIGINT)
     log.command_not_run(Command("pnpm", "update", "-r"), "is pnpm installed?")
-    log.command_not_run(Command("npm", "update"), str(PermissionError(13, "Permission denied", "npm")))
     output = (
         "➤ YN0000: · Yarn 4.18.1\n"
         "➤ YN0000: ┌ Resolution step\n"
@@ -441,7 +334,8 @@ def _index_error_samples(log: Logger) -> None:
     log.command_failed(Command("yarn", "up", "-R", "--mode=update-lockfile", "left-pad"), output)
     _error_python_samples(log)
     _uv_failures(log)
-    _error_maven_samples(log)
+    log.unreadable_reactor(Path(), ReactorCause.UPDATED_POM, 50, Path("dubbo-dependencies-bom/pom.xml"))
+    log.pom_unreadable_after_update(Path("pom.xml"), ValueError("it is not valid XML"))
     _error_source_samples(log)
 
 
@@ -451,28 +345,14 @@ def _error_python_samples(log: Logger) -> None:
     log.tool_failed(compiled, ToolTask.RECOMPILE, "uv pip compile")
     full_disk = OSError(errno.ENOSPC, "No space left on device")
     log.file_not_written(compiled, full_disk, WriteFailureConsequence.COMPILED_PINS)
-    log.file_not_written(Path("docs/requirements.in"), full_disk, WriteFailureConsequence.COMPILED_COOLDOWN)
-    log.file_not_written(Path("Dockerfile"), full_disk, WriteFailureConsequence.REFERENCES)
     log.rolled_back_with_cycle(Path("lib/pyproject.toml"), [Path("app/pyproject.toml")])
 
 
 def _uv_failures(log: Logger) -> None:
     """Log a sample of each failure that leaves the dependencies of a file uv locks as they were."""
     log.lock_not_read(Path("uv.lock"), PermissionError(13, "Permission denied", "uv.lock"))
-    error = PermissionError(13, "Permission denied", "pyproject.toml")
-    log.file_not_written(Path("pyproject.toml"), error, WriteFailureConsequence.LOCKED_TOGETHER)
     log.file_not_restored(Path("uv.lock"), PermissionError(13, "Permission denied", "uv.lock"))
     log.file_not_removed(Path("tool.py.lock"), PermissionError(13, "Permission denied", "tool.py.lock"))
-
-
-def _error_maven_samples(log: Logger) -> None:
-    """Log a sample of each error about a pom or the reactor it is part of."""
-    log.unreadable_reactor(Path(), ReactorCause.UPDATED_POM, 50, Path("dubbo-dependencies-bom/pom.xml"))
-    log.unreadable_reactor(Path(), ReactorCause.UNPARSABLE_POM, 118, Path("sub/pom.xml"))
-    log.unreadable_reactor(Path(), ReactorCause.UNREADABLE_POM, 118, Path("sub/pom.xml"))
-    log.unreadable_reactor(Path(), ReactorCause.AS_FOUND, 118)
-    log.unreadable_reactor(Path(), ReactorCause.READ_EARLIER, 50)
-    log.pom_unreadable_after_update(Path("pom.xml"), ValueError("it is not valid XML"))
 
 
 def _error_source_samples(log: Logger) -> None:

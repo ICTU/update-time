@@ -12,10 +12,11 @@ from update_time.domain.redundancy import (
 )
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.staleness import STALE_AFTER, staleness_is_checked
-from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.source import NotLookedUp, Source
 lazy from update_time.io.log import Logger
+
+from .marker_report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 
 
 def latest_version(reference: Reference, source: Source, log: Logger) -> DependencyVersion | None:

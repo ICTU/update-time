@@ -337,7 +337,7 @@ class RecompileTest(UvSettingsTestCase):
                 files = self.recompile(compiled_from(compiled=requirements_compiled_by_pip_compile("base.in")))
                 self.assert_recompiled("--upgrade-package", "flask", command=_PIP_COMMAND)
                 self.assertEqual(files[SOURCE_FILE], "flask==1.0\n")
-                self.assert_project_cooldown_logged(COMPILED_FILE, "pip-compile uploaded-prior-to")
+                self.assert_cooldown_already_set_logged(COMPILED_FILE, "pip-compile uploaded-prior-to")
 
     @kills.delete_statement(
         pip_tools.PipCompile.settings_hold_cutoff,
@@ -366,7 +366,7 @@ class RecompileTest(UvSettingsTestCase):
             "--upgrade-package", "flask", command=("pip-compile", "--output-file=requirements.txt", cutoff, "base.in")
         )
         self.assertEqual(files[SOURCE_FILE], "flask==1.0\n")
-        self.assert_project_cooldown_logged(COMPILED_FILE, "pip-compile uploaded-prior-to")
+        self.assert_cooldown_already_set_logged(COMPILED_FILE, "pip-compile uploaded-prior-to")
 
     @patch_environ({COOLDOWN.name: "14"})
     def test_the_cooldown_replaces_the_exclude_newer_the_header_records_where_a_source_carries_the_managed_by_comment(
@@ -390,7 +390,7 @@ class RecompileTest(UvSettingsTestCase):
         header = (*_UV_HEADER_ARGUMENTS, "--exclude-newer", "2024-06-01")
         self.assert_recompiled("--upgrade-package", "flask", command=(*_UV_TOOL, *header))
         self.assertEqual(files[SOURCE_FILE], "flask==1.0\n")
-        self.assert_project_cooldown_logged(COMPILED_FILE, "uv exclude-newer")
+        self.assert_cooldown_already_set_logged(COMPILED_FILE, "uv exclude-newer")
 
     def test_no_exclude_newer_is_passed_where_the_project_configures_one(self):
         """Test that uv does not get the cooldown where its settings hold an `exclude-newer`, whatever a source says."""
@@ -404,7 +404,7 @@ class RecompileTest(UvSettingsTestCase):
                 files = self.recompile(compiled_from(source))
                 self.assert_recompiled("--upgrade-package", "flask")
                 self.assertEqual(files[SOURCE_FILE], source)
-                self.assert_project_cooldown_logged(COMPILED_FILE, "uv exclude-newer")
+                self.assert_cooldown_already_set_logged(COMPILED_FILE, "uv exclude-newer")
 
     def test_the_cooldown_is_passed_where_uvs_settings_cannot_be_read(self):
         """Test that Update-time warns, and passes the cooldown, where uv does not say whether its settings hold one."""

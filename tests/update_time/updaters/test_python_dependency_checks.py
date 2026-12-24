@@ -1,4 +1,4 @@
-"""Unit tests for the checks the updaters that delegate to uv run over the dependencies their files declare."""
+"""Unit tests for the checks over the dependencies that a pyproject.toml or a script declares."""
 
 from typing import ClassVar, Final
 from unittest.mock import Mock
@@ -17,7 +17,7 @@ from update_time.io.log import (
 from update_time.manifests.inline_script import InlineScript
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.primitives.location import Location
-from update_time.updaters.uv_pins import warn_about_pins
+from update_time.updaters.python_dependency_checks import warn_about_python_dependencies
 lazy from update_time.formats.json import JSON
 lazy from update_time.manifests.python_dependency_toml import PythonDependencyToml
 
@@ -43,7 +43,7 @@ from .fixtures import (
     VULNERABILITY,
 )
 
-_LOG: Final[Logger] = get_logger("uv pins")
+_LOG: Final[Logger] = get_logger("python dependencies")
 
 
 def _index_without_yanks() -> Mock:
@@ -52,7 +52,7 @@ def _index_without_yanks() -> Mock:
 
 
 class PythonDependencyTomlTestCase(LoggingTestCase):
-    """Base for the tests of the checks both uv-delegated updaters share."""
+    """Base for the tests of the checks over the dependencies a file declares."""
 
     def dependency_toml_file(self, *specs: str, marker: str = "") -> PyprojectToml:
         """Return a mock file declaring the specs as its dependencies, in the form both file kinds declare them.
@@ -82,7 +82,7 @@ class StaleDependencyTest(PythonDependencyTomlTestCase):
         for case, contents in cases.items():
             with self.subTest(case):
                 file = self.file_holding(contents)
-                warn_about_pins([file], _LOG, {})
+                warn_about_python_dependencies([file], _LOG, {})
                 self.assert_stale_dependency_logged("package", "1.0", Location(file.path, 2))
 
     @kills.replace(
@@ -97,20 +97,20 @@ class StaleDependencyTest(PythonDependencyTomlTestCase):
         block = "# [tool]\n# uv.sources = {}\n#\n# [tool.uv]\n# x = 1\n"
         malformed = InlineScript(mock_path(f"# /// script\n{block}# ///\n", parent=SCAN_ROOT))
         file = self.dependency_toml_file("package>=1.0")
-        warn_about_pins([malformed, file], _LOG, {})
+        warn_about_python_dependencies([malformed, file], _LOG, {})
         self.assert_stale_dependency_logged("package", "1.0", Location(file.path, 2))
 
     def test_dependency_without_an_exact_pin_the_index_lists_no_release_for(self, get: Mock):
         """Test that a dependency whose package the index lists no release for is not warned about."""
         get.return_value = pypi_index()
-        warn_about_pins([self.dependency_toml_file("package>=1.0")], _LOG, {})
+        warn_about_python_dependencies([self.dependency_toml_file("package>=1.0")], _LOG, {})
         self.assert_no_warnings_logged()
 
     def test_stale_pin_a_marker_silences_not_warned(self, get: Mock):
         """Test that a `set[stale-after=0]` marker silences the staleness warning, and is reported as silencing it."""
         get.return_value = dated_pypi_index("1.0")
         file = self.dependency_toml_file("package==1.0", marker="set[stale-after=0]")
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
         self.assert_no_warnings_logged()
         self.assert_ignored_warning_logged(Scope.STALE, "package", Location(file.path, 2), "set[stale-after=0]")
 
@@ -118,14 +118,14 @@ class StaleDependencyTest(PythonDependencyTomlTestCase):
         """Test that a marker on one declaration's line leaves the dependency declared below it warned about."""
         get.return_value = dated_pypi_index("1.0")
         file = self.file_holding(pyproject_per_line("package==1.0", "other==1.0", marker="set[stale-after=0]"))
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
         self.assert_stale_dependency_logged("other", "1.0", Location(file.path, 4))
         self.assert_no_staleness_warning_logged("package", Location(file.path, 3))
 
     def test_recent_pin_not_warned(self, get: Mock):
         """Test that a pin whose newest release is recent is not warned about as stale."""
         get.return_value = dated_pypi_index("1.0", upload_time=PYPI_RECENT_UPLOAD)
-        warn_about_pins([self.dependency_toml_file("package==1.0")], _LOG, {})
+        warn_about_python_dependencies([self.dependency_toml_file("package==1.0")], _LOG, {})
         self.assert_no_warnings_logged()
 
 
@@ -146,7 +146,7 @@ class YankedPinTest(PythonDependencyTomlTestCase):
         """Run the checks over a file declaring one pin, on a release its maintainer yanked, and return the file."""
         get.return_value = self.yanked_simple_api("1.0")
         file = self.dependency_toml_file("package==1.0", marker=marker)
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
         return file
 
     @classmethod
@@ -158,7 +158,7 @@ class YankedPinTest(PythonDependencyTomlTestCase):
         """Test that a pin left on a yanked release is warned about although PyPI has a newer release to move to."""
         get.side_effect = [self.yanked_simple_api("1.0", "2.0"), pypi_release()]
         file = self.dependency_toml_file("package==1.0")
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
         self.assert_yanked_dependency_logged("package", "1.0", Location(file.path, 2))
 
     def test_unparsable_version_leaves_the_other_pins_checked(self, get: Mock):
@@ -168,7 +168,7 @@ class YankedPinTest(PythonDependencyTomlTestCase):
         """
         get.return_value = self.yanked_simple_api("1.0")
         file = self.dependency_toml_file("broken==nightly", "wild==1.0.*", "package==1.0")
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
         self.assert_yanked_dependency_logged("package", "1.0", Location(file.path, 2))
 
     def test_a_marker_silences_the_yank_warning(self, get: Mock):
@@ -181,7 +181,7 @@ class YankedPinTest(PythonDependencyTomlTestCase):
         """Test that a marker on one pin's line leaves the pin declared below it warned about."""
         get.return_value = self.yanked_simple_api("1.0")
         file = self.file_holding(pyproject_per_line("package==1.0", "other==1.0", marker="ignore[yanked]"))
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
         self.assert_yanked_dependency_logged("other", "1.0", Location(file.path, 4))
         self.assert_ignored_warning_logged(Scope.YANKED, "package", Location(file.path, 3), "ignore[yanked]")
 
@@ -210,7 +210,7 @@ class VulnerablePinTest(PythonDependencyTomlTestCase):
     def check_pins(self, file: PyprojectToml, *advisories: dict[str, JSON]) -> Mock:
         """Run the checks over the file, with OSV answering the advisories, and return the mocked OSV endpoint."""
         with osv(*advisories) as mock_post:
-            warn_about_pins([file], _LOG, {})
+            warn_about_python_dependencies([file], _LOG, {})
         return mock_post
 
     def test_a_name_pinned_twice(self):
@@ -254,14 +254,14 @@ class ArchivedDependencyTest(PythonDependencyTomlTestCase):
         """Test that a dependency declared without an exact pin is warned about, at the line declaring it."""
         get.return_value = dated_pypi_index("1.0", upload_time=PYPI_RECENT_UPLOAD, archived=True)
         file = self.dependency_toml_file("package>=1.0")
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
         self.assert_archived_dependency_logged("package", Location(file.path, 2))
 
     def test_archived_dependency_a_marker_silences_not_warned(self, get: Mock):
         """Test that an `ignore[archived]` marker silences the archival warning, and is reported as silencing it."""
         get.return_value = dated_pypi_index("1.0", upload_time=PYPI_RECENT_UPLOAD, archived=True)
         file = self.dependency_toml_file("package==1.0", marker="ignore[archived]")
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
         self.assert_no_warnings_logged()
         self.assert_ignored_warning_logged(Scope.ARCHIVED, "package", Location(file.path, 2), "ignore[archived]")
 
@@ -274,14 +274,14 @@ class ArchivedDependencyTest(PythonDependencyTomlTestCase):
         for marker, index in cases.items():
             with self.subTest(marker=marker):
                 get.return_value = index
-                warn_about_pins([self.dependency_toml_file("package>=1.0", marker=marker)], _LOG, {})
+                warn_about_python_dependencies([self.dependency_toml_file("package>=1.0", marker=marker)], _LOG, {})
                 self.assert_no_warnings_logged()
 
     def test_stale_and_archived_dependency_warned_about_on_both_counts(self, get: Mock):
         """Test that a project whose newest release is old and that PyPI declares archived gets both warnings."""
         get.return_value = dated_pypi_index("1.0", archived=True)
         file = self.dependency_toml_file("package==1.0")
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
         self.assert_stale_dependency_logged("package", "1.0", Location(file.path, 2), among_others=True)
         self.assert_archived_dependency_logged("package", Location(file.path, 2), among_others=True)
 
@@ -290,14 +290,14 @@ class ArchivedDependencyTest(PythonDependencyTomlTestCase):
         """Test that an archived project is warned about when the staleness check is switched off."""
         get.return_value = dated_pypi_index("1.0", archived=True)
         file = self.dependency_toml_file("package==1.0")
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
         self.assert_archived_dependency_logged("package", Location(file.path, 2))
 
     def test_archived_project_the_index_lists_no_release_for_warned(self, get: Mock):
         """Test that an archived project is warned about although the index lists no release for it."""
         get.return_value = pypi_index(archived=True)
         file = self.dependency_toml_file("package>=1.0")
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
         self.assert_archived_dependency_logged("package", Location(file.path, 2))
 
 
@@ -323,10 +323,10 @@ class RedundantDirectiveTest(PythonDependencyTomlTestCase):
     def check_dependencies(self, get: Mock, file: PythonDependencyToml) -> None:
         """Run the checks over the file, with PyPI listing an undated release, so nothing is warned about as stale."""
         get.return_value = pypi_index("1.0")
-        warn_about_pins([file], _LOG, {})
+        warn_about_python_dependencies([file], _LOG, {})
 
     def test_a_cooldown_is_reported_as_applying_per_run(self, get: Mock):
-        """Test that a `cooldown` item is reported for either spec, since uv takes one per run."""
+        """Test that a `cooldown` item is reported for either spec, since the package manager takes one per run."""
         for spec in ("package==1.0", "package>=1.0"):
             with self.subTest(spec=spec):
                 file = self.dependency_toml_file(spec, marker="set[cooldown=30]")
@@ -419,7 +419,7 @@ class UvSourcedDependencyTest(PythonDependencyTomlTestCase):
         file = self.file_holding(pyproject("local==1.0", "django==3.2.0") + uv_path_source("local"))
         get.return_value = dated_pypi_index("3.2.0", upload_time=PYPI_RECENT_UPLOAD)
         with osv(DJANGO_ADVISORY) as mock_post:
-            warn_about_pins([file], _LOG, {})
+            warn_about_python_dependencies([file], _LOG, {})
         self.assertEqual(requested_urls(get), ["https://pypi.org/simple/django/"])
         # The first request batches every pin the check looks up; the ones after it follow from what it answered.
         self.assertEqual(mock_post.call_args_list[0].kwargs["json"], osv_queries(("django", "3.2.0")))

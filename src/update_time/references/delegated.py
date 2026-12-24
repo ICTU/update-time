@@ -18,7 +18,7 @@ def warn_about_delegated_checks(
     """Run the project, yank, and vulnerability checks over the dependencies the source serves a release for.
 
     The yank and vulnerability checks run over the exact pins, and over the dependencies at the versions their lock
-    records. The dependencies are walked by every check, so they are a sequence rather than a generator.
+    records.
     """
     if source.project is not None:
         warn_about_projects(served, source.project, log)

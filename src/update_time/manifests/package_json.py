@@ -8,10 +8,10 @@ lazy from collections.abc import Iterable, Iterator
 lazy from pathlib import Path
 
 from update_time.domain.marker import Marker, Scope
+from update_time.domain.marker_parser import parse_directives
 from update_time.domain.reference import Reference
 from update_time.formats.json import JSONObject, entry_offset, is_array, is_object, json_object, object_at
 from update_time.io.file import File, read_text
-from update_time.markers.parser import parse_directives
 from update_time.primitives.location import Location
 from update_time.primitives.text import column, line_number
 lazy from update_time.domain.name import DependencyName
@@ -263,8 +263,8 @@ class PackageJson(File):
 def _marker(contents: JSONObject, section: _KeyPath, name: DependencyName) -> Marker:
     """Return the marker the `update-time` field names for the reference, or an empty one where it names none.
 
-    The field mirrors the file's sections, so `{"update-time": {"engines": {"node": "ignore"}}}` steers the Node
-    engine. Each value is a directive list, as a comment writes it after `# update-time:`. Where the field leaves
+    The field mirrors the file's sections, so `{"update-time": {"engines": {"node": "ignore[update]"}}}` steers the
+    Node engine. Each value is a directive list, as a comment writes it after `# update-time:`. Where the field leaves
     a level out, the marker is empty. Where a level or a value has the wrong shape, the marker holds an invalid item.
     The marker is spelled as the JSON of the whole field.
     """

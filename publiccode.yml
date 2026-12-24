@@ -3,8 +3,8 @@ publiccodeYmlVersion: 0.5.0
 name: Update-time
 url: https://github.com/ICTU/update-time.git
 landingURL: https://github.com/ICTU/update-time
-softwareVersion: 0.0.0
-releaseDate: 2026-06-22
+softwareVersion: 0.0.72
+releaseDate: 2026-12-24
 platforms:
   - mac
   - linux
@@ -22,25 +22,30 @@ fundedBy:
     uri: https://www.ictu.nl
 usedBy:
   - ICTU
-developmentStatus: beta
+developmentStatus: development
 softwareType: standalone/desktop
 description:
   en:
-    shortDescription: Update-time is an automated system for updating software
-      dependencies.
+    shortDescription: Update-time is a command line tool that updates the
+      dependencies of a software repository.
     longDescription: >
-      Update-time scans a locally checked out source code repository and
-      updates third-party dependencies. It supports Python, JavaScript and
-      manifest images.
+      Update-time scans a locally checked out source code repository for
+      dependencies and updates them to their latest versions. It rewrites the
+      files in place and logs what it changed. To protect against supply chain
+      attacks, it holds back versions that were published too recently, and pins
+      dependencies to a hash where possible.
     features:
-      - Shows changelogs of updates where possible.
-      - Updates Python dependencies in pyproject.toml files.
-      - Updates JavaScript and TypeScript  dependencies in package.json files.
-      - Updates manifest images in Dockerfiles.
-      - Updates manifest images in Docker composition.
-      - Updates manifest images in Helm charts.
-      - Updates manifest images in GitHub Action workflows.
-      - Updates manifest images in CircleCI workflows.
+      - Updates Python dependencies, with uv, Poetry, PDM, and pip-compile.
+      - Updates JavaScript and TypeScript dependencies, with npm, pnpm, yarn,
+        and bun.
+      - Updates Maven dependencies and plugins.
+      - Updates Docker images in Dockerfiles, Docker Compose files, Helm charts,
+        CircleCI and GitLab CI configurations, and devcontainers.
+      - Updates GitHub Actions and pre-commit hooks.
+      - Updates the Node and Python versions a project runs on.
+      - Updates jsDelivr npm URLs in Sphinx configurations.
+      - Warns about stale, yanked, vulnerable, and archived dependencies.
+      - Shows the changelogs of updates where possible.
 legal:
   license: Apache-2.0
   mainCopyrightOwner: ICTU

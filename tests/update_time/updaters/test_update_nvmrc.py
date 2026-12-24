@@ -4,12 +4,12 @@ from typing import override
 
 from mutation_time.mutation import kills
 
+from update_time.domain.marker_parser import parse_marker
 from update_time.domain.reference import Reference
 from update_time.domain.staleness import is_stale
 from update_time.io.log import _NODE_ENGINE, FileContent, Logger
 from update_time.manifests import nvmrc
 from update_time.manifests.package_json import PackageJson
-from update_time.markers.parser import parse_marker
 from update_time.primitives.location import Location
 from update_time.sources.oci import _latest_tag, bounded_tag_getter
 from update_time.updaters.update_nvmrc import _package_json_node_engine, _report_node_engine, _update_nvmrcs

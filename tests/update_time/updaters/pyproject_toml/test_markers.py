@@ -8,6 +8,7 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import BoundRedundancy
 from update_time.domain.marker import Marker, Scope
+from update_time.domain.marker_parser import parse_directives
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.redundancy import (
     Cause,
@@ -19,7 +20,6 @@ from update_time.domain.redundancy import (
 from update_time.io.log import Logger
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_config import PoetryDependency
-from update_time.markers.parser import parse_directives
 from update_time.package_managers import manager_version
 from update_time.package_managers.python import marker_policy
 from update_time.package_managers.python.lock_update import (
@@ -43,15 +43,15 @@ from update_time.package_managers.python.marker_policy import (
     package_cooldown_redundancy,
     policy_leaving_poetry_tables,
 )
-from update_time.package_managers.python.pdm.pdm import _read_pdm_workspace
+from update_time.package_managers.python.pdm import _read_pdm_workspace
 from update_time.package_managers.python.poetry import _read_poetry_project
 from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 from update_time.package_managers.python.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
 from update_time.package_managers.python.uv.lock import _read_workspace
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
+from update_time.updaters.python_dependency_checks import warn_about_python_dependencies
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
-from update_time.updaters.uv_pins import warn_about_pins
 
 from tests.file_mocks import FakeFiles
 from tests.process_mocks import executed_commands
@@ -694,7 +694,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 Cause.MANAGER_RESOLVES_THE_VERSION, "package", Location(MEMBER, 2), "ignore[update]"
             )
 
-    @kills.replace(warn_about_pins, "declarations_of(file)", "file.declarations()")
+    @kills.replace(warn_about_python_dependencies, "declarations_of(file)", "file.declarations()")
     def test_a_scope_on_a_dependency_the_workspace_root_sources_is_reported(self):
         """Test that a warning scope on a member's dependency that the workspace root sources is reported."""
         lock_text = uv_lock_contents("1.0", "other", project_source="member")

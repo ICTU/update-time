@@ -78,7 +78,7 @@ class WorkspaceTest(UpdatedPyprojectTomlTestCase):
         left = self.files_after_update({PYPROJECT_TOML: pyproject("package==1.0") + UV_TABLE}, uv_lock_contents("1.1"))
         self.assertEqual(left[PYPROJECT_TOML], pyproject("package==1.1") + UV_TABLE)
         self.assertEqual(self.flag_passed_per_lock("--exclude-newer"), [False, False])
-        self.assert_project_cooldown_logged(PYPROJECT_TOML, "uv exclude-newer")
+        self.assert_cooldown_already_set_logged(PYPROJECT_TOML, "uv exclude-newer")
 
     def test_the_locked_version_of_a_workspace_members_dependency_is_read_from_the_workspace_root(self):
         """Test that a member's dependency is reported with the version the root's lock moved, and that lock logged."""

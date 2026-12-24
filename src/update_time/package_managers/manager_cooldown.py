@@ -25,20 +25,20 @@ NO_COOLDOWN: Final[CooldownArguments] = CooldownArguments()
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ManagerCooldown:
-    """How a manager takes Update-time's cooldown, and where a project sets a cooldown of its own."""
+    """How a manager takes Update-time's cooldown, and where the user sets a cooldown of their own."""
 
-    # The setting that holds the project's own cooldown, None where none does, or why the settings cannot say
+    # The setting that holds the user's own cooldown, None where none does, or why the settings cannot say
     setting: Callable[[Path], str | UnreadableSettings | None]
     arguments: Callable[[int], CooldownArguments]
 
     def arguments_for(self, path: Path, manager: str, log: Logger) -> CooldownArguments:
-        """Return the arguments that apply Update-time's cooldown, or log the project's own and return none.
+        """Return the arguments that apply Update-time's cooldown, or log the user's own and return none.
 
         Where the settings cannot say whether they hold a cooldown, Update-time warns and applies its own.
         """
         match self.setting(path.parent):
             case str() as configured:
-                log.project_cooldown(path, f"{manager} {configured}")
+                log.cooldown_already_set(path, f"{manager} {configured}")
                 return NO_COOLDOWN
             case UnreadableSettings(key, reason):
                 log.settings_unreadable(path, manager, key, reason)

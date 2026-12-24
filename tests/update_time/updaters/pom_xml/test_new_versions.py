@@ -55,7 +55,7 @@ class NewVersionTest(PomXmlTestCase):
         """Test that a Maven run exiting non-zero is reported with what it wrote, and with nothing else."""
         # Maven stops before any goal runs, so the file for the effective pom stays empty.
         self.find_pom(POM_DECLARING_GUAVA, effective_pom="")
-        # Maven writes its errors to stdout and leaves stderr empty, so the failure travels in the output.
+        # Maven writes its errors to stdout, so the failure travels in the output.
         output = "[ERROR] Non-readable POM /project/pom.xml"
         self.mock_run.side_effect = maven_failed(output)
         _update_pom_xmls()

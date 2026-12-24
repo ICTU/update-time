@@ -14,9 +14,9 @@ from update_time.primitives.command import Command
 lazy from update_time.formats.toml import CommentedValue
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
-# The key of uv's settings that holds a project's own cooldown.
+# The key of uv's settings that holds the user's own cooldown.
 _EXCLUDE_NEWER: Final[str] = "exclude-newer"
-# The uv setting that holds a project's own cooldown, as the log names it.
+# The uv setting that holds the user's own cooldown, as the log names it.
 EXCLUDE_NEWER_SETTING: Final[str] = f"uv {_EXCLUDE_NEWER}"
 # What `--show-settings` prints about `exclude-newer`: `Some(…)` where the project's config, the user's config, or
 # `UV_EXCLUDE_NEWER` sets one, and `None` where none of them does.
@@ -37,12 +37,12 @@ def configure_cooldown(pyproject_toml: Path) -> None:
     A file whose `tool` or `tool.uv` is not a table gets a warning instead.
     """
     if os.environ.get("UV_EXCLUDE_NEWER"):
-        _LOG.project_cooldown(pyproject_toml, "UV_EXCLUDE_NEWER")
+        _LOG.cooldown_already_set(pyproject_toml, "UV_EXCLUDE_NEWER")
         return
     file = PyprojectToml(pyproject_toml)
     existing = file.tool_key("uv", _EXCLUDE_NEWER)
     if _user_sets_exclude_newer(pyproject_toml, existing):
-        _LOG.project_cooldown(pyproject_toml, EXCLUDE_NEWER_SETTING)
+        _LOG.cooldown_already_set(pyproject_toml, EXCLUDE_NEWER_SETTING)
         return
     cooldown = exclude_newer_duration(COOLDOWN.get())
     if existing is not None and existing.value == cooldown:

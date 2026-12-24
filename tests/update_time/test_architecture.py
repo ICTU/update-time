@@ -26,11 +26,11 @@ _RANKS: Final[tuple[tuple[str, ...], ...]] = (
     ("primitives",),
     ("formats", "domain"),
     ("io",),
-    ("markers",),
     ("manifests",),
     ("lock_files",),
     ("sources",),
-    ("package_managers", "references"),
+    ("references",),
+    ("package_managers",),
     ("updaters",),
 )
 _LAYERS: Final[tuple[str, ...]] = tuple(*rank for rank in _RANKS)
@@ -50,11 +50,10 @@ _MODULE_RANKS: Final[frozendict[str, tuple[tuple[str, ...], ...]]] = frozendict(
         "package_managers/python": (
             ("marker_policy", "moved_versions"),
             ("lock_update", "requirements_compiler"),
-            ("pip_tools", "poetry"),
+            ("pdm", "pip_tools", "poetry"),
             ("manager_choice",),
             ("requirements_txt_files",),
         ),
-        "package_managers/python/pdm": (("pdm",),),
         "package_managers/python/uv": (
             ("uv", "workspace"),
             ("lock", "requirements_compiler"),
@@ -100,7 +99,7 @@ class DependenciesTest(unittest.TestCase):
         for module in ("name.py", "version.py"):
             with self.subTest(module):
                 leaf = project_files("src/").with_name(module)
-                assert_passes(leaf.should_not().depend_on_files().in_folder("domain"))
+                assert_passes(leaf.should_not().depend_on_files().in_path(_in_layer("domain")))
 
     def test_dependency_module_depends_on_its_building_blocks_alone(self):
         """Test that `dependency.py` depends on its building blocks alone, so the rest of `domain` can build on it."""
@@ -109,13 +108,13 @@ class DependenciesTest(unittest.TestCase):
 
     def test_no_manifest_judges_a_directive(self):
         """Test that no manifest imports why a directive is redundant, since a marker policy decides that."""
-        manifests = project_files("src/").in_folder("manifests")
+        manifests = project_files("src/").in_path(_in_layer("manifests"))
         assert_passes(manifests.should_not().depend_on_files().with_name("redundancy.py"))
         assert_passes(manifests.should_not().depend_on_files().in_path(_package_init("domain")))
 
     def test_the_lock_flow_uv_poetry_and_pdm_share_depends_on_no_module_of_uv(self):
         """Test that the lock flow, the policies for the markers it reports, Poetry, and PDM import nothing from uv."""
-        for module in ("python/lock_update", "python/marker_policy", "python/poetry", "python/pdm/*"):
+        for module in ("python/lock_update", "python/marker_policy", "python/poetry", "python/pdm"):
             with self.subTest(module):
                 files = project_files("src/").in_path(f"*/package_managers/{module}.py")
                 assert_passes(files.should_not().depend_on_files().in_path("*/package_managers/python/uv/*"))
@@ -150,6 +149,11 @@ def _package_init(package: str) -> str:
     return f"*/{package}/__init__.py"
 
 
+def _in_layer(layer: str) -> str:
+    """Return the pattern of the layer's modules, also those in a nested package, which `in_folder` leaves out."""
+    return f"*/update_time/{layer}/*"
+
+
 def _module_pattern(module: str) -> re.Pattern[str]:
     """Return a pattern matching the module and its submodules.
 
@@ -171,8 +175,8 @@ class FixturesTest(unittest.TestCase):
         """Test that the shared fixtures.py does not import a module of the tests, so the dependencies run towards it.
 
         A package's own fixtures module is not a leaf, and builds its values with the support modules beside it. The
-        imports are read off the syntax tree,
-        since archunit resolves `update_time.domain` to the `tests/update_time/domain` package of the same name.
+        imports are read off the syntax tree, since archunit resolves `update_time.domain` to the
+        `tests/update_time/domain` package of the same name.
         """
         nodes = syntax_nodes(pathlib.Path(fixtures.__file__).read_text())
         modules = [node.module or "" for node in nodes if isinstance(node, ast.ImportFrom)]
@@ -198,8 +202,8 @@ class LayeringTest(unittest.TestCase):
     `manifests` rank before `sources` because a registry serves such a file too: Maven Central serves the pom an
     artefact was published with. `lock_files` rank after `manifests` because a compiled requirements file is written in
     the format of the manifest it was compiled from. `formats` and `domain` share a rank, since a file format does not
-    know the domain, and the domain does not read a file. `package_managers` and `references` share a rank, since the
-    marker policies live in `domain` and neither layer needs the other.
+    know the domain, and the domain does not read a file. `references` rank before `package_managers` because a package
+    manager updates references too, so it reports on their markers.
     """
 
     def test_no_layer_uses_an_outer_layer(self):
@@ -207,8 +211,8 @@ class LayeringTest(unittest.TestCase):
         for layer in _LAYERS:
             for outer_layer in _outer_names(layer, _RANKS):
                 with self.subTest(layer=layer, outer_layer=outer_layer):
-                    rule = project_files("src/").in_folder(layer).should_not().depend_on_files().in_folder(outer_layer)
-                    assert_passes(rule)
+                    files = project_files("src/").in_path(_in_layer(layer))
+                    assert_passes(files.should_not().depend_on_files().in_path(_in_layer(outer_layer)))
 
     def test_no_module_of_a_ranked_package_uses_a_module_further_out(self):
         """Test that no module of a ranked package depends on a sibling of it or on a module further out."""
@@ -232,6 +236,13 @@ class LayeringTest(unittest.TestCase):
                 modules = [path.stem for path in pathlib.Path(f"src/update_time/{package}").glob("*.py")]
                 self.assertEqual(sorted(name for name in modules if not name.startswith("__")), sorted(_names(ranks)))
 
+    def test_no_package_holds_a_single_module(self):
+        """Test that every package holds more than one module or package, so a folder is there to group modules."""
+        packages = [init.parent for init in pathlib.Path("src").rglob("__init__.py")]
+        self.assertNotEqual(packages, [])  # An empty list would pass the check below without checking anything.
+        contents = {package: [*package.glob("[!_]*.py"), *package.glob("*/__init__.py")] for package in packages}
+        self.assertEqual([str(package) for package, held in contents.items() if len(held) <= 1], [])
+
     def test_every_folder_a_rule_names_is_a_layer(self):
         """Test that each folder name spelled out in a rule is a layer.
 
@@ -242,14 +253,21 @@ class LayeringTest(unittest.TestCase):
             node.args[0].value
             for node in ast.walk(tree)
             if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "in_folder"
+            and isinstance(node.func, ast.Name)
+            and node.func.id == _in_layer.__name__
             and node.args
             and isinstance(node.args[0], ast.Constant)
             and isinstance(node.args[0].value, str)
         ]
         self.assertNotEqual(named, [])  # An empty list would pass the check below without checking anything.
         self.assertEqual([name for name in named if name not in _LAYERS], [])
+
+    def test_no_rule_selects_by_folder(self):
+        """Test that no rule calls `in_folder`, which leaves out the modules in a nested package."""
+        tree = syntax_tree(pathlib.Path(__file__).read_text())
+        attributes = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+        self.assertIn("in_path", attributes)  # An empty set would pass the check below without checking anything.
+        self.assertNotIn("in_folder", attributes)
 
     def test_the_layers_are_the_folders(self):
         """Test that every layer named here is a folder, and every folder under the package is a layer.
@@ -268,7 +286,7 @@ class LayeringTest(unittest.TestCase):
         """Assert that no layer but io imports the module."""
         for layer in (name for name in _LAYERS if name != "io"):
             with self.subTest(layer=layer):
-                rule = project_files("src/").in_folder(layer).should_not().depend_on_external_modules()
+                rule = project_files("src/").in_path(_in_layer(layer)).should_not().depend_on_external_modules()
                 assert_passes(rule.matching(_module_pattern(module)))
 
     def test_json_bodies_are_read_through_io(self):
@@ -287,41 +305,42 @@ class LayeringTest(unittest.TestCase):
 
     def test_registry_access_goes_through_sources(self):
         """Test that updaters reach registries through the sources layer, never fetching from them directly."""
-        updaters = project_files("src/").in_folder("updaters")
+        updaters = project_files("src/").in_path(_in_layer("updaters"))
         assert_passes(updaters.should_not().depend_on_files().with_name("fetch.py"))
         assert_passes(updaters.should_not().depend_on_files().in_path(_package_init("io")))
 
     def test_manifests_use_no_io_but_reading_a_file(self):
         """Test that the manifests use `io/file.py` alone of io, so a manifest does not log, fetch, or run a process."""
-        self.assert_uses_one_io_module("manifests", "file.py")
+        self.assert_uses_one_module("manifests", "io", "file.py")
 
-    def assert_uses_one_io_module(self, layer: str, allowed: str) -> None:
-        """Assert that the allowed module is the one module of io the layer uses."""
-        files = project_files("src/").in_folder(layer)
-        modules = sorted(path.name for path in pathlib.Path("src/update_time/io").glob("*.py") if path.name != allowed)
-        self.assertIn("process.py", modules)  # An empty list would pass the check below without checking anything.
+    def assert_uses_one_module(self, layer: str, inner_layer: str, allowed: str) -> None:
+        """Assert that the allowed module is the one module of the inner layer that the layer uses."""
+        files = project_files("src/").in_path(_in_layer(layer))
+        modules = sorted(path.name for path in pathlib.Path(f"src/update_time/{inner_layer}").glob("*.py"))
+        modules.remove(allowed)
+        self.assertNotEqual(modules, [])  # An empty list would pass the check below without checking anything.
         for module in modules:
             with self.subTest(module=module):
-                assert_passes(files.should_not().depend_on_files().in_path(f"*/update_time/io/{module}"))
+                assert_passes(files.should_not().depend_on_files().in_path(f"*/update_time/{inner_layer}/{module}"))
 
     def test_lock_files_use_no_io_but_reading_a_file(self):
         """Test that the lock files use `io/file.py` alone of io, so reading a lock does not log, fetch, or run."""
-        self.assert_uses_one_io_module("lock_files", "file.py")
+        self.assert_uses_one_module("lock_files", "io", "file.py")
 
-    def test_markers_use_no_io_but_the_logger(self):
-        """Test that the markers use `io/log.py` alone of io, so a marker warns but reads, fetches, and runs nothing."""
-        self.assert_uses_one_io_module("markers", "log.py")
+    def test_package_managers_use_the_marker_report_alone_of_the_references(self):
+        """Test that the package managers use `references/marker_report.py` alone of references."""
+        self.assert_uses_one_module("package_managers", "references", "marker_report.py")
 
     def test_manifest_parsing_goes_through_the_format_layers(self):
         """Test that the manifest parsers are confined to the formats layer, so every other layer reads through it."""
         for layer in (name for name in _LAYERS if name != _FORMAT_LAYER):
             for module in _MANIFEST_PARSERS:
                 with self.subTest(layer=layer, module=module):
-                    rule = project_files("src/").in_folder(layer).should_not().depend_on_external_modules()
+                    rule = project_files("src/").in_path(_in_layer(layer)).should_not().depend_on_external_modules()
                     assert_passes(rule.matching(_module_pattern(module)))
         # The loop above already covers `updaters` for the manifest parsers; an updater parses no `json` either.
         with self.subTest(layer="updaters", module="json"):
-            rule = project_files("src/").in_folder("updaters").should_not().depend_on_external_modules()
+            rule = project_files("src/").in_path(_in_layer("updaters")).should_not().depend_on_external_modules()
             assert_passes(rule.matching(_module_pattern("json")))
 
 
@@ -367,7 +386,7 @@ class ConfigurationReadingTest(unittest.TestCase):
         """Test that no source reads a setting, whether by naming it or by calling a function that reads it."""
         settings = self.settings()
         readers = _setting_readers(_source_modules(), settings - {_LOGGING_SETTING})
-        sources = project_files("src/").in_folder("sources")
+        sources = project_files("src/").in_path(_in_layer("sources"))
         assert_passes(sources.should_not().adhere_to(_reads_one_of(settings | readers), _READS_A_SETTING))
 
     def settings(self) -> set[str]:

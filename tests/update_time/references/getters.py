@@ -9,7 +9,7 @@ lazy from update_time.domain.version import VersionString
 
 
 def new_version_getter(version: VersionString, sha: str = "") -> NewVersionGetter:
-    """Return a new-version-getter, which ignores the run's archival setting as a source reporting none does."""
+    """Return a new-version-getter answering with the version and its hash."""
     return lambda *_args, **_kwargs: DependencyVersion(version=version, sha=sha)
 
 

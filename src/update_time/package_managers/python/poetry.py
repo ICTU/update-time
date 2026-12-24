@@ -20,11 +20,12 @@ _COOLDOWN: Final[ManagerCooldown] = ManagerCooldown(
     arguments=lambda days: CooldownArguments(environment={"POETRY_SOLVER_MIN_RELEASE_AGE": str(days)}),
 )
 
+# With `--quiet`, Poetry does not print why it fails.
 _POETRY: Final[LockingManager] = LockingManager(
     command=Command("poetry"),
     lock=("lock",),
     upgrade=("update", "--lock"),
-    options=("--no-interaction", "--quiet"),
+    options=("--no-interaction",),
     declarations=PythonDependencyToml.declarations,
     locks_poetry_tables=True,
 )

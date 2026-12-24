@@ -14,13 +14,13 @@ from update_time.io.filesystem import glob_for
 from update_time.io.log import FileContent, Logger, NotRunCause, get_logger
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.package_json import PackageJson
-from update_time.markers.report import report_marker, report_markers, warn_about_redundant_directives
 from update_time.package_managers.node.manager_choice import SUPPORTED_MANAGERS, manager_choice
 from update_time.package_managers.node.marker_policy import MARKER_POLICY, CheckedFile
 from update_time.package_managers.node.package_manager import ManagedPackageJson
 from update_time.package_managers.node.pnpm_workspace import update_pnpm_workspace
 from update_time.primitives.text import prose_list
 from update_time.references.delegated import warn_about_delegated_checks
+from update_time.references.marker_report import report_marker, report_markers, warn_about_redundant_directives
 from update_time.sources.npmjs import SOURCE
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.version import VersionString

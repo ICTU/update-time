@@ -2,10 +2,10 @@
 
 from mutation_time.mutation import kills
 
+from update_time.domain.marker_parser import parse_directives
 from update_time.domain.redundancy import Cause
 from update_time.io.log import FileContent, Logger, WriteFailureConsequence
 from update_time.lock_files.compiled_requirements_txt import Unrecompilable
-from update_time.markers.parser import parse_directives
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.package_managers.python import manager_choice

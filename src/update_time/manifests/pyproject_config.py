@@ -34,7 +34,7 @@ _SHAPE: Final[tuple[tuple[_Keys, Callable[[TOML], bool]], ...]] = (
 )
 
 # The `[project]` fields that a project can list as `dynamic`, leaving the build backend to fill in the dependencies
-# that uv then resolves.
+# that the package manager then resolves.
 _DYNAMIC_DEPENDENCY_FIELDS: Final[tuple[str, ...]] = ("dependencies", "optional-dependencies")
 
 # The keys that point an entry in Poetry's own tables at the package itself, rather than at a release on an index.

@@ -841,7 +841,7 @@ class Logger:
         The marker is echoed as the file spells it, so a user comparing the log line against their file sees their
         own marker.
         """
-        return {"directives": reference.marker, "dependency": reference.dependency, "location": reference.location}
+        return self._reference_fields(reference, directives=reference.marker)
 
     def ignored(self, reference: Reference) -> None:
         """Log that a marker held a reference's update back."""
@@ -901,10 +901,8 @@ class Logger:
         """Warn that a source the compiled requirements file names does not exist."""
         self._compiled_source_unusable(path, _missing_source_reason(source))
 
-    @_debug(
-        "Not applying the cooldown of %(days)d days to %(location)s: %(setting)s sets one", "cooldown-set-by-project"
-    )
-    def project_cooldown(self, path: Path, setting: str) -> _Fields:
+    @_debug("Not applying the cooldown of %(days)d days to %(location)s: %(setting)s sets one", "cooldown-already-set")
+    def cooldown_already_set(self, path: Path, setting: str) -> _Fields:
         """Log that a package manager's own setting holds the cooldown of a file, rather than Update-time's cooldown."""
         return self._file_fields(path, setting=setting, days=COOLDOWN.get())
 
@@ -1021,7 +1019,7 @@ class Logger:
 
     def signals_of_more_than_one_manager(self, path: Path, lock_files: Iterable[Path], tables: Iterable[str]) -> None:
         """Warn that no package manager runs for a pyproject.toml whose lock files, or else tables, name several."""
-        self.manager_cannot_run(path, "uv", _python_managers_reason(lock_files, tables))
+        self.manager_cannot_run(path, "a package manager", _python_managers_reason(lock_files, tables))
 
     @_debug("Not running %(manager)s for %(location)s: %(reason)s", "manager-not-run")
     def manager_not_run(self, path: Path, manager: str, cause: NotRunCause, file: Path | None = None) -> _Fields:
@@ -1324,7 +1322,7 @@ def _unsupported_manager_reason(supported: str) -> str:
 
 
 def _python_managers_reason(lock_files: Iterable[Path], tables: Iterable[str]) -> str:
-    """Return why uv does not run where the lock files, or else the tables, name different package managers."""
+    """Return why no manager runs where the lock files, or else the tables, name different package managers."""
     signals = prose_list([_delimited(lock_file) for lock_file in lock_files] or [f"[tool.{table}]" for table in tables])
     return (
         f"{signals} name different package managers; remove the lock file or the table of the one the project no "

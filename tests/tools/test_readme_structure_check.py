@@ -160,15 +160,15 @@ class TableTest(unittest.TestCase):
     def test_tables_listing_the_declared_types_are_sound(self):
         """Test that every table is found with the types it lists, and that tables listing them all pass."""
         markdown = _dependency_type_table("Files", *_TYPE_NAMES)
-        markdown += f"\n{_dependency_type_table('Yank check', *_TYPE_NAMES)}"
+        markdown += f"\n{_dependency_type_table('Hash pin', *_TYPE_NAMES)}"
         rows = [(name, _ANSWER) for name in _TYPE_NAMES]
-        self.assertEqual(_tables(markdown), {"Files": rows, "Yank check": rows})
+        self.assertEqual(_tables(markdown), {"Files": rows, "Hash pin": rows})
         self.assertEqual(_table_problems(markdown), [])
 
     def test_table_in_a_code_block_is_not_read(self):
         """Test that a table in a fenced code block is left out, since it is sample content rather than an answer."""
         markdown = _dependency_type_table("Files", "Python dependencies")
-        markdown += f"\n```markdown\n{_dependency_type_table('Yank check', 'Docker images')}```\n"
+        markdown += f"\n```markdown\n{_dependency_type_table('Hash pin', 'Docker images')}```\n"
         self.assertEqual(_tables(markdown), {"Files": [("Python dependencies", _ANSWER)]})
 
     def test_alignment_colons_in_the_separator_are_not_a_row(self):
@@ -183,8 +183,14 @@ class TableTest(unittest.TestCase):
 
     def test_unexpected_row_is_reported(self):
         """Test that a table listing a type nobody declared is reported, naming the table and the type."""
-        markdown = _dependency_type_table("Yank check", *_TYPE_NAMES, "Notes")
-        self.assertEqual(_table_problems(markdown), ["the 'Yank check' table has an unexpected row 'Notes'"])
+        markdown = _dependency_type_table("Hash pin", *_TYPE_NAMES, "Notes")
+        self.assertEqual(_table_problems(markdown), ["the 'Hash pin' table has an unexpected row 'Notes'"])
+
+    @kills.force_false(_table_problems, "header not in _TABLE_HEADERS")
+    def test_table_repeating_the_details_is_reported(self):
+        """Test that a table of dependency types is reported, unless it is the Files table or the overview."""
+        tables = [_dependency_type_table(header, *_TYPE_NAMES) for header in ("Files", "Hash pin", "Yank check")]
+        self.assertEqual(_table_problems("\n".join(tables)), ["the 'Yank check' table repeats the details"])
 
     def test_rows_out_of_order_are_reported(self):
         """Test that a table listing the declared types in another order is reported, naming the row that moved."""
