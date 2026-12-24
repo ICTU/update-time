@@ -93,7 +93,7 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertEqual(self.flag_passed_per_lock("--upgrade"), [False, True, False])
         self.assertEqual(self.flag_passed_per_lock("--exclude-newer"), [True, True, False])
 
-    @kills.replace(_with_cutoff, "exclude_newer_setting(target.command,", "exclude_newer_setting(_UV.command,")
+    @kills.replace(_with_cutoff, "exclude_newer_setting(target.command,", "exclude_newer_setting(UV.command,")
     def test_a_script_locks_without_a_cutoff_where_uvs_settings_for_the_script_hold_an_exclude_newer(self):
         """Test that uv locks the script with the exclude-newer its settings hold, rather than with a cutoff."""
         self.configured_exclude_newer = CONFIGURED_EXCLUDE_NEWER

@@ -18,14 +18,15 @@ from update_time.package_managers import manager_version
 from update_time.package_managers.manager_settings import ConfigKeys
 from update_time.package_managers.manager_version import _admits, _numbers, rules_out_the_update
 from update_time.package_managers.python import manager_choice, pdm
-from update_time.package_managers.python.manager_choice import _pdm_choice
+from update_time.package_managers.python.lock_update import LockingManager
+from update_time.package_managers.python.manager_choice import _locking_choice
 from update_time.package_managers.python.marker_policy import _bound_redundancy, package_cooldown_redundancy
 from update_time.package_managers.python.pdm import (
     _cutoff_setting,
     _duration,
     _package_cutoffs,
+    _update_pdm_projects,
     _with_cooldown,
-    update_pdm_projects,
 )
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
@@ -152,7 +153,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         """Return the environment of each command that had PDM lock, in the order of the commands."""
         return [call.kwargs["env"] for call in self.mock_run.call_args_list if call.args[0][:2] == ("pdm", "lock")]
 
-    @kills.delete(update_pdm_projects, " if not python_choice.exists()")
+    @kills.delete(_update_pdm_projects, " if not python_choice.exists()")
     def test_a_pdm_python_file_there_before_the_run_is_kept(self):
         """Test that a `.pdm-python` that was there before the run is kept, although PDM writes to it."""
         self.writes_pdm_python = True
@@ -304,7 +305,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         fields = not_run("pdm", NotRunCause.NO_LOCK_FILE, MEMBER.with_name("pdm.lock"))
         self.assert_debug_logged_after_path(MEMBER, Logger.manager_not_run, **fields)
 
-    @kills.force_true(_pdm_choice, "is_scanned(root)")
+    @kills.force_true(_locking_choice, "is_scanned(root)")
     def test_pdm_does_not_run_for_a_member_whose_workspace_root_lies_outside_the_scan(self):
         """Test that PDM does not run for a member scanned without its root, and that the log says why at debug."""
         files = {
@@ -320,7 +321,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
             self.assert_debug_logged_after_path(MEMBER, Logger.manager_not_run, **fields)
 
     @kills.replace(
-        update_pdm_projects,
+        _update_pdm_projects,
         "[[_read_pdm_workspace(root, projects, log)] for root, projects in workspaces.items()]",
         "[[_read_pdm_workspace(root, projects, log) for root, projects in workspaces.items()]]",
     )
@@ -422,13 +423,14 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         upgrade = Command(*_UPGRADE_WITHOUT_CUTOFF[:-1], "--exclude-newer-override", "package=30d", "--quiet")
         self.assertIn(upgrade, self.pdm_locks())
 
-    @kills.force_true(_pdm_choice, "config.declares_a_dependency")
+    @kills.force_false(_locking_choice, "not manager.locks_a_dependency_of(config)")
     @kills.delete_statement(
-        _pdm_choice, '_LOG.manager_not_run(pyproject_toml, "pdm", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)'
+        _locking_choice, "_LOG.manager_not_run(pyproject_toml, manager.name, NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)"
     )
+    @kills.delete(LockingManager.locks_a_dependency_of, "self.locks_poetry_tables and ")
     def test_pdm_does_not_run_for_a_project_that_declares_nothing_to_lock(self):
-        """Test that PDM does not run for a project that does not declare a dependency, which is logged at debug."""
-        contents = '[project]\nname = "project"\n'
+        """Test that PDM does not run for a project that declares a dependency in a Poetry table alone."""
+        contents = '[project]\nname = "project"\n[tool.poetry.dependencies]\npackage = "^1.0"\n'
         left = self.files_after_update({PYPROJECT_TOML: contents, PDM_LOCK: locked_package("package", "1.0")}, None)
         self.mock_run.assert_not_called()
         self.assertEqual(left[PYPROJECT_TOML], contents)

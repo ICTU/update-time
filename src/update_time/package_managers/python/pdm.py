@@ -20,19 +20,6 @@ lazy from update_time.manifests.pyproject_toml import PyprojectToml
 from .lock_update import LockBeforeUpdate, LockingManager, LockNotRead, LockResult, LockTarget, update
 from .marker_policy import package_cooldown_redundancy
 
-# A plain `pdm lock` re-resolves every package. With `--update-reuse`, PDM keeps the versions the lock records. PDM
-# runs on the Python Update-time runs on, without a virtualenv, so it does not write a `.venv` into the project.
-_PDM: Final[LockingManager] = LockingManager(
-    command=Command("pdm", "lock"),
-    lock=("--update-reuse",),
-    upgrade=(),
-    options=("--quiet",),
-    declarations=PythonDependencyToml.declarations,
-    cooldown_re_resolves=True,
-    cooldown_per_package=True,
-    environment=frozendict({"PDM_PYTHON": sys.executable, "PDM_USE_VENV": "false"}),
-)
-
 # The setting of PDM's config that holds a cutoff. PDM fails to report it where nothing sets it.
 _CONFIGURED_CUTOFF: Final[ConfigKeys] = ConfigKeys(
     config_command=Command("pdm", "config"),
@@ -42,7 +29,7 @@ _CONFIGURED_CUTOFF: Final[ConfigKeys] = ConfigKeys(
 )
 
 
-def update_pdm_projects(
+def _update_pdm_projects(
     pyproject_tomls: Iterable[PyprojectToml], log: Logger
 ) -> dict[PythonDependencyToml, LockResult]:
     """Update each PDM workspace on its own, and return what the update leaves for each project.
@@ -70,9 +57,9 @@ def _read_pdm_workspace(
 ) -> LockBeforeUpdate | LockNotRead:
     """Return the PDM workspace with the root, as it is before PDM runs, or the lock not read where it is unreadable."""
     projects = list(pyproject_tomls)
-    target = LockTarget.read(_PDM, ("-p", str(root.parent)), PdmLock.beside(root), log=log)
+    target = LockTarget.read(PDM, ("-p", str(root.parent)), PdmLock.beside(root), log=log)
     if target is None:
-        return LockNotRead(manager=_PDM, files=tuple(projects), log=log)
+        return LockNotRead(manager=PDM, files=tuple(projects), log=log)
     package_cutoffs = _package_cutoffs(projects)
     return LockBeforeUpdate.read(_with_cooldown(target, root, package_cutoffs, log), dict.fromkeys(projects), log)
 
@@ -103,7 +90,7 @@ def _with_cooldown(target: LockTarget, file: Path, package_cutoffs: tuple[str, .
 
     Where PDM's settings hold a cutoff, PDM re-resolves every package, even when it locks the files as written.
     """
-    run_cutoff = _COOLDOWN.arguments_for(file, _PDM.name, log).options
+    run_cutoff = _COOLDOWN.arguments_for(file, PDM.name, log).options
     cooldown = CooldownArguments((*run_cutoff, *package_cutoffs))
     return replace(target, cooldown=cooldown, locks_as_written_afresh=not run_cutoff)
 
@@ -122,4 +109,21 @@ def _duration(days: int) -> str:
 
 _COOLDOWN: Final[ManagerCooldown] = ManagerCooldown(
     setting=_cutoff_setting, arguments=lambda days: CooldownArguments(("--exclude-newer", _duration(days)))
+)
+
+
+# A plain `pdm lock` re-resolves every package. With `--update-reuse`, PDM keeps the versions the lock records. PDM
+# runs on the Python Update-time runs on, without a virtualenv, so it does not write a `.venv` into the project.
+PDM: Final[LockingManager] = LockingManager(
+    command=Command("pdm", "lock"),
+    lock=("--update-reuse",),
+    upgrade=(),
+    options=("--quiet",),
+    declarations=PythonDependencyToml.declarations,
+    cooldown_re_resolves=True,
+    cooldown_per_package=True,
+    environment=frozendict({"PDM_PYTHON": sys.executable, "PDM_USE_VENV": "false"}),
+    lock_type=PdmLock,
+    update_projects=_update_pdm_projects,
+    workspace_root=pdm_workspace_root,
 )
