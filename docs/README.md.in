@@ -755,6 +755,8 @@ In Poetry's own tables, a version without an operator is an exact pin, as Poetry
 
 Update-time leaves every other specifier untouched, so you can pin a maximum version, such as `humanize<5`, to opt a dependency out of automatic updates. A `==` that names a range, such as `humanize==4.15.*`, does not pin an exact version either.
 
+A pin can name a local version, such as `torch==2.1.0+cu118`. The label after the `+` names a build of the release, here the one for CUDA 11.8. Update-time moves such a pin only to a version with the same label, such as `2.7.1+cu118`. Where the package manager locks another build, the pin stays as it is. The pin also stays where Update-time itself takes the new version from PyPI, as in a `requirements.txt`, since PyPI does not serve local versions. A pin without a label, such as `torch==2.1.0`, can move to a version with one, and then keeps to that label.
+
 In a `pyproject.toml` that uv, Poetry, or PDM manages, and in inline script metadata, the new version is the newest that installs together with the other dependencies the package manager locks with it, such as those of the project's workspace. There, Update-time leaves a pin with an environment marker as it is. In Poetry's own tables, that is a pin with a `python`, `markers`, or `platform` key. In any other `pyproject.toml` that is the source of a compiled file, the new version is the newest release, as in a `requirements.txt`, and a pin with an environment marker moves as well.
 
 Where one project sources another by path, Update-time moves a pin they share to the same version in both.

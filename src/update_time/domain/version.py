@@ -74,6 +74,23 @@ def parsed_version(version: VersionString) -> Version | None:
         return None
 
 
+def public_version(version: VersionString) -> VersionString:
+    """Return the version without the label of a local version, such as `2.1.0` for `2.1.0+cu118`."""
+    return version.partition("+")[0]
+
+
+def is_another_build(version: VersionString, new_version: VersionString) -> bool:
+    """Return whether the version is a local version, such as `2.1.0+cu118`, and the new version has another label."""
+    label = _local_label(version)
+    return label is not None and label != _local_label(new_version)
+
+
+def _local_label(version: VersionString) -> str | None:
+    """Return the label of a local version, such as `cu118` for `2.1.0+cu118`, or None for another version."""
+    parsed = parsed_version(version)
+    return None if parsed is None else parsed.local
+
+
 def _semver_order(version: VersionString) -> _SemverKey | None:
     """Return the version as semver orders it, or None where it is not a semver version.
 

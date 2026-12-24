@@ -4,7 +4,7 @@ import unittest
 
 from mutation_time.mutation import kills
 
-from update_time.domain.version import PEP_440, SEMVER, VersionScheme, _semver_order, is_valid
+from update_time.domain.version import PEP_440, SEMVER, VersionScheme, _semver_order, is_another_build, is_valid
 
 
 class SemverTest(unittest.TestCase):
@@ -46,6 +46,14 @@ class SemverTest(unittest.TestCase):
         for case, (version, new_version, downgrade) in cases.items():
             with self.subTest(case):
                 self.assertEqual(SEMVER.is_downgrade(version, new_version), downgrade)
+
+
+class IsAnotherBuildTest(unittest.TestCase):
+    """Unit tests for telling another build of a package from the same build."""
+
+    def test_a_label_spelled_another_way_names_the_same_build(self):
+        """Test that two spellings PEP 440 reads as one label, such as `ubuntu-1` and `ubuntu.1`, name one build."""
+        self.assertFalse(is_another_build("1.0+ubuntu-1", "1.1+ubuntu.1"))
 
 
 class LowestTest(unittest.TestCase):

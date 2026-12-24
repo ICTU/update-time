@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Fixed
+
+- Stop crashing on a Python dependency that pins a local version, such as `torch==2.1.0+cu118`, and move such a pin only to a version with the same label. Fixes [#662](https://github.com/ICTU/update-time/issues/662).
 
 ## 0.0.72 - 2026-12-24
 

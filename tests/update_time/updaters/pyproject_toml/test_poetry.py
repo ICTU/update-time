@@ -186,11 +186,7 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(self.project_commands(), [(_LOCK, cooldown), (_UPGRADE, cooldown), (_LOCK, None)])
 
     @kills.force_false(LockingManager.marker_policy, "self.locks_poetry_tables")
-    @kills.replace(
-        PythonDependencyToml.with_locked_requirements,
-        'f">={declaration.current_version}" if declaration.pins_a_version else spec',
-        "spec",
-    )
+    @kills.replace(PythonDependencyToml.with_locked_requirements, "minimum or spec", "spec")
     @kills.force_false(_narrowed_constraint, "not bound")
     def test_an_exact_pin_in_poetrys_own_table_moves_to_the_version_poetry_locks(self):
         """Test that Poetry locks an exact pin in its own table as a minimum, and that the pin moves and is reported."""

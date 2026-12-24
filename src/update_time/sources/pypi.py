@@ -21,7 +21,7 @@ from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.domain.release import Release
 from update_time.domain.source import Source, every_dependency
-from update_time.domain.version import is_valid, parsed_version
+from update_time.domain.version import is_another_build, is_valid, parsed_version, public_version
 from update_time.domain.vulnerability import Ecosystem
 from update_time.domain.yank import Yank
 from update_time.formats.changelog import get_version_changes_from_changelog
@@ -179,13 +179,15 @@ def _archival(package: DependencyName) -> Archival | None:
 def _get_latest_version(pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int) -> DependencyVersion:
     """Return the latest stable release of the package that is available outside the cooldown.
 
-    Returns the current version unchanged when it is invalid or already the latest eligible version.
+    Returns the current version unchanged when it is invalid or already the latest eligible version. A release that is
+    another build than a local version, such as 2.2.0 for 2.1.0+cu118, is not eligible.
     """
     package, current_version = pinned.name, pinned.version
     if not is_valid(current_version):
         return DependencyVersion(version=current_version)
+    candidates = version_bound.candidates(_versions(package), current_version)
     latest = first_eligible(
-        version_bound.candidates(_versions(package), current_version),
+        [version for version in candidates if not is_another_build(current_version, str(version))],
         lambda version, walk: _eligible_release(package, version, walk),
         lambda _: False,
         current_version,
@@ -248,8 +250,9 @@ def _get_changes(pinned: PinnedDependency) -> Changes:
     """Return the changelog for the pinned version of the PyPI package.
 
     Since there's no standardized way that PyPI packages refer to a changelog, apply several heuristics to find it.
+    PyPI does not serve local versions, so one takes the changelog of the release it is a build of.
     """
-    package, version = pinned.name, pinned.version
+    package, version = pinned.name, public_version(pinned.version)
     url = f"{_PYPI}/pypi/{package}/{version}/json"
     if (metadata := fetch_json(url, _LOG, body=_ReleaseMetadata).value) is None:
         return NO_CHANGES
