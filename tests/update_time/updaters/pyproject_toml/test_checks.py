@@ -11,7 +11,7 @@ from update_time.manifests.pyproject_config import PoetryDependency
 from update_time.package_managers.python.lock_update import LockingManager, _LockUpdate
 from update_time.primitives.location import Location
 from update_time.references.delegated import warn_about_pinned_versions
-from update_time.updaters.uv_pins import _versions_to_check, warn_about_pins
+from update_time.updaters.python_dependency_checks import _versions_to_check, warn_about_python_dependencies
 
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.lock_files.lock_file_contents import locked_package, requirements_compiled_by_uv
@@ -71,7 +71,7 @@ class LockedVersionCheckTest(PyprojectTomlTestCase):
         self.files_after_update(files, uv_lock_contents("1.1", project_source="member"), discovered=[MEMBER])
         self.assert_yanked_dependency_logged("package", "1.1", Location(MEMBER, 2))
 
-    @kills.delete(warn_about_pins, " if not file_policy.versions_checked_elsewhere(declaration)")
+    @kills.delete(warn_about_python_dependencies, " if not file_policy.versions_checked_elsewhere(declaration)")
     def test_a_dependency_in_the_source_of_a_compiled_file_is_left_to_the_requirements_updater(self):
         """Test that a range in a source of a compiled file is not checked at the uv.lock, since the compiled pin is."""
         self.yank_releases("1.1")

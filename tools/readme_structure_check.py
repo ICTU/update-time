@@ -1,10 +1,12 @@
 """Check the README's structure: the types its tables list, the details chapter's sections, its links, and its lines.
 
-Every dependency type table answers one question about each type. The tables are held to the declared dependency
-types, so a type that is declared but never documented fails the check. The details chapter carries one section
-per dependency type, and each of those sections answers the same questions in the same order. A question left out
-of one type's section is invisible in prose review, so it is checked here, and so is each internal link, since an
-anchor that no heading provides fails no other check and shows up only when a reader clicks it.
+The Files table and the overview are held to the declared dependency types, so a type that is declared but never
+documented fails the check. Any other table of the types fails it too, since it would repeat the details chapter.
+
+The details chapter carries one section per dependency type, and each of those sections answers the same questions in
+the same order. A question left out of one type's section is invisible in prose review, so it is checked here, and so
+is each internal link, since an anchor that no heading provides fails no other check and shows up only when a reader
+clicks it.
 
 Each paragraph and heading sits on a line of its own, with a blank line above it, so a line directly above one is
 a blank line lost in an edit. Markdown renders such a paragraph as part of the paragraph, list item, block quote, or
@@ -211,12 +213,18 @@ def _files_problems(markdown: str) -> list[str]:
     return problems
 
 
+# The tables that list the dependency types, by the header of their second column: each type's files, and the overview.
+_TABLE_HEADERS: Final[frozenset[str]] = frozenset({"Files", "Hash pin"})
+
+
 def _table_problems(markdown: str) -> list[str]:
-    """Return a message for each way a dependency type table differs from the declared dependency types."""
-    return [
+    """Return a message for each way a table differs from the declared types, and each table repeating the details."""
+    tables = _tables(markdown)
+    problems = [
         *_list_problems(_row_labels(rows), list(_TYPE_NAMES), f"the '{header}' table", "row")
-        for header, rows in _tables(markdown).items()
+        for header, rows in tables.items()
     ]
+    return problems + [f"the '{header}' table repeats the details" for header in tables if header not in _TABLE_HEADERS]
 
 
 def _row_link_problems(markdown: str) -> list[str]:

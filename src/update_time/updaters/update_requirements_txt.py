@@ -17,14 +17,14 @@ from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_dependency_toml import Declaration
 from update_time.manifests.requirements_txt import EXACT_PIN_REFERENCE, LOOSE_REQUIREMENT_REFERENCE, names_an_archive
 from update_time.manifests.requirements_txt_source import declarations, is_pyproject_toml
-from update_time.markers.report import (
+from update_time.package_managers.python.requirements_txt_files import requirements_txt_files
+from update_time.references.delegated import warn_about_pinned_versions
+from update_time.references.file import update_file
+from update_time.references.marker_report import (
     report_marker,
     warn_about_redundant_update_directives,
     warn_about_redundant_warning_directives,
 )
-from update_time.package_managers.python.requirements_txt_files import requirements_txt_files
-from update_time.references.delegated import warn_about_pinned_versions
-from update_time.references.file import update_file
 from update_time.references.match import matched_references
 from update_time.references.resolve import latest_version, report_project_checks
 from update_time.references.vulnerability import warn_about_vulnerable_dependencies, warn_about_vulnerable_references

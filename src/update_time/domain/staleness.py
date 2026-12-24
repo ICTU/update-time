@@ -23,6 +23,5 @@ def is_stale(published: datetime, threshold: int) -> bool:
 
 def staleness_is_checked(threshold: int) -> bool:
     """Return whether the run checks staleness at the threshold."""
-    # The threshold to ask for to hear about no stale dependency at all, which switches the check off rather than
-    # setting a day count. It is no number of days, so nothing is ever older than it.
+    # A threshold of zero switches the check off, rather than calling every release older than today stale.
     return threshold != 0

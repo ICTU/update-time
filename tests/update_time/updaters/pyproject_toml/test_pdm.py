@@ -17,11 +17,10 @@ from update_time.manifests.pyproject_config import _resolved_arrays
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_settings import ConfigKeys
 from update_time.package_managers.manager_version import _admits, _numbers, rules_out_the_update
-from update_time.package_managers.python import manager_choice
+from update_time.package_managers.python import manager_choice, pdm
 from update_time.package_managers.python.manager_choice import _pdm_choice
 from update_time.package_managers.python.marker_policy import _bound_redundancy, package_cooldown_redundancy
-from update_time.package_managers.python.pdm import pdm
-from update_time.package_managers.python.pdm.pdm import (
+from update_time.package_managers.python.pdm import (
     _cutoff_setting,
     _duration,
     _package_cutoffs,
@@ -109,7 +108,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         contents = f'{pyproject("package==1.0")}[tool.pdm.resolution]\nexclude-newer = "3d"\n'
         self.files_after_update(_PINNED_PROJECT | {PYPROJECT_TOML: contents}, locked_package("package", "1.1"))
         self.assertEqual(self.pdm_locks(), [_LOCK, _UPGRADE_WITHOUT_CUTOFF, _LOCK])
-        self.assert_project_cooldown_logged(PYPROJECT_TOML, "pdm resolution.exclude-newer")
+        self.assert_cooldown_already_set_logged(PYPROJECT_TOML, "pdm resolution.exclude-newer")
 
     def test_pdm_keeps_the_cutoff_its_config_holds(self):
         """Test that PDM upgrades without the run's cooldown where its config sets a cutoff, which is logged."""
@@ -118,7 +117,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(self.pdm_locks(), [_LOCK, _UPGRADE_WITHOUT_CUTOFF, _LOCK])
         config = [call.kwargs["cwd"] for call in self.mock_run.call_args_list if call.args[0] == PDM_CONFIG]
         self.assertEqual(config, [SCAN_ROOT])
-        self.assert_project_cooldown_logged(PYPROJECT_TOML, "pdm strategy.exclude-newer")
+        self.assert_cooldown_already_set_logged(PYPROJECT_TOML, "pdm strategy.exclude-newer")
 
     @kills.delete(ConfigKeys.setting, " and self.unset_failure in result")
     def test_a_config_pdm_cannot_report_is_warned_about_and_the_cooldown_applied(self):

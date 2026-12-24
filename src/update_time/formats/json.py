@@ -9,7 +9,7 @@ from functools import cache
 from types import GenericAlias, UnionType
 from typing import Final, TypeAliasType, TypeIs, get_args, get_origin, get_type_hints, is_typeddict
 
-# What reads one JSON value and reports where it ends, and the characters JSON ignores between two values.
+# What reads one JSON value and reports where it ends.
 _DECODER: Final[json.JSONDecoder] = json.JSONDecoder()
 # The name of the format, as a message about a document that does not parse names it.
 FORMAT: Final[str] = "JSON"

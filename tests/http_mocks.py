@@ -34,7 +34,7 @@ def mock_response(json: Mapping | list | str | None = None, **kwargs: object) ->
     """Return a mock requests Response whose .json() returns the given value, and whose status has its phrase."""
     # A real response always carries a mapping of headers; default to none, override per test.
     # requests parses the Link header into `.links`; default to none, override per test.
-    response = Mock(json=Mock(return_value=json), header={}, links={})
+    response = Mock(json=Mock(return_value=json), headers={}, links={})
     if isinstance(status := kwargs.get("status_code"), int):
         kwargs.setdefault("reason", HTTPStatus(status).phrase)
     response.configure_mock(**kwargs)

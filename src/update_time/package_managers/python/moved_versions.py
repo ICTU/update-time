@@ -3,7 +3,7 @@
 lazy from collections.abc import Iterable, Sequence
 
 from update_time.domain.name import DependencyName, normalized_python_name
-from update_time.domain.reference import Reference, by_package
+from update_time.domain.reference import Reference, by_python_package
 from update_time.domain.version import PEP_440, VersionString
 from update_time.package_managers.moved_versions import log_moved_version, moved_versions
 from update_time.sources.pypi import SOURCE
@@ -23,7 +23,7 @@ def log_moved_versions(
     versions_before = {normalized_python_name(pin.name): pin.version for pin in before}
     pins_after = {normalized_python_name(pin.name): pin for pin in after}
     versions_after = {name: pin.version for name, pin in pins_after.items()}
-    unpinned = by_package(declaration for declaration in declarations if not declaration.current_version)
+    unpinned = by_python_package(declaration for declaration in declarations if not declaration.current_version)
     locations = {name: [declaration.location for declaration in group] for name, group in unpinned.items()}
     for name, new_version in moved_versions(versions_before, versions_after).items():
         if name not in locations:

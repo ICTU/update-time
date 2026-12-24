@@ -1,4 +1,4 @@
-"""npmjs."""
+"""The npm registry: the versions of a package, with their changes, publication dates, and deprecations."""
 
 import re
 from dataclasses import dataclass

@@ -4,9 +4,9 @@ import pathlib
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
+from update_time.domain.marker_parser import parse_directives
 from update_time.domain.project import Project
 from update_time.domain.release import Release
-from update_time.markers.parser import parse_directives
 lazy from update_time.domain.marker import Marker
 
 # A test needing one value of a kind names the unnumbered constant, and one telling two apart numbers them from 1, so

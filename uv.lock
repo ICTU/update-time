@@ -9,9 +9,6 @@ exclude-newer-span = "P7D"
 [options.exclude-newer-package]
 mutation-time = false
 
-[manifest]
-overrides = [{ name = "filelock", specifier = ">=4.3.0" }]
-
 [[package]]
 name = "annotated-doc"
 version = "0.0.7"

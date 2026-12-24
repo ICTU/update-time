@@ -75,7 +75,7 @@ class ConfigureCooldownTest(UvSettingsTestCase):
         pyproject_toml = self.configure(f'{pyproject("a==1.0")}\n[tool.uv]\nexclude-newer = "2024-01-01"\n')
         pyproject_toml.write_text.assert_not_called()
         self.assert_no_info_logged()
-        self.assert_project_cooldown_logged(pyproject_toml, "uv exclude-newer")
+        self.assert_cooldown_already_set_logged(pyproject_toml, "uv exclude-newer")
 
     @kills.delete(settings_hold_exclude_newer, " or file.parent")
     def test_leaves_an_exclude_newer_that_uvs_settings_hold_elsewhere(self):
@@ -84,7 +84,7 @@ class ConfigureCooldownTest(UvSettingsTestCase):
         pyproject_toml = self.configure(pyproject("a==1.0"))
         pyproject_toml.write_text.assert_not_called()
         self.assert_no_info_logged()
-        self.assert_project_cooldown_logged(pyproject_toml, "uv exclude-newer")
+        self.assert_cooldown_already_set_logged(pyproject_toml, "uv exclude-newer")
         settings = Command("uv", "lock", "--show-settings")
         self.mock_run.assert_called_once_with(settings, **SUBPROCESS_RUN_OPTIONS, cwd=pyproject_toml.parent)
 
@@ -110,14 +110,14 @@ class ConfigureCooldownTest(UvSettingsTestCase):
         pyproject_toml = self.configure(pyproject("a==1.0") + _managed("7 days"))
         self.assertIn('exclude-newer = "14 days"', pyproject_toml.write_text.call_args.args[0])
 
-    @kills.delete(uv.configure_cooldown, '_LOG.project_cooldown(pyproject_toml, "UV_EXCLUDE_NEWER")')
+    @kills.delete(uv.configure_cooldown, '_LOG.cooldown_already_set(pyproject_toml, "UV_EXCLUDE_NEWER")')
     @patch_environ({"UV_EXCLUDE_NEWER": "2024-01-01"})
     def test_environment_override_writes_nothing(self):
         """Test that nothing is written, nor uv asked for its settings, when UV_EXCLUDE_NEWER is set."""
         pyproject_toml = self.configure(pyproject("a==1.0"))
         pyproject_toml.write_text.assert_not_called()
         self.mock_run.assert_not_called()
-        self.assert_project_cooldown_logged(pyproject_toml, "UV_EXCLUDE_NEWER")
+        self.assert_cooldown_already_set_logged(pyproject_toml, "UV_EXCLUDE_NEWER")
 
 
 def _managed(cooldown: str) -> str:

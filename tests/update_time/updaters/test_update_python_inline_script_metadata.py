@@ -52,10 +52,10 @@ class _ScriptLockTestCase(UvLockTestCase):
         _update_python_inline_script_metadatas()
 
 
-# The checks over the settled pins are stubbed out so these tests focus on the update flow: each check makes registry
-# requests of its own, and what they report is `test_uv_pins.py`'s to pin, while `ScriptRedundantDirectiveTest` below
-# runs them.
-@patch("update_time.updaters.update_python_inline_script_metadata.warn_about_pins", Mock())
+# The checks over the dependencies are stubbed out so these tests focus on the update flow: each check makes registry
+# requests of its own. `test_python_dependency_checks.py` tests what they report, while `ScriptRedundantDirectiveTest`
+# below runs them.
+@patch("update_time.updaters.update_python_inline_script_metadata.warn_about_python_dependencies", Mock())
 class ScriptLockTest(_ScriptLockTestCase):
     """Unit tests for the exact pins of a script, which take the versions uv locks for the script."""
 
@@ -103,7 +103,7 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertIn(
             Command("uv", "lock", "--script", str(_SCRIPT), "--show-settings"), executed_commands(self.mock_run)
         )
-        self.assert_project_cooldown_logged(_SCRIPT, "uv exclude-newer")
+        self.assert_cooldown_already_set_logged(_SCRIPT, "uv exclude-newer")
 
     def test_a_dependency_locked_at_several_versions_is_pinned_and_reported_at_the_lowest(self):
         """Test that a pin moves to the lowest version uv locks for the script, where it locks several."""

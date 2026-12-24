@@ -284,9 +284,9 @@ class LoggingTestCase(CacheClearingTestCase):
         expected = [self._expected_call(log_method, {**fields, "location": location}) for location in locations]
         self.assertEqual(self._records_at_level_of(log_method), expected)
 
-    def assert_project_cooldown_logged(self, path: Path, setting: str) -> None:
+    def assert_cooldown_already_set_logged(self, path: Path, setting: str) -> None:
         """Assert that the setting is logged as holding the cooldown of the file, rather than the run's cooldown."""
-        log_method = Logger.project_cooldown
+        log_method = Logger.cooldown_already_set
         self.assert_logged_among_others(log_method, location=Location(path), days=COOLDOWN.default, setting=setting)
 
     def assert_no_reference_left_as_is_logged(self) -> None:

@@ -78,8 +78,8 @@ publish version *flags: (check-version version) check-repo test check
     dry_run=false
     case " $* " in *" -c "* | *" --check "*) dry_run=true ;; esac
     # On a dry run, restore the files we are about to touch whenever the recipe exits:
-    [ "$dry_run" = true ] && trap 'git checkout --quiet -- pyproject.toml CHANGELOG.md uv.lock' EXIT
-    # Bump pyproject.toml and roll over the changelog's [Unreleased] section (the version was validated above):
+    [ "$dry_run" = true ] && trap 'git checkout --quiet -- pyproject.toml CHANGELOG.md publiccode.yml uv.lock' EXIT
+    # Bump pyproject.toml and publiccode.yml, and roll over the changelog's [Unreleased] section (the version was validated above):
     uv run --quiet python -c '
     import datetime, pathlib, re, sys
     new = sys.argv[1]
@@ -88,6 +88,9 @@ publish version *flags: (check-version version) check-repo test check
     changelog = pathlib.Path("CHANGELOG.md")
     today = datetime.date.today().isoformat()
     changelog.write_text(changelog.read_text().replace("## [Unreleased]", f"## [Unreleased]\n\nNo changes yet.\n\n## {new} - {today}", 1))
+    publiccode = pathlib.Path("publiccode.yml")
+    release = f"softwareVersion: {new}\nreleaseDate: {today}\n"
+    publiccode.write_text(re.sub(r"(?m)^softwareVersion: .*\nreleaseDate: .*\n", release, publiccode.read_text(), count=1))
     ' "$new_version"
     uv lock --quiet  # Resync the lock file to the new version
     rm -rf build dist
@@ -98,7 +101,7 @@ publish version *flags: (check-version version) check-repo test check
         uv publish --dry-run --token "$pypi_token"
         echo "Dry run for v$new_version: build and upload validated; nothing committed, tagged, or pushed; working tree restored."
     else
-        git commit pyproject.toml CHANGELOG.md uv.lock --message "Release v$new_version"
+        git commit pyproject.toml CHANGELOG.md publiccode.yml uv.lock --message "Release v$new_version"
         uv publish --token "$pypi_token"
         git tag --annotate "v$new_version" --message "Release v$new_version"
         git push --follow-tags
@@ -227,8 +230,8 @@ py-help:
     @echo "\n    cd \"\$TMPDIR/probe\" && just --justfile {{ justfile() }} py - <<'EOF'"
 
 # Report the registered mutations that other tests of the registering test's module kill as well. See `just help audit-mutations`.
-audit-mutations: install-py-dependencies install-nltk-data
-    {{ python_m }} mutation_time.audit
+audit-mutations *args: install-py-dependencies install-nltk-data
+    {{ python_m }} mutation_time.audit "$@"
 
 [private]
 audit-mutations-help:
@@ -240,6 +243,8 @@ audit-mutations-help:
     @echo "import, and prints the error. A test that fails without the mutation is not counted. Such a test can fail"
     @echo "on state the tests before it left behind. The checks run in UTC, so a test that reads the local time gives"
     @echo "the same verdict in every zone."
+    @echo "\nTo audit the test modules of one file name, which is quicker, pass that name:"
+    @echo "\n    just audit-mutations --pattern test_rename.py"
 
 # Report where a name is used, and how many usages it has. See `just help usages`.
 usages name: install-py-dependencies
@@ -256,7 +261,8 @@ usages-help:
     @echo "of a class, or one that the class's __init__ assigns on self, named through the class."
     @echo "\nGive NAME qualified, or give the end of one, such as log_moved_versions or ProjectUpdate.log_moved_versions."
     @echo "A name that ends several definitions fails the run and lists them. A name nothing defines fails the run"
-    @echo "too, so a report of no usages says the name exists and nothing uses it."
+    @echo "too, so a report of no usages says the name exists and nothing uses it. A definition inside an if, a try, or"
+    @echo "a with statement counts as nothing."
 
 # === Run checks ===
 
@@ -436,31 +442,24 @@ verify: format test-and-check
 
 # === Fix issues ===
 
-# Rename a module-level name, a method, or an attribute, and every reference to it, in the files named. See `just help rename`.
-rename old new +files: install-py-dependencies
+# Rename a name everywhere the repository uses it. See `just help rename`.
+rename old new: install-py-dependencies
     {{ python_m }} tools.rename "$@"
 
 [private]
 rename-help:
-    @echo "\nRename OLD to NEW in FILES, resolving the name against each module's scopes, so the same word in a"
-    @echo "docstring, a help string, or an f-string is left alone, as is a parameter or a local of that name."
-    @echo "A keyword argument spelled like the name is rewritten, though, so read the diff:"
-    @echo "\n    just rename release_metadata _release_metadata src/update_time/sources/pypi.py"
-    @echo "\nA name defined in one module and used in another is renamed only where the files named cover both, so"
-    @echo "name every file that refers to it, and spell OLD as the fully qualified name, since a bare name reaches"
-    @echo "the definition alone across modules. The recipe fails, renaming nothing, when none of FILES is a module"
-    @echo "the qualified OLD names, so name the file that defines it as well. A module-private name takes the bare"
-    @echo "form, the qualified one resolving to nothing. The recipe fails when a module-level name survives in a file"
-    @echo "it was given, so a rename that reached only some of them is caught rather than left on disk. A rename that"
-    @echo "landed reports the prose that still mentions the old name in backticks, wherever in the repository it"
-    @echo "sits, since a rename rewrites none of it: the same word is a parameter or a local elsewhere, and means"
-    @echo "something else there."
-    @echo "\nSpell a method or an attribute as module.Class.name. Every file renames each attribute, keyword argument,"
-    @echo "method, and class attribute of that name, whatever it belongs to, so an override in a subclass is renamed"
-    @echo "with the definition. A function or a local of that name is left alone, so a member rename runs no"
-    @echo "check for the old name surviving:"
-    @echo "\n    just rename tests.update_time.helpers.LoggingTestCase.old_name new_name FILES"
-    @echo "\nRead the diff afterwards, as with any rewrite."
+    @echo "\nRename OLD to NEW at its definition and at every usage, as ty's language server finds them. Give NEW without"
+    @echo "a module or class. OLD is spelled as for just usages, in full or as the end of a qualified name:"
+    @echo "\n    just rename LoggingTestCase.old_name new_name"
+    @echo "\nThe overrides of a method are renamed with it. To rename an override together with the method it overrides,"
+    @echo "name the method of the base class."
+    @echo "\nThe run then lists the lines that may still mean OLD, for you to read and change where they do. Those are"
+    @echo "strings, docstrings, comments, the documentation, the attributes of an object whose type ty does not know, a"
+    @echo "field named in a call such as dataclasses.replace, and other definitions called OLD."
+    @echo "\nThe run fails and changes nothing where OLD does not name one definition, where NEW is not a valid name, or"
+    @echo "where a module or class that the rename edits defines NEW already. An import or a local called NEW does not"
+    @echo "stop the run. Where OLD is not a member of a class, the run lists the lines of the edited files that held"
+    @echo "NEW before the rename, for you to check that the names do not clash."
 
 # Format and lint-fix Python code, the part of `just fix` a quicker loop needs after an edit.
 format: install-py-dependencies
@@ -479,9 +478,8 @@ fix *files: install-py-dependencies
     {{ ty }} --fix {{ fix_targets(files) }}
     {{ ruff }} format {{ fix_targets(files) }}
     {{ ruff }} check --fix {{ fix_targets(files) }}
-    # On files named, simplint misses the usages elsewhere that a rule such as SMP404 reads, so it fixes without
-    # failing on what it reports:
-    {{ simplint }} check --fix --unsafe-fixes {{ if files == "" { "" } else { "--fix-only " } }}{{ fix_targets(files) }}
+    # Simplint fixes all the code, also on files named: given those alone, it takes a name used elsewhere for unused.
+    {{ simplint }} check --fix --unsafe-fixes {{ code }}
     {{ fixit }} fix {{ fix_targets(files) }}
     # Files named leave pyproject.toml and the justfile alone. Pyproject-fmt returns exit code 1 when pyproject.toml
     # needs formatting, ignore it when formatting:
@@ -562,8 +560,8 @@ _ci: _sonarcloud check
 # prose but has no Python to check.
 code := "src tests tools"
 
-# The prose outside the Python code: the documentation and its templates, the Markdown files at the root, and the guidelines.
-prose := "docs *.md .claude/CLAUDE.md"
+# The prose outside the Python code: the documentation and its templates, the Markdown files at the root, the guidelines, and the skills.
+prose := "docs *.md .claude/CLAUDE.md .claude/skills"
 
 # === Output functions ===
 

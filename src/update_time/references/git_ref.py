@@ -11,12 +11,11 @@ from packaging.version import Version
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.marker import Scope
+from update_time.domain.marker_parser import opens_with_a_marker
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, bound_decides_nothing
 from update_time.domain.reference import DriftKind, Reference, RefKind
 from update_time.domain.source import NotLookedUp, Source, every_dependency, every_dependency_looked_up
 from update_time.domain.version import VersionString, is_valid
-from update_time.markers.parser import opens_with_a_marker
-from update_time.markers.report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 from update_time.primitives.digest import SHORT_COMMIT_SHA
 from update_time.primitives.lookup import DeferredLookup, LookedUp, Lookup
 from update_time.primitives.text import replace_match
@@ -36,6 +35,7 @@ lazy from update_time.io.log import Logger
 lazy from update_time.primitives.line import Line
 
 from .drift import adopts_drift
+from .marker_report import warn_if_the_bound_is_redundant, warn_if_the_opt_in_is_redundant
 from .match import matched_references
 from .resolve import latest_version, report_directives_the_source_cannot_apply, report_project_checks
 from .vulnerability import warn_about_vulnerable_dependencies

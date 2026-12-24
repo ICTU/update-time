@@ -273,9 +273,8 @@ def caller(value):
 class RenamedNameInDocstring(LintRule):
     """Require a name a docstring quotes between backticks to be spelled the way the code spells it.
 
-    Renaming a name leaves the docstrings quoting it untouched, `just rename` by design, so the old spelling
-    survives there and nothing else reports it. A quoted name the code has only under the opposite visibility is
-    one of those leftovers.
+    `just rename` lists the docstrings that quote the old name, but leaves them as they are. So the old spelling can
+    survive there. A quoted name the code has only under the opposite visibility is one of those leftovers.
     """
 
     VALID = [

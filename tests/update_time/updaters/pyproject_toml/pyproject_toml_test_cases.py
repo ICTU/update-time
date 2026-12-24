@@ -162,13 +162,13 @@ class PyprojectTomlTestCase(UvLockTestCase):
 
 
 class UpdatedPyprojectTomlTestCase(PyprojectTomlTestCase):
-    """Base for the tests of the pins a run moves, with the checks over the settled pins stubbed out."""
+    """Base for the tests of the pins a run moves, with the checks over the dependencies stubbed out."""
 
     @override
     def setUp(self) -> None:
-        """Start each test with the checks over the settled pins stubbed out, since `test_uv_pins.py` pins them."""
+        """Start each test with the checks stubbed out, since `test_python_dependency_checks.py` tests them."""
         super().setUp()
-        self.enterContext(patch("update_time.updaters.update_pyproject_toml.warn_about_pins", Mock()))
+        self.enterContext(patch("update_time.updaters.update_pyproject_toml.warn_about_python_dependencies", Mock()))
 
     def updated_pin(self, *, package: str = "package", marker: str = "", latest: str = "1.1") -> FakeFiles:
         """Update a pyproject.toml whose only dependency pins the package on 1.0, which uv lock moves to the latest."""

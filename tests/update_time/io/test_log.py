@@ -24,6 +24,7 @@ from update_time.domain.dependency import (
     Unserved,
 )
 from update_time.domain.marker import Marker, Scope
+from update_time.domain.marker_parser import parse_directives
 from update_time.domain.redundancy import Cause, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind, Reference, RefKind
 from update_time.domain.release import Release
@@ -65,7 +66,6 @@ from update_time.io.log import (
     get_logger,
     set_log_level,
 )
-from update_time.markers.parser import parse_directives
 from update_time.primitives.location import Location
 from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import utc_date_and_time
@@ -1178,8 +1178,8 @@ class LoggerTests(LoggingTestCase):
                     pyproject_toml, [here / "uv.lock", here / "pdm.lock"], []
                 ),
                 (
-                    f"Not running uv for {python}: {at('uv.lock')} and {at('pdm.lock')} name different package "
-                    "managers; remove the lock file or the table of the one the project no longer uses"
+                    f"Not running a package manager for {python}: {at('uv.lock')} and {at('pdm.lock')} name different "
+                    "package managers; remove the lock file or the table of the one the project no longer uses"
                 ),
             ),
             "unsupported package manager": (
@@ -1199,8 +1199,8 @@ class LoggerTests(LoggingTestCase):
         self.assert_message(
             Logger.manager_cannot_run,
             logging.WARNING,
-            f"Not running uv for {at('pyproject.toml')}: [tool.poetry] and [tool.pdm] name different package managers; "
-            "remove the lock file or the table of the one the project no longer uses",
+            f"Not running a package manager for {at('pyproject.toml')}: [tool.poetry] and [tool.pdm] name different "
+            "package managers; remove the lock file or the table of the one the project no longer uses",
         )
 
     @kills.replace(_manager_too_old_reason, 'f"{minimum} or later"', 'f"{version} or later"', case="too old")

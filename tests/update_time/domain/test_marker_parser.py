@@ -11,10 +11,10 @@ from typing import Final
 from mutation_time.mutation import kills
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
+from update_time.domain import marker_parser
 from update_time.domain.bound import NO_BOUND, UpdateLevel, Verb, VersionBound
-from update_time.domain.marker import Marker, Scope, Threshold
-from update_time.markers import parser
-from update_time.markers.parser import _parse_bound, parse_directives, parse_marker
+from update_time.domain.marker import Marker, Override, Scope
+from update_time.domain.marker_parser import _parse_bound, parse_directives, parse_marker
 from update_time.primitives.line import Line
 from update_time.primitives.location import Location
 
@@ -136,52 +136,54 @@ class ParseMarkerSetTest(unittest.TestCase):
     def test_each_item_sets_its_value(self):
         """Test that each `set` item sets the value of the option it names."""
         cases = {
-            "stale-after=90": Marker(stale=Threshold(value=90)),
-            "stale-after=0": Marker(stale=Threshold(value=0)),
-            "stale-after=00": Marker(stale=Threshold(value=0)),
-            "cooldown=30": Marker(cooldown=Threshold(value=30)),
-            "vulnerability-level=high": Marker(vulnerable=Threshold(value="high")),
-            "vulnerability-level=none": Marker(vulnerable=Threshold(value="none")),
+            "stale-after=90": Marker(stale=Override(value=90)),
+            "stale-after=0": Marker(stale=Override(value=0)),
+            "stale-after=00": Marker(stale=Override(value=0)),
+            "cooldown=30": Marker(cooldown=Override(value=30)),
+            "vulnerability-level=high": Marker(vulnerable=Override(value="high")),
+            "vulnerability-level=none": Marker(vulnerable=Override(value="none")),
         }
         for item, expected in cases.items():
             with self.subTest(item=item):
                 self.assertEqual(parse_marker(_line(f"humanize==4.15.0  # update-time: set[{item}]")), expected)
 
-    @kills.replace(parser._parse_setting_item, 'UPDATE_LEVELS[match.group("level")]', 'UPDATE_LEVELS["minor"]')
+    @kills.replace(marker_parser._parse_setting_item, 'UPDATE_LEVELS[match.group("level")]', 'UPDATE_LEVELS["minor"]')
     def test_an_update_level_item_sets_the_level_it_names(self):
         """Test that `set[max-update-level=patch]` sets the patch level."""
         marker = parse_marker(_line("humanize==4.15.0  # update-time: set[max-update-level=patch]"))
-        self.assertEqual(marker, Marker(max_update_level=Threshold(value=UpdateLevel.PATCH)))
+        self.assertEqual(marker, Marker(max_update_level=Override(value=UpdateLevel.PATCH)))
 
     @kills.replace(
-        parser,
+        marker_parser,
         r"{_COOLDOWN})=(?P<days>\d+)",
         r"{_COOLDOWN})=?(?P<days>\d*)",
         raises="ValueError: invalid literal for int() with base 10: ''",
         case="a key without a value",
     )
-    @kills.replace(parser, "(?P<key>{_STALE_AFTER}|{_COOLDOWN})", r"(?P<key>[\w-]+)", case="a key naming a scope")
-    @kills.append(parser, r"=(?P<days>", r"-?", case="a negative day count")
     @kills.replace(
-        parser._parse_setting_item,
+        marker_parser, "(?P<key>{_STALE_AFTER}|{_COOLDOWN})", r"(?P<key>[\w-]+)", case="a key naming a scope"
+    )
+    @kills.append(marker_parser, r"=(?P<days>", r"-?", case="a negative day count")
+    @kills.replace(
+        marker_parser._parse_setting_item,
         "_SETTING_DAY_COUNT_ITEM.fullmatch(item)",
         "_SETTING_DAY_COUNT_ITEM.match(item)",
         case="a fractional day count",
     )
     @kills.replace(
-        parser,
+        marker_parser,
         "(?P<level>{'|'.join([*RISK_LEVELS, NO_RISK_LEVEL])})",
         r"(?P<level>\w+)",
         case="a misspelled risk level",
     )
     @kills.replace(
-        parser,
+        marker_parser,
         "(?P<level>{'|'.join(UPDATE_LEVELS)})",
         r"(?P<level>\w+)",
         raises="KeyError: 'mojor'",
         case="a misspelled update level",
     )
-    @kills.replace(parser, "{_COOLDOWN})=(?P<days>", "{_COOLDOWN}).(?P<days>", case="a comparison")
+    @kills.replace(marker_parser, "{_COOLDOWN})=(?P<days>", "{_COOLDOWN}).(?P<days>", case="a comparison")
     def test_an_unreadable_item_is_rejected(self):
         """Test that a `set` item Update-time cannot read is reported as an invalid item."""
         cases = {
@@ -205,17 +207,17 @@ class ParseMarkerPrecedenceTest(unittest.TestCase):
     # The inline directive, the one on the line above, and the marker the two of them merge to.
     CASES = (
         ("allow[update<3.13]", "allow[update<4]", Marker(version_bound=bound(Verb.ALLOW, "update<3.13"))),
-        ("set[stale-after=30]", "set[stale-after=90]", Marker(stale=Threshold(value=30))),
-        ("set[cooldown=30]", "set[cooldown=90]", Marker(cooldown=Threshold(value=30))),
+        ("set[stale-after=30]", "set[stale-after=90]", Marker(stale=Override(value=30))),
+        ("set[cooldown=30]", "set[cooldown=90]", Marker(cooldown=Override(value=30))),
         (
             "set[vulnerability-level=high]",
             "set[vulnerability-level=critical]",
-            Marker(vulnerable=Threshold(value="high")),
+            Marker(vulnerable=Override(value="high")),
         ),
         (
             "set[max-update-level=minor]",
             "set[max-update-level=patch]",
-            Marker(max_update_level=Threshold(value=UpdateLevel.MINOR)),
+            Marker(max_update_level=Override(value=UpdateLevel.MINOR)),
         ),
     )
 
@@ -276,10 +278,10 @@ class ParseMarkerCommentTest(unittest.TestCase):
     def test_an_xml_comment_carries_a_marker(self):
         """Test that a marker in an XML comment is read."""
         marker = parse_marker(_line("<version>6.1.0</version>  <!-- update-time: set[stale-after=0] -->"))
-        self.assertEqual(marker, Marker(stale=Threshold(value=0)))
+        self.assertEqual(marker, Marker(stale=Override(value=0)))
 
     @kills.replace(
-        parser._parse_marker_contents,
+        marker_parser._parse_marker_contents,
         "marker = marker.merge(parse_directives(text[prefix.end() :]))",
         "return parse_directives(text[prefix.end() :])",
     )
@@ -288,7 +290,7 @@ class ParseMarkerCommentTest(unittest.TestCase):
         marker = parse_marker(
             _line("image: python:3.12  # update-time: ignore[update>=3.13] # update-time: set[stale-after=0]")
         )
-        self.assertEqual(marker, Marker(stale=Threshold(value=0), version_bound=bound(Verb.IGNORE, "update>=3.13")))
+        self.assertEqual(marker, Marker(stale=Override(value=0), version_bound=bound(Verb.IGNORE, "update>=3.13")))
 
 
 class ParseDirectivesTest(unittest.TestCase):
@@ -307,10 +309,10 @@ class ParseDirectivesTest(unittest.TestCase):
             "ignore ignore[yanked]",
         ),
         ("ignore (pinned on purpose)", Marker(invalid_items=("ignore",)), "ignore"),
-        ("set[stale-after=0]", Marker(stale=Threshold(value=0)), "set[stale-after=0]"),
+        ("set[stale-after=0]", Marker(stale=Override(value=0)), "set[stale-after=0]"),
         (
             "set[stale-after=0] allow[update<23]",
-            Marker(stale=Threshold(value=0), version_bound=bound(Verb.ALLOW, "update<23")),
+            Marker(stale=Override(value=0), version_bound=bound(Verb.ALLOW, "update<23")),
             "set[stale-after=0] allow[update<23]",
         ),
         (
@@ -320,7 +322,7 @@ class ParseDirectivesTest(unittest.TestCase):
         ),
         (
             "set[stale-after=90, cooldown=30]",
-            Marker(stale=Threshold(value=90), cooldown=Threshold(value=30)),
+            Marker(stale=Override(value=90), cooldown=Override(value=30)),
             "set[stale-after=90, cooldown=30]",
         ),
         (
@@ -333,9 +335,9 @@ class ParseDirectivesTest(unittest.TestCase):
             Marker(ignored_scopes=Scope.ARCHIVED, version_bound=bound(Verb.IGNORE, "update>=3.13,<3.15")),
             "ignore[update>=3.13,<3.15, archived]",
         ),
-        ("set[stale-after=0] alloww[hash-drift]", Marker(stale=Threshold(value=0)), "set[stale-after=0]"),
+        ("set[stale-after=0] alloww[hash-drift]", Marker(stale=Override(value=0)), "set[stale-after=0]"),
         ("ignore[updaet]", Marker(invalid_items=("updaet",)), "ignore[updaet]"),
-        ("set[stale-after=0] (until the migration)", Marker(stale=Threshold(value=0)), "set[stale-after=0]"),
+        ("set[stale-after=0] (until the migration)", Marker(stale=Override(value=0)), "set[stale-after=0]"),
         ("", Marker(), ""),
     )
 

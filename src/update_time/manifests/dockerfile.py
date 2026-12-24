@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from typing import Final, cast
 lazy from collections.abc import Callable, Iterator, Sequence
 
+from update_time.domain.marker_parser import parse_marker
 from update_time.domain.source import NotLookedUp
 from update_time.domain.version import VERSION_NUMBERS
-from update_time.markers.parser import parse_marker
 from update_time.primitives.line import Line
 lazy from update_time.domain.dependency import PinnedDependency
 lazy from update_time.domain.marker import Marker

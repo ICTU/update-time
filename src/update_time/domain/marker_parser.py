@@ -5,10 +5,11 @@ from typing import Final
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from update_time.domain.bound import UPDATE_LEVELS, Verb, VersionBound
-from update_time.domain.marker import Marker, Scope, Threshold
-from update_time.domain.vulnerability import NO_RISK_LEVEL, RISK_LEVELS
 lazy from update_time.primitives.line import Line
+
+from .bound import UPDATE_LEVELS, Verb, VersionBound
+from .marker import Marker, Override, Scope
+from .vulnerability import NO_RISK_LEVEL, RISK_LEVELS
 
 # An `ignore` directive can hold each of these scopes back outright, with an item of its own.
 _IGNORABLE_SCOPES: Final[Scope] = Scope.UPDATE | Scope.YANKED | Scope.ARCHIVED
@@ -166,12 +167,12 @@ def _parse_setting_item(item: str) -> Marker | None:
     """Return the marker a `set` bracket item expresses, or None when the item sets nothing Update-time knows."""
     set_directive = Verb.SET.directive(item)
     if (match := _SETTING_RISK_LEVEL_ITEM.fullmatch(item)) is not None:
-        return Marker(vulnerable=Threshold(value=match.group("level"), directive=set_directive))
+        return Marker(vulnerable=Override(value=match.group("level"), directive=set_directive))
     if (match := _SETTING_UPDATE_LEVEL_ITEM.fullmatch(item)) is not None:
-        return Marker(max_update_level=Threshold(value=UPDATE_LEVELS[match.group("level")], directive=set_directive))
+        return Marker(max_update_level=Override(value=UPDATE_LEVELS[match.group("level")], directive=set_directive))
     if (match := _SETTING_DAY_COUNT_ITEM.fullmatch(item)) is None:
         return None
-    day_count = Threshold(value=int(match.group("days")), directive=set_directive)
+    day_count = Override(value=int(match.group("days")), directive=set_directive)
     return Marker(stale=day_count) if match.group("key") == _STALE_AFTER else Marker(cooldown=day_count)
 
 

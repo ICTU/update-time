@@ -1,4 +1,4 @@
-"""Python Package Index."""
+"""The Python Package Index: the versions of a package, with their changes, publication dates, and yanks."""
 
 import re
 import string

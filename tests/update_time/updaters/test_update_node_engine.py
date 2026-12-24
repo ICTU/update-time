@@ -9,8 +9,8 @@ from update_time.domain.redundancy import Cause
 from update_time.formats.json import JSON, object_at
 from update_time.io.log import FileContent, Logger
 from update_time.manifests.package_json import PackageJson, _field_spelling, _marker
-from update_time.markers.report import report_marker
 from update_time.primitives.location import Location
+from update_time.references.marker_report import report_marker
 from update_time.references.rewrite import _reference_match
 from update_time.updaters.update_node_engine import _update_node_engine, _update_node_engines
 

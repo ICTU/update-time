@@ -439,14 +439,14 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         )
 
     @kills.replace(ConfigKeys.setting, "return key", "return self.keys[0]")
-    def test_project_cooldown_respected_and_named(self):
-        """Test that no cooldown option is added where the project's npm config sets `before`, and that it is named."""
+    def test_cooldown_already_set_respected_and_named(self):
+        """Test that no cooldown option is added where npm's config sets `before`, and that it is named."""
         package_json = self.create_package_json()
         probes = (Mock(stdout="null\n"), Mock(stdout="2026-11-01\n"))  # min-release-age is unset, before is set
         self.mock_run.side_effect = npm_runs(*listed_update(Mock(stdout="{}")), probes=probes)
         _update_package_jsons()
         self.assert_npm_called(cooldown=False)
-        self.assert_project_cooldown_logged(package_json, "npm before")
+        self.assert_cooldown_already_set_logged(package_json, "npm before")
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()
 

@@ -6,9 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+### Changed
+
+- Rename the log message `cooldown-set-by-project` to `cooldown-already-set`, since the cooldown can also be set outside the project, such as in `UV_EXCLUDE_NEWER`.
+
 ### Fixed
 
 - Stop crashing on a Python dependency that pins a local version, such as `torch==2.1.0+cu118`, and move such a pin only to a version with the same label. Fixes [#662](https://github.com/ICTU/update-time/issues/662).
+- Log the error of a command that fails after it printed something else, such as a `pdm lock` that cannot resolve a dependency.
+- Log why Poetry could not lock a project.
+- Stop naming uv in the message that no package manager runs for a `pyproject.toml` whose project names several, such as Poetry and PDM.
 
 ## 0.0.72 - 2026-12-24
 
@@ -22,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 - Check a Python, npm, pnpm, yarn, or bun dependency declared with a range for a yank and a vulnerability. Update-time checks it at the version its lock records. Closes [#647](https://github.com/ICTU/update-time/issues/647).
 - Check a GitHub Action for vulnerabilities at the highest version tag that points at the commit it uses, also where the action names a branch or a commit SHA. Closes [#646](https://github.com/ICTU/update-time/issues/646).
 - Require bun 1.4 or later, the first bun that updates the entries of a workspace's catalogs. Closes [#634](https://github.com/ICTU/update-time/issues/634).
+- Log more of the messages that say the same thing for different causes under one name each, so the index of the log messages lists 75 messages instead of 81. For example, `manager-too-old` is now `manager-unavailable`.
 
 ### Fixed
 

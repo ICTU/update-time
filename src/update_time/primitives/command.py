@@ -40,7 +40,7 @@ class Command(tuple[str, ...]):
 
 @dataclass(frozen=True)
 class Result:
-    """The outcome of running a command: its captured output and whether it produced something usable."""
+    """The outcome of running a command: its captured output and whether it succeeded."""
 
     stdout: str
     stderr: str
@@ -58,14 +58,3 @@ class Result:
     def error(self) -> str:
         """Return the first line the command printed on stderr, or else on stdout, where a failed run says why."""
         return next(iter((self.stderr or self.stdout).strip().splitlines()), "")
-
-    @property
-    def ok(self) -> bool:
-        """Return whether the command produced a usable result.
-
-        True when it exited cleanly, or produced output despite a non-zero exit — some tools use a non-zero exit as
-        a normal signal (e.g. `npm outdated` exits non-zero when packages are outdated). A command that both failed
-        and produced nothing (a genuine failure, such as an unreachable registry) is not ok, and its stderr is worth
-        surfacing; a caller can check this to skip follow-up work the failure would make pointless.
-        """
-        return self.succeeded or bool(self.stdout.strip())

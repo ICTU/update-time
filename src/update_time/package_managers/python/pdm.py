@@ -6,25 +6,19 @@ from typing import Final
 lazy from collections.abc import Iterable
 lazy from pathlib import Path
 
-from update_time.domain.reference import by_package, combined_marker
+from update_time.domain.reference import by_python_package, combined_marker
 from update_time.lock_files.pdm_lock import PdmLock
 from update_time.manifests.pyproject_config import pdm_workspace_root, read
 from update_time.manifests.python_dependency_toml import PythonDependencyToml
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_settings import ConfigKeys, UnreadableSettings
-from update_time.package_managers.python.lock_update import (
-    LockBeforeUpdate,
-    LockingManager,
-    LockNotRead,
-    LockResult,
-    LockTarget,
-    update,
-)
-from update_time.package_managers.python.marker_policy import package_cooldown_redundancy
 from update_time.primitives.command import Command
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
+
+from .lock_update import LockBeforeUpdate, LockingManager, LockNotRead, LockResult, LockTarget, update
+from .marker_policy import package_cooldown_redundancy
 
 # A plain `pdm lock` re-resolves every package. With `--update-reuse`, PDM keeps the versions the lock records. PDM
 # runs on the Python Update-time runs on, without a virtualenv, so it does not write a `.venv` into the project.
@@ -95,7 +89,7 @@ def _package_cutoffs(pyproject_tomls: Iterable[PyprojectToml]) -> tuple[str, ...
         for declaration in pyproject_toml.declarations()
         if not package_cooldown_redundancy(declaration)
     )
-    cooldowns = ((name, combined_marker(group, "").cooldown.value) for name, group in by_package(locked).items())
+    cooldowns = ((name, combined_marker(group, "").cooldown.value) for name, group in by_python_package(locked).items())
     return tuple(option for name, days in cooldowns if days is not None for option in _package_cutoff(name, days))
 
 

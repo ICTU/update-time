@@ -1,4 +1,4 @@
-"""Find pyproject.toml files, check their dependencies, and update those of the files uv or Poetry runs for."""
+"""Find pyproject.toml files, check their dependencies, and update those of the files a package manager runs for."""
 
 from typing import Final
 
@@ -12,14 +12,14 @@ from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.requirements_txt_source import is_pyproject_toml
-from update_time.markers.report import report_markers
 from update_time.package_managers.python.manager_choice import PythonManager, manager_choice
-from update_time.package_managers.python.pdm.pdm import update_pdm_projects
+from update_time.package_managers.python.pdm import update_pdm_projects
 from update_time.package_managers.python.poetry import update_poetry_projects
 from update_time.package_managers.python.requirements_txt_files import requirements_txt_files
 from update_time.package_managers.python.uv.lock import update_workspaces
 from update_time.package_managers.python.uv.workspace import declarations_of
-from update_time.updaters.uv_pins import warn_about_pins
+from update_time.references.marker_report import report_markers
+from update_time.updaters.python_dependency_checks import warn_about_python_dependencies
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
@@ -68,7 +68,7 @@ def _update_pyproject_tomls() -> None:
     }
     for project in projects_left_as_they_are:
         report_markers(declarations_of(project), _LOG, policies[project])
-    warn_about_pins(
+    warn_about_python_dependencies(
         pyproject_tomls,
         _LOG,
         policies,

@@ -15,6 +15,8 @@ matches() {
 }
 
 recipe='just +(test|verify|check|mutate)'
+# A recipe that writes its output to a file leaves nothing to filter here, so only the other ones are judged.
+command=$(printf '%s\n' "$command" | sed -E "s#${recipe}[^;|>]*> */tmp/[^[:space:];|&]+##g")
 # A recipe piped into another command, where `||` is not a pipe, or a recipe beside a command that filters output.
 if matches "${recipe}([[:space:]][^|;]*)?\|([^|]|$)" ||
     { matches "${recipe}([[:space:]]|$)" && matches '(^|[;&|(])[[:space:]]*(grep|head|tail|cut|wc)([[:space:]]|$)'; }; then

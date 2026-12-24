@@ -7,7 +7,11 @@ from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing, scopes_the_source_cannot_apply
 from update_time.io.log import Logger, get_logger
 from update_time.manifests.pom_xml import Declaration, is_resolved
-from update_time.markers.report import report_marker, warn_about_redundant_directives, warn_if_the_bound_is_redundant
+from update_time.references.marker_report import (
+    report_marker,
+    warn_about_redundant_directives,
+    warn_if_the_bound_is_redundant,
+)
 from update_time.sources import maven_central
 
 from .versions_plugin import OverridingSettings, range_held_back

@@ -321,8 +321,8 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         _update_package_jsons()
         self.assert_range_rewrite_logged(manager="pnpm", location=Location(workspace_file, 4), **PACKAGE_REWRITE)
 
-    def test_project_cooldown_respected_and_named(self):
-        """Test that no cooldown option is added where the project's pnpm config sets one, and the setting is named."""
+    def test_cooldown_already_set_respected_and_named(self):
+        """Test that no cooldown option is added where pnpm's config sets one, and the setting is named."""
         package_json = self.create_package_json()
         # The cooldown probe returns a value, so Update-time adds no cooldown of its own:
         self.mock_run.side_effect = pnpm_runs(
@@ -330,7 +330,7 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         )
         _update_package_jsons()
         self.assert_pnpm_called(cooldown=False)
-        self.assert_project_cooldown_logged(package_json, "pnpm minimumReleaseAge")
+        self.assert_cooldown_already_set_logged(package_json, "pnpm minimumReleaseAge")
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()
 

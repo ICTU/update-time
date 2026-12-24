@@ -219,9 +219,9 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
                 self.run_beside_bunfig(bunfig, contents, environment)
                 self.assert_bun_updated(cooldown=cooldown)
                 if cooldown:
-                    self.assert_none_logged(Logger.project_cooldown, "project cooldown")
+                    self.assert_none_logged(Logger.cooldown_already_set, "cooldown already set")
                 else:
-                    self.assert_project_cooldown_logged(PACKAGE_JSON, "bun minimumReleaseAge")
+                    self.assert_cooldown_already_set_logged(PACKAGE_JSON, "bun minimumReleaseAge")
 
     def run_beside_bunfig(self, bunfig: Path, contents: str, environment: dict[str, str]) -> None:
         """Run the update of a package.json beside a bun.lock and the bunfig.toml, in the environment given.

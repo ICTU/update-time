@@ -58,7 +58,7 @@ def run(command: Command, cwd: Path | None = None, environment: Mapping[str, str
     if isinstance(outcome, OSError):
         _report_unrunnable(command, outcome)
         return Result("", "", succeeded=False)
-    if not outcome.ok and outcome.stderr:
+    if not outcome.succeeded and outcome.stderr:
         _LOG.command_stderr(command, outcome.stderr)
     return outcome
 

@@ -42,7 +42,6 @@ A run that sets no DOCKER_HUB_USERNAME and DOCKER_HUB_TOKEN leaves the requests 
 A score below the `low` band means the advisory reports no risk at all, which is no level to name.
 A section whose version is named in prose sits under no heading, so any heading ends it.
 A severity an advisory reports, as a CVSS vector string of the named version.
-A source the rename reaches, since it imports the name from the module the old name qualifies it with, and one it leaves alone, since a definition is resolved against the module it sits in rather than against that one.
 A spec another declaration spells identically, and one TOML spells with an escape, are each located at their own line too.
 A step that only removes behaviour drives no test either, so don't offer one asserting that the removed thing is gone.
 A string literal's opening: the letters prefixing it, if any, and its quote.
@@ -86,7 +85,6 @@ GitHub publishes no reason beside the flag, so the warning gives none.
 GitHub serves its sponsorship pages under this path, which it reserves, so no owner can go by this name.
 Given no titles, the chapter documents every declared dependency type, so `_problems` reports nothing.
 Inside a block, a run of fence characters closes it, since code holds no headings to underline.
-It is no number of days, so nothing is ever older than it.
 It is no risk level, so it sits outside `RISK_LEVELS`.
 It then prints an error, exits with a non-zero status, and touches no files.
 Leave a `requirements.txt` requirement combining `==` with another specifier unchanged, instead of rewriting it into one no version satisfies.
@@ -165,7 +163,6 @@ Test that a delimited path:line is one `repr.filename` span, delimiters stripped
 Test that a dependency given as a URL is left out, since it resolves to no release on PyPI.
 Test that a dependency whose package the index lists no release for is not warned about.
 Test that a directory naming no changelog file leaves the repository's root to supply the changes.
-Test that a docstring mentioning the name is no occurrence, where a grep would report one.
 Test that a document declaring no such entry has no offset to report.
 Test that a documentation directory whose changelog names another version supplies no changes.
 Test that a failed token request (after a valid auth challenge) yields no token instead of crashing.
@@ -225,7 +222,6 @@ Test that no header is built, and no token requested, when only one of the two c
 Test that no newest release is reported for non-Docker-Hub registries, which expose no push date.
 Test that no newest release is set when the registry lists no tags at all.
 Test that no release is returned when the Index API lists no distribution files.
-Test that prose naming the name without backticks is no mention, since it may be an English word.
 Test that rendering a Markdown changelog at debug level adds no record of its own to the output.
 Test that switching the staleness check off leaves such a source unasked, so it costs no request.
 Test that the changes are empty if no changelog URL is returned by PyPI.
@@ -239,7 +235,6 @@ Test that timestamps that are all absent yield None, as no timestamps at all do.
 Test that where the marker and the option both name the advisory, the marker's silencing is reported.
 The Node engine version in the `package.json`: the `node` entry its `engines` section declares.
 The OCI protocol exposes no publish date.
-The `# update-time:` marker language: what a marker says, and what each directive it carries steers.
 The `++` and the `[^"]*` match each pair without giving characters back.
 The `changelog` directory answers a text naming no version, rather than raising, so a request for it fails the assertion below rather than the whole test.
 The `cvss` package ships no type information, scores a v3 vector as a `Decimal` where it scores a v4 one as a float, and types the score as optional because construction sets it after initialising it to None.
@@ -252,7 +247,6 @@ The changes of a version no changelog records, which no markup is written in.
 The characters a Python distribution's name treats as one and the same separator (see `normalized_python_name`).
 The characters a version holds, and the lookahead that requires it to end its specifier: nothing a version or a wildcard could go on with may follow, and no comma introducing a second specifier, which PEP 440 lets space precede.
 The checks a dependency gets when a package manager updates it rather than Update-time rewriting its line.
-The checks the updaters that delegate to uv run over the dependencies their files declare.
 The code mentions the quoted name itself, so no rename moved it.
 The concepts the tool reasons about, and what a source must be able to answer about them.
 The cooldown probe returns a value, so Update-time adds no cooldown of its own:.
@@ -265,7 +259,6 @@ The file is part of the reference rather than of the dependency, and the `NewVer
 The file type each updater scans, and the function that scans it.
 The first request batches every pin the check looks up; the ones after it follow from what it answered.
 The guard a module runs its entry point behind, spelled as `ast.unparse` writes it whatever quotes the source used.
-The hexadecimal characters of the git commit SHA an action or a hook is pinned to.
 The host these tests serve a repository's files at, one URL per file name.
 The host these tests serve a repository's trees at, one URL per directory name.
 The identifier is opaque to Update-time, so whatever follows the `=` is taken as the user spelled it, and an item with nothing after the `=` names no advisory.
@@ -307,7 +300,6 @@ The shapes of the hashes a reference is pinned to, each stated once so that ever
 The tag Docker resolves a reference naming no tag to, which floats like any other channel.
 The tag names no channel, so no pin of its floats.
 The tagged commit's SHA, when the version came from the tags endpoint (which lists it).
-The threshold to ask for to hear about no stale dependency at all, which switches the check off rather than setting a day count.
 The title documents the type when it holds the type's name.
 The token endpoint the credentials are exchanged at; note that it lives on the user-facing hub.docker.com host, not on the _REGISTRY host above.
 The two ways a version bound can be redundant for the current version (see `VersionBound.redundancy`).
@@ -324,7 +316,6 @@ Track every name the statement binds, since `first = second = value` binds more 
 Unit tests for reading a directive list that carries no `# update-time:` prefix.
 Unit tests for resolving a tag that names no version: a floating tag, a snapshot, or a tag that is neither.
 Unit tests for the changelog file read when the repository publishes no matching release.
-Unit tests for the check that a rename left no occurrence of the old name behind.
 Unit tests for the checks a reference the run resolves no update for still gets.
 Unit tests for the dependencies uv resolves from a source of its own, which PyPI serves no release for.
 Unit tests for the patterns that tell an exact pin from a requirement pinning no version.

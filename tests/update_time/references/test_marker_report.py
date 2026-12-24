@@ -8,11 +8,11 @@ from mutation_time.mutation import kills
 
 from update_time.domain.bound import BoundRedundancy, Verb
 from update_time.domain.marker import Marker, Scope
+from update_time.domain.marker_parser import parse_directives
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.redundancy import Cause, bound_decides_nothing
 from update_time.domain.reference import Reference
-from update_time.markers.parser import parse_directives
-from update_time.markers.report import (
+from update_time.references.marker_report import (
     report_marker,
     warn_about_redundant_update_directives,
     warn_if_the_bound_is_redundant,

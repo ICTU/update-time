@@ -230,7 +230,7 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
     def test_cooldown_the_project_sets_is_respected(self):
         """Test that the update leaves yarn's cooldown to a .yarnrc.yml that sets it, and logs that."""
         self.assertEqual(self.update_environment(yarn_config("/.yarnrc.yml")), os.environ | YARN_ENVIRONMENT)
-        self.assert_project_cooldown_logged(PACKAGE_JSON, "yarn npmMinimalAgeGate")
+        self.assert_cooldown_already_set_logged(PACKAGE_JSON, "yarn npmMinimalAgeGate")
 
     def update_environment(self, settings: RunAnswer) -> Mapping[str, str]:
         """Run an update where `yarn config` gives the answer, and return the environment the update runs in."""

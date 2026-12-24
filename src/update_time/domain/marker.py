@@ -1,4 +1,4 @@
-"""A reference's `# update-time:` marker, its scopes and thresholds, and the spelling of its directives."""
+"""A reference's `# update-time:` marker, its scopes and overrides, and the spelling of its directives."""
 
 from dataclasses import dataclass, field, replace
 from enum import Flag, auto
@@ -51,29 +51,21 @@ _NO_SCOPE: Final[Scope] = Scope(0)
 
 
 @dataclass(frozen=True)
-class Threshold[T]:
-    """What a `set` item sets for the reference carrying it: a day count, a risk level, or an update level.
+class Override[T]:
+    """The value that overrides the run's setting for one reference, and the directive that sets it.
 
-    `value` is what the item sets for this reference alone, overriding the global setting: a number of days for a
-    staleness threshold or a cooldown, a risk level for the vulnerability check, and an update level for the update;
-    None when the reference sets none.
-    `directive` is the directive that sets `value` (`set[cooldown=30]`), so a warning about this item alone never
-    shows the directives beside it, which may hold plenty back. It is empty when the reference does not set a value.
-    Comparisons leave it out, so two thresholds compare by the value they set.
+    For example, `set[cooldown=30]` sets the value 30. Without such a directive, the value is None.
     """
 
     value: T | None = None
     directive: str = field(compare=False, default="")
 
     def value_or(self, setting: T) -> T:
-        """Return what the reference's own item set, or the run's setting when the reference sets none.
-
-        A marker wins over the command line, whichever check asks.
-        """
+        """Return the value the reference sets, or the run's setting when it sets none."""
         return setting if self.value is None else self.value
 
-    def merge(self, other: Threshold[T]) -> Threshold[T]:
-        """Return this threshold combined with another one, this one winning where it sets a value."""
+    def merge(self, other: Override[T]) -> Override[T]:
+        """Return this override where it sets a value, or else the other one."""
         return self if self.value is not None else other
 
 
@@ -86,7 +78,7 @@ class Marker:
     `allowed_scopes` are the scopes an `allow` opts into, such as `allow[hash-drift]` and `allow[floating-pin]`.
     `version_bound` is the bound an `allow` or `ignore` directive sets (see `VersionBound`).
     `stale`, `cooldown`, `vulnerable`, and `max_update_level` are what `set` items set, such as `set[stale-after=90]`
-    (see `Threshold`).
+    (see `Override`).
 
     `invalid_items` are the texts of the bracket items that do not parse, such as an invalid version specifier.
     `default_directives` are the directives asking for what Update-time does by default, such as `ignore[hash-drift]`.
@@ -100,10 +92,10 @@ class Marker:
     ignored_advisories: frozenset[str] = frozenset()
     allowed_scopes: Scope = _NO_SCOPE
     version_bound: VersionBound = NO_BOUND
-    stale: Threshold[int] = Threshold()
-    cooldown: Threshold[int] = Threshold()
-    vulnerable: Threshold[str] = Threshold()
-    max_update_level: Threshold[UpdateLevel] = Threshold()
+    stale: Override[int] = Override()
+    cooldown: Override[int] = Override()
+    vulnerable: Override[str] = Override()
+    max_update_level: Override[UpdateLevel] = Override()
     invalid_items: tuple[str, ...] = ()
     default_directives: tuple[str, ...] = field(compare=False, default=())
     raw: str = field(compare=False, default="")

@@ -9,16 +9,16 @@ lazy from collections.abc import Iterable, Mapping, Sequence
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.redundancy import Cause
-from update_time.domain.reference import Reference, by_package, combined_marker, level_in_force
+from update_time.domain.reference import Reference, by_python_package, combined_marker, level_in_force
 from update_time.domain.version import is_valid
 from update_time.io.file import WriteResult, overwrite, read_text
 from update_time.io.log import FileContent, Logger, ToolTask, WriteFailureConsequence, get_logger
 from update_time.io.process import run
 from update_time.lock_files import compiled_requirements_txt
 from update_time.manifests.requirements_txt_source import declarations
-from update_time.markers.report import warn_if_the_bound_is_redundant
 from update_time.primitives.command import Command
 from update_time.primitives.text import line_ending
+from update_time.references.marker_report import warn_if_the_bound_is_redundant
 lazy from update_time.domain.dependency import PinnedDependency
 lazy from update_time.domain.marker import Marker
 lazy from update_time.domain.marker_policy import MarkerPolicy
@@ -59,7 +59,7 @@ class RequirementsCompiler(ABC):
         texts = {source: read_text(source) for source in compiled.sources}
         commented = any(line in text.splitlines() for text in texts.values())
         references = [*declarations(source) for source in compiled.sources]
-        steering = by_package(references)
+        steering = by_python_package(references)
         if option := self.package_cooldown_option:
             command = command.without_option(option)
         command, cooldown = self._managed_cutoff(command, commented=commented)
@@ -94,7 +94,7 @@ class RequirementsCompiler(ABC):
         if not header_holds_users_cutoff:
             command = command.without_option(self.cutoff_option)
         if header_holds_users_cutoff or self.settings_hold_cutoff(command):
-            self.log.project_cooldown(self.compiled.path, self.setting)
+            self.log.cooldown_already_set(self.compiled.path, self.setting)
             return command, None
         return command, self.duration(COOLDOWN.get())
 

@@ -6,7 +6,7 @@ from unittest.mock import ANY, Mock
 from mutation_time.mutation import kills
 
 from update_time.domain import redundancy
-from update_time.domain.marker import Marker, Scope, Threshold
+from update_time.domain.marker import Marker, Override, Scope
 from update_time.domain.redundancy import (
     Cause,
     CauseAndConsequence,
@@ -166,7 +166,7 @@ class CheckTest(RequirementsTxtTestCase):
     def test_a_marker_on_a_loose_requirement_is_logged_as_recognised(self):
         """Test that a marker on a loose requirement is reported as recognised, whatever it holds back."""
         for directive, marker in {
-            "set[stale-after=0]": Marker(stale=Threshold(value=0)),
+            "set[stale-after=0]": Marker(stale=Override(value=0)),
             "ignore[update]": Marker(ignored_scopes=Scope.UPDATE),
         }.items():
             with self.subTest(directive=directive):

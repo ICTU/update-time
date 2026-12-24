@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 from mutation_time.mutation import kills
 
 from update_time.domain.bound import BoundRedundancy, Verb
-from update_time.domain.marker import Marker, Scope, Threshold
+from update_time.domain.marker import Marker, Override, Scope
 from update_time.domain.redundancy import Cause, Reason, RedundantBound, bound_decides_nothing
 from update_time.io.log import Logger
 from update_time.manifests.pom_xml import PomXml
@@ -77,7 +77,7 @@ class MarkerTest(PomXmlTestCase):
     def test_a_cooldown_or_a_bound_is_not_reported_as_holding_the_update_back(self):
         """Test that a marker setting a cooldown or a bound is reported as recognised, and not as holding back."""
         for directives, marker in {
-            "set[cooldown=30]": Marker(cooldown=Threshold(value=30)),
+            "set[cooldown=30]": Marker(cooldown=Override(value=30)),
             "allow[update<34]": Marker(version_bound=bound(Verb.ALLOW, "update<34")),
         }.items():
             with self.subTest(directives=directives):
@@ -106,7 +106,7 @@ class MarkerTest(PomXmlTestCase):
         """Test that a marker on a property both declarations of an artefact name, and its range, are reported once."""
         properties = marked_property("guava.version", "33.0.0-jre", "ignore[update>=34] set[stale-after=0]")
         pom = self.updated_pom(guava_twice_by_property(properties))
-        marker = Marker(stale=Threshold(value=0), version_bound=bound(Verb.IGNORE, "update>=34"))
+        marker = Marker(stale=Override(value=0), version_bound=bound(Verb.IGNORE, "update>=34"))
         self.assert_recognised_marker_logged(GUAVA, Location(pom, 3), marker)
         self.assertEqual(len(self.records_of(Logger.recognised_marker)), 1)
         self.assertEqual(len(self.records_of(Logger._held_back, versions="the versions [34,)")), 1)
@@ -129,7 +129,7 @@ class MarkerTest(PomXmlTestCase):
                 Marker(version_bound=bound(Verb.ALLOW, "update>=33")),
                 bound_decides_nothing(held_elsewhere),
             ),
-            "set[cooldown=30]": (Marker(cooldown=Threshold(value=30)), held_elsewhere),
+            "set[cooldown=30]": (Marker(cooldown=Override(value=30)), held_elsewhere),
         }
         for directive, (marker, reason) in markers.items():
             with self.subTest(directive=directive):

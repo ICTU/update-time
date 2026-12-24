@@ -1,4 +1,4 @@
-"""jsDelivr CDN (limited to the npm packages referenced from a Sphinx config at the moment).
+"""The jsDelivr CDN, for the npm packages a Sphinx config references.
 
 The version list and per-file Subresource Integrity hashes come from jsDelivr's package API at data.jsdelivr.com.
 The publication date used for the cooldown comes from the npm registry, through the `npmjs` source, because

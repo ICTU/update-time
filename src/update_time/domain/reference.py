@@ -12,7 +12,7 @@ lazy from update_time.primitives.location import Location
 from .bound import MAX_UPDATE_LEVEL, UpdateLevel, VersionBound
 from .cooldown import COOLDOWN
 from .dependency import DependencyVersion, PinnedDependency
-from .marker import NO_MARKER, Marker, Scope, Threshold
+from .marker import NO_MARKER, Marker, Override, Scope
 from .name import DependencyName, normalized_python_name
 from .project import NO_PROJECT, Project
 from .staleness import STALE_AFTER
@@ -148,20 +148,18 @@ def combined_marker(references: Sequence[Reference], current_version: VersionStr
     marker = Marker.combined([reference.marker for reference in references], current_version)
     if references:
         strictest = max(references, key=lambda reference: reference.max_update_level)
-        level = Threshold(strictest.max_update_level, strictest.marker.max_update_level.directive)
+        level = Override(strictest.max_update_level, strictest.marker.max_update_level.directive)
         marker = replace(marker, max_update_level=level)
     if marker.cooldown.value is None:
         return marker
     longest = max(references, key=lambda reference: reference.cooldown_days)
-    return replace(marker, cooldown=Threshold(longest.cooldown_days, longest.marker.cooldown.directive))
+    return replace(marker, cooldown=Override(longest.cooldown_days, longest.marker.cooldown.directive))
 
 
-def by_package[ReferenceT: Reference](declarations: Iterable[ReferenceT]) -> dict[DependencyName, list[ReferenceT]]:
-    """Return the declarations, each with its marker, grouped by the normalized name of their package.
-
-    A normalized name finds every declaration of its package, whichever of the spellings that normalize to that name
-    each declaration uses.
-    """
+def by_python_package[ReferenceT: Reference](
+    declarations: Iterable[ReferenceT],
+) -> dict[DependencyName, list[ReferenceT]]:
+    """Return the declarations grouped by the normalized name of their Python package, however each one spells it."""
     grouped: dict[DependencyName, list[ReferenceT]] = {}
     for declaration in declarations:
         grouped.setdefault(normalized_python_name(declaration.dependency), []).append(declaration)

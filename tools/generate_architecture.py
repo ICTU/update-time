@@ -17,16 +17,12 @@ _ARCHITECTURE: Final[Path] = _ROOT / "docs" / "architecture.md"
 _PACKAGE: Final[str] = "update_time"
 _LAYER_DEPTH: Final[int] = 2
 
-# How many folders deep a section's package lies: a layer, such as `sources`, or a package below one, such as
-# `sources/github`.
-_SECTION_DEPTHS: Final[tuple[int, ...]] = (1, 2)
-
 _INTRODUCTION: Final[str] = (
     "# Architecture\n\n"
     "The package has a folder per layer. An arrow points from a layer to a layer it imports. The architecture tests in "
     "`tests/update_time/test_architecture.py` let a layer import only the layers ranked before it. Each layer, and "
     "each package below a layer, gets a diagram of its modules too. There, an arrow points from a module to another "
-    "module that it imports, and a package below the layer is one node. Run `just architecture` to regenerate this "
+    "module that it imports, and a nested package is one node. Run `just architecture` to regenerate this "
     "document.\n"
 )
 
@@ -49,13 +45,13 @@ def _diagram(edges: Iterable[GraphReportEdge], node: Callable[[str], str], nodes
 
 
 def _packages(files: Iterable[str]) -> list[str]:
-    """Return the layers, and the packages below a layer, that hold the files, by path."""
+    """Return the layers, and the packages at any depth below a layer, that hold the files, by path."""
     return sorted(
         {
-            "/".join(parts[1 : depth + 1])
+            "/".join(parts[1:end])
             for label in files
-            for depth in _SECTION_DEPTHS
-            if (parts := PurePosixPath(label).parts)[0] == _PACKAGE and len(parts) > depth + 1
+            if (parts := PurePosixPath(label).parts)[0] == _PACKAGE
+            for end in range(2, len(parts))
         }
     )
 

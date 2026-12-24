@@ -1,470 +1,250 @@
-"""Unit tests for the check that a rename left no occurrence of the old name behind."""
+"""Unit tests for renaming a name everywhere the repository uses it."""
 
 import io
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from typing import Final
+from typing import Final, override
 from unittest.mock import Mock, call, patch
+lazy from collections.abc import Callable, Mapping, Sequence
 
-import libcst
 from mutation_time.mutation import kills
-from tools.rename import (
-    _PROSE_ROOTS,
-    _AttributeRenamer,
-    _ImportCounter,
-    _InPlaceRenameCommand,
-    _prose,
-    _prose_files,
-    _ReferenceFinder,
-    _relative_names,
-    _renamed,
-    _renamed_module_level,
-    _renamed_sources,
-    _stale_mentions,
-    _surviving_occurrences,
-    _surviving_references,
-    _survivors_message,
-    main,
-)
+from tools.language_server import LanguageServerError, Position
+from tools.rename import _lines_holding, _matching_lines, _rename, _searched_files, _write, main
 
-from tests.file_mocks import mock_path
+from .fake_repository import DEFINING_MODULE, USING_MODULE, answering_server, repository
 
-# A source the rename reaches, since it imports the name from the module the old name qualifies it with, and one
-# it leaves alone, since a definition is resolved against the module it sits in rather than against that one.
-_IMPORTS_AND_CALLS: Final[str] = "from m import old\n\nold()\n"
-_DEFINES: Final[str] = "def old():\n    pass\n"
-
-
-class SurvivingOccurrencesTest(unittest.TestCase):
-    """Unit tests for reading a name back out of a module's source."""
-
-    def test_every_kind_of_identifier(self):
-        """Test that the name is found wherever it is an identifier, whichever syntax puts it there."""
-        cases = {
-            "a reference": "old()\n",
-            "an attribute": "module.old\n",
-            "an import": "from module import old\n",
-            "a dotted import": "import package.old\n",
-            "an alias": "from module import name as old\n",
-            "a function": "def old():\n    pass\n",
-            "an async function": "async def old():\n    pass\n",
-            "a class": "class old:\n    pass\n",
-        }
-        for case, source in cases.items():
-            with self.subTest(case=case):
-                self.assertEqual(_surviving_occurrences("old", source), [1])
-
-    def test_the_name_as_text(self):
-        """Test that a docstring mentioning the name is no occurrence, where a grep would report one."""
-        self.assertEqual(_surviving_occurrences("old", '"""Hands the line to `old`."""\nnew()\n'), [])
-
-    def test_a_line_holding_the_name_twice(self):
-        """Test that a line is reported once however often the name occurs on it."""
-        self.assertEqual(_surviving_occurrences("old", "old(old())\nnew()\nold()\n"), [1, 3])
-
-    def test_a_name_the_source_does_not_hold(self):
-        """Test that a source the rename reached leaves nothing to report."""
-        self.assertEqual(_surviving_occurrences("old", "new()\nother.new\n"), [])
-
-
-class StaleMentionsTest(unittest.TestCase):
-    """Unit tests for finding the prose that still mentions a renamed name."""
-
-    def test_a_name_in_backticks(self):
-        """Test that a mention is found wherever backticks quote the name, bare or qualified."""
-        self.assertEqual(self.mentions("old", "Hands it to `old`.\n"), ["f.py:1"])
-        self.assertEqual(self.mentions("old", "See `module.old` for the rest.\n"), ["f.py:1"])
-
-    def mentions(self, name: str, *texts: str) -> list[str]:
-        """Return where files holding the given texts mention the name."""
-        return _stale_mentions(name, [mock_path(text) for text in texts])
-
-    def test_a_name_without_backticks(self):
-        """Test that prose naming the name without backticks is no mention, since it may be an English word."""
-        self.assertEqual(self.mentions("old", "The old version is kept.\n"), [])
-
-    def test_a_line_mentioning_the_name_twice(self):
-        """Test that a line is reported once however often it mentions the name."""
-        self.assertEqual(self.mentions("old", "`old` calls `old`.\n"), ["f.py:1"])
-
-    def test_every_file_that_mentions_it(self):
-        """Test that each file is searched, not only the first."""
-        self.assertEqual(len(self.mentions("old", "`old`\n", "nothing\n", "line\n`old`\n")), 2)
-
-    @kills.replace(
-        _prose,
-        "FileNotFoundError",
-        "ValueError",
-        raises="FileNotFoundError: [Errno 2] No such file or directory: 'gone.py'",
-    )
-    def test_a_file_the_working_tree_no_longer_holds(self):
-        """Test that a file git lists but the working tree no longer holds is skipped, and the others searched."""
-        gone = mock_path("", name="gone.py")
-        gone.read_text.side_effect = FileNotFoundError(2, "No such file or directory", "gone.py")
-        self.assertEqual(_stale_mentions("old", [gone, mock_path("`old`\n")]), ["f.py:1"])
-
-
-class ProseFilesTest(unittest.TestCase):
-    """Unit tests for the files searched for prose mentioning a name."""
-
-    def test_only_the_tracked_prose_files_are_searched(self):
-        """Test that git lists the files, so an untracked virtualenv below a root is searched not at all."""
-        listed = "src/update_time/oci.py\0docs/README.md.in\0src/update_time/oci.pyc\0"
-        with patch("tools.rename.subprocess.run", Mock(return_value=Mock(stdout=listed))) as run:
-            found = _prose_files()
-        self.assertEqual(found, [Path("src/update_time/oci.py"), Path("docs/README.md.in")])
-        self.assertEqual(run.call_args.args[0], ["git", "ls-files", "-z", *_PROSE_ROOTS])
-
-
-class RenamedTest(unittest.TestCase):
-    """Unit tests for renaming a name in one source."""
-
-    def test_a_source_reaching_the_module_but_not_the_name_is_left_as_it_is(self):
-        """Test that a source importing the name's module, but never using the name, does not gain an import of it."""
-        source = "from pkg import m\n\nm.other()\n"
-        self.assertEqual(_renamed("pkg.m.old", "pkg.m.new", source), source)
-
-    def test_a_reference_through_the_module_keeps_naming_the_module(self):
-        """Test that a reference written through the module's name is renamed there, rather than imported directly."""
-        for case, (imports, name) in {
-            "the module": ("from pkg import m", "m"),
-            "an alias": ("import pkg.m as alias", "alias"),
-            "a lazy module": ("lazy from pkg import m", "m"),
-            "a lazy alias": ("lazy import pkg.m as alias", "alias"),
-        }.items():
-            with self.subTest(case=case):
-                source = f"{imports}\n\n{name}.old()\n"
-                self.assertEqual(_renamed("pkg.m.old", "pkg.m.new", source), source.replace(".old()", ".new()"))
-
-    @kills.replace(_InPlaceRenameCommand.leave_ImportFrom, "if not any(matches):", "if matches != [True]:")
-    def test_an_import_of_several_names_keeps_its_layout(self):
-        """Test that an import of the name among others is renamed in place, its lines and trailing comma kept."""
-        source = "from m import (\n    alpha,\n    {0},\n)\n\nalpha()\n{0}()\n"
-        self.assertEqual(_renamed("m.old", "m.new", source.format("old")), source.format("new"))
-
-    @kills.delete(
-        _InPlaceRenameCommand.leave_ImportFrom,
-        " or isinstance(names, libcst.ImportStar)",
-        raises="TypeError: 'ImportStar' object is not iterable",
-    )
-    def test_a_star_import_of_the_module_is_left_as_it_is(self):
-        """Test that a source importing every name of the name's module, naming none of them, is left as it is."""
-        source = "from m import *\n\nold()\n"
-        self.assertEqual(_renamed("m.old", "m.new", source), source)
-
-
-class RelativeNamesTest(unittest.TestCase):
-    """Unit tests for spelling a name as a relative import from a file reaches it."""
-
-    @kills.delete(_relative_names, " * level", case="parent package")
-    @kills.force_true(_relative_names, "end < len(parts)", case="the package itself")
-    @kills.replace(
-        _relative_names,
-        '_is_module(f"{package.as_posix()}/__init__.py", ".".join(parts[:end]))',
-        'package.as_posix().replace("/", ".") == ".".join(parts[:end])',
-        case="under a root",
-    )
-    @kills.replace(_relative_names, "return None", "return old, new", case="another package")
-    def test_the_relative_spelling_climbs_to_the_nearest_package_holding_the_module(self):
-        """Test that the names climb to the nearest package holding the old name's module."""
-        for case, (path, old, expected) in {
-            "parent package": ("pkg/sub/user.py", "pkg.m.old", ("..m.old", "..m.new")),
-            "the package itself": ("pkg/user.py", "pkg.old", (".old", ".new")),
-            "under a root": ("src/pkg/user.py", "pkg.m.old", (".m.old", ".m.new")),
-            "another package": ("other/user.py", "pkg.m.old", None),
-        }.items():
-            with self.subTest(case=case):
-                self.assertEqual(_relative_names(path, old, "new"), expected)
+_FUNCTION: Final[dict[Path, str]] = {
+    DEFINING_MODULE: "def {0}():\n    pass\n",
+    USING_MODULE: "from pkg.mod import {0}, other\n\nother({0}(), {0}())\n",
+}
 
 
 class MainTest(unittest.TestCase):
-    """Unit tests for renaming over the files named and reporting a rename that did not land."""
+    """Unit tests for the rename the command line asks for."""
 
-    def test_a_rename_that_reached_every_file(self):
-        """Test that files the codemod rewrote, none of them left holding the name, pass without a report."""
-        self.assertEqual(self.rename(_IMPORTS_AND_CALLS, "from m import old as alias\n\nalias()\n"), 0)
-        self.assertEqual(self.reported.getvalue(), "")
-        self.assertEqual(self.paths["file1.py"].write_text.call_args_list, [call("from m import new\n\nnew()\n")])
+    @override
+    def setUp(self) -> None:
+        """Start each test with every file writable."""
+        self.write_errors: dict[Path, Exception] = {}
+
+    def test_every_place_the_server_names_gets_the_new_name(self):
+        """Test that the new name is written at every place, in each file, also where a line holds several."""
+        self.assertEqual(self.rename("pkg.mod.old", "longer", _FUNCTION), 0)
+        self.assertEqual(self.files, {path: source.format("longer") for path, source in _FUNCTION.items()})
+        self.assertEqual(self.written.getvalue(), "")
+        self.server.rename.assert_called_once_with(Position(path=DEFINING_MODULE, line=0, column=4), "longer")
 
     def rename(
         self,
-        *sources: str,
-        old: str = "m.old",
-        new: str = "m.new",
-        module: str = _DEFINES,
-        module_file: str = "m.py",
-        prose: str = "",
+        old: str,
+        new: str,
+        sources: Mapping[Path, str],
+        overrides: Sequence[Position] = (),
+        answer: Exception | Callable[..., list] | None = None,
     ) -> int:
-        """Rename over files holding the given sources, and return the exit code."""
-        self.reported, self.noted = io.StringIO(), io.StringIO()
-        dotted = module_file.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
-        package = dotted.rpartition(".")[0]
-        folder = f"{package.replace('.', '/')}/" if package else ""
-        self.paths = {f"{folder}file{index}.py": mock_path(source) for index, source in enumerate(sources)}
-        if old.startswith(f"{dotted}."):
-            self.paths[module_file] = mock_path(module)
-        mentioning = Mock(read_text=Mock(return_value=prose), __str__=lambda _: "prose.py")
+        """Rename the name over the sources, with a server that answers as given, or with each place left open."""
+        self.written, self.reported = io.StringIO(), io.StringIO()
+        places = [place for path, source in sources.items() for place in _places(path, source)]
+        renamed = Mock(side_effect=answer or (lambda definition, _: _reached(definition, places, overrides)))
+        self.server = Mock(rename=renamed, overrides=Mock(return_value=list(overrides)))
         with (
-            patch.object(sys, "argv", ["rename.py", old, new, *self.paths]),
-            patch("tools.rename.Path", Mock(side_effect=lambda path: self.paths[path])),
-            patch("tools.rename._prose_files", Mock(return_value=[mentioning])),
-            redirect_stdout(self.noted),
+            patch.object(sys, "argv", ["rename.py", old, new]),
+            repository({path: source.format("old") for path, source in sources.items()}) as self.files,
+            patch("tools.rename._searched_files", Mock(return_value=[Path("src/gone.py"), *sources])),
+            answering_server("rename", self.server),
+            redirect_stdout(self.written),
             redirect_stderr(self.reported),
         ):
+            self.files.write_errors = self.write_errors
             return main()
 
-    def test_a_qualified_name_none_of_the_files_defines(self):
-        """Test that a qualified name whose module none of the files is fails before anything is renamed."""
-        cases = {
-            "a module-level name": ("from absent import old\n\nold()\n", "absent.old"),
-            "a member": ("def show(shape):\n    return shape.area\n", "shapes.Shape.area"),
-        }
-        for case, (uses, old) in cases.items():
-            with self.subTest(case=case):
-                self.assertEqual(self.rename(uses, old=old, new="new"), 1)
-                self.assertIn("add the file that defines it", self.reported.getvalue())
-                self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [])
-
-    def test_a_new_name_given_bare(self):
-        """Test that a new name given bare renames a qualified old one, as the usage spells a rename."""
-        self.assertEqual(self.rename(_IMPORTS_AND_CALLS, old="m.old", new="new"), 0)
-        self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call("from m import new\n\nnew()\n")])
-
-    @kills.delete(_InPlaceRenameCommand.leave_ImportFrom, '"." * len(updated_node.relative) + ', case="the name")
-    @kills.delete(_renamed_module_level, ", context", case="the name")
-    @kills.force_none(_renamed_module_level, "_relative_names(path, old, new)", case="its module")
-    @kills.prepend(_InPlaceRenameCommand.leave_ImportFrom, 'f"{module}.', "not alias.asname and ", case="an alias")
-    def test_a_name_a_relative_import_reaches_is_renamed(self):
-        """Test that a name is renamed where a sibling module imports it, aliased or not, or its module, relatively."""
-        for case, (uses, renamed) in {
-            "the name": ("from .m import old\n\nold()\n", "from .m import new\n\nnew()\n"),
-            "its module": ("from . import m\n\nm.old()\n", "from . import m\n\nm.new()\n"),
-            "an alias": ("from .m import old as alias\n\nalias()\n", "from .m import new\n\nnew()\n"),
-        }.items():
-            with self.subTest(case=case):
-                self.assertEqual(self.rename(uses, old="pkg.m.old", new="new", module_file="pkg/m.py"), 0)
-                self.assertEqual(self.paths["pkg/file0.py"].write_text.call_args_list, [call(renamed)])
-
-    def test_a_name_imported_alone_for_type_checking_is_renamed_where_it_is_imported(self):
-        """Test that the import of a name a `TYPE_CHECKING` block imports alone stays in that block, renamed."""
-        uses = (
-            "from typing import TYPE_CHECKING\n\nfrom m import other\n\nif TYPE_CHECKING:\n    from m import {0}\n\n\n"
-            "def use(value: {0}) -> None:\n    other(value)\n"
+    @kills.delete(
+        _rename,
+        " if place in namesakes",
+        raises="KeyError: Position(path=PosixPath('src/pkg/user.py'), line=0, column=6)",
+    )
+    @kills.replace(
+        _rename,
+        "{place for target in targets for place in server.rename(target, new)}",
+        "[place for target in targets for place in server.rename(target, new)]",
+    )
+    def test_an_override_gets_the_new_name(self):
+        """Test that an override is renamed, and a call that reaches either method once, but not the subclass."""
+        base, subclass = (
+            "class Base:\n    def {0}(self):\n        pass\n",
+            "class Sub(Base):\n    def {0}(self):\n        pass\n\ndef use(one: Base | Sub):\n    one.{0}()\n",
         )
-        self.assertEqual(self.rename(uses.format("old")), 0)
-        self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call(uses.format("new"))])
+        sources = {DEFINING_MODULE: base, USING_MODULE: subclass}
+        method, override = (Position(path=path, line=1, column=8) for path in sources)
+        subclass_name = Position(path=USING_MODULE, line=0, column=6)
+        self.assertEqual(self.rename("Base.old", "longer", sources, overrides=[method, override, subclass_name]), 0)
+        self.assertEqual(self.files, {path: source.format("longer") for path, source in sources.items()})
+        self.assertEqual(self.server.rename.call_args_list, [call(method, "longer"), call(override, "longer")])
 
-    @kills.replace(_ImportCounter.key, "return spelling, self._preceding[spelling]", "return spelling, 1")
-    def test_a_name_imported_lazily_is_renamed_in_place_and_an_eager_import_of_its_module_stays_eager(self):
-        """Test that a lazy import of the name is renamed in place, after an eager import of its module."""
-        uses = "from m import other\nlazy from m import {0}\n\nother({0})\n"
-        self.assertEqual(self.rename(uses.format("old")), 0)
-        self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call(uses.format("new"))])
-
-    def test_the_module_the_qualified_name_names(self):
-        """Test that the file the old name qualifies is renamed too, since the definition sits in it."""
-        # The helper writes the first source to `file0.py`, which is the module the name `file0.old` qualifies.
-        self.assertEqual(self.rename(_DEFINES, old="file0.old", new="new"), 0)
-        self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call("def new():\n    pass\n")])
-
-    def test_a_name_the_init_of_a_package_defines_is_renamed_there(self):
-        """Test that a method the `__init__.py` of a package defines is renamed there."""
-        defines = "class Helper:\n    def {}(self):\n        pass\n"
-        uses = "def use(helper):\n    return helper.old()\n"
-        module_file = "m/__init__.py"
+    @kills.delete(_matching_lines, "(path, number) in defining or ")
+    @kills.replace(_lines_holding, r"\b{word}[(=]", r"\b{word}\b")
+    def test_what_still_holds_the_old_name_is_listed(self):
+        """Test that each line that may still mean the old name is listed, and one that holds just the word is not."""
+        user = (
+            "from pkg.mod import {0}\n\nclass Other:\n    old: int = {0}()\n\ndef use(thing):\n    old = 1\n"
+            "    thing.old\n    replace(thing, old=2)\n    patch('old')\n    snippet('if old(')\n    older(old)\n"
+        )
+        prose = "The old name.\nSee `old` or `mod.old`.\nThis `old one` and .older too.\n"
+        sources = {DEFINING_MODULE: _FUNCTION[DEFINING_MODULE], USING_MODULE: user, Path("docs/names.md"): prose}
+        self.assertEqual(self.rename("pkg.mod.old", "new", sources), 0)
         self.assertEqual(
-            self.rename(uses, old="m.Helper.old", module=defines.format("old"), module_file=module_file), 0
+            self.written.getvalue(),
+            "These lines still hold old, so change the ones that mean the renamed name:\n"
+            "src/pkg/user.py:4: old: int = new()\n"
+            "src/pkg/user.py:8: thing.old\n"
+            "src/pkg/user.py:9: replace(thing, old=2)\n"
+            "src/pkg/user.py:10: patch('old')\n"
+            "src/pkg/user.py:11: snippet('if old(')\n"
+            "docs/names.md:2: See `old` or `mod.old`.\n",
         )
-        self.assertEqual(self.paths[module_file].write_text.call_args_list, [call(defines.format("new"))])
 
-    @kills.force_false(_ReferenceFinder._bound_locally, "True")
-    @kills.replace(_ReferenceFinder._bound_locally, "scope = scope.parent", "break")
-    @kills.replace(
-        main, "for line in _surviving_references(name, source)]", "for line in _surviving_occurrences(name, source)]"
-    )
-    def test_a_parameter_and_a_local_of_the_name_do_not_stop_the_rename(self):
-        """Test that a module-level name is renamed where a function's parameter and local share its name."""
-        defines = (
-            "def {}():\n    pass\n\n\ndef use(old):\n    return old\n\n\n"
-            "def count():\n    old = 1\n\n    def nested():\n        return old\n\n    return nested\n"
-        )
-        self.assertEqual(self.rename(defines.format("old"), old="file0.old", new="new"), 0)
-        self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call(defines.format("new"))])
-
-    @kills.force_true(_ReferenceFinder.visit_Name, "self._read_through_an_import(parent)", case="a parameter")
-    @kills.replace(
-        _ReferenceFinder._read_through_an_import,
-        "any(isinstance(assignment, ImportAssignment) for assignment in scope[root.value])",
-        "bool(scope[root.value])",
-        case="a parameter",
-    )
-    @kills.force_true(_ReferenceFinder._read_through_an_import, "False", case="a call's result")
-    def test_a_method_of_the_name_on_another_object_does_not_stop_the_rename(self):
-        """Test that a module-level name is renamed where a call on another object reads a method of that name."""
-        for case, other in {"a parameter": "item", "a call's result": "item()"}.items():
-            with self.subTest(case):
-                uses = f"from m import {{0}}\n\n\ndef use(item):\n    {{0}}()\n    return {other}.old()\n"
-                self.assertEqual(self.rename(uses.format("old")), 0)
-                self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call(uses.format("new"))])
-
-    @kills.force_false(
-        _ReferenceFinder._read_through_an_import,
-        "any(isinstance(assignment, ImportAssignment) for assignment in scope[root.value])",
-        case="an import",
-    )
-    @kills.replace(_ReferenceFinder._read_through_an_import, "root = root.value", "break", case="an import")
-    @kills.delete(_surviving_references, ".visit(_EagerImports())", case="a lazy import")
-    def test_a_reference_through_a_package_the_rename_cannot_reach_stops_the_rename(self):
-        """Test that a reference reading the old name through a package an import binds, lazily or not, stops it."""
-        for case, imports in {"an import": "import pkg", "a lazy import": "lazy import pkg"}.items():
-            with self.subTest(case=case):
-                self.assertEqual(self.rename(_IMPORTS_AND_CALLS, f"{imports}\n\npkg.m.old()\n"), 1)
-                self.assertIn("file1.py:3", self.reported.getvalue())
-
-    def test_a_member_rename_renames_the_member_wherever_a_file_names_it(self):
-        """Test that a member rename renames the member's definitions and uses, and leaves a function of its name."""
-        helper = "class Helper:\n    def {0}(self):\n        return 1\n"
-        point = "class Point:\n    {0}: int\n"
-        shape = (
-            "class Shape:\n    @property\n    def {0}(self):\n        return 1\n\n"
-            "    @{0}.setter\n    def {0}(self, value):\n        pass\n"
-        )
-        two_classes = (
-            "class Helper:\n    def {0}(self):\n        return 1\n\n\n"
-            "class Other:\n    def {0}(self):\n        return 2\n\n\n"
-            "def use(helper, other):\n    return helper.{0}() + other.{0}()\n"
-        )
-        subclass = (
-            "class Sub(Helper):\n    def {0}(self):\n        return 2\n\n    def other(self):\n        return 3\n\n"
-            "    class Meta:\n        pass\n"
-        )
-        cases = {
-            "a method and its calls": (
-                "file0.Helper.old",
-                "class Helper:\n    def {0}(self):\n        return self.{0}()\n",
-                "def use(helper):\n    return helper.{0}()\n",
-            ),
-            "a property and its setter's decorator": ("file0.Shape.old", shape),
-            "another class's method in the defining file": ("file0.Helper.old", two_classes),
-            "a call beside a function of that name in another file": (
-                "file0.Helper.old",
-                helper,
-                "def old():\n    return 2\n\n\ndef use(helper):\n    return old() + helper.{0}() + helper.other()\n",
-            ),
-            "an override in another file": ("file0.Helper.old", helper, subclass),
-            "keyword arguments in another file": (
-                "file0.Point.old",
-                point,
-                "def use(point):\n    return Point(1, {0}=1, other=2), point.{0}\n",
-            ),
-            "an assigned class attribute of a subclass in another file": (
-                "file0.Point.old",
-                point,
-                "class Origin(Point):\n    {0} = 0\n    other = 1\n",
-            ),
-            "an annotated class attribute of a subclass in another file": (
-                "file0.Point.old",
-                point,
-                "class Origin(Point):\n    {0}: int = 0\n    other: int = 1\n",
-            ),
-        }
-        for case, (old, *sources) in cases.items():
-            with self.subTest(case=case):
-                self.assertEqual(self.rename(*[source.format("old") for source in sources], old=old, new="new"), 0)
-                written = {path: mock.write_text.call_args_list for path, mock in self.paths.items()}
-                self.assertEqual(
-                    written, {f"file{i}.py": [call(source.format("new"))] for i, source in enumerate(sources)}
-                )
-
-    @kills.force_true(_AttributeRenamer.visit_ImportFrom, "False", case="a from import")
-    @kills.force_true(_AttributeRenamer.visit_Import, "False", case="an import")
-    @kills.force_true(_AttributeRenamer.visit_LazyImportFrom, "False", case="a lazy from import")
-    @kills.force_true(_AttributeRenamer.visit_LazyImport, "False", case="a lazy import")
-    def test_an_attribute_rename_leaves_the_module_an_import_names_alone(self):
-        """Test that an attribute rename leaves the module an import names as it is, though a part of it is the name."""
-        defines = "class Point:\n    old: int\n"
-        cases = {
-            "a from import": "from pkg.old import Shape\n\n\ndef use(point):\n    return point.{}, Shape\n",
-            "an import": "import pkg.old\n\n\ndef use(point):\n    return point.{}\n",
-            "a lazy from import": "lazy from pkg.old import Shape\n\n\ndef use(point):\n    return point.{}, Shape\n",
-            "a lazy import": "lazy import pkg.old\n\n\ndef use(point):\n    return point.{}\n",
-        }
-        for case, uses in cases.items():
-            with self.subTest(case=case):
-                self.assertEqual(self.rename(defines, uses.format("old"), old="file0.Point.old", new="new"), 0)
-                self.assertEqual(self.paths["file1.py"].write_text.call_args_list, [call(uses.format("new"))])
-
-    def test_the_files_the_rename_changed_are_written(self):
-        """Test that a file the rename changed is written, and one it left as it was is not."""
-        self.assertEqual(self.rename(_IMPORTS_AND_CALLS, "print(1)\n"), 0)
-        self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [call("from m import new\n\nnew()\n")])
-        self.assertEqual(self.paths["file1.py"].write_text.call_args_list, [])
-
-    @kills.prepend(
+    @kills.delete(
         main,
-        "return _FAILED\n    for path, source in changed.items():",
-        "for path, source in changed.items():\n            Path(path).write_text(source)\n        ",
+        "UnresolvedNameError, ",
+        raises="tools.definitions.UnresolvedNameError: nothing defines missing; check the spelling",
+        case="an unknown name",
     )
-    def test_a_rename_that_left_the_name_behind_writes_nothing(self):
-        """Test that a file left holding the name leaves every file unwritten, the ones the rename changed too."""
-        self.assertEqual(self.rename(_IMPORTS_AND_CALLS, _DEFINES), 1)
-        self.assertEqual([path.write_text.call_args_list for path in self.paths.values()], [[], [], []])
-
-    @kills.append(
-        _renamed_sources,
-        '_report(f"{path} could not be renamed: {described}")\n',
-        "            for written, renamed_source in renamed.items():\n"
-        "                Path(written).write_text(renamed_source)\n",
+    @kills.delete(
+        main,
+        "LanguageServerError, ",
+        raises="tools.language_server.LanguageServerError: the language server stopped answering",
+        case="a failing server",
     )
-    def test_a_file_the_codemod_cannot_parse(self):
-        """Test that a source the codemod cannot parse is reported by name, and writes none of the files."""
-        self.assertEqual(self.rename(_IMPORTS_AND_CALLS, "this is not python(\n"), 1)
-        self.assertIn("file1.py", self.reported.getvalue())
-        self.assertEqual([path.write_text.call_args_list for path in self.paths.values()], [[], [], []])
+    @kills.force_false(_rename, "not places", case="nothing to rename")
+    @kills.delete(_rename, "not new.isidentifier() or ", case="not an identifier")
+    @kills.delete(_rename, " or iskeyword(new)", case="a keyword")
+    def test_a_rename_that_is_not_possible(self):
+        """Test that a rename that is not possible is reported, saying why, and writes nothing."""
+        source = _FUNCTION[DEFINING_MODULE]
+        sources = {DEFINING_MODULE: source}
+        failure = LanguageServerError("the language server stopped answering")
+        cases = {
+            "an unknown name": ("missing", "new", None, "nothing defines missing"),
+            "a failing server": ("pkg.mod.old", "new", failure, "the language server stopped answering"),
+            "nothing to rename": (
+                "pkg.mod.old",
+                "new",
+                lambda *_: [],
+                "the language server renames pkg.mod.old nowhere",
+            ),
+            "not an identifier": ("pkg.mod.old", "1st", None, "1st is not a name Python accepts"),
+            "a keyword": ("pkg.mod.old", "class", None, "class is not a name Python accepts"),
+        }
+        for case, (old, new, answer, reason) in cases.items():
+            with self.subTest(case):
+                self.assertEqual(self.rename(old, new, sources, answer=answer), 1)
+                self.assertIn(f"Error: {reason}", self.reported.getvalue())
+                self.assertEqual(self.files, {DEFINING_MODULE: source.format("old")})
 
-    def test_a_parse_error_that_cannot_render_its_context_is_reported_by_its_message(self):
-        """Test that a LibCST error that cannot render its own context is reported by name and message."""
-        unrenderable = libcst.ParserSyntaxError("parser error", lines=["\n"], raw_line=2, raw_column=0)
-        with patch("tools.rename._renamed", Mock(side_effect=unrenderable)):
-            self.assertEqual(self.rename(_IMPORTS_AND_CALLS), 1)
-        self.assertIn("file0.py could not be renamed: parser error", self.reported.getvalue())
-        self.assertEqual(self.paths["file0.py"].write_text.call_args_list, [])
+    @kills.replace(_rename, 'namesakes[target].rpartition(".")[0] for target in targets', "owner", case="a subclass")
+    @kills.force_false(_rename, "not is_member", case="a module")
+    def test_a_new_name_defined_where_an_edit_lands(self):
+        """Test that a new name is refused where a subclass with an override defines it, or a module using the name."""
+        method = "    def {0}(self):\n        pass\n"
+        sub_class = f"class Sub(Base):\n{method}\n    def new(self):\n        pass\n"
+        cases = {
+            "a subclass": ("Base.old", f"class Base:\n{method}", sub_class, "pkg.user.Sub.new is defined already"),
+            "a module": (
+                "pkg.mod.old",
+                _FUNCTION[DEFINING_MODULE],
+                "from pkg.mod import {0}\n\ndef new():\n    {0}()\n",
+                "pkg.user.new is defined already",
+            ),
+        }
+        overrides = [Position(path=path, line=1, column=8) for path in (DEFINING_MODULE, USING_MODULE)]
+        for case, (old, defining, using, reason) in cases.items():
+            with self.subTest(case):
+                sources = {DEFINING_MODULE: defining, USING_MODULE: using}
+                self.assertEqual(self.rename(old, "new", sources, overrides if case == "a subclass" else ()), 1)
+                self.assertEqual(self.reported.getvalue(), f"Error: {reason}\n")
+                self.assertEqual(self.files, {path: source.format("old") for path, source in sources.items()})
 
-    def test_an_argument_libcst_rejects(self):
-        """Test that an argument LibCST rejects is reported by name, rather than raised at the reader."""
-        self.assertEqual(self.rename(_IMPORTS_AND_CALLS, old="m:old"), 1)
-        self.assertIn("file0.py could not be renamed", self.reported.getvalue())
+    @kills.delete(_rename, r"(?<!\.)")
+    @kills.replace(_rename, "sorted({place.path for place in places})", "_searched_files()")
+    def test_lines_that_held_the_new_name_are_listed(self):
+        """Test that each line of an edited file that held the new name is listed, but for an attribute of that name."""
+        user = "from pkg.mod import {0}\nfrom other import new\n\ndef use(thing):\n    new = 1\n    {0}(thing.new)\n"
+        sources = {
+            DEFINING_MODULE: _FUNCTION[DEFINING_MODULE],
+            USING_MODULE: user,
+            Path("src/pkg/rest.py"): "new = 1\n",
+        }
+        self.assertEqual(self.rename("pkg.mod.old", "new", sources), 0)
+        self.assertEqual(
+            self.written.getvalue(),
+            "These lines held new already, so check that the renamed name does not clash with it:\n"
+            "src/pkg/user.py:2: from other import new\n"
+            "src/pkg/user.py:5: new = 1\n",
+        )
 
-    def test_a_rename_that_changed_nothing(self):
-        """Test that files the codemod left as they were are reported as a name it never found."""
-        self.assertEqual(self.rename("print(1)\n", module="print(2)\n"), 1)
-        self.assertIn("nothing was renamed", self.reported.getvalue())
+    @kills.delete(_rename, "[] if is_member else ")
+    def test_a_member_does_not_clash_with_a_variable(self):
+        """Test that the lines that held the new name are not listed for a renamed method."""
+        source = "class Base:\n    def {0}(self):\n        pass\n\ndef use(one: Base):\n    new = one.{0}()\n"
+        self.assertEqual(self.rename("Base.old", "new", {DEFINING_MODULE: source}), 0)
+        self.assertEqual(self.files, {DEFINING_MODULE: source.format("new")})
+        self.assertEqual(self.written.getvalue(), "")
 
-    @kills.replace(_survivors_message, "', '.join(left)", "' '.join(left)")
-    def test_a_bare_name_that_reached_the_definition_alone(self):
-        """Test that a bare name renames the definition alone, so the references importing it survive."""
-        self.assertEqual(self.rename(_DEFINES, _IMPORTS_AND_CALLS, old="old", new="new"), 1)
-        self.assertIn("old survives at file1.py:1, file1.py:3", self.reported.getvalue())
+    @kills.delete(_rename, " if is_member else []")
+    def test_a_subclass_of_the_same_name_keeps_its_name(self):
+        """Test that a subclass that shares the name of the renamed class is listed instead of renamed."""
+        sources = {DEFINING_MODULE: "class {0}:\n    pass\n", USING_MODULE: "class old(mod.{0}):\n    pass\n"}
+        definition, subclass = (Position(path=path, line=0, column=6) for path in sources)
+        self.assertEqual(self.rename("pkg.mod.old", "new", sources, [definition, subclass]), 0)
+        self.server.rename.assert_called_once_with(definition, "new")
+        self.assertIn("src/pkg/user.py:1: class old(mod.new):", self.written.getvalue())
 
-    def test_the_files_a_failed_rename_would_have_written(self):
-        """Test that a rename left holding the name names the files a run that lands writes, and none besides."""
-        self.rename(_IMPORTS_AND_CALLS, _DEFINES)
-        self.assertIn("No file was written; a rename that lands writes file0.py, m.py\n", self.reported.getvalue())
+    @kills.replace(_write, "path.write_text(text)", "break")
+    def test_a_failed_write_leaves_every_file_as_it_was(self):
+        """Test that a file that cannot be written is reported, and the files written before it are restored."""
+        self.write_errors = {DEFINING_MODULE: PermissionError(13, "Permission denied", str(DEFINING_MODULE))}
+        self.assertEqual(self.rename("pkg.mod.old", "new", _FUNCTION), 1)
+        self.assertEqual(self.reported.getvalue(), f"Error: [Errno 13] Permission denied: '{DEFINING_MODULE}'\n")
+        self.assertEqual(self.files.written_paths, [USING_MODULE, USING_MODULE])
+        self.assertEqual(self.files, {path: source.format("old") for path, source in _FUNCTION.items()})
 
-    def test_every_file_that_still_holds_the_name(self):
-        """Test that the report names each surviving occurrence, rather than stopping at the first file."""
-        self.rename(_IMPORTS_AND_CALLS, _DEFINES, _DEFINES)
-        self.assertIn("file1.py:1", self.reported.getvalue())
-        self.assertIn("file2.py:1", self.reported.getvalue())
+    @kills.delete(_lines_holding, ' and "_" not in name', case="_old")
+    @kills.delete(_lines_holding, "name.islower() and ", case="OLD")
+    def test_the_word_alone_is_listed_for_a_name_that_is_not_an_ordinary_word(self):
+        """Test that a line that holds the bare name is listed where the name has an underscore or a capital."""
+        for name in ("_old", "OLD"):
+            files = {DEFINING_MODULE: f"snippet('if {name}:')\nsnippet('if {name}er:')\n"}
+            with (
+                self.subTest(name),
+                repository(files),
+                patch("tools.rename._searched_files", Mock(return_value=list(files))),
+            ):
+                self.assertEqual(_lines_holding(name, set()), [f"src/pkg/mod.py:1: snippet('if {name}:')"])
 
-    def test_prose_that_still_mentions_the_name(self):
-        """Test that a rename that landed reports the prose mentioning the old name, without failing over it."""
-        self.assertEqual(self.rename(_IMPORTS_AND_CALLS, prose="Hands it to `old`.\n"), 0)
-        self.assertIn("prose.py:1", self.noted.getvalue())
 
-    def test_prose_that_mentions_the_name_nowhere(self):
-        """Test that a rename no prose mentions the old name after reports nothing."""
-        self.assertEqual(self.rename(_IMPORTS_AND_CALLS), 0)
-        self.assertEqual(self.noted.getvalue(), "")
+def _places(path: Path, source: str) -> list[Position]:
+    """Return where the source, filled in with the old name, holds that name."""
+    places = []
+    for number, line in enumerate(source.split("\n")):
+        before, *others = line.split("{0}")
+        for other in others:
+            places.append(Position(path=path, line=number, column=len(before)))
+            before = f"{before}old{other}"
+    return places
+
+
+def _reached(definition: Position, places: Sequence[Position], overrides: Sequence[Position]) -> list[Position]:
+    """Return the places the server renames with the definition, which leave out the other overrides of a method."""
+    return [place for place in places if place == definition or place not in overrides]
+
+
+class SearchedFilesTest(unittest.TestCase):
+    """Unit tests for the files searched for the old name."""
+
+    def test_the_files_git_does_not_ignore_are_searched(self):
+        """Test that git lists the files, those not added yet included, and those it ignores left out."""
+        with patch("subprocess.run", Mock(return_value=Mock(stdout="src/pkg/mod.py\0docs/README.md.in\0"))) as run:
+            self.assertEqual(_searched_files(), [DEFINING_MODULE, Path("docs/README.md.in")])
+        self.assertLessEqual({"--cached", "--others", "--exclude-standard", "justfile"}, set(run.call_args.args[0]))

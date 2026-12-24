@@ -7,7 +7,7 @@ from packaging.version import Version
 
 from update_time.domain.bound import BoundRedundancy, UpdateLevel, Verb
 from update_time.domain.marker import Marker, Scope
-from update_time.markers.parser import parse_directives
+from update_time.domain.marker_parser import parse_directives
 
 from tests.update_time.domain_objects import bound
 

@@ -7,7 +7,7 @@ lazy from pathlib import Path
 
 from mutation_time.mutation import kills
 
-from update_time.domain.marker import Marker, Threshold
+from update_time.domain.marker import Marker, Override
 from update_time.io.log import (
     Logger,
     NotRunCause,
@@ -153,9 +153,12 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
         self.assert_uv_not_run_for({PYPROJECT_TOML: pyproject("package==1.0") + POETRY_TABLE + PDM_TABLE})
         self.assert_path_logged_first(PYPROJECT_TOML)
         reason = _python_managers_reason([], ["poetry", "pdm"])
-        self.assert_logged(Logger.manager_cannot_run, location=Location(PYPROJECT_TOML), manager="uv", reason=reason)
+        self.assert_logged(
+            Logger.manager_cannot_run, location=Location(PYPROJECT_TOML), manager="a package manager", reason=reason
+        )
 
     @kills.force_false(_other_manager_choice, "pyproject_toml != root and is_scanned(root)")
+    @kills.replace(_other_manager_choice, '"a package manager"', '"uv"')
     def test_uv_not_run_for_a_workspace_whose_root_names_another_manager_and_the_root_alone_is_warned_about(self):
         """Test that a root beside two managers' lock files gets the warning, and its member a pointer to it."""
         files = {
@@ -166,12 +169,12 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
         }
         self.assert_uv_not_run_for(files, discovered=[PYPROJECT_TOML, MEMBER])
         reason = _python_managers_reason([UV_LOCK, PDM_LOCK], [])
-        fields: _Fields = {"location": Location(PYPROJECT_TOML), "manager": "uv", "reason": reason}
+        fields: _Fields = {"location": Location(PYPROJECT_TOML), "manager": "a package manager", "reason": reason}
         self.assert_warnings_logged((Logger.manager_cannot_run, fields))
         self.assert_logged_among_others(
             Logger.manager_not_run,
             location=Location(MEMBER),
-            **not_run("uv", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, PYPROJECT_TOML),
+            **not_run("a package manager", NotRunCause.LEFT_WITH_THE_WORKSPACE_ROOT, PYPROJECT_TOML),
         )
 
     def test_uv_runs_for_a_workspace_whose_member_has_the_lock_file_and_the_table_of_another_manager(self):
@@ -202,7 +205,9 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
         with scan_from_the_member():
             self.assert_uv_not_run_for(files, discovered=[MEMBER])
             reason = _python_managers_reason([UV_LOCK, PDM_LOCK], [])
-            self.assert_logged(Logger.manager_cannot_run, location=Location(MEMBER), manager="uv", reason=reason)
+            self.assert_logged(
+                Logger.manager_cannot_run, location=Location(MEMBER), manager="a package manager", reason=reason
+            )
 
     def test_uv_not_run_for_a_member_whose_workspace_root_lies_outside_the_scan_root(self):
         """Test that uv does not run, nor get its cooldown, for a member whose workspace root lies outside the scan."""
@@ -218,7 +223,7 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
         mock_pyproject_toml = discovered_file(self.mock_glob, build_requirement)
         self.update()
         self.assert_left_alone(mock_pyproject_toml)
-        marker = Marker(stale=Threshold(value=0))
+        marker = Marker(stale=Override(value=0))
         self.assert_recognised_marker_logged("hatchling", Location(mock_pyproject_toml, 2), marker)
 
     @kills.replace(
@@ -260,10 +265,10 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
         self.assert_no_warnings_logged()
 
 
-class CheckedPinsTest(PyprojectTomlTestCase):
-    """Unit test for handing the discovered manifests to the checks uv-delegated updaters share."""
+class CheckedManifestsTest(PyprojectTomlTestCase):
+    """Unit test for handing the discovered manifests to the checks over their dependencies."""
 
-    @patch("update_time.updaters.update_pyproject_toml.warn_about_pins")
+    @patch("update_time.updaters.update_pyproject_toml.warn_about_python_dependencies")
     def test_the_discovered_manifests_are_checked(self, warn: Mock):
         """Test that the checks are handed every manifest the scan found, whether uv manages and runs for it or not."""
         build_requirements_alone = SCAN_ROOT / "tools/pyproject.toml"
