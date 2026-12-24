@@ -9,7 +9,7 @@ lazy from pathlib import Path
 from update_time.domain.dependency import DependencyVersion, PinnedDependency
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
-from update_time.domain.version import PEP_440, VersionString
+from update_time.domain.version import PEP_440, VersionString, is_another_build
 from update_time.io.log import Logger, ToolTask, WriteFailureConsequence
 from update_time.io.process import run
 from update_time.manifests.python_dependency_toml import (
@@ -443,15 +443,30 @@ class _LockUpdate:
 
     def _update_pins(self) -> bool:
         """Move the exact pins of the files to the locked versions; return whether the manager locked them."""
-        if not self.relax() or not self.before.target.upgrade(self._files, self.before.log):
+        if not self._upgrade():
             return False
         return self._pin_locked_versions() and (not self.before.target.keeps_the_lock or self.lock())
 
-    def relax(self) -> bool:
-        """Write the requirements for the manager to lock, each narrowed by the bound of its declaration's marker."""
+    def _upgrade(self, held: frozenset[Declaration] = frozenset()) -> bool:
+        """Upgrade the lock with the held pins on their version, and return whether the manager locked.
+
+        A pin locked at another build stays, and the versions locked beside that build may not install with the pin. So
+        the lock is upgraded again with the pin held.
+        """
+        if not self.relax(held) or not self.before.target.upgrade(self._files, self.before.log):
+            return False
+        staying = {pin for member in self.members for pin in self._pins_without_a_locked_version(member)}
+        return staying <= held or self._upgrade(held | staying)
+
+    def relax(self, held: frozenset[Declaration] = frozenset()) -> bool:
+        """Write the requirements for the manager to lock, and return whether every write succeeded.
+
+        The bound of its declaration's marker narrows each requirement, and a held pin stays on its version.
+        """
 
         def text_to_lock(member: _Member) -> str:
-            return member.before.file.with_locked_requirements(member.before.text, member.bounds)
+            kept = {pin: f"=={pin.current_version}" for pin in member.updatable_pins if pin in held}
+            return member.before.file.with_locked_requirements(member.before.text, member.bounds | kept)
 
         return self._rewrite(text_to_lock)
 
@@ -470,6 +485,15 @@ class _LockUpdate:
                 return False
         return True
 
+    def _pins_without_a_locked_version(self, member: _Member) -> list[Declaration]:
+        """Return the member's updatable exact pins that the lock does not record a version of their build for."""
+        recorded = self._recorded_versions(member)
+        return [declaration for declaration in member.updatable_pins if not _locked_pin(declaration, recorded)]
+
+    def _recorded_versions(self, member: _Member) -> RecordedVersions:
+        """Return the versions the lock records for the member's project, empty for an unreadable lock."""
+        return self.before.target.lock_file.recorded_versions(member.before.project_directory) or {}
+
     def _pin_locked_versions(self) -> bool:
         """Pin the updatable exact pins of the files to the versions the lock records."""
 
@@ -484,15 +508,12 @@ class _LockUpdate:
 
         Where a pin spells the locked version less precisely, such as 1.0 for 1.0.0, the pin did not move.
         """
-        locked = {
-            normalized_python_name(pin.name): pin
-            for pin in self.before.target.lock_file.locked_versions(member.before.project_directory) or []
-        }
+        recorded = self._recorded_versions(member)
         return {
-            declaration: locked[name]
+            declaration: pin
             for declaration in member.updatable_pins
-            if (name := normalized_python_name(declaration.dependency)) in locked
-            and PEP_440.order(locked[name].version) != PEP_440.order(declaration.current_version)
+            if (pin := _locked_pin(declaration, recorded))
+            and PEP_440.order(pin.version) != PEP_440.order(declaration.current_version)
         }
 
     def lock(self) -> bool:
@@ -563,6 +584,16 @@ class _LockUpdate:
                 if manager.locks(declaration)
             ]
             log_moved_versions(self.before.log, manager.name, member.before.locked, locked_after, reportable)
+
+
+def _locked_pin(declaration: Declaration, recorded: RecordedVersions) -> PinnedDependency | None:
+    """Return the lowest version recorded for the pin's package, leaving out other builds, or None without one."""
+    package = normalized_python_name(declaration.dependency)
+    for name, versions in recorded.items():
+        same_build = [version for version in versions if not is_another_build(declaration.current_version, version)]
+        if same_build and normalized_python_name(name) == package:
+            return PinnedDependency(name, PEP_440.lowest(same_build))
+    return None
 
 
 def _log_new_pins(moved_pins: Mapping[Declaration, PinnedDependency], log: Logger) -> None:

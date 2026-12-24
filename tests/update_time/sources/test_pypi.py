@@ -114,6 +114,13 @@ class GetChangesTest(LoggingTestCase):
                 self.assertEqual(changes, markdown_changes("1.1"))
                 self.assertEqual(changes.url, url)
 
+    @kills.replace(_get_changes, "public_version(pinned.version)", "pinned.version")
+    def test_a_local_version_takes_the_changes_of_the_release_it_is_a_build_of(self, mock_get: Mock):
+        """Test that PyPI is asked for the release without the label, and that its changes are returned."""
+        self.create_mock_response(mock_get, _metadata({"changelog": "https://changes"}), text=markdown_changelog("1.1"))
+        self.assertEqual(_get_changes(PinnedDependency("package-local", "1.1+local")), markdown_changes("1.1"))
+        self.assertEqual(mock_get.call_args_list[0].args[0], "https://pypi.org/pypi/package-local/1.1/json")
+
     @kills.force_false(_changelog_from_url, "is_content_type(content_type)")
     def test_the_content_type_says_the_changelog_url_is_markdown(self, mock_get: Mock):
         """Test that a changelog URL served as Markdown is read as Markdown, whatever its name says."""
@@ -802,6 +809,13 @@ class GetLatestVersionTest(LoggingTestCase):
         """Test that a release whose metadata reports the project URLs as null is adopted like any other."""
         mock_get.side_effect = [dated_pypi_index("1.0", "1.1"), pypi_release(project_urls=None)]
         self.assertEqual(get_latest_version("null_urls", "1.0").version, "1.1")
+
+    @kills.delete(_get_latest_version, " if not is_another_build(current_version, str(version))")
+    def test_a_pin_with_a_local_version_stays_where_the_newer_release_has_no_label(self, mock_get: Mock):
+        """Test that a pin with a local version stays where the index lists a newer release without its label."""
+        mock_get.side_effect = [dated_pypi_index("1.0", "1.1"), pypi_release()]
+        self.assertEqual(get_latest_version("local", "1.0+local").version, "1.0+local")
+        mock_get.assert_called_once()
 
     def test_highest_version(self, mock_get: Mock):
         """Test that the highest of multiple newer versions is returned."""

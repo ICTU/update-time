@@ -5,10 +5,11 @@ lazy from pathlib import Path
 
 from mutation_time.mutation import kills
 
+from update_time.domain.version import is_another_build
 from update_time.io.log import Logger
 from update_time.lock_files.uv_lock import _dependencies, _Dependency
 from update_time.manifests.python_dependency_toml import PythonDependencyToml
-from update_time.package_managers.python.lock_update import _LockUpdate
+from update_time.package_managers.python.lock_update import _locked_pin, _LockUpdate
 from update_time.package_managers.python.uv.uv import _LOG
 from update_time.primitives.location import Location
 lazy from update_time.sources.pypi import _ReleaseMetadata  # simplint: ignore[private-import-path] # annotates with it
@@ -124,6 +125,42 @@ class PinTest(UpdatedPyprojectTomlTestCase):
         self.assert_path_logged(UV_LOCK)
         self.assert_none_logged(Logger.pin_with_environment_marker_left_as_is, "pin left as it is")
 
+    def test_a_pin_with_a_local_version_moves_to_the_local_version_uv_locks(self):
+        """Test that uv locks a pin with a local version as a minimum without its label, and that the pin moves."""
+        files = {PYPROJECT_TOML: pyproject("package==1.0rc1+local"), UV_LOCK: uv_lock_contents("1.0rc1+local")}
+        left = self.files_after_update(files, uv_lock_contents("1.1+local"))
+        self.assertEqual(self.text_locked_with_upgrade(), pyproject("package>=1.0rc1"))
+        self.assertEqual(left[PYPROJECT_TOML], pyproject("package==1.1+local"))
+        self.assert_new_version_logged("package", "1.1+local", Location(PYPROJECT_TOML, 2))
+
+    @kills.replace(_locked_pin, "lowest(same_build)", "lowest(versions)")
+    def test_pins_with_two_labels_of_one_package_each_move_to_the_version_with_their_label(self):
+        """Test that each pin of a package takes the version uv locks with its label, and that both are reported."""
+        contents = '[project]\ndependencies = ["package=={}+cpu"]\n[dependency-groups]\ndev = ["package=={}+cu1"]\n'
+        files = {PYPROJECT_TOML: contents.format("1.0", "1.0"), UV_LOCK: forked_uv_lock("1.0+cpu", "1.0+cu1")}
+        left = self.files_after_update(files, forked_uv_lock("2.0+cpu", "2.0+cu1"))
+        self.assertEqual(left[PYPROJECT_TOML], contents.format("2.0", "2.0"))
+        self.assert_new_version_logged_among_others("package", "2.0+cpu", Location(PYPROJECT_TOML, 2))
+        self.assert_new_version_logged_among_others("package", "2.0+cu1", Location(PYPROJECT_TOML, 4))
+
+    @kills.replace(_LockUpdate._upgrade, "return staying <= held or self._upgrade(held | staying)", "return True")
+    def test_uv_upgrades_again_with_a_pin_held_where_it_locks_another_build_of_it(self):
+        """Test that another pin takes the version uv locks beside the pin that stays, not beside its other build."""
+        lock_before, beside_another_build, beside_the_pin = (
+            _lock_with_other(uv_lock_contents(package), locked_package("other", other))
+            for package, other in (("1.0+local", "1.0"), ("1.1", "2.0"), ("1.0+local", "1.5"))
+        )
+        files = {PYPROJECT_TOML: pyproject("package==1.0+local", "other==1.0"), UV_LOCK: lock_before}
+        left = self.files_after_update(files, (beside_another_build, beside_the_pin, beside_the_pin))
+        self.assertEqual(left[PYPROJECT_TOML], pyproject("package==1.0+local", "other==1.5"))
+        self.assertEqual(self.flag_passed_per_lock("--upgrade"), [False, True, True, False])
+        self.assertEqual(self.locks[2][1][PYPROJECT_TOML], pyproject("package==1.0+local,>=1.0", "other>=1.0"))
+
+    @kills.delete(is_another_build, "label is not None and ")
+    def test_a_pin_without_a_label_moves_to_the_local_version_uv_locks(self):
+        """Test that a pin without a label moves to the local version uv locks for it."""
+        self.assertEqual(self.updated_pin(latest="1.1+local")[PYPROJECT_TOML], pyproject("package==1.1+local"))
+
     def test_a_name_pinned_twice_is_reported_at_each_line_pinning_it(self):
         """Test that a name pinned in two arrays has its new version logged at each line pinning it."""
         contents = '[project]\ndependencies = ["package==1.0"]\n[dependency-groups]\ndev = ["package==1.0"]\n'
@@ -200,10 +237,9 @@ class PinTest(UpdatedPyprojectTomlTestCase):
     def test_a_dependency_pypi_does_not_serve_is_not_reported(self):
         """Test that a dependency PyPI does not serve, such as one from a git URL, is not reported."""
         contents = pyproject("other @ git+https://github.com/org/other", "package>=1.0")
-        both = '[{ name = "other" }, { name = "package" }]'
         other = '[[package]]\nname = "other"\nversion = "{}"\nsource = {{ git = "https://github.com/org/other" }}\n'
         locks = [
-            f"{uv_lock_contents(package).replace('[{ name = "package" }]', both)}\n{other.format(other_version)}"
+            _lock_with_other(uv_lock_contents(package), other.format(other_version))
             for other_version, package in (("0.1", "1.0"), ("0.2", "1.1"))
         ]
         self.files_after_update({PYPROJECT_TOML: contents, UV_LOCK: locks[0]}, locks[1])
@@ -212,11 +248,9 @@ class PinTest(UpdatedPyprojectTomlTestCase):
     def test_a_sibling_member_the_workspace_root_sources_is_not_reported(self):
         """Test that a member's dependency on a sibling, sourced by the workspace root, is not reported."""
         root = ROOT_SOURCING_OTHER
-        both = '[{ name = "other" }, { name = "package" }]'
         other = '[[package]]\nname = "other"\nversion = "{}"\nsource = {{ editable = "other" }}\n'
         locks = [
-            f"{uv_lock_contents(package, project_source='member').replace('[{ name = "package" }]', both)}\n"
-            f"{other.format(other_version)}"
+            _lock_with_other(uv_lock_contents(package, project_source="member"), other.format(other_version))
             for other_version, package in (("0.1", "1.0"), ("0.2", "1.1"))
         ]
         files = {PYPROJECT_TOML: root, MEMBER: pyproject("other", "package>=1.0"), UV_LOCK: locks[0]}
@@ -226,13 +260,11 @@ class PinTest(UpdatedPyprojectTomlTestCase):
     def test_a_dependency_the_lock_records_no_version_for_is_passed_over(self):
         """Test that a newly locked dependency without a version, such as a dynamic sibling member, is not reported."""
         root = ROOT_SOURCING_OTHER
-        other = '[[package]]\nname = "other"\nsource = { editable = "other" }\n'
         lock_before = uv_lock_contents("1.0", project_source="member")
-        lock_after = uv_lock_contents("1.1", project_source="member").replace(
-            '[{ name = "package" }]', '[{ name = "other" }, { name = "package" }]'
-        )
+        other = '[[package]]\nname = "other"\nsource = { editable = "other" }\n'
+        lock_after = _lock_with_other(uv_lock_contents("1.1", project_source="member"), other)
         files = {PYPROJECT_TOML: root, MEMBER: pyproject("other", "package>=1.0"), UV_LOCK: lock_before}
-        self.files_after_update(files, f"{lock_after}\n{other}", discovered=[MEMBER])
+        self.files_after_update(files, lock_after, discovered=[MEMBER])
         self.assert_new_version_logged("package", NEW_VERSION, Location(MEMBER, 2))
 
     def test_a_version_the_lock_of_the_file_as_written_moves_is_reported_against_the_uv_lock_before_the_run(self):
@@ -290,8 +322,8 @@ class PinTest(UpdatedPyprojectTomlTestCase):
 
     @kills.replace(
         _LockUpdate._moved_pins,
-        "PEP_440.order(locked[name].version) != PEP_440.order(declaration.current_version)",
-        "locked[name].version != declaration.current_version",
+        "PEP_440.order(pin.version) != PEP_440.order(declaration.current_version)",
+        "pin.version != declaration.current_version",
     )
     def test_a_pin_uv_lock_keeps_leaves_the_pyproject_toml_as_it_was(self):
         """Test that a pin uv lock keeps, spelled more precisely, leaves the file as it was, and goes unlogged."""
@@ -300,3 +332,8 @@ class PinTest(UpdatedPyprojectTomlTestCase):
         self.assert_path_logged(UV_LOCK)
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()
+
+
+def _lock_with_other(lock: str, other: str) -> str:
+    """Return the uv.lock of a project that depends on `package`, with the entry of its second dependency, `other`."""
+    return f"{lock.replace('[{ name = "package" }]', '[{ name = "package" }, { name = "other" }]')}\n{other}"

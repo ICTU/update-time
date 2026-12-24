@@ -15,7 +15,7 @@ from packaging.specifiers import SpecifierSet
 
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
-from update_time.domain.version import VersionString, is_valid
+from update_time.domain.version import VersionString, is_valid, public_version
 from update_time.formats.toml import (
     Document,
     DocumentString,
@@ -165,20 +165,22 @@ class PythonDependencyToml:
     def with_locked_requirements(self, contents: str, bounds: Mapping[Declaration, str]) -> str:
         """Return the contents with the requirement of each declaration narrowed by the specifier `bounds` holds for it.
 
-        An exact pin is relaxed from `==version` to `>=version` first. The name, the extras, and the environment marker
-        stay, spelled the way `packaging` spells a requirement. In Poetry's own table, the constraint is narrowed.
+        An exact pin is relaxed from `==version` to `>=version` first. The label of a local version such as
+        `2.1.0+cu118` goes, since PEP 440 does not allow one after `>=`. The name, the extras, and the environment
+        marker stay, spelled the way `packaging` spells a requirement. In Poetry's own table, the constraint is
+        narrowed.
         """
         by_position = {declaration.position: declaration for declaration in bounds}
 
         def new_spec(position: _DeclarationPosition, spec: str) -> str | None:
             if (declaration := by_position.get(position)) is None:
                 return None
+            minimum = f">={public_version(declaration.current_version)}" if declaration.pins_a_version else ""
             if declaration.poetry_table:
-                constraint = f">={declaration.current_version}" if declaration.pins_a_version else spec
-                return _narrowed_constraint(constraint, bounds[declaration])
+                return _narrowed_constraint(minimum or spec, bounds[declaration])
             requirement = Requirement(spec)
-            if current_version := declaration.current_version:
-                requirement.specifier = SpecifierSet(f">={current_version}")
+            if minimum:
+                requirement.specifier = SpecifierSet(minimum)
             requirement.specifier &= SpecifierSet(bounds[declaration])
             return str(requirement)
 
