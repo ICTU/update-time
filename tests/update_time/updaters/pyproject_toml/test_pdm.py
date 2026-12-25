@@ -50,6 +50,7 @@ from .pyproject_toml_test_cases import (
     PDM_VERSION,
     POETRY_TABLE,
     UpdatedPyprojectTomlTestCase,
+    pdm_workspace_above_the_scan,
     root_declaring,
     scan_from_the_member,
 )
@@ -308,11 +309,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
     @kills.force_true(_locking_choice, "is_scanned(root)")
     def test_pdm_does_not_run_for_a_member_whose_workspace_root_lies_outside_the_scan(self):
         """Test that PDM does not run for a member scanned without its root, and that the log says why at debug."""
-        files = {
-            PYPROJECT_TOML: PDM_ROOT,
-            PDM_LOCK: locked_package("package", "1.0"),
-            MEMBER: pyproject("package==1.0"),
-        }
+        files = pdm_workspace_above_the_scan(pyproject("package==1.0"))
         with scan_from_the_member():
             left = self.files_after_update(files, locked_package("package", "1.1"), discovered=[MEMBER])
             self.mock_run.assert_not_called()

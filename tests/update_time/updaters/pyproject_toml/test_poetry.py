@@ -15,7 +15,7 @@ from update_time.manifests.python_dependency_toml import PythonDependencyToml, _
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_cooldown import ManagerCooldown
 from update_time.package_managers.python import poetry
-from update_time.package_managers.python.lock_update import LockingManager, _LockUpdate
+from update_time.package_managers.python.lock_update import _LockUpdate, managers_policy
 from update_time.package_managers.python.manager_choice import _locking_choice
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
@@ -183,7 +183,7 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         cooldown = os.environ | {"POETRY_SOLVER_MIN_RELEASE_AGE": str(COOLDOWN.default)}
         self.assertEqual(self.project_commands(), [(_LOCK, cooldown), (_UPGRADE, cooldown), (_LOCK, None)])
 
-    @kills.force_false(LockingManager.marker_policy, "self.locks_poetry_tables")
+    @kills.force_false(managers_policy, "any(manager.locks_poetry_tables for manager in managers)")
     @kills.replace(PythonDependencyToml.with_locked_requirements, "minimum or spec", "spec")
     @kills.force_false(_narrowed_constraint, "not bound")
     def test_an_exact_pin_in_poetrys_own_table_moves_to_the_version_poetry_locks(self):

@@ -294,7 +294,7 @@ class CheckedManifestsTest(PyprojectTomlTestCase):
     @kills.replace(
         _locking_choice,
         "return None if _rules_out_the_update_at",
-        "return LATER_RUN_POLICY if _rules_out_the_update_at",
+        "return later_run_policy(manager) if _rules_out_the_update_at",
         case="poetry",
     )
     @kills.replace(manager_version, "(2, 29, 1)", "(2, 29, 0)", case="pdm")

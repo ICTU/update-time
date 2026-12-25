@@ -99,6 +99,11 @@ def root_declaring(spec: str) -> str:
     return f'[project]\nname = "root"\ndependencies = ["{spec}"]\n[tool.uv.workspace]\nmembers = ["member"]\n'
 
 
+def pdm_workspace_above_the_scan(member: str) -> dict[Path, str]:
+    """Return the pyproject.toml of `member`, and of the PDM workspace root that includes it, beside a pdm.lock."""
+    return {PYPROJECT_TOML: PDM_ROOT, PDM_LOCK: locked_package("package", "1.0"), MEMBER: member}
+
+
 def scan_from_the_member() -> AbstractContextManager[Mock]:
     """Return a patch that makes the directory of `member` the scan root, which leaves the workspace root out."""
     return patch("pathlib.Path.cwd", return_value=MEMBER.parent)
