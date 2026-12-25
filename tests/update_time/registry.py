@@ -6,6 +6,7 @@ from http import HTTPStatus
 from typing import Final, cast
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
+lazy from collections.abc import Mapping
 lazy from datetime import datetime
 
 from mutation_time.mutation import kills
@@ -17,7 +18,7 @@ from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequenc
 from update_time.domain.reference import DriftedPin, DriftKind
 from update_time.domain.source import NotLookedUp, Source
 from update_time.primitives.location import Location
-from update_time.references.resolve import _project_is_checked, _warn_about_redundant_update_directives, latest_version
+from update_time.references.resolve import _warn_about_redundant_update_directives, latest_version
 from update_time.references.rewrite import _Rewriter
 from update_time.sources import oci
 from update_time.sources.docker_hub import _listing_page
@@ -28,9 +29,10 @@ from tests.http_mocks import RequestStub, error_response, mock_response
 
 from .base_test_cases import LoggingTestCase
 from .domain_objects import days_ago
-from .fixtures import DIGEST, DIGEST1, DIGEST2, FRESH_DATE, PAST_COOLDOWN_DATE, STALE_DATE
+from .fixtures import DIGEST, DIGEST1, DIGEST2, DIGEST3, FRESH_DATE, PAST_COOLDOWN_DATE, STALE_DATE
 from .run_settings import staleness_disabled
 from .sources.docker_hub_answers import docker_hub_version, docker_tag
+from .sources.github_answers import repository_url
 
 
 class RegistryRequestsMixin(unittest.TestCase):
@@ -102,11 +104,11 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         """Return the directive as a marker on a line of its own, the placement every format accepts."""
         return f"# update-time: {directive}\n"
 
-    @kills.replace(oci, "declares_archival=_on_docker_hub", "declares_archival=bool", case="ignore[archived]")
+    @kills.replace(oci, "may_report_archival=_may_report_archival", "may_report_archival=bool", case="ignore[archived]")
     @kills.replace(redundancy, "Cause.NO_STALENESS_DATES,", "Cause.NO_COOLDOWN_DATES,", case="set[stale-after=90]")
     def test_marker_outside_docker_hub_is_reported_as_redundant(self) -> None:
-        """Test that a staleness threshold or `ignore[archived]` on an image off Docker Hub is redundant."""
-        cases = {"set[stale-after=90]": Cause.NO_STALENESS_DATES, "ignore[archived]": Cause.NO_ARCHIVAL_SIGNAL}
+        """Test that `set[stale-after]` or `ignore[archived]` is redundant for an image without a GitHub repository."""
+        cases = {"set[stale-after=90]": Cause.NO_STALENESS_DATES, "ignore[archived]": Cause.NO_GITHUB_REPOSITORY}
         for directive, reason in cases.items():
             with self.subTest(directive=directive):
                 self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST2))
@@ -135,7 +137,6 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         mock_file.write_text.assert_not_called()
         self.assert_stale_dependency_logged("python", "3.15", Location(mock_file, 2))
 
-    @kills.replace(_project_is_checked, "declares_archival(reference.dependency)", 'declares_archival("ghcr.io/")')
     @staleness_disabled()
     def test_archived_image_warned_with_the_staleness_check_switched_off(self) -> None:
         """Test that an image whose Docker Hub repository is archived is warned about and updated, staleness off."""
@@ -147,7 +148,20 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         mock_file.write_text.assert_called_once_with(self.reference(f"{image}:1.31@{DIGEST2}"))
         self.assert_archived_repository_logged(image, Location(mock_file, 1))
 
-    @kills.replace(oci, "@partial(ProjectGetter, declares_archival=_on_docker_hub)", "@ProjectGetter")
+    @kills.delete(oci._may_report_archival, " or not _source_repository(pinned).absent")
+    @staleness_disabled()
+    def test_archived_repository_of_an_image_outside_docker_hub_warned(self) -> None:
+        """Test that an image outside Docker Hub is warned about when GitHub archived its repository, staleness off."""
+        documents: dict[str, dict[str, JSON]] = {
+            manifest_url("owner/python", "3.14"): {"config": config_descriptor(DIGEST3)},
+            blob_url("owner/python", DIGEST3): image_config("https://github.com/owner/python"),
+            repository_url("owner/python"): {"archived": True},
+        }
+        self.requests.side_effect = mock_docker_registry(docker_tag("3.14", DIGEST), documents=documents)
+        mock_file = self.updated_file(self.reference(f"ghcr.io/owner/python:3.14@{DIGEST}"))
+        self.assert_archived_repository_logged("ghcr.io/owner/python", Location(mock_file, 1))
+
+    @kills.replace(oci, "may_report_archival=_may_report_archival", "may_report_archival=lambda _name: False")
     def test_ignore_archived_on_an_active_repository_is_reported_as_redundant(self) -> None:
         """Test that an `ignore[archived]` on an image whose repository is active is reported as redundant."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST2))
@@ -488,14 +502,16 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
             "set[cooldown=30]": Consequence.NEVER_UPDATED,
             "ignore[update]": Consequence.NEVER_UPDATED,
         }
+        image = "ghcr.io/owner/app"
         for directive, consequence in cases.items():
             with self.subTest(directive=directive):
-                mock_file = self.updated_file(self.marker_line(directive) + self.reference("app:${TAG}"))
+                mock_file = self.updated_file(self.marker_line(directive) + self.reference(f"{image}:${{TAG}}"))
                 mock_file.write_text.assert_not_called()
+                self.requests.assert_not_called()
                 reason = CauseAndConsequence(NotLookedUp.THROUGH_A_VARIABLE, consequence)
-                self.assert_redundant_directive_logged(reason, "app", Location(mock_file, 2), directive)
+                self.assert_redundant_directive_logged(reason, image, Location(mock_file, 2), directive)
                 self.assert_no_ignored_logged()
-                self.assert_left_as_is_logged("app", "${TAG}", Location(mock_file, 2), NotLookedUp.THROUGH_A_VARIABLE)
+                self.assert_left_as_is_logged(image, "${TAG}", Location(mock_file, 2), NotLookedUp.THROUGH_A_VARIABLE)
 
     def test_reference_through_syntax_not_read_as_a_variable_is_left_alone(self) -> None:
         """Test that a tag ending in syntax Update-time does not read as a variable, `$(VARIANT)`, is not queried."""
@@ -512,6 +528,26 @@ class ImageUpdaterTestMixin(RegistryRequestsMixin, LoggingTestCase):
         mock_file.write_text.assert_called_once_with(self.reference(f"python:3.14@{DIGEST}"))
         self.assert_pinned_logged("python", "3.14", DIGEST, Location(mock_file, 1))
         self.assert_no_warnings_logged()
+
+
+def manifest_url(repository: str, reference: str) -> str:
+    """Return the URL ghcr.io serves the manifest at that the tag or digest names."""
+    return f"https://ghcr.io/v2/{repository}/manifests/{reference}"
+
+
+def config_descriptor(digest: str, media_type: str = "application/vnd.oci.image.config.v1+json") -> dict[str, JSON]:
+    """Return what a manifest says about the config of its artefact, an image's config by default."""
+    return {"mediaType": media_type, "digest": digest}
+
+
+def blob_url(repository: str, digest: str) -> str:
+    """Return the URL ghcr.io serves the blob of the digest at, such as an image's config."""
+    return f"https://ghcr.io/v2/{repository}/blobs/{digest}"
+
+
+def image_config(source: str) -> dict[str, JSON]:
+    """Return the config of an image whose label names the source."""
+    return {"config": {"Labels": {"org.opencontainers.image.source": source}}}
 
 
 class Endpoint(Enum):
@@ -537,15 +573,19 @@ class RepositoryState(Enum):
     UNSERVED = auto()  # Not served at all.
 
 
-def mock_docker_registry(
+def mock_docker_registry(  # noqa: PLR0913 — what the registry serves
     *tags: dict[str, JSON],
+    documents: Mapping[str, dict[str, JSON]] = frozendict(),
     names: list[str] | None = None,
     unavailable: Endpoint | None = None,
     repository: RepositoryState = RepositoryState.ACTIVE,
     challenge: bool = True,
     page_size: int | None = None,
 ) -> RequestStub:
-    """Return a Session.get/.head side effect that mimics an OCI registry plus Docker Hub's proprietary API."""
+    """Return a Session.get/.head side effect that mimics an OCI registry plus Docker Hub's proprietary API.
+
+    The documents are what the URLs serve besides: the manifest of a tag or a digest, a config, a GitHub repository.
+    """
     by_name = {cast("str", tag["name"]): tag for tag in tags}
     tag_names = list(by_name) if names is None else names
 
@@ -558,7 +598,9 @@ def mock_docker_registry(
             names_ok = unavailable is not Endpoint.TAG_NAMES
             return _tags_list_response(url, tag_names, list_ok=names_ok, page_size=page_size)
         if "/manifests/" in url:
-            return _manifest_response(url, by_name)
+            return _manifest_response(url, by_name, documents)
+        if url in documents:
+            return mock_response(documents[url])
         return _docker_hub_response(url, tags, by_name, unavailable, repository)
 
     def unserved(url: str, *_args: object, **_kwargs: object) -> Mock:
@@ -617,13 +659,13 @@ def service_unavailable(url: str) -> Mock:
     return error_response(503, {}, url=url)
 
 
-def _manifest_response(url: str, by_name: dict[str, dict[str, JSON]]) -> Mock:
-    """Answer a manifest `HEAD`: the tag's digest in the `Docker-Content-Digest` header, or a 404 if unknown."""
-    tag = by_name.get(url.rsplit("/manifests/", maxsplit=1)[-1])
+def _manifest_response(url: str, by_name: dict[str, dict[str, JSON]], documents: Mapping[str, dict[str, JSON]]) -> Mock:
+    """Answer a manifest request: the document, the tag's digest in the header, or a 404 if both are unknown."""
+    tag = by_name.get(url.rsplit("/manifests/", maxsplit=1)[-1], {} if url in documents else None)
     if tag is None:
         return _not_found(url)
     digest = cast("str", tag.get("digest", ""))
-    return mock_response({}, headers={"Docker-Content-Digest": digest} if digest else {})
+    return mock_response(documents.get(url, {}), headers={"Docker-Content-Digest": digest} if digest else {})
 
 
 def _docker_hub_response(

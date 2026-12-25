@@ -1,23 +1,27 @@
 """What GitHub reports about the project behind a repository: its newest release, and whether it is archived."""
 
-from functools import partial
-from typing import TypedDict
+from functools import cache, partial
+from http import HTTPStatus
+from typing import Final, TypedDict
 
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.domain.release import Release
 from update_time.domain.version import parsed_version
-lazy from update_time.domain.name import DependencyName
+from update_time.io.log import Logger, get_logger
+lazy from update_time.domain.dependency import PinnedDependency
 
 from .api import GITHUB_API, github_json
 from .tags import TaggedVersion, list_releases, list_tags
 
+_LOG: Final[Logger] = get_logger("github")
 
-@partial(ProjectGetter, declares_archival=every_project)
-def project(dependency: DependencyName) -> Project:
+
+@partial(ProjectGetter, may_report_archival=every_project)
+def project(pinned: PinnedDependency) -> Project:
     """Return what GitHub reports about the repository the dependency names: its newest release, and its archival."""
-    repository = GitHubRepository.of(dependency)
+    repository = GitHubRepository.of(pinned.name)
     return Project(newest=_newest_release(repository), archival=archival(repository))
 
 
@@ -61,9 +65,20 @@ def _newest_tag_beyond_releases(repository: GitHubRepository) -> TaggedVersion |
     return TaggedVersion.from_tag(repository, newest_tag, release=None)
 
 
-def archival(repository: GitHubRepository) -> Archival | None:
-    """Return what GitHub declares about the repository: whether it is archived, or None where it can't be read."""
-    if (metadata := github_json(f"{GITHUB_API}/{repository}", body=_GitHubRepositoryJSON).value) is None:
+@cache
+def archival(repository: GitHubRepository | None) -> Archival | None:
+    """Return what GitHub declares about the repository: whether it is archived, or None where it can't be read.
+
+    The archival of a dependency without a known repository is None as well. A dependency may name a private
+    repository, which GitHub answers 404 for, so a 404 is logged at debug.
+    """
+    if repository is None:
+        return None
+    url = f"{GITHUB_API}/{repository}"
+    found = github_json(url, (HTTPStatus.NOT_FOUND,), body=_GitHubRepositoryJSON)
+    if found.absent:
+        _LOG.unserved_repository(url, found.reason)
+    if (metadata := found.value) is None:
         return None
     return Archival(archived=metadata["archived"], subject=ArchivedSubject.REPOSITORY)
 

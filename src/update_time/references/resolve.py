@@ -12,7 +12,6 @@ from update_time.domain.redundancy import (
 )
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.staleness import STALE_AFTER, staleness_is_checked
-lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.source import NotLookedUp, Source
 lazy from update_time.io.log import Logger
 
@@ -74,21 +73,10 @@ def _reported_project(latest: DependencyVersion, reference: Reference, source: S
     if source.project is None or latest.unserved is Unserved.REPOSITORY:
         return NO_PROJECT
     if latest.unserved is Unserved.VERSION:
-        return _archival_alone(source.project, reference.dependency)
+        return Project(archival=source.project(reference.pinned).archival)  # The newest release does not date it
     if not _project_is_checked(source.project, reference):
         return NO_PROJECT
-    return source.project(reference.dependency)
-
-
-def _archival_alone(get_project: ProjectGetter, dependency: DependencyName) -> Project:
-    """Return the project of a dependency whose version the source does not serve, without its newest release.
-
-    The newest release does not date such a dependency, so the source is asked about the project only where the
-    source declares the dependency's archival.
-    """
-    if not get_project.declares_archival(dependency):
-        return NO_PROJECT
-    return Project(archival=get_project(dependency).archival)
+    return source.project(reference.pinned)
 
 
 def _project_is_checked(get_project: ProjectGetter, reference: Reference) -> bool:
@@ -99,7 +87,7 @@ def _project_is_checked(get_project: ProjectGetter, reference: Reference) -> boo
     """
     if staleness_is_checked(reference.stale_after) or staleness_is_checked(STALE_AFTER.get()):
         return True
-    return get_project.declares_archival(reference.dependency)
+    return get_project.may_report_archival(reference.pinned)
 
 
 def _report_project(resolved: ResolvedReference, log: Logger) -> None:
@@ -127,7 +115,7 @@ def _log_if_the_staleness_threshold_silences_a_warning(resolved: ResolvedReferen
 def _report_archival(resolved: ResolvedReference, log: Logger) -> None:
     """Warn about the project's archival, or report the marker that silences it or has nothing to silence.
 
-    A source that does not declare whether it archived the project leaves nothing to report.
+    A project whose archival is unknown leaves nothing to report.
     """
     if (archival := resolved.project.archival) is None:
         return
@@ -160,7 +148,5 @@ def report_project_checks(reference: Reference, log: Logger, get_project: Projec
     """Ask the source about the reference's project, where a check needs it, and report what it answers."""
     if not _project_is_checked(get_project, reference):
         return
-    resolved = ResolvedReference.from_reference(
-        reference, version=NO_VERSION, project=get_project(reference.dependency)
-    )
+    resolved = ResolvedReference.from_reference(reference, version=NO_VERSION, project=get_project(reference.pinned))
     _report_project(resolved, log)

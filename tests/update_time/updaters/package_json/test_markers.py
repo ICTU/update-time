@@ -80,8 +80,8 @@ class MarkerTest(NoUpdateTestCase):
     def test_a_directive_deciding_nothing_is_reported(self):
         """Test that each directive that decides nothing for a `package.json` dependency is reported, saying why."""
         cases = {
-            "archived": ("^2.0.11", "ignore[archived]", Cause.NO_ARCHIVAL_SIGNAL),
-            "archived on an exact pin": ("2.0.11", "ignore[archived]", Cause.NO_ARCHIVAL_SIGNAL),
+            "archived": ("^2.0.11", "ignore[archived]", Cause.NO_GITHUB_REPOSITORY),
+            "archived on an exact pin": ("2.0.11", "ignore[archived]", Cause.NO_GITHUB_REPOSITORY),
             "yanked on a range": ("^2.0.11", "ignore[yanked]", Cause.NO_VERSION_TO_CHECK_FOR_A_YANK),
             "vulnerable on a range": (
                 "^2.0.11",

@@ -1,11 +1,11 @@
 """Shared HTTP helpers: the one place the tool reaches the network, as the architecture tests require."""
 
 import threading
-from collections.abc import Callable, Collection, Hashable, Mapping
+from collections.abc import Collection, Hashable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from functools import cache
-from typing import Final, TypedDict, Unpack, cast
+from typing import Final, Protocol, TypedDict, Unpack, cast
 from urllib.parse import urljoin
 
 import requests
@@ -21,6 +21,16 @@ _SESSIONS: Final[threading.local] = threading.local()
 
 type Response = requests.Response
 type _Fetched = Response | None
+
+
+class _RateLimit(Protocol):
+    """A source's limit on the number of requests, which its responses report."""
+
+    def is_used_up(self) -> bool:
+        """Return whether the source refuses every request for now."""
+
+    def read(self, response: Response) -> None:
+        """Read from the response whether the limit is used up."""
 
 
 class _Request(TypedDict, total=False):
@@ -39,7 +49,7 @@ def fetch_json[Body](  # noqa: PLR0913 — each keyword is a part of the request
     body: type[Body],
     method: str = "get",
     statuses_meaning_absent: Collection[int] = (),
-    on_response: Callable[[Response], None] | None = None,
+    rate_limit: _RateLimit | None = None,
     **request: Unpack[_Request],
 ) -> LookedUp[Body]:
     """Return the JSON body of the URL's response as the body type, or why the request failed, logged unless absent.
@@ -48,7 +58,7 @@ def fetch_json[Body](  # noqa: PLR0913 — each keyword is a part of the request
     """
     absent = tuple(statuses_meaning_absent)
     sent = _SentRequest(
-        url=url, method=method, statuses_meaning_absent=absent, logger=logger, request=request, on_response=on_response
+        url=url, method=method, statuses_meaning_absent=absent, logger=logger, request=request, rate_limit=rate_limit
     )
     return _fetched_json(sent, body=cast("type", body))
 
@@ -63,7 +73,7 @@ class _SentRequest:
     sends: Hashable = field(init=False)
     logger: Logger = field(compare=False)
     request: _Request = field(compare=False)
-    on_response: Callable[[Response], None] | None = field(default=None, compare=False)
+    rate_limit: _RateLimit | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         """Freeze what the request sends, so two requests sending equal values compare equal."""
@@ -119,10 +129,17 @@ def _reason(problem: str) -> str:
 
 @cache
 def _looked_up(sent: _SentRequest) -> LookedUp[Response]:
-    """Return the sent request's OK response, or why the request failed, logged unless its status means absent."""
-    response = fetch(sent.url, sent.logger, method=sent.method, on_response=sent.on_response, **sent.request)
+    """Return the sent request's OK response, or why the request failed, logged unless its status means absent.
+
+    The request is not sent while the rate limit is used up, which the rate limit itself logs.
+    """
+    if sent.rate_limit is not None and sent.rate_limit.is_used_up():
+        return LookedUp(None, "the rate limit is used up")
+    response = fetch(sent.url, sent.logger, method=sent.method, **sent.request)
     if response is None:
         return LookedUp(None, failure_reason(None))
+    if sent.rate_limit is not None:
+        sent.rate_limit.read(response)
     if response.status_code in sent.statuses_meaning_absent:
         return LookedUp(None, failure_reason(response), absent=True)
     if not response.ok:
@@ -136,14 +153,13 @@ def fetch(
     logger: Logger,
     *,
     method: str = "get",
-    on_response: Callable[[Response], None] | None = None,
     **request: Unpack[_Request],
 ) -> _Fetched:
     """Make an HTTP request and return the response, whatever its status, or None (logged) on a network error.
 
     The request is made once per process.
     """
-    return _fetched(_SentRequest(url=url, method=method, logger=logger, request=request, on_response=on_response))
+    return _fetched(_SentRequest(url=url, method=method, logger=logger, request=request))
 
 
 @cache
@@ -156,8 +172,6 @@ def _fetched(sent: _SentRequest) -> _Fetched:
     except requests.exceptions.RequestException as error:
         sent.logger.request_failed(sent.url, failure_reason(error))
         return None
-    if sent.on_response is not None:
-        sent.on_response(response)
     return response
 
 
@@ -182,7 +196,7 @@ def look_up(
     *,
     method: str = "get",
     statuses_meaning_absent: Collection[int] = (),
-    on_response: Callable[[Response], None] | None = None,
+    rate_limit: _RateLimit | None = None,
     **request: Unpack[_Request],
 ) -> LookedUp[Response]:
     """Return the URL's OK response, or why the request failed, logged unless its status means absent.
@@ -191,7 +205,7 @@ def look_up(
     """
     absent = tuple(statuses_meaning_absent)
     sent = _SentRequest(
-        url=url, method=method, statuses_meaning_absent=absent, logger=logger, request=request, on_response=on_response
+        url=url, method=method, statuses_meaning_absent=absent, logger=logger, request=request, rate_limit=rate_limit
     )
     return _looked_up(sent)
 

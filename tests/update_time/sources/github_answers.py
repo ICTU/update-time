@@ -267,7 +267,7 @@ class GitHubProjectMixin(unittest.TestCase):
         super().setUp()
         self.get_project = Mock(return_value=Project())
         patcher = patch(
-            "update_time.references.git_ref.project", ProjectGetter(self.get_project, declares_archival=every_project)
+            "update_time.references.git_ref.project", ProjectGetter(self.get_project, may_report_archival=every_project)
         )
         self.addCleanup(patcher.stop)
         patcher.start()

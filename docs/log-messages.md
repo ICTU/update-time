@@ -181,6 +181,7 @@ A source answers a URL with an HTTP error that is not yours to fix, so Update-ti
 
 - A changelog that a project publishes the URL of. Update-time looks for the changes elsewhere, such as in the project's GitHub releases.
 - The version listing of an artefact. Maven Central does not serve one for an artefact a project resolves from a mirror or a private repository. So the cooldown holds nothing back for the artefact, and Update-time does not check it for staleness. See [Maven dependencies › Cooldown](../README.md#cooldown-2).
+- The GitHub repository of a dependency. GitHub does not serve one that is private or was deleted, so Update-time does not check the dependency for archival. See [Archived dependencies](../README.md#️-archived-dependencies).
 
 ### versions-held-back
 
@@ -322,7 +323,7 @@ Update-time could not read a part of an advisory, and the line names the part an
 WARNING Archived dependency aioredis in docs/requirements.txt:12: the project was archived (archived-dependency)
 ```
 
-The dependency's source declares it archived: its maintainer does not expect to publish another release. Update-time still updates it to its newest release. To keep using it without the warning, mark it `ignore[archived]`. See [Archived dependencies](../README.md#️-archived-dependencies).
+The dependency's source, or GitHub for the dependency's repository, declares it archived: its maintainer does not expect to publish another release. Update-time still updates it to its newest release. To keep using it without the warning, mark it `ignore[archived]`. See [Archived dependencies](../README.md#️-archived-dependencies).
 
 ### command-output-unreadable
 
@@ -496,8 +497,8 @@ WARNING Redundant update-time directive ignore[yanked] for python in Dockerfile:
 
 A directive in a reference's marker decides nothing for that reference, and the line says why. Remove the directive to silence this warning. The reasons include:
 
-- Update-time does not check the reference for what the directive silences, such as an `ignore[yanked]` on a source that does not record a yank.
-- The version was not yanked, or the source does not archive the dependency, so an `ignore[yanked]` or an `ignore[archived]` finds nothing to silence. The directive may have outlived what it was written for.
+- Update-time does not check the reference for what the directive silences, such as an `ignore[yanked]` on a source that does not record a yank, or an `ignore[archived]` on a dependency whose repository on GitHub Update-time does not find.
+- The version was not yanked, or the dependency is not archived, so an `ignore[yanked]` or an `ignore[archived]` finds nothing to silence. The directive may have outlived what it was written for.
 - The version does not have a vulnerability that answers to the advisory an `ignore[vulnerable=…]` names. An update fixed the vulnerability, or the identifier is mistyped.
 - Update-time does not update the reference, such as an image the file builds, or something else decides the update, such as the rules a pom's versions plugin configuration names. An `ignore[update]`, a bound, a level, and a `set[cooldown=…]` then decide nothing.
 - A bound never has an effect at the reference's version, or blocks every update. Write `ignore[update]` where you mean to hold every update back. See [A bound or a level](../README.md#a-bound-or-a-level).
@@ -664,7 +665,7 @@ Update-time could not write a file, so the file keeps the text it held. The line
 ERROR GitHub's API rate limit of 60 requests is used up until 2026-10-17 15:42 UTC; set GITHUB_TOKEN to raise it (github-rate-limit-used-up)
 ```
 
-The run used up the rate limit GitHub gives a client, so Update-time cannot ask GitHub anything until the time the line names. Where `GITHUB_TOKEN` is not set, the line advises setting it to raise the limit. See [Increasing rate limits](../README.md#increasing-rate-limits).
+The run used up the rate limit GitHub gives a client, so Update-time does not ask GitHub anything until the time the line names. Where `GITHUB_TOKEN` is not set, the line advises setting it to raise the limit. See [Increasing rate limits](../README.md#increasing-rate-limits).
 
 ### lock-not-read
 

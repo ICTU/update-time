@@ -17,25 +17,39 @@ from update_time.domain.dependency import (
     PinnedDependency,
     Unserved,
 )
+from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.release import Release
 from update_time.domain.source import NotLookedUp, Source
 from update_time.io.log import _UNDATED_TAG, _undated_candidate_inquiry
 from update_time.sources.docker_hub import _MAX_TAG_LISTING_PAGES, _TAG_LISTING_PAGE_SIZE
 from update_time.sources.oci import (
     _MAX_FLOATING_TAG_PROBES,
+    _annotations,
+    _descriptions,
+    _labels,
     _latest_tag,
     _project,
     _refuses_the_repository,
     _registry_token,
     _resolved_tag,
+    _source_repository,
     _tag_names,
     _walked_floating_tag,
     image_source,
 )
 lazy from update_time.formats.json import JSON
+lazy from update_time.primitives.lookup import LookedUp
 
 from tests.environment import patch_environ
-from tests.http_mocks import RequestStub, mock_response, patch_get, patch_post, requested_urls, unparsable_response
+from tests.http_mocks import (
+    RequestStub,
+    mock_response,
+    patch_get,
+    patch_post,
+    requested_urls,
+    respond_per_url,
+    unparsable_response,
+)
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, days_ago
 from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2, DIGEST3, FRESH_DATE, PAST_COOLDOWN_DATE, STALE_DATE
@@ -44,6 +58,10 @@ from tests.update_time.registry import (
     Endpoint,
     RegistryRequestsMixin,
     RepositoryState,
+    blob_url,
+    config_descriptor,
+    image_config,
+    manifest_url,
     mock_docker_registry,
     probe_response,
     registry_serving_one_digest,
@@ -54,8 +72,179 @@ from tests.update_time.registry import (
 
 from .docker_hub_answers import docker_tag
 
+# The URLs of an image on ghcr.io: its manifest, the manifest of its first platform, and its config.
+_MANIFEST_URL: Final[str] = manifest_url("owner/python", "3.14")
+_PLATFORM_URL: Final[str] = manifest_url("owner/python", DIGEST2)
+_CONFIG_URL: Final[str] = blob_url("owner/python", DIGEST)
+
 # The first page of the `python` image's tag names, as Docker Hub's registry lists them.
 _PYTHON_TAG_NAMES_URL: Final[str] = "https://registry-1.docker.io/v2/library/python/tags/list?n=1000"
+
+
+class ImageArchivalTest(RegistryRequestsMixin, LoggingTestCase):
+    """Unit tests for telling the images whose archival GitHub may declare from the rest."""
+
+    @kills.replace(_source_repository, "described.failure()", "LookedUp(None, absent=True)", case="the manifest")
+    @kills.replace(_labels, "config.failure()", "LookedUp({})", case="the config")
+    def test_archival_may_be_declared_where_a_document_fails_to_fetch(self):
+        """Test that an image whose manifest or config fails to fetch may have its archival declared."""
+        cases = {
+            "the manifest": (_MANIFEST_URL, {_MANIFEST_URL: service_unavailable(_MANIFEST_URL)}),
+            "the config": (
+                _CONFIG_URL,
+                {
+                    _MANIFEST_URL: mock_response({"config": config_descriptor(DIGEST)}),
+                    _CONFIG_URL: service_unavailable(_CONFIG_URL),
+                },
+            ),
+        }
+        for case, (url, responses) in cases.items():
+            with self.subTest(case):
+                self.assertFalse(self.source_repository(responses).absent)
+                self.assert_could_not_fetch_logged(url, status=503)
+
+    def source_repository(self, responses: dict[str, Mock]) -> LookedUp[GitHubRepository]:
+        """Return the GitHub repository looked up for the image, when ghcr.io answers with the responses."""
+        probe = "https://ghcr.io/v2/"
+        served = {
+            probe: probe_response(probe, challenge=False),
+            f"{probe}owner/python/tags/list?n=1000": mock_response({"tags": ["3.14"]}),
+        }
+        respond_per_url(self.requests, {**served, **responses})
+        return _source_repository(PinnedDependency("ghcr.io/owner/python", "3.14"))
+
+    @kills.replace(
+        _descriptions,
+        '(manifest.value or {}).get("config", {})',
+        'manifest.value["config"]',
+        case="no config",
+        raises="KeyError: 'config'",
+    )
+    @kills.replace(
+        _labels,
+        '(config.value.get("config") or {})',
+        'config.value["config"]',
+        case="no container settings",
+        raises="KeyError: 'config'",
+    )
+    @kills.replace(
+        _labels,
+        '.get("Labels") or {}',
+        '.get("Labels", {})',
+        case="empty labels",
+        raises="AttributeError: 'NoneType' object has no attribute 'get'",
+    )
+    @kills.force_false(_source_repository, "repository is None", case="a source outside GitHub")
+    def test_archival_is_not_declared_for_an_image_without_a_github_repository(self):
+        """Test that an image has no archival declared where its manifest and config do not name a repository."""
+        cases = {
+            "no config": {},
+            "no container settings": {_CONFIG_URL: mock_response({})},
+            "empty labels": {_CONFIG_URL: mock_response({"config": {"Labels": None}})},
+            "a source outside GitHub": {_CONFIG_URL: mock_response(image_config("https://gitlab.com/owner/python"))},
+        }
+        for case, config in cases.items():
+            with self.subTest(case):
+                manifest = {"config": config_descriptor(DIGEST)} if config else {}
+                self.assertTrue(self.source_repository({_MANIFEST_URL: mock_response(manifest), **config}).absent)
+                self.assert_no_warnings_logged()
+
+    @kills.replace(
+        _descriptions,
+        'descriptor.get("mediaType") in _IMAGE_CONFIG_MEDIA_TYPES',
+        "descriptor",
+        raises=f"KeyError: '{_CONFIG_URL}'",
+    )
+    def test_config_of_an_artefact_other_than_an_image_is_not_requested(self):
+        """Test that the config of a devcontainer feature is not requested, since it does not hold labels."""
+        feature = {"config": config_descriptor(DIGEST, "application/vnd.devcontainers")}
+        self.assertTrue(self.source_repository({_MANIFEST_URL: mock_response(feature)}).absent)
+
+    @kills.force_false(_source_repository, "_tag_names(image).absent")
+    def test_repository_the_registry_does_not_serve(self):
+        """Test that the source of an image is absent where the registry does not serve its repository."""
+        self.requests.side_effect = mock_docker_registry(repository=RepositoryState.UNSERVED)
+        self.assertTrue(_source_repository(PinnedDependency("ghcr.io/owner/python", "3.14")).absent)
+        self.assert_no_warnings_logged()
+
+    @kills.replace(
+        _descriptions,
+        "manifests/{platforms[0]",
+        "manifests/{platforms[-1]",
+        raises=f"KeyError: '{manifest_url('owner/python', DIGEST3)}'",
+    )
+    def test_repository_of_a_multi_platform_image(self):
+        """Test that the label of a multi-platform image is read from the config of its first platform."""
+        docker_config = "application/vnd.docker.container.image.v1+json"
+        responses = {
+            _MANIFEST_URL: mock_response({"manifests": [{"digest": DIGEST2}, {"digest": DIGEST3}]}),
+            _PLATFORM_URL: mock_response({"config": config_descriptor(DIGEST, docker_config)}),
+            _CONFIG_URL: mock_response(image_config("https://github.com/owner/python")),
+        }
+        self.assertEqual(self.source_repository(responses).value, GitHubRepository("owner", "python"))
+
+    @kills.replace(
+        _annotations,
+        'manifest.value.get("annotations") or {}',
+        "{}",
+        case="of the index",
+        raises=f"KeyError: '{_PLATFORM_URL}'",
+    )
+    @kills.replace(
+        _descriptions,
+        'platforms[0].get("annotations") or {}',
+        "{}",
+        case="of the platform in the index",
+        raises=f"KeyError: '{_PLATFORM_URL}'",
+    )
+    @kills.replace(
+        _descriptions,
+        "yield _annotations(manifest)\n    descriptor",
+        "pass\n    descriptor",
+        case="of the platform's manifest",
+        raises=f"KeyError: '{_CONFIG_URL}'",
+    )
+    def test_repository_an_annotation_names(self):
+        """Test that an annotation naming the repository saves the requests for the documents after it."""
+        platform = {"digest": DIGEST2}
+        config = {"config": config_descriptor(DIGEST)}
+        annotated = {"annotations": {"org.opencontainers.image.source": "https://github.com/owner/python"}}
+        cases = {
+            "of the index": {_MANIFEST_URL: {**annotated, "manifests": [platform]}},
+            "of the platform in the index": {_MANIFEST_URL: {"manifests": [{**annotated, **platform}]}},
+            "of the platform's manifest": {
+                _MANIFEST_URL: {"manifests": [platform]},
+                _PLATFORM_URL: {**annotated, **config},
+            },
+        }
+        for case, documents in cases.items():
+            with self.subTest(case):
+                responses = {url: mock_response(document) for url, document in documents.items()}
+                self.assertEqual(self.source_repository(responses).value, GitHubRepository("owner", "python"))
+
+    @kills.replace(_annotations, '"annotations") or {}', '"annotations", {})')
+    @kills.replace(_descriptions, '"annotations") or {}', '"annotations", {})')
+    def test_repository_of_an_image_whose_annotations_are_null(self):
+        """Test that the label is read where the index, the platform in it, and the platform's manifest hold null."""
+        null: dict[str, JSON] = {"annotations": None}
+        responses = {
+            _MANIFEST_URL: mock_response({**null, "manifests": [{**null, "digest": DIGEST2}]}),
+            _PLATFORM_URL: mock_response({**null, "config": config_descriptor(DIGEST)}),
+            _CONFIG_URL: mock_response(image_config("https://github.com/owner/python")),
+        }
+        self.assertEqual(self.source_repository(responses).value, GitHubRepository("owner", "python"))
+
+    @kills.delete(_source_repository, " or DEFAULT_TAG")
+    def test_repository_of_an_image_without_a_tag(self):
+        """Test that the source of an image without a tag is read from its `latest` tag."""
+        self.requests.side_effect = mock_docker_registry(
+            documents={
+                manifest_url("owner/python", "latest"): {"config": config_descriptor(DIGEST)},
+                _CONFIG_URL: image_config("https://github.com/owner/python"),
+            }
+        )
+        repository = _source_repository(PinnedDependency("ghcr.io/owner/python", "")).value
+        self.assertEqual(repository, GitHubRepository("owner", "python"))
 
 
 @patch_environ()
@@ -407,7 +596,7 @@ def _registry_answering_tag_names_with(answer: Mock) -> RequestStub:
 
 def _newest_release(image: str) -> Release | None:
     """Return the image's newest release, as the source reports it about the image."""
-    return _project(image).newest
+    return _project(PinnedDependency(image, "latest")).newest
 
 
 @patch_environ()

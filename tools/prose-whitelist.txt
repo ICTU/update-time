@@ -140,7 +140,6 @@ Such a cooldown excludes every release anyway, so clamping keeps the meaning.
 Such a requirement pins no version to resolve an update for, so it takes the project checks instead.
 Such a requirement pins no version to update, but the project behind it is checked all the same.
 Such a warning previously named no directive at all.
-Test that `--stale-after 0` skips the staleness pass entirely, so it makes no npm registry request.
 Test that `allow[floating-pin]` is not reported for a floating pin the source resolved no version for.
 Test that `allow[floating-pin]` on a `FROM` naming no tag leaves it, naming what it resolves to.
 Test that `ignore[vulnerable=GHSA-…]` names that advisory alone, holding no other check back.

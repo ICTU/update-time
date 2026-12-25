@@ -177,6 +177,7 @@ _AFFECTED_VERSIONS: Final[_AdvisoryPart] = _AdvisoryPart(
 # What Update-time looked for at a URL its source does not serve, as the report about that URL names it.
 _CHANGELOG: Final[str] = "changelog"
 _VERSION_LISTING: Final[str] = "version listing"
+_REPOSITORY: Final[str] = "repository"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1112,6 +1113,10 @@ class Logger:
     def unserved_listing(self, url: str, reason: str) -> None:
         """Log that a repository does not serve a version listing for an artefact."""
         self._url_not_served(url, reason, _VERSION_LISTING)
+
+    def unserved_repository(self, url: str, reason: str) -> None:
+        """Log that GitHub does not serve the repository a dependency names."""
+        self._url_not_served(url, reason, _REPOSITORY)
 
     @_warning("Could not read %(url)s: %(reason)s", "invalid-response")
     def invalid_response(self, url: str, reason: str) -> _Fields:

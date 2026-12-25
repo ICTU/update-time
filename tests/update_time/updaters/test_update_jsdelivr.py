@@ -3,15 +3,12 @@
 from typing import Final
 from unittest.mock import ANY, Mock, patch
 
-from mutation_time.mutation import kills
-
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause
 from update_time.domain.yank import Yank
 from update_time.io.log import Logger
 from update_time.primitives.location import Location
-from update_time.references.resolve import _archival_alone
 from update_time.updaters.update_jsdelivr import _update_jsdelivrs
 
 from tests.http_mocks import mock_response, patch_get, requested_urls
@@ -211,15 +208,12 @@ class UpdateJsdelivrsTest(LoggingTestCase):
         mock_conf.write_text.assert_not_called()  # no newer version, so no rewrite
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(mock_conf, 3))
 
-    @kills.force_false(_archival_alone, "not get_project.declares_archival(dependency)")
     def test_a_url_whose_version_is_not_pep_440_is_not_checked_for_staleness(self, mock_get: Mock, mock_glob: Mock):
-        """Test that a URL on a version such as `1.` is left alone, and the npm registry is not asked about it."""
+        """Test that a URL on a version such as `1.` is left alone, and its stale package is not warned about."""
         stale = npm_registry({"1.0": STALE_DATE.isoformat()})
         mock_get.side_effect = lambda url, **_options: stale if "registry.npmjs.org" in url else _served(HASH1)
         self.update(_conf(_entry(_URL.replace("2.0.11", "1."), _INTEGRITY)), mock_glob).write_text.assert_not_called()
-        requested = requested_urls(mock_get)
-        self.assertNotEqual(requested, [])  # The hash check asks jsDelivr, so the assertion below examines a request.
-        self.assertEqual([url for url in requested if "registry.npmjs.org" in url], [])
+        self.assertIn("https://registry.npmjs.org/clipboard", requested_urls(mock_get))
         self.assert_no_warnings_logged()
 
     def test_deprecated_dependency_warned(self, mock_get: Mock, mock_glob: Mock):

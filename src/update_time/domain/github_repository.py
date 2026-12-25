@@ -39,7 +39,10 @@ class GitHubRepository:
         Accepts `git+https`, `git+ssh`, and `.git` URLs, and git's scp-like `git@github.com:owner/repo` form. A
         `github.com/sponsors/…` URL names a sponsorship page rather than a repository, so it parses as none.
         """
-        parsed = urlparse(_SCP_LIKE_RE.sub(r"ssh://\1/", url.removeprefix("git+")))
+        try:
+            parsed = urlparse(_SCP_LIKE_RE.sub(r"ssh://\1/", url.removeprefix("git+")))
+        except ValueError:  # The URL isn't valid, as where its host holds an unclosed bracket
+            return None
         if parsed.hostname == "github.com":
             path_parts = parsed.path.lstrip("/").split("/")
             if len(path_parts) > 1 and path_parts[0] != _GITHUB_SPONSORS_PATH:

@@ -75,7 +75,7 @@ flowchart TD
   marker_policy --> redundancy
   marker_policy --> reference
   project --> archival
-  project --> name
+  project --> dependency
   project --> release
   project --> staleness
   redundancy --> bound
@@ -299,6 +299,7 @@ flowchart TD
   maven_central --> github
   npmjs --> github
   oci --> docker_hub
+  oci --> github
   pypi --> github
   osv
 ```

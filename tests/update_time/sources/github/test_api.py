@@ -1,7 +1,7 @@
 """Unit tests for the GitHub API module."""
 
-from datetime import UTC, datetime
-from logging import ERROR
+from datetime import UTC, datetime, timedelta
+from logging import ERROR, WARNING
 from typing import TypedDict
 lazy from collections.abc import Mapping
 lazy from unittest.mock import Mock
@@ -10,11 +10,12 @@ from mutation_time.mutation import kills
 
 from update_time.domain.github_repository import GitHubRepository
 from update_time.io.log import Logger
+from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import utc_date_and_time
 from update_time.sources.github.api import (
     GITHUB_API,
-    _log_used_up_rate_limit,
-    _report_used_up_rate_limit,
+    _GitHubRateLimit,
+    _rate_limit,
     listing,
     look_up_github,
 )
@@ -78,17 +79,17 @@ class GitHubRateLimitTest(LoggingTestCase):
         headers = {name: value for name, value in merged.items() if value is not None}
         return error_response(403, {"message": "API rate limit exceeded"}, headers=headers)
 
-    def assert_used_up_rate_limit_logged(self, holder: str = "", advice: str = ADVICE) -> None:
-        """Assert that the run reported the limit of 60 requests as used up until `RESET`."""
+    def assert_used_up_rate_limit_logged(self, holder: str = "", advice: str = ADVICE, reset: datetime = RESET) -> None:
+        """Assert that the run reported the limit of 60 requests as used up until the reset."""
         self.assert_error_logged(
             Logger.github_rate_limit_used_up,
             limit=60,
-            reset=utc_date_and_time(self.RESET),
+            reset=utc_date_and_time(reset),
             holder=holder,
             advice=advice,
         )
 
-    @kills.uncache(_log_used_up_rate_limit)
+    @kills.replace(_GitHubRateLimit.read, "if reset != self._reset:", "if True:")
     @patch_environ()
     @patch_get()
     def test_a_used_up_rate_limit_is_reported_once(self, mock_get: Mock):
@@ -99,9 +100,20 @@ class GitHubRateLimitTest(LoggingTestCase):
         self.assertEqual(mock_get.call_count, 2)
         self.assert_used_up_rate_limit_logged()
 
-    @kills.replace(
-        _report_used_up_rate_limit, 'if response.headers.get("X-RateLimit-Remaining") != "0":', "if response.ok:"
-    )
+    @kills.uncache(_rate_limit)
+    @patch_environ()
+    @patch_get()
+    def test_a_used_up_rate_limit_stops_the_requests_until_its_reset(self, mock_get: Mock):
+        """Test that Update-time asks GitHub nothing between a response saying the limit is used up and the reset."""
+        reset = datetime.now(UTC) + timedelta(hours=1)
+        mock_get.return_value = self.refused_response({"X-RateLimit-Reset": str(int(reset.timestamp()))})
+        look_up_github(f"{GITHUB_API}/owner/first")
+        self.assertEqual(look_up_github(f"{GITHUB_API}/owner/second"), LookedUp(None, "the rate limit is used up"))
+        self.assertEqual(mock_get.call_count, 1)
+        self.assert_used_up_rate_limit_logged(reset=reset)
+        self.assertEqual(len(self.records(WARNING)), 1)  # The first request alone
+
+    @kills.replace(_GitHubRateLimit.read, 'if response.headers.get("X-RateLimit-Remaining") != "0":', "if response.ok:")
     @patch_environ()
     @patch_get()
     def test_a_rate_limit_that_is_not_used_up_is_not_reported(self, mock_get: Mock):

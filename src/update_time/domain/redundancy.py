@@ -22,7 +22,6 @@ class Cause(StrEnum):
     NO_COOLDOWN_DATES = "this dependency's source does not report a publication date to measure a cooldown against"
     NO_STALENESS_DATES = "this dependency's source does not report a publication date to measure staleness against"
     NO_YANK_CONCEPT = "this dependency's source does not record a yank"
-    NO_ARCHIVAL_SIGNAL = "this dependency's source does not publish an archival signal"
     NO_VERSION_TO_UPDATE = "this requirement does not pin a version to update"
     BUILD_REQUIREMENT_NOT_LOCKED = "the package manager does not lock a build requirement"
     BUILD_REQUIREMENT_KEPT = "Update-time leaves a build requirement as it is"
@@ -191,7 +190,7 @@ DIRECTIVES: Final[tuple[_Directive, ...]] = (
     _Directive(
         scope=Scope.ARCHIVED,
         is_applied_by=Source.reports_archival,
-        cause=Cause.NO_ARCHIVAL_SIGNAL,
+        cause=Cause.NO_GITHUB_REPOSITORY,
         consequence=Consequence.ARCHIVAL_NEVER_CHECKED,
     ),
     _Directive(

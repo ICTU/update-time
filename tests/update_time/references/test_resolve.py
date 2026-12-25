@@ -85,7 +85,7 @@ def _with_a_yank_getter(get_new_version: NewVersionGetter) -> Source:
 def _with_a_project_getter_declaring_archival(get_new_version: NewVersionGetter) -> Source:
     """Return a source of the getter whose project getter declares whether the project is archived."""
     return Source(
-        project=ProjectGetter(lambda _dependency: Project(), declares_archival=every_project),
+        project=ProjectGetter(lambda _dependency: Project(), may_report_archival=every_project),
         new_version=get_new_version,
     )
 
@@ -105,7 +105,7 @@ _REDUNDANT_DIRECTIVES: Final[frozendict[str, _RedundancyCase]] = frozendict(
         ),
         "ignore[archived]": _RedundancyCase(
             marker=Marker(ignored_scopes=Scope.ARCHIVED),
-            cause=Cause.NO_ARCHIVAL_SIGNAL,
+            cause=Cause.NO_GITHUB_REPOSITORY,
             capability=_with_a_project_getter_declaring_archival,
         ),
         "set[vulnerability-level=none]": _RedundancyCase(
@@ -364,7 +364,7 @@ class LatestVersionTest(MockLoggerTestCase):
 
     @kills.replace(
         _reported_project,
-        "return _archival_alone(source.project, reference.dependency)",
+        "return Project(archival=source.project(reference.pinned).archival)",
         "return NO_PROJECT",
         case="a version not served",
     )
@@ -393,7 +393,7 @@ class LatestVersionTest(MockLoggerTestCase):
             with self.subTest(case=case):
                 served = DependencyVersion(version="3.15", unserved=unserved)
                 source = Source(
-                    project=ProjectGetter(Mock(return_value=project), declares_archival=every_project),
+                    project=ProjectGetter(Mock(return_value=project), may_report_archival=every_project),
                     new_version=mock_new_version_getter(served),
                 )
                 latest_version(self.reference(), source, self.logger)
@@ -409,14 +409,14 @@ class LatestVersionTest(MockLoggerTestCase):
         "reference.marker.stale.value is not None",
         case="a threshold of its own switching the check off",
     )
-    def test_a_source_declaring_no_archival_is_asked_only_if_the_marker_checks_staleness(self):
+    def test_a_source_reporting_no_archival_is_asked_only_if_the_marker_checks_staleness(self):
         """Test that with the check off, the source is asked about the project only where a marker switches it on.
 
-        The source does not declare archival, which would have it asked whatever the marker says.
+        The source does not report archival, which would have it asked whatever the marker says.
         """
         for case, (marker, calls) in {
             "no threshold of its own": (NO_MARKER, []),
-            "a threshold of its own": (STALE_AFTER_90, [call("python")]),
+            "a threshold of its own": (STALE_AFTER_90, [call(PinnedDependency("python", "3.14"))]),
             "a threshold of its own switching the check off": (STALE_AFTER_0, []),
         }.items():
             with self.subTest(case=case):

@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Changed
 
+- Check an npm, pnpm, yarn, or bun dependency, a jsDelivr URL, and an image outside Docker Hub for archival, by looking up its repository on GitHub. Closes [#651](https://github.com/ICTU/update-time/issues/651).
+- Stop sending requests to GitHub once the rate limit is used up, until it resets.
+- Log at `DEBUG` instead of `WARNING` that GitHub does not serve the repository Update-time checks for archival, such as a private one.
 - Rename the log message `cooldown-set-by-project` to `cooldown-already-set`, since the cooldown can also be set outside the project, such as in `UV_EXCLUDE_NEWER`.
 
 ### Fixed
@@ -15,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 - Stop crashing on a Python dependency that pins a local version, such as `torch==2.1.0+cu118`, and move such a pin only to a version with the same label. Fixes [#662](https://github.com/ICTU/update-time/issues/662).
 - Stop reporting a `set[cooldown=…]` as redundant in a project that PDM locks, or may lock in a later run, such as where Update-time cannot read the `pdm.lock`. Fixes [#660](https://github.com/ICTU/update-time/issues/660).
 - Stop reporting an `ignore[update]` as redundant in a project with both a `poetry.lock` and a `pdm.lock`, since a later run may obey it.
+- Check an npm package for staleness, a yank, and archival where its document on the npm registry gives its repository as `null`.
 - Log the error of a command that fails after it printed something else, such as a `pdm lock` that cannot resolve a dependency.
 - Log why Poetry could not lock a project.
 - Stop naming uv in the message that no package manager runs for a `pyproject.toml` whose project names several, such as Poetry and PDM.

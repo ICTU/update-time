@@ -46,7 +46,7 @@ class WarnAboutProjectsTest(unittest.TestCase):
         project = Project(newest=newest, archival=archival)
         get_project = mock_project_getter(project)
         warn_about_projects(self.declared, get_project, self.log)
-        get_project.assert_called_once_with("humanize")
+        get_project.assert_called_once_with(PinnedDependency("humanize", ""))
         resolved = resolved_reference("humanize", self.location, project=project)
         self.log.stale_dependency.assert_called_once_with(resolved, newest, STALE_AFTER.default)
         self.log.archived_dependency.assert_called_once_with(resolved, archival)

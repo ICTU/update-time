@@ -217,16 +217,16 @@ class LookUpTest(LoggingTestCase):
 
     @kills.replace(_SentRequest, "default=None, compare=False", "default=None")
     @patch_get()
-    def test_look_ups_with_other_response_callbacks_share_one_request(self, mock_get: Mock):
-        """Test that two look-ups differing only in their response callback share one request and its callback."""
+    def test_look_ups_with_other_rate_limits_share_one_request(self, mock_get: Mock):
+        """Test that two look-ups differing only in their rate limit share one request, which the first one reads."""
         response = mock_response({}, ok=True, status_code=200)
         mock_get.return_value = response
-        first, second = Mock(), Mock()
-        for on_response in (first, second):
-            look_up("https://example.org", _LOG, on_response=on_response)
+        first, second = (Mock(is_used_up=Mock(return_value=False)) for _ in range(2))
+        for rate_limit in (first, second):
+            look_up("https://example.org", _LOG, rate_limit=rate_limit)
         mock_get.assert_called_once()
-        first.assert_called_once_with(response)
-        second.assert_not_called()
+        first.read.assert_called_once_with(response)
+        second.read.assert_not_called()
 
 
 class FailureReasonTest(unittest.TestCase):

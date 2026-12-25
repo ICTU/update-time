@@ -17,6 +17,7 @@ class GitHubRepositoryTest(unittest.TestCase):
             "https://example.org": None,
             "git@gitlab.com:ICTU/update-time.git": None,
             "https://github.com/ICTU/quality-time": GitHubRepository("ICTU", "quality-time"),
+            "https://[github.com/ICTU/update-time": None,
             "https://github.com/ICTU": None,
             "https://github.com/ICTU/": None,
             "git+https://github.com/ICTU/update-time.git": update_time,

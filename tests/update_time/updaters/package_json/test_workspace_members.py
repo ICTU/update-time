@@ -16,7 +16,6 @@ from update_time.lock_files.node_lock import yaml_lock
 from update_time.lock_files.package_lock_json import PackageLock
 from update_time.lock_files.pnpm_lock_yaml import PnpmLock
 from update_time.lock_files.yarn_lock import _YarnLock
-from update_time.package_managers.node.marker_policy import CheckedFile
 from update_time.package_managers.node.package_manager import ManagerLock, _linking_lock, _Workspace
 from update_time.primitives.location import Location
 from update_time.updaters.update_package_json import _update_package_jsons
@@ -260,7 +259,6 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         self.assert_unreadable_file_logged(SCAN_ROOT / "pnpm-lock.yaml", FileContent.WORKSPACE_LINKS, error)
         assert_osv_asked_about(mock_post, ("a", "0.1.0"), ("clipboard", "2.0.11"), ecosystem="npm")
 
-    @kills.replace(CheckedFile.linked_to, "links.holds,", "lambda _declaration: False,")
     def test_a_warning_scope_on_a_dependency_on_a_member_is_reported(self):
         """Test that a warning scope on a dependency the package manager links to a member is reported."""
         dependent = {"dependencies": {"a": "*"}, "update-time": {"dependencies": {"a": "ignore[yanked]"}}}

@@ -5,20 +5,22 @@ from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 
-from update_time.domain.marker import Marker, Override
+from update_time.domain.marker import Marker, Override, Scope
 from update_time.domain.yank import Yank
 from update_time.io.log import FileContent, Logger, NotRunCause
 from update_time.manifests.npm_declaration import declaration
 from update_time.manifests.package_json import PackageJson
 from update_time.primitives.location import Location
+from update_time.references.resolve import _project_is_checked
 from update_time.updaters.update_package_json import _checked_workspace_files, _update_package_jsons
 
 from tests.file_mocks import mock_path
-from tests.http_mocks import error_response, mock_response, patch_get
+from tests.http_mocks import error_response, mock_response, patch_get, respond_per_url
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase, LoggingTestCase
 from tests.update_time.fixtures import SCAN_ROOT, STALE_DATE
 from tests.update_time.io.log_fields import not_run
 from tests.update_time.run_settings import staleness_disabled
+from tests.update_time.sources.github_answers import repository_url
 from tests.update_time.sources.npm_answers import npm_registry
 from tests.update_time.sources.osv_answers import assert_osv_asked_about, osv
 from tests.update_time.updaters.fixtures import ADVISORY, VULNERABILITY
@@ -223,14 +225,40 @@ class StaleDependencyTest(NoUpdateTestCase):
         _update_package_jsons()
         self.assert_no_warnings_logged()
 
+
+class ArchivedDependencyTest(NoUpdateTestCase):
+    """Unit tests for the package.json archival check, which asks GitHub about the repository a package names."""
+
+    @kills.force_false(_project_is_checked, "get_project.may_report_archival(reference.pinned)")
     @staleness_disabled()
-    def test_disabled_makes_no_registry_request(self):
-        """Test that `--stale-after 0` skips the staleness pass entirely, so it makes no npm registry request."""
+    def test_archived_dependency_warned_with_the_staleness_check_switched_off(self):
+        """Test that a dependency whose repository GitHub reports as archived is warned about, staleness off."""
+        self.assert_archived_repository_logged("clipboard", Location(self.run_on_clipboard(archived=True), 4))
+
+    def run_on_clipboard(self, marker: str = "", *, archived: bool) -> Mock:
+        """Run Update-time on a package.json depending on `clipboard`, its repository archived or active."""
         self.fail_on_any_command()
-        discovered_file(self.mock_glob, self.clipboard_contents())
+        respond_per_url(
+            self.get,
+            {
+                "https://registry.npmjs.org/clipboard": mock_response({"repository": "zenorocha/clipboard.js"}),
+                repository_url("zenorocha/clipboard.js"): mock_response({"archived": archived}),
+            },
+        )
+        package_json = discovered_file(self.mock_glob, self.clipboard_contents(marker))
         _update_package_jsons()
-        self.get.assert_not_called()
+        return package_json
+
+    def test_archived_dependency_a_marker_silences_not_warned(self):
+        """Test that an `ignore[archived]` marker silences the warning."""
+        package_json = self.run_on_clipboard("ignore[archived]", archived=True)
         self.assert_no_warnings_logged()
+        self.assert_ignored_warning_logged(Scope.ARCHIVED, "clipboard", Location(package_json, 4), "ignore[archived]")
+
+    def test_ignore_archived_on_an_active_repository_is_reported_as_redundant(self):
+        """Test that an `ignore[archived]` on a dependency whose repository is active is reported as redundant."""
+        package_json = self.run_on_clipboard("ignore[archived]", archived=False)
+        self.assert_redundant_ignore_archived_logged("clipboard", Location(package_json, 4))
 
 
 class MissingPackageManagerTest(PackageJsonFilesTestCase, NoUpdateTestCase):
