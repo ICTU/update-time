@@ -168,9 +168,16 @@ class RequirementsCompiler(ABC):
         """Return the policy, with the markers of a requirement without an exact pin judged as steering the recompile.
 
         A bound, a level, and an `ignore[update]` steer the recompile. So does a cooldown, where the tool takes the
-        cooldown of a package.
+        cooldown of a package. A cooldown that the policy does not find redundant steers the lock of the source.
         """
-        cooldown_cause = None if self.package_cooldown_option else Cause.COOLDOWN_PER_RUN
+
+        def cooldown_redundancy(reference: ReferenceT) -> Cause | None:
+            if reference.current_version:
+                return policy.cooldown_redundancy(reference)
+            if self.package_cooldown_option or policy.cooldown_redundancy(reference) is None:
+                return None
+            return Cause.COOLDOWN_PER_RUN
+
         return replace(
             policy,
             hold_back_redundancy=lambda reference: (
@@ -182,9 +189,7 @@ class RequirementsCompiler(ABC):
             level_redundancy=lambda reference: (
                 policy.level_redundancy_of(reference) if reference.current_version else None
             ),
-            cooldown_redundancy=lambda reference: (
-                policy.cooldown_redundancy(reference) if reference.current_version else cooldown_cause
-            ),
+            cooldown_redundancy=cooldown_redundancy,
         )
 
 

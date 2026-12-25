@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 ### Fixed
 
 - Stop crashing on a Python dependency that pins a local version, such as `torch==2.1.0+cu118`, and move such a pin only to a version with the same label. Fixes [#662](https://github.com/ICTU/update-time/issues/662).
+- Stop reporting a `set[cooldown=…]` as redundant in a project that PDM locks, or may lock in a later run, such as where Update-time cannot read the `pdm.lock`. Fixes [#660](https://github.com/ICTU/update-time/issues/660).
+- Stop reporting an `ignore[update]` as redundant in a project with both a `poetry.lock` and a `pdm.lock`, since a later run may obey it.
 - Log the error of a command that fails after it printed something else, such as a `pdm lock` that cannot resolve a dependency.
 - Log why Poetry could not lock a project.
 - Stop naming uv in the message that no package manager runs for a `pyproject.toml` whose project names several, such as Poetry and PDM.

@@ -77,10 +77,6 @@ class LockingManager:
         """Return whether the config declares a dependency that the manager locks."""
         return config.declares_a_dependency or (self.locks_poetry_tables and config.declares_a_poetry_dependency)
 
-    def marker_policy(self, policy: MarkerPolicy[Declaration]) -> MarkerPolicy[Declaration]:
-        """Return the policy, adapted to whether the manager locks the dependencies in Poetry's own tables."""
-        return policy if self.locks_poetry_tables else policy_leaving_poetry_tables(policy)
-
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class LockTarget:
@@ -192,10 +188,29 @@ class LockNotRead:
 
     def report_markers_for_a_later_run(self) -> dict[PythonDependencyToml, LockResult]:
         """Report the markers of the files, and return the result of each, with the policy of a later run."""
-        policy = self.manager.marker_policy(kept_lock_policy(None))
+        policy = later_run_policy(self.manager)
         for file in self.files:
             report_markers(self.manager.declarations(file), self.log, policy)
         return dict.fromkeys(self.files, LockResult(self.manager, policy, None))
+
+
+def later_run_policy(*managers: LockingManager) -> MarkerPolicy[Declaration]:
+    """Return the policy for a project the run leaves as it is, and that one of the managers may lock in a later run.
+
+    A directive that steers that run is not redundant. The policy judges the markers as for a kept lock, without the
+    versions the lock records. So it does not report a directive that needs such a version, as a level does.
+    """
+    return managers_policy(kept_lock_policy(None), *managers)
+
+
+def managers_policy(policy: MarkerPolicy[Declaration], *managers: LockingManager) -> MarkerPolicy[Declaration]:
+    """Return the policy, adapted to what at least one of the managers supports.
+
+    A manager can lock the dependencies in Poetry's own tables, and it can take a cooldown per package.
+    """
+    if any(manager.cooldown_per_package for manager in managers):
+        policy = replace(policy, cooldown_redundancy=package_cooldown_redundancy)
+    return policy if any(manager.locks_poetry_tables for manager in managers) else policy_leaving_poetry_tables(policy)
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,11 +298,8 @@ class LockBeforeUpdate:
         members = []
         for before in self.members:
             locked_as_written = self._versions_to_anchor_at(before, locked=locked)
-            policy = self.target.manager.marker_policy(
-                kept_lock_policy(locked_as_written) if self.target.keeps_the_lock else UNKEPT_LOCK_POLICY
-            )
-            if self.target.manager.cooldown_per_package:
-                policy = replace(policy, cooldown_redundancy=package_cooldown_redundancy)
+            policy = kept_lock_policy(locked_as_written) if self.target.keeps_the_lock else UNKEPT_LOCK_POLICY
+            policy = managers_policy(policy, self.target.manager)
             declarations = self.target.manager.declarations(before.file)
             report_markers(declarations, self.log, policy)
             member = _Member(

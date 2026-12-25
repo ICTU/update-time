@@ -14,17 +14,11 @@ from update_time.package_managers.manager_version import rules_out_the_update
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.manifests.python_dependency_toml import Declaration
 
-from .marker_policy import (
-    LATER_RUN_POLICY,
-    MARKER_POLICY,
-    UNKEPT_LOCK_POLICY,
-    UNMANAGED_FILE_POLICY,
-    kept_lock_policy,
-)
+from .lock_update import LockingManager, later_run_policy, managers_policy
+from .marker_policy import MARKER_POLICY, UNKEPT_LOCK_POLICY, UNMANAGED_FILE_POLICY
 from .pdm import PDM
 from .poetry import POETRY
 from .uv.lock import UV
-lazy from .lock_update import LockingManager
 
 _LOG: Final[Logger] = get_logger("pyproject.toml")
 
@@ -48,7 +42,7 @@ def manager_choice(pyproject_toml: Path, config: PyprojectConfig) -> LockingMana
         return MARKER_POLICY
     if not is_scanned(root):
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)
-        return LATER_RUN_POLICY if UvLock.beside(root).path.is_file() else UNKEPT_LOCK_POLICY
+        return later_run_policy(UV) if UvLock.beside(root).path.is_file() else UNKEPT_LOCK_POLICY
     if names.name_uv_alone:
         return None if _rules_out_the_update_at(UV, root) else UV
     if root_config.uv.managed:
@@ -119,10 +113,8 @@ def _other_manager_choice(
     else:
         tables = [manager.name for manager in names.tables]
         _LOG.signals_of_more_than_one_manager(pyproject_toml, tuple(names.lock_files.values()), tables)
-    if UV not in managers:
-        return UNMANAGED_FILE_POLICY
-    # A later run may run a manager that locks the dependencies in Poetry's own tables as well.
-    return kept_lock_policy(None) if any(manager.locks_poetry_tables for manager in managers) else LATER_RUN_POLICY
+    # A later run may run the manager of any of the lock files, once the user removes the others.
+    return later_run_policy(*managers) if names.lock_files else UNMANAGED_FILE_POLICY
 
 
 def _locking_choice(
@@ -135,7 +127,7 @@ def _locking_choice(
     """
     if not manager.locks_a_dependency_of(config):
         _LOG.manager_not_run(pyproject_toml, manager.name, NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
-        return MARKER_POLICY
+        return managers_policy(MARKER_POLICY, manager)
     root = manager.workspace_root(pyproject_toml)
     lock_file = manager.lock_type.beside(root).path
     if not lock_file.is_file():
@@ -143,7 +135,7 @@ def _locking_choice(
         return UNMANAGED_FILE_POLICY
     if not is_scanned(root):
         _LOG.manager_not_run(pyproject_toml, manager.name, NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)
-        return LATER_RUN_POLICY
+        return later_run_policy(manager)
     return None if _rules_out_the_update_at(manager, root) else manager
 
 
