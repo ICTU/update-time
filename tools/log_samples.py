@@ -266,6 +266,7 @@ def _index_info_samples(log: Logger) -> None:
     compiled = Path("docs/requirements.txt")
     log.compiled_file_left_as_it_is(compiled, [Path("docs/requirements.in")], Unrecompilable.OTHER_OUTPUT)
     log.configured_cooldown(compiled, Path("docs/requirements.in"), "7 days", "uv exclude-newer")
+    log.removed_package_cutoff(Path("pyproject.toml"), "humanize")
     log.new_version(reference("internal-lib", Location(Path("pyproject.toml"), 2)), DependencyVersion("1.3.0"))
     log.pin_with_environment_marker_left_as_is(reference("humanize", Location(Path("pyproject.toml"), 3), "4.15.0"))
     log.range_rewrite("npm", reference("minimatch", Location(Path("dev/package.json"), 5), "^3.1.2"), "^3.1.5", "3.1.5")

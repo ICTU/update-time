@@ -159,7 +159,7 @@ class MarkerTest(UpdatedPyprojectTomlTestCase):
         left = self.updated_pin(marker="ignore[update]")
         location = Location(PYPROJECT_TOML, 2)
         self.assertNotIn(PYPROJECT_TOML, left.written_paths)
-        self.mock_get.assert_not_called()  # a pin nothing updates costs no request for its changelog
+        self.assert_no_changelog_requested()
         self.assert_no_new_version_logged()
         self.assert_recognised_marker_logged("package", location, Marker(ignored_scopes=Scope.UPDATE))
         self.assert_ignored_logged("package", location, "ignore[update]", among_others=True)

@@ -34,6 +34,7 @@ from tests.update_time.io.log_fields import not_run
 from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import pyproject
 from tests.update_time.package_managers.python.uv.uv_settings import UV_BEFORE_ITS_MINIMUM
+from tests.update_time.sources.pypi_answers import pypi_answer
 from tests.update_time.updaters.scanning import PYPROJECT_TOML, discovered_file
 from tests.update_time.updaters.uv_lock import UV_VERSION, uv_locks
 
@@ -281,10 +282,10 @@ class CheckedManifestsTest(PyprojectTomlTestCase):
             }
         )
         self.mock_run.return_value = Mock(stdout="", stderr="")
+        self.mock_get.side_effect = pypi_answer
         self.mock_glob.return_value = [PYPROJECT_TOML, build_requirements_alone, not_a_uv_project]
         with files.patched():
             self.update()
-        self.mock_get.assert_not_called()
         warn.assert_called_once_with(
             [PyprojectToml(path) for path in self.mock_glob.return_value], ANY, ANY, left_out=ANY, lock_results=ANY
         )

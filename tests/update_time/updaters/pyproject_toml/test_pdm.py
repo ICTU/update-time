@@ -20,14 +20,14 @@ from update_time.package_managers.manager_version import _admits, _numbers, rule
 from update_time.package_managers.python import manager_choice, pdm
 from update_time.package_managers.python.lock_update import LockingManager
 from update_time.package_managers.python.manager_choice import _locking_choice
-from update_time.package_managers.python.marker_policy import _bound_redundancy, package_cooldown_redundancy
+from update_time.package_managers.python.marker_policy import _bound_redundancy
 from update_time.package_managers.python.pdm import (
     _cutoff_setting,
     _duration,
-    _package_cutoffs,
     _update_pdm_projects,
     _with_cooldown,
 )
+from update_time.package_managers.python.pin_cutoff import package_cutoffs
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 
@@ -38,6 +38,7 @@ from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import dependencies_not_updated, not_run
 from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import pyproject
+from tests.update_time.sources.pypi_answers import YOUNG_CUTOFF, young_pypi_answer
 from tests.update_time.updaters.scanning import PYPROJECT_TOML
 from tests.update_time.updaters.uv_lock import LOCK_FAILS, NEW_VERSION
 
@@ -124,7 +125,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
     @kills.delete(ConfigKeys.setting, " and self.unset_failure in result")
     def test_a_config_pdm_cannot_report_is_warned_about_and_the_cooldown_applied(self):
         """Test that a `pdm config` failure other than an unset key is warned about, and the run's cutoff applies."""
-        self.pdm_config_error = "[PermissionError]: Permission denied"
+        self.config_error = "[PermissionError]: Permission denied"
         self.files_after_update(_PINNED_PROJECT, locked_package("package", "1.1"))
         self.assertEqual(self.pdm_locks(), [_LOCK, _UPGRADE, _LOCK])
         self.assert_logged(
@@ -391,8 +392,26 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         override = Command(*_UPGRADE[:-1], "--exclude-newer-override", "package=30d", "--quiet")
         self.assertEqual(self.pdm_locks(), [_LOCK, override, _LOCK])
 
-    @kills.force_false(_package_cutoffs, "package_cooldown_redundancy(declaration)")
-    @kills.force_false(package_cooldown_redundancy, "declaration.build_requirement")
+    def test_an_exact_pin_younger_than_its_cooldown_gets_its_publication_date_as_the_cutoff(self):
+        """Test that PDM gets the moment a young pinned version was published as a cutoff, and that the pin stays."""
+        self.mock_get.side_effect = young_pypi_answer
+        for case, marker in {"without a marker": "", "with a marker": "set[cooldown=30]"}.items():
+            with self.subTest(case):
+                contents = pyproject("package==1.0", marker=marker)
+                self.files_after_update(_PINNED_PROJECT | {PYPROJECT_TOML: contents}, locked_package("package", "1.0"))
+                override = Command(*_UPGRADE[:-1], "--exclude-newer-override", f"package={YOUNG_CUTOFF}", "--quiet")
+                self.assertIn(override, self.pdm_locks())
+                self.assertIn('"package==1.0,>=1.0"', self.text_locked_with_upgrade())
+
+    @kills.replace(_with_cooldown, "run_cooldown_applies=bool(run_cutoff)", "run_cooldown_applies=True")
+    def test_a_young_exact_pin_gets_no_cutoff_beside_the_one_pdms_settings_hold(self):
+        """Test that PDM does not get a cutoff for an unmarked young pin where its settings hold a cutoff."""
+        self.mock_get.side_effect = young_pypi_answer
+        self.configured_pdm_cutoff = "2026-12-12 17:31:49+00:00"
+        self.files_after_update(_PINNED_PROJECT, locked_package("package", "1.0"))
+        self.assertIn(_UPGRADE_WITHOUT_CUTOFF, self.pdm_locks())
+
+    @kills.delete(LockingManager.locked_declarations, " if self.locks(declaration)")
     def test_a_cooldown_marker_on_a_build_requirement_gives_pdm_no_cutoff(self):
         """Test that a `set[cooldown=…]` on a build requirement, which PDM does not lock, does not give PDM a cutoff."""
         build = '[build-system]\nrequires = ["package==1.0"]  # update-time: set[cooldown=30]\n'
@@ -400,7 +419,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         self.files_after_update(_PINNED_PROJECT | {PYPROJECT_TOML: contents}, locked_package("package", "1.1"))
         self.assertEqual(self.pdm_locks(), [_LOCK, _UPGRADE, _LOCK])
 
-    @kills.replace(_package_cutoffs, "combined_marker(group, ", "combined_marker(group[-1:], ")
+    @kills.replace(package_cutoffs, "combined_marker(group, ", "combined_marker(group[-1:], ")
     def test_the_longest_cooldown_of_the_declarations_of_a_package_sets_its_cutoff(self):
         """Test that the longest cooldown sets a package's cutoff, the run's for a declaration that sets none."""
         marked = pyproject("package==1.0", marker="set[cooldown=3]")

@@ -252,6 +252,7 @@ INFO Set uv exclude-newer to '7 days' for docs/requirements.txt, and recorded in
 Update-time set its cooldown for a file, and recorded that it manages that cooldown. The line names the file the cooldown applies to, and the file that records that Update-time manages it:
 
 - For a `pyproject.toml`, Update-time wrote the cooldown into the `[tool.uv]` table of the workspace root, as an `exclude-newer` with a `managed by Update-time` comment. Remove the comment to take ownership of the setting.
+- For an exact pin younger than the cooldown, Update-time wrote the date its version was published into the `[tool.uv.exclude-newer-package]` table of the workspace root, with the same comment. uv then finds that version, but nothing newer.
 - For a compiled requirements file, Update-time passed the cooldown to the tool that recompiles the file. It also wrote a line at the top of the file's first source, saying that Update-time manages that cooldown. Remove that line to set the cooldown yourself.
 
 See [Python dependencies › Cooldown](../README.md#cooldown).
@@ -271,6 +272,14 @@ INFO New version available for internal-lib in pyproject.toml:2: 1.3.0 (new-vers
 ```
 
 Update-time updated the reference to a newer version. Below the line, it shows what the dependency's changelog says changed in that version. Where it does not find a changelog, or showed the same changes earlier in the run, a note says so instead.
+
+### package-cutoff-removed
+
+```console
+INFO Removed the uv exclude-newer-package for humanize from pyproject.toml (package-cutoff-removed)
+```
+
+Update-time removed a package's `exclude-newer-package` entry from the `pyproject.toml` of the workspace root. Update-time had written the entry because an exact pin was younger than the cooldown. That pin is older than the cooldown now, you removed the pin, or you set the cooldown yourself. See [Python dependencies › Cooldown](../README.md#cooldown).
 
 ### pin-with-environment-marker-left-as-is
 

@@ -1,5 +1,6 @@
 """What PyPI answers: a package's Index API listing and a version's release metadata."""
 
+from datetime import datetime, timedelta
 from typing import Final
 lazy from collections.abc import Mapping, Sequence
 lazy from unittest.mock import Mock
@@ -9,6 +10,7 @@ from packaging.version import Version
 lazy from update_time.formats.json import JSON
 
 from tests.http_mocks import mock_response
+from tests.update_time.domain_objects import days_ago
 
 PYPI_OLD_UPLOAD: Final[str] = "2020-01-01T00:00:00.000000Z"  # A distribution upload time far older than the cooldown.
 
@@ -39,11 +41,21 @@ UPLOAD_TIME_WITH_CHANGELOG: Final[str] = "2026-05-30T12:07:03.123456Z"
 UPLOAD_TIME_WITHOUT_CHANGELOG: Final[str] = "2026-05-30T12:08:53.123321Z"
 
 
-def pypi_answer(url: str, *_arguments: object, **_options: object) -> Mock:
+# When `young_pypi_answer` has PyPI publish each version: inside the default cooldown, a part of a second past a second.
+_YOUNG_PUBLICATION: Final[datetime] = days_ago(2).replace(microsecond=250_000)
+# The cutoff that admits a version published then: the first whole second after it.
+YOUNG_CUTOFF: Final[str] = f"{_YOUNG_PUBLICATION + timedelta(seconds=1):%Y-%m-%dT%H:%M:%SZ}"
+
+
+def young_pypi_answer(url: str, *_arguments: object, **_options: object) -> Mock:
+    """Answer a request to PyPI as `pypi_answer` does, with each version published inside the default cooldown."""
+    return pypi_answer(url, dated=_YOUNG_PUBLICATION.isoformat())
+
+
+def pypi_answer(url: str, *_arguments: object, dated: str = UPLOAD_TIME_WITHOUT_CHANGELOG, **_options: object) -> Mock:
     """Answer a request to PyPI: the Index API dates versions 1.0 to 1.2, and the JSON API lists an empty URL set."""
     if "/simple/" not in url:
         return mock_response({"info": {"description": "Package", "project_urls": {}}})
-    dated = UPLOAD_TIME_WITHOUT_CHANGELOG
     files = [{"filename": f"package-{version}.tar.gz", "upload-time": dated} for version in ("1.0", "1.1", "1.2")]
     return pypi_index("1.0", files=files)
 

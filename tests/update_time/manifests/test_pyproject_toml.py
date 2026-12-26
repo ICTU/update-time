@@ -11,6 +11,8 @@ from update_time.formats.toml import (
     _expand_inline_tables,
     _last_table,
     _remove_root_key,
+    set_sub_table_value,
+    without_nested_value,
 )
 from update_time.manifests.pyproject_toml import PyprojectToml
 
@@ -150,3 +152,85 @@ class SetToolKeyTest(unittest.TestCase):
         written = self.written('[project]\nname = "x"\n')
         self.assertIn('exclude-newer = "7 days"\n', written)
         self.assertNotIn("#", written)
+
+
+class ToolTableKeyTest(unittest.TestCase):
+    """Unit tests for setting and removing a `[tool.<table>.<sub-table>]` key while preserving the rest of the file."""
+
+    def test_setting_a_key_and_removing_it_leaves_the_file_as_it_was(self):
+        """Test that the key gets a table of its own after the table's others, and that both go again."""
+        sources = f"{_UV_TABLE}\n[tool.uv.sources]\na = 1\n"
+        split_tool = f"[tool.ruff]\nx = 1\n\n{_NEXT_TABLE}\n{_UV_TABLE}"
+        added = '[tool.uv.exclude-newer-package]\nx = "2026" # a note\n'
+        for case, (before, after) in {
+            "at the end of the file": (_UV_TABLE, f"{_UV_TABLE}\n{added}"),
+            "above a comment leading into the next table": (
+                f"{_UV_TABLE}\n# groups\n{_NEXT_TABLE}",
+                f"{_UV_TABLE}\n{added}\n# groups\n{_NEXT_TABLE}",
+            ),
+            "after another table within it": (f"{sources}\n{_NEXT_TABLE}", f"{sources}\n{added}\n{_NEXT_TABLE}"),
+            "among tool tables around another": (
+                f"{split_tool}\n[other]\n\n[tool.black]\n",
+                f"{split_tool}\n{added}\n[other]\n\n[tool.black]\n",
+            ),
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(self.with_key(before), after)
+                self.assertEqual(self.without_key(after), before)
+
+    def with_key(self, contents: str, key: str = "x") -> str:
+        """Set the key in the contents and return what was written back."""
+        pyproject_file = mock_path(contents)
+        PyprojectToml(pyproject_file).set_tool_table_key("uv", "exclude-newer-package", key, "2026", comment="a note")
+        return pyproject_file.write_text.call_args.args[0]
+
+    def without_key(self, contents: str) -> str:
+        """Remove the key from the contents and return what was written back."""
+        pyproject_file = mock_path(contents)
+        PyprojectToml(pyproject_file).remove_tool_table_key("uv", "exclude-newer-package", "x")
+        return pyproject_file.write_text.call_args.args[0]
+
+    @kills.delete(without_nested_value, "header and ")
+    def test_removing_the_only_key_of_the_table_that_opens_the_file_removes_the_table(self):
+        """Test that the header on the first line goes with its last key, and that the next table stays."""
+        self.assertEqual(self.without_key(f'[tool.uv.exclude-newer-package]\nx = "2026"\n{_NEXT_TABLE}'), _NEXT_TABLE)
+
+    @kills.delete_statement(set_sub_table_value, "existing.add(decoration)")
+    def test_a_key_goes_after_the_others_of_its_table_and_above_what_follows(self):
+        """Test that a second key comes right below the first, above a comment leading into the next table."""
+        followed = f"\n# groups\n{_NEXT_TABLE}"
+        table = '[tool.uv.exclude-newer-package]\nx = "2025"\n'
+        self.assertEqual(self.with_key(f"{table}{followed}", "y"), f'{table}y = "2026" # a note\n{followed}')
+
+    @kills.replace(set_sub_table_value, "parts.get(True) or parts[False]", "parts.get(False) or parts[True]")
+    def test_a_key_goes_into_the_part_of_the_tool_tables_that_holds_its_table(self):
+        """Test that a key joins its table where the `[tool.uv]` tables are split around another table."""
+        contents = f"{_UV_TABLE}\n{_NEXT_TABLE}\n{'[tool.uv.exclude-newer-package]\nx = "2025"\n'}"
+        self.assertEqual(self.with_key(contents, "y"), f'{contents}y = "2026" # a note\n')
+
+    @kills.replace(set_sub_table_value, "dotted_tables[-1]", "dotted_tables[0]")
+    def test_a_key_joins_the_dotted_keys_of_its_table(self):
+        """Test that a key goes below the last dotted key of `uv` in a `[tool]` table, and that it goes again."""
+        dotted_keys = "[tool]\nuv.package = false\nuv.managed = true\n"
+        before = f"{dotted_keys}\n{_NEXT_TABLE}"
+        after = f'{dotted_keys}uv.exclude-newer-package.x = "2026" # a note\n\n{_NEXT_TABLE}'
+        self.assertEqual(self.with_key(before), after)
+        self.assertEqual(self.without_key(after), before)
+
+    @kills.force_true(set_sub_table_value, "existing is None or isinstance(existing, tomlkit.items.InlineTable)")
+    def test_a_key_joins_its_own_table_beside_dotted_keys(self):
+        """Test that a key goes into the `[tool.uv.exclude-newer-package]` table where dotted keys declare `uv`."""
+        contents = '[tool]\nuv.package = false\n\n[tool.uv.exclude-newer-package]\nx = "2025"\n'
+        self.assertEqual(self.with_key(contents, "y"), f'{contents}y = "2026" # a note\n')
+
+    @kills.replace(
+        set_sub_table_value, "existing is None or isinstance(existing, tomlkit.items.InlineTable)", "existing is None"
+    )
+    def test_an_inline_table_among_dotted_keys_becomes_dotted_keys(self):
+        """Test that the keys of an inline table stay beside the new key, which has a comment."""
+        dotted_key = "[tool]\nuv.package = false\n"
+        self.assertEqual(
+            self.with_key(f'{dotted_key}uv.exclude-newer-package = {{ a = "2025", b = false }}\nuv.managed = true\n'),
+            f'{dotted_key}uv.exclude-newer-package.a = "2025"\nuv.exclude-newer-package.b = false\n'
+            'uv.exclude-newer-package.x = "2026" # a note\nuv.managed = true\n',
+        )

@@ -8,8 +8,8 @@ from update_time.io.log import Logger
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers.python.uv.workspace import (
     _ordered_workspaces,
+    _path_sourced_by,
     _path_sourced_projects,
-    _path_sourced_roots,
     by_workspace,
 )
 from update_time.primitives.location import Location
@@ -28,7 +28,7 @@ class ByWorkspaceTest(LoggingTestCase):
     MEMBER = SCAN_ROOT / "app/member/pyproject.toml"
 
     @kills.replace(
-        _path_sourced_roots,
+        _path_sourced_by,
         "_sourcing_files(project)",
         "[project.path]",
         case="a member inheriting the source of its workspace root",

@@ -14,7 +14,7 @@ from update_time.io.file import WriteResult, overwrite
 from update_time.io.filesystem import glob_for
 from update_time.io.log import Logger, WriteFailureConsequence, get_logger
 from update_time.manifests.pyproject_toml import PyprojectToml
-from update_time.manifests.python_dependency_toml import Declaration
+from update_time.manifests.python_dependency_toml import Declaration, names_a_release
 from update_time.manifests.requirements_txt import EXACT_PIN_REFERENCE, LOOSE_REQUIREMENT_REFERENCE, names_an_archive
 from update_time.manifests.requirements_txt_source import declarations, is_pyproject_toml
 from update_time.package_managers.python.requirements_txt_files import requirements_txt_files
@@ -104,7 +104,7 @@ def _check_pinned_versions(
         for declaration in declarations_of_file:
             if declaration.current_version or names_an_archive(declaration.dependency):
                 continue
-            if isinstance(declaration, Declaration) and not declaration.names_a_release:
+            if not names_a_release(declaration):
                 continue  # A source of its own serves it, so PyPI and OSV know a different package
             if versions := pins.get(normalized_python_name(declaration.dependency)):
                 pinned.extend(declaration.at_versions(sorted(versions)))

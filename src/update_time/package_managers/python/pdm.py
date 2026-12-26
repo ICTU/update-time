@@ -6,19 +6,18 @@ from typing import Final
 lazy from collections.abc import Iterable
 lazy from pathlib import Path
 
-from update_time.domain.reference import by_python_package, combined_marker
 from update_time.lock_files.pdm_lock import PdmLock
 from update_time.manifests.pyproject_config import pdm_workspace_root, read
-from update_time.manifests.python_dependency_toml import PythonDependencyToml
+from update_time.manifests.python_dependency_toml import PythonDependencyToml, declarations_naming_a_release
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_settings import ConfigKeys, UnreadableSettings
 from update_time.primitives.command import Command
-lazy from update_time.domain.name import DependencyName
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
 
 from .lock_update import LockBeforeUpdate, LockingManager, LockNotRead, LockResult, LockTarget, update
 from .marker_policy import package_cooldown_redundancy
+from .pin_cutoff import package_cutoffs
 
 # The setting of PDM's config that holds a cutoff. PDM fails to report it where nothing sets it.
 _CONFIGURED_CUTOFF: Final[ConfigKeys] = ConfigKeys(
@@ -60,39 +59,24 @@ def _read_pdm_workspace(
     target = LockTarget.read(PDM, ("-p", str(root.parent)), PdmLock.beside(root), log=log)
     if target is None:
         return LockNotRead(manager=PDM, files=tuple(projects), log=log)
-    package_cutoffs = _package_cutoffs(projects)
-    return LockBeforeUpdate.read(_with_cooldown(target, root, package_cutoffs, log), dict.fromkeys(projects), log)
+    return LockBeforeUpdate.read(_with_cooldown(target, root, projects, log), dict.fromkeys(projects), log)
 
 
-def _package_cutoffs(pyproject_tomls: Iterable[PyprojectToml]) -> tuple[str, ...]:
-    """Return a cutoff for each package whose markers set a cooldown, the longest where its declarations differ.
-
-    A declaration of the package without a cooldown of its own counts with the run's cooldown. A declaration that PDM
-    does not lock from PyPI, such as a build requirement, does not count.
-    """
-    locked = (
-        declaration
-        for pyproject_toml in pyproject_tomls
-        for declaration in pyproject_toml.declarations()
-        if not package_cooldown_redundancy(declaration)
-    )
-    cooldowns = ((name, combined_marker(group, "").cooldown.value) for name, group in by_python_package(locked).items())
-    return tuple(option for name, days in cooldowns if days is not None for option in _package_cutoff(name, days))
-
-
-def _package_cutoff(name: DependencyName, days: int) -> tuple[str, str]:
-    """Return the option that gives PDM the cutoff of the package."""
-    return "--exclude-newer-override", f"{name}={_duration(days)}"
-
-
-def _with_cooldown(target: LockTarget, file: Path, package_cutoffs: tuple[str, ...], log: Logger) -> LockTarget:
+def _with_cooldown(target: LockTarget, root: Path, pyproject_tomls: Iterable[PyprojectToml], log: Logger) -> LockTarget:
     """Return what PDM locks with the run's cutoff, unless PDM's settings hold one, and with the package cutoffs.
 
     Where PDM's settings hold a cutoff, PDM re-resolves every package, even when it locks the files as written.
     """
-    run_cutoff = _COOLDOWN.arguments_for(file, PDM.name, log).options
-    cooldown = CooldownArguments((*run_cutoff, *package_cutoffs))
-    return replace(target, cooldown=cooldown, locks_as_written_afresh=not run_cutoff)
+    run_cutoff = _COOLDOWN.arguments_for(root, PDM.name, log).options
+    declarations = declarations_naming_a_release(PDM.locked_declarations(pyproject_tomls))
+    cutoffs = package_cutoffs(declarations, _duration, run_cooldown_applies=bool(run_cutoff))
+    overrides = [*("--exclude-newer-override", f"{name}={cutoff}") for name, cutoff in cutoffs.by_package.items()]
+    return replace(
+        target,
+        cooldown=CooldownArguments((*run_cutoff, *overrides)),
+        locks_as_written_afresh=not run_cutoff,
+        kept_packages=frozenset(cutoffs.young_pins),
+    )
 
 
 def _cutoff_setting(directory: Path) -> str | UnreadableSettings | None:

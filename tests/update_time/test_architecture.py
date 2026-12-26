@@ -48,7 +48,7 @@ _MODULE_RANKS: Final[frozendict[str, tuple[tuple[str, ...], ...]]] = frozendict(
             ("pnpm_workspace",),
         ),
         "package_managers/python": (
-            ("marker_policy", "moved_versions"),
+            ("marker_policy", "moved_versions", "pin_cutoff"),
             ("lock_update", "requirements_compiler"),
             ("pdm", "pip_tools", "poetry"),
             ("manager_choice",),

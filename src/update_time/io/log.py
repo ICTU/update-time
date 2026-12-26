@@ -915,6 +915,14 @@ class Logger:
         """Log that Update-time set its cooldown for a file, and recorded in a file that it manages that cooldown."""
         return self._file_fields(recorded_in, configured=Location(path), cooldown=cooldown, setting=setting)
 
+    @_info(
+        "Removed the uv exclude-newer-package for %(dependency)s from %(location)s",
+        "package-cutoff-removed",
+    )
+    def removed_package_cutoff(self, path: Path, package: str) -> _Fields:
+        """Log that Update-time removed a package's cutoff that it managed in a file."""
+        return self._file_fields(path, dependency=package)
+
     @_warning(
         "Could not set uv exclude-newer in %(location)s to apply the cooldown: its tool, or the uv in it, is not a "
         "table",

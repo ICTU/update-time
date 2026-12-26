@@ -173,9 +173,7 @@ class CompiledFileCheckTest(RequirementsTxtTestCase):
         self.assert_none_logged(redundant, "redundant directive", reason=Cause.NO_VERSION_TO_CHECK_FOR_A_YANK)
         self.assertNotEqual(self.records_of(redundant, reason=NothingToSilence(Scope.YANKED, "1.0")), [])
 
-    @kills.force_false(
-        _check_pinned_versions, "isinstance(declaration, Declaration) and not declaration.names_a_release"
-    )
+    @kills.force_false(_check_pinned_versions, "not names_a_release(declaration)")
     def test_a_requirement_a_source_of_its_own_serves_is_not_checked_at_the_version_the_compiled_file_pins(self):
         """Test that a requirement uv resolves through `[tool.uv] sources` is not checked against PyPI and OSV."""
         compiled = COMPILED_FROM_PYPROJECT.replace("flask==1.0", "django==3.2.0")

@@ -15,6 +15,7 @@ from update_time.io.file import WriteResult, overwrite, read_text
 from update_time.io.log import FileContent, Logger, ToolTask, WriteFailureConsequence, get_logger
 from update_time.io.process import run
 from update_time.lock_files import compiled_requirements_txt
+from update_time.manifests.python_dependency_toml import Declaration
 from update_time.manifests.requirements_txt_source import declarations
 from update_time.primitives.command import Command
 from update_time.primitives.text import line_ending
@@ -25,6 +26,7 @@ lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 
 from .moved_versions import log_moved_versions
+from .pin_cutoff import package_cutoffs
 
 type _ByPackage = Mapping[DependencyName, Sequence[Reference]]
 
@@ -59,12 +61,15 @@ class RequirementsCompiler(ABC):
         texts = {source: read_text(source) for source in compiled.sources}
         commented = any(line in text.splitlines() for text in texts.values())
         references = [*declarations(source) for source in compiled.sources]
-        steering = by_python_package(references)
         if option := self.package_cooldown_option:
             command = command.without_option(option)
         command, cooldown = self._managed_cutoff(command, commented=commented)
         cutoff = (self.cutoff_option, cooldown) if cooldown else ()
-        options = (*cutoff, *self._package_cooldowns(steering), *self._upgrades(steering))
+        run_cooldown_applies = cooldown is not None or (
+            not command.has_option(self.cutoff_option) and self.settings_hold_managed_cooldown()
+        )
+        package_cutoffs = self._package_cutoffs(command, references, run_cooldown_applies=run_cooldown_applies)
+        options = (*cutoff, *package_cutoffs, *self._upgrades(by_python_package(references)))
         result = run(Command(*command, "--quiet", *options), cwd=compiled.compile_directory)
         if not result.succeeded:
             return False
@@ -106,12 +111,26 @@ class RequirementsCompiler(ABC):
     def duration(self, days: int) -> str:
         """Return the number of days as the tool reads a cutoff relative to now."""
 
-    def _package_cooldowns(self, declarations: _ByPackage) -> list[str]:
-        """Return the tool's package cooldown option for each of the pins whose markers set a cooldown of their own."""
+    def settings_hold_managed_cooldown(self) -> bool:
+        """Return whether the cutoff the tool's settings hold is the run's cooldown, which Update-time wrote there."""
+        return False
+
+    def _package_cutoffs(
+        self, command: Command, declarations: Iterable[Reference], *, run_cooldown_applies: bool
+    ) -> list[str]:
+        """Return the tool's package cooldown option for each package that the run's cooldown does not suit.
+
+        The tool does not look for the version of a pin that the command leaves out, so only the pin's marker counts.
+        """
         if not (option := self.package_cooldown_option):
             return []
-        cooldowns = ((pin.name, _marker_of(pin, declarations).cooldown.value) for pin in self.compiled.pins)
-        return [*(option, f"{name}={self.duration(days)}") for name, days in cooldowns if days is not None]
+        compiled = [
+            replace(declaration, current_version="") if _leaves_out(command, declaration) else declaration
+            for declaration in declarations
+            if not _is_build_requirement(declaration)
+        ]
+        cutoffs = package_cutoffs(compiled, self.duration, run_cooldown_applies=run_cooldown_applies)
+        return [*(option, f"{name}={cutoff}") for name, cutoff in cutoffs.by_package.items()]
 
     def _upgrades(self, declarations: _ByPackage) -> list[str]:
         """Return an `--upgrade-package` option for each of the file's pins that its markers do not hold back.
@@ -195,12 +214,31 @@ class RequirementsCompiler(ABC):
         )
 
 
-def _marker_of(pin: PinnedDependency, declarations: _ByPackage) -> Marker:
-    """Return the markers of the declarations of the pin's package in the sources, combined into one."""
-    return combined_marker(declarations.get(normalized_python_name(pin.name), ()), pin.version)
+def _leaves_out(command: Command, reference: Reference) -> bool:
+    """Return whether an extra or a dependency group that the command does not name declares the reference.
+
+    A command can name a group with the file declaring it, as in `--group pyproject.toml:docs`.
+    """
+    if not isinstance(reference, Declaration):
+        return False
+    if reference.extra:
+        extras = map(normalized_python_name, command.option_values("--extra"))
+        return not command.has_option("--all-extras") and reference.extra not in extras
+    groups = (normalized_python_name(group.rpartition(":")[-1]) for group in command.option_values("--group"))
+    return reference.group is not None and reference.group not in groups
+
+
+def _is_build_requirement(reference: Reference) -> bool:
+    """Return whether the reference is a build requirement of a pyproject.toml, which a tool does not compile."""
+    return isinstance(reference, Declaration) and reference.build_requirement
 
 
 def _upgrade(pin: PinnedDependency, marker: Marker) -> str:
     """Return the pin's package as `--upgrade-package` takes it, narrowed by bound and level, or "" to hold it back."""
     specifier = marker.update_specifier(pin.version, level_in_force(marker))
     return "" if specifier is None else f"{pin.name}{specifier}"
+
+
+def _marker_of(pin: PinnedDependency, declarations: _ByPackage) -> Marker:
+    """Return the markers of the declarations of the pin's package in the sources, combined into one."""
+    return combined_marker(declarations.get(normalized_python_name(pin.name), ()), pin.version)

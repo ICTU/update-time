@@ -32,11 +32,11 @@ from update_time.sources.pypi import (
     _eligible_release,
     _get_changes,
     _get_latest_version,
-    _get_publication_datetime,
     _names_the_package,
     _newest_release,
     _yank_state,
     project,
+    publication_date,
 )
 lazy from update_time.formats.json import JSON
 
@@ -662,12 +662,12 @@ class GetPublicationDateTimeTest(LoggingTestCase):
         ]
         mock_get.return_value = pypi_index("1.0", files=files)
         published = datetime(2026, 5, 30, 12, 0, 3, 678901, tzinfo=UTC)
-        self.assertEqual(published, _get_publication_datetime(PinnedDependency("package", "1.0")))
+        self.assertEqual(published, publication_date(PinnedDependency("package", "1.0")))
 
     @patch_get_response(ok=False)
     def test_no_publication_datetime_when_the_index_cannot_be_fetched(self):
         """Test that a release whose Index API listing PyPI does not serve has no publication datetime."""
-        self.assertIsNone(_get_publication_datetime(PinnedDependency("package", "1.0")))
+        self.assertIsNone(publication_date(PinnedDependency("package", "1.0")))
         self.assert_could_not_fetch_logged()
 
 

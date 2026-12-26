@@ -273,10 +273,19 @@ def _get_changes(pinned: PinnedDependency) -> Changes:
     return NO_CHANGES
 
 
-def _get_publication_datetime(pinned: PinnedDependency) -> datetime | None:
+def publication_date(pinned: PinnedDependency) -> datetime | None:
     """Return the datetime the version was published, or None if it can't be read or has no distribution files."""
-    package, version = pinned.name, pinned.version
-    return None if (parsed := parsed_version(version)) is None else _upload_time(_release_files(package, parsed))
+    return _upload_time(_files_of(pinned))
+
+
+def first_publication_date(pinned: PinnedDependency) -> datetime | None:
+    """Return when the first of the version's distribution files was uploaded, or None if it can't be read."""
+    return min(filter(None, (parse_timestamp(file.get("upload-time")) for file in _files_of(pinned))), default=None)
+
+
+def _files_of(pinned: PinnedDependency) -> list[_IndexFileJSON]:
+    """Return the distribution files of the version, of which there are none where the version can't be read."""
+    return [] if (parsed := parsed_version(pinned.version)) is None else _release_files(pinned.name, parsed)
 
 
 def _upload_time(files: list[_IndexFileJSON]) -> datetime | None:
@@ -339,7 +348,7 @@ SOURCE: Final[Source] = Source(
     project=project,
     yank=_yank_state,
     changes=_get_changes,
-    publication_date=_get_publication_datetime,
+    publication_date=publication_date,
     ecosystem=Ecosystem.PYPI,
     new_version=_get_latest_version,
     dates_versions_of=every_dependency,

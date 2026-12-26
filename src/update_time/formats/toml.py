@@ -62,12 +62,29 @@ def dumps(document: Document) -> str:
     return tomlkit.dumps(document)
 
 
-def line_of(text: str, table: str, key: str) -> int:
-    """Return the number of the line holding the key of the table, which the TOML text has to declare."""
+def without_nested_value(text: str, *keys: str) -> str:
+    """Return the TOML text without the line holding the value, and without the header of a table that this empties."""
+    lines = text.split("\n")
+    del lines[line_of(text, *keys) - 1]
+    *table_keys, _key = keys
+    rest = "\n".join(lines)
+    if nested_value(tomlkit.parse(rest), *table_keys) != CommentedValue("{}", ""):
+        return rest
+    header = line_of(rest, *table_keys) - 1
+    # The blank line that separates the table from the one above it goes with the table.
+    del lines[header - 1 if header and not lines[header - 1].strip() else header : header + 1]
+    return "\n".join(lines)
+
+
+def line_of(text: str, *keys: str) -> int:
+    """Return the number of the line holding what the nested keys lead to, which the TOML text has to declare.
+
+    A table of its own is at its first header line.
+    """
     document = tomlkit.parse(text)
     # The text that stands in for a value, so the line holding the value can be found.
     placeholder = "update-time: placeholder"
-    replace_nested_value(document, table, key, text=placeholder)
+    replace_nested_value(document, *keys, text=placeholder)
     placed = tomlkit.dumps(document)
     return line_number(placed, placed.index(placeholder))
 
@@ -101,6 +118,28 @@ def _is_table_without_header(value: tomlkit.items.Item | tomlkit.container.OutOf
     return isinstance(value, tomlkit.container.OutOfOrderTableProxy) or (
         isinstance(value, tomlkit.items.Table) and value.is_super_table()
     )
+
+
+def nested_value(document: Document, *keys: str) -> CommentedValue | None:
+    """Return the value the nested keys hold and the comment trailing it, or None when they hold nothing."""
+    item = _nested_item(document, *keys)
+    return CommentedValue(str(item), item.trivia.comment) if isinstance(item, tomlkit.items.Item) else None
+
+
+def _nested_item(document: Document, *keys: str) -> Document | tomlkit.items.Item | None:
+    """Return the item the nested keys lead to, or None when they lead to nothing."""
+    item: Document | tomlkit.items.Item | None = document
+    for key in keys:
+        item = item.get(key) if isinstance(item, dict) else None
+    return item
+
+
+@dataclass(frozen=True)
+class CommentedValue:
+    """A value of a TOML document and the comment trailing it, with its leading `#`, or empty where there is none."""
+
+    value: str
+    comment: str
 
 
 def is_table(value: TOML) -> TypeIs[TOMLTable]:
@@ -147,25 +186,67 @@ def nested_string(document: Document, *keys: str) -> DocumentString:
     return DocumentString(table, key, cast("tomlkit.items.String", table[key]))
 
 
-def nested_value(document: Document, *keys: str) -> CommentedValue | None:
-    """Return the value the nested keys hold and the comment trailing it, or None when they hold nothing."""
-    item: Document | tomlkit.items.Item | None = document
-    for key in keys:
-        item = item.get(key) if isinstance(item, dict) else None
-    if not isinstance(item, tomlkit.items.Item):
-        return None
-    return CommentedValue(str(item), item.trivia.comment)
+def nested_values(document: Document, *keys: str) -> dict[str, CommentedValue | None]:
+    """Return the values of the table the nested keys lead to by their key, with None for a boolean."""
+    table = _nested_item(document, *keys)
+    return {key: nested_value(document, *keys, key) for key in table} if isinstance(table, dict) else {}
 
 
-@dataclass(frozen=True)
-class CommentedValue:
-    """A value of a TOML document and the comment trailing it, with its leading `#`, or empty where there is none."""
+def set_sub_table_value(document: Document, *keys: str, value: str, comment: str) -> None:
+    """Set `[<super table>.<table>.<sub-table>] <key>` to the value, with a comment trailing it, adding the sub-table.
 
-    value: str
-    comment: str
+    The document has to declare the table. The blank lines and comments ending the sub-table stay at its end.
+    Where dotted keys declare the table, the key becomes a dotted key as well, unless the sub-table has a header.
+    """
+    super_table, table, sub_table, key = keys
+    # A document can declare the super table in several parts, of which one can hold the sub-table.
+    parts = {
+        sub_table in part[table]: part
+        for name, part in document.body
+        if name is not None and name.key == super_table and isinstance(part, tomlkit.items.Table) and table in part
+    }
+    part = parts.get(True) or parts[False]
+    existing = part[table].get(sub_table)
+    dotted_tables = [
+        item
+        for name, item in part.value.body
+        if name is not None and name.key == table and name.is_dotted() and isinstance(item, tomlkit.items.Table)
+    ]
+    if dotted_tables and (existing is None or isinstance(existing, tomlkit.items.InlineTable)):
+        dotted_table = next((item for item in dotted_tables if sub_table in item), dotted_tables[-1])
+        # The keys of a sub-table written inline become dotted keys, since an inline table cannot hold a comment.
+        for name, item in {**dotted_table.pop(sub_table, {}), key: _commented_item(value, comment)}.items():
+            dotted_table.append(tomlkit.key([sub_table, name]), item)
+        return
+    decorations = _pop_trailing_decorations(existing) if isinstance(existing, tomlkit.items.Table) else []
+    set_nested_value(part.value, table, sub_table, key, value=value, comment=comment)
+    for decoration in decorations:
+        existing.add(decoration)
 
 
-def set_nested_value(document: Document, *keys: str, value: str, comment: str = "") -> bool:
+def _commented_item(value: str, comment: str) -> tomlkit.items.Item:
+    """Return the value as an item of a document, with the comment trailing it unless the comment is empty."""
+    item = tomlkit.item(value)
+    if comment:
+        item.comment(comment)
+    return item
+
+
+def _pop_trailing_decorations(table: tomlkit.items.Table) -> list[tomlkit.items.Whitespace | tomlkit.items.Comment]:
+    """Remove the blank lines and comments ending the table's body, and return them in order."""
+    body = table.value.body
+    decorations: list[tomlkit.items.Whitespace | tomlkit.items.Comment] = []
+    while (
+        body
+        and body[-1][0] is None
+        and isinstance(item := body[-1][1], tomlkit.items.Whitespace | tomlkit.items.Comment)
+    ):
+        body.pop()
+        decorations.insert(0, item)
+    return decorations
+
+
+def set_nested_value(document: tomlkit.container.Container, *keys: str, value: str, comment: str = "") -> bool:
     """Set `[<super table>.<table>] <key>` to the value, with an optional comment trailing it, adding the tables.
 
     An inline table cannot hold a comment, so either table written inline becomes a table. Return False, changing
@@ -176,9 +257,7 @@ def set_nested_value(document: Document, *keys: str, value: str, comment: str = 
     parent = document.setdefault(super_table, tomlkit.table(is_super_table=True))
     if not _holds_commented_keys(parent) or (table in parent and not _holds_commented_keys(parent[table])):
         return False
-    item = tomlkit.item(value)
-    if comment:
-        item.comment(comment)
+    item = _commented_item(value, comment)
     if table in parent:
         parent[table][key] = item
         return True
@@ -188,7 +267,7 @@ def set_nested_value(document: Document, *keys: str, value: str, comment: str = 
     return True
 
 
-def _expand_inline_tables(document: Document, super_table: str, table: str) -> None:
+def _expand_inline_tables(document: tomlkit.container.Container, super_table: str, table: str) -> None:
     """Turn the super table, and the table in it, into tables wherever the document writes them inline."""
     parent = document.get(super_table)
     if isinstance(parent, tomlkit.items.InlineTable):
@@ -199,7 +278,7 @@ def _expand_inline_tables(document: Document, super_table: str, table: str) -> N
         _add_table(document, super_table, table, _table_from(child))
 
 
-def _remove_root_key(document: Document, key: str) -> None:
+def _remove_root_key(document: tomlkit.container.Container, key: str) -> None:
     """Remove the key from the document, and the blank lines after it when it is the document's first key."""
     body = document.body
     index = next(index for index, (name, _) in enumerate(body) if name is not None and name.key == key)
@@ -235,7 +314,7 @@ def _holds_commented_keys(item: object) -> TypeIs[tomlkit.items.Table | tomlkit.
     return isinstance(item, tomlkit.items.Table | tomlkit.container.OutOfOrderTableProxy)
 
 
-def _add_table(document: Document, super_table: str, name: str, table: tomlkit.items.Table) -> None:
+def _add_table(document: tomlkit.container.Container, super_table: str, name: str, table: tomlkit.items.Table) -> None:
     """Add the table after the last table of the first part of the super table, and a blank line after it if needed.
 
     The blank lines and comments ending the table before it lead into what follows, so they move after the new table.
@@ -249,20 +328,6 @@ def _add_table(document: Document, super_table: str, name: str, table: tomlkit.i
     for decoration in decorations:
         table.add(decoration)
     part.append(name, table)
-
-
-def _pop_trailing_decorations(table: tomlkit.items.Table) -> list[tomlkit.items.Whitespace | tomlkit.items.Comment]:
-    """Remove the blank lines and comments ending the table's body, and return them in order."""
-    body = table.value.body
-    decorations: list[tomlkit.items.Whitespace | tomlkit.items.Comment] = []
-    while (
-        body
-        and body[-1][0] is None
-        and isinstance(item := body[-1][1], tomlkit.items.Whitespace | tomlkit.items.Comment)
-    ):
-        body.pop()
-        decorations.insert(0, item)
-    return decorations
 
 
 def _last_table(table: tomlkit.items.Table) -> tomlkit.items.Table:

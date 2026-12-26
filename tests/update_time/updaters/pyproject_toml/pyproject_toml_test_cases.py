@@ -116,11 +116,13 @@ class PyprojectTomlTestCase(UvLockTestCase):
     lock_file = UV_LOCK
     # What `poetry config solver.min-release-age` prints: 0 where nothing sets a cooldown.
     configured_cooldown = "0"
+    # What `poetry config solver.min-release-age-exclude` prints, or None where it fails.
+    configured_exclusions: str | None = "null"
     printed_poetry_version = "Poetry (version 2.5.3)"  # What `poetry --version` prints
     printed_pdm_version = "PDM, version 2.29.8"  # What `pdm --version` prints
     configured_pdm_cutoff: str | None = None  # What `pdm config strategy.exclude-newer` prints, or None where it fails
-    # What `pdm config strategy.exclude-newer` fails with, where `configured_pdm_cutoff` is None.
-    pdm_config_error = "[NoConfigError]: No such config key: 'strategy.exclude-newer'"
+    # What a config command fails with, where what it prints is None.
+    config_error = "[NoConfigError]: No such config key: 'strategy.exclude-newer'"
 
     @override
     def setUp(self) -> None:
@@ -133,18 +135,18 @@ class PyprojectTomlTestCase(UvLockTestCase):
     @override
     def answer_to_query(self, command: Command) -> Mock | None:
         """Return what Poetry or PDM answers when asked for its cooldown or its version, and else what uv answers."""
-        if command[-2:] == ("config", "solver.min-release-age"):
-            return Mock(stdout=f"{self.configured_cooldown}\n", stderr="")
-        if command == PDM_VERSION:
-            return Mock(stdout=f"{self.printed_pdm_version}\n", stderr="")
-        if command == PDM_CONFIG:
-            if self.configured_pdm_cutoff is None:
-                raise subprocess.CalledProcessError(1, command, "", self.pdm_config_error)
-            return Mock(stdout=f"{self.configured_pdm_cutoff}\n", stderr="")
-        if command == POETRY_VERSION:
-            return Mock(stdout=f"{self.printed_poetry_version}\n", stderr="")
-        if command == _PIP_COMPILE_VERSION:
-            return Mock(stdout=f"{PRINTED_MINIMUM_VERSIONS['pip-compile']}\n", stderr="")
+        printed = {
+            POETRY_VERSION: self.printed_poetry_version,
+            Command("poetry", "config", "solver.min-release-age"): self.configured_cooldown,
+            Command("poetry", "config", "solver.min-release-age-exclude"): self.configured_exclusions,
+            PDM_VERSION: self.printed_pdm_version,
+            PDM_CONFIG: self.configured_pdm_cutoff,
+            _PIP_COMPILE_VERSION: PRINTED_MINIMUM_VERSIONS["pip-compile"],
+        }
+        if command in printed:
+            if printed[command] is None:
+                raise subprocess.CalledProcessError(1, command, "", self.config_error)
+            return Mock(stdout=f"{printed[command]}\n", stderr="")
         return super().answer_to_query(command)
 
     @override

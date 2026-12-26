@@ -7,7 +7,7 @@ lazy from collections.abc import Callable, Iterable, Mapping, Sequence
 lazy from pathlib import Path
 
 from update_time.domain.dependency import DependencyVersion, PinnedDependency
-from update_time.domain.name import normalized_python_name
+from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.redundancy import Cause
 from update_time.domain.reference import Reference
 from update_time.domain.version import PEP_440, VersionString, is_another_build
@@ -69,6 +69,10 @@ class LockingManager:
         """Return the manager's name: the executable its command runs."""
         return self.command.executable
 
+    def locked_declarations(self, files: Iterable[PythonDependencyToml]) -> list[Declaration]:
+        """Return the declarations of the files that the manager locks."""
+        return [declaration for file in files for declaration in self.declarations(file) if self.locks(declaration)]
+
     def locks(self, declaration: Declaration) -> bool:
         """Return whether the manager locks the declaration, which no manager does for a build requirement."""
         return not declaration.build_requirement and (self.locks_poetry_tables or not declaration.poetry_table)
@@ -83,7 +87,8 @@ class LockTarget:
     """What a manager locks: the options that name it to the manager, and the lock file the manager writes for it.
 
     The cooldown arguments pass Update-time's cooldown to the locks that resolve versions. `locks_as_written_afresh`
-    says whether the manager re-resolves every package when it locks the files as written.
+    says whether the manager re-resolves every package when it locks the files as written. The exact pins of the kept
+    packages are younger than the cooldown, so they stay on their version.
     """
 
     manager: LockingManager
@@ -92,6 +97,7 @@ class LockTarget:
     lock_text: str | None
     cooldown: CooldownArguments = NO_COOLDOWN
     locks_as_written_afresh: bool = False
+    kept_packages: frozenset[DependencyName] = frozenset()
 
     @classmethod
     def read(
@@ -494,11 +500,17 @@ class _LockUpdate:
     def relax(self, held: frozenset[Declaration] = frozenset()) -> bool:
         """Write the requirements for the manager to lock, and return whether every write succeeded.
 
-        The bound of its declaration's marker narrows each requirement, and a held pin stays on its version.
+        The bound of its declaration's marker narrows each requirement. A held pin, or a pin of a kept package, stays on
+        its version.
         """
+        kept_packages = self.before.target.kept_packages
 
         def text_to_lock(member: _Member) -> str:
-            kept = {pin: f"=={pin.current_version}" for pin in member.updatable_pins if pin in held}
+            kept = {
+                pin: f"=={pin.current_version}"
+                for pin in member.updatable_pins
+                if pin in held or normalized_python_name(pin.dependency) in kept_packages
+            }
             return member.before.file.with_locked_requirements(member.before.text, member.bounds | kept)
 
         return self._rewrite(text_to_lock)

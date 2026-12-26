@@ -342,7 +342,6 @@ Yield each line with its number, empty where the line is a code fence or sits in
 `marker` steers every dependency the file declares, since they share the array's line (see `pyproject`).
 `update` is the one scope with no row: every source resolves a version, so there is no capability a source could lack for it.
 a `<5` bound on a v4 pin is live, so no redundancy warning.
-a pin nothing updates costs no request for its changelog.
 a section declaring no such name.
 noqa: FBT003 # `isfinal` is positional: pyexpat takes no keyword.
 on disk but registered for no dependency type.
