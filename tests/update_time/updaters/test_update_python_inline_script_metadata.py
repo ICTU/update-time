@@ -235,7 +235,7 @@ class ScriptRedundantDirectiveTest(_ScriptLockTestCase):
         }
         self.files_after_update(files, _script_lock("1.0"))
         self.assert_redundant_directive_logged(
-            Cause.COOLDOWN_PER_RUN, "package", Location(_SCRIPT, 4), "set[cooldown=30]"
+            Cause.UV_PACKAGE_COOLDOWN_SETTING, "package", Location(_SCRIPT, 4), "set[cooldown=30]"
         )
 
     def test_a_script_whose_uv_is_older_than_its_minimum_is_not_checked(self):

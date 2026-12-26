@@ -21,7 +21,6 @@ from update_time.io.log import Logger
 from update_time.manifests import pyproject_config
 from update_time.manifests.pyproject_config import PoetryDependency
 from update_time.package_managers import manager_version
-from update_time.package_managers.python import marker_policy
 from update_time.package_managers.python.lock_update import (
     LockBeforeUpdate,
     LockNotRead,
@@ -44,11 +43,8 @@ from update_time.package_managers.python.marker_policy import (
     package_cooldown_redundancy,
     policy_leaving_poetry_tables,
 )
-from update_time.package_managers.python.pdm import _read_pdm_workspace
-from update_time.package_managers.python.poetry import _read_poetry_project
 from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 from update_time.package_managers.python.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
-from update_time.package_managers.python.uv.lock import _read_workspace
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.updaters.python_dependency_checks import warn_about_python_dependencies
@@ -199,13 +195,11 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
             with self.subTest(directive=directive):
                 contents = pyproject("package>=0.9", marker=f"{directive} set[cooldown=30]")
                 self.files_after_update(locked_project(contents), uv_lock_contents("1.0"))
-                self.assert_cooldown_per_run_logged()
+                self.assert_redundant_cooldown_logged(Cause.UV_PACKAGE_COOLDOWN_SETTING)
 
-    def assert_cooldown_per_run_logged(self) -> None:
+    def assert_redundant_cooldown_logged(self, cause: Cause) -> None:
         """Assert that the `set[cooldown=30]` on the dependency `pyproject()` declares was warned about as redundant."""
-        self.assert_redundant_directive_logged(
-            Cause.COOLDOWN_PER_RUN, "package", Location(PYPROJECT_TOML, 2), "set[cooldown=30]"
-        )
+        self.assert_redundant_directive_logged(cause, "package", Location(PYPROJECT_TOML, 2), "set[cooldown=30]")
 
     @kills.replace(
         _bound_redundancy,
@@ -402,11 +396,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
             Cause.NO_VERSION_TO_CHECK_FOR_A_YANK, "package", Location(PYPROJECT_TOML, 2), "ignore[yanked]"
         )
 
-    @kills.replace(
-        RequirementsCompiler.steering_policy,
-        "self.package_cooldown_option or policy",
-        "policy",
-    )
+    @kills.force_false(RequirementsCompiler.steering_policy, "self.package_cooldown_option")
     def test_a_cooldown_in_a_source_uv_manages_is_not_redundant_where_uv_recompiles_the_file(self):
         """Test that a `set[cooldown=…]` on a requirement without an exact pin steers uv's recompile of the source."""
         self.update_a_source(pyproject("package>=1", marker="set[cooldown=30]"), uv_lock=uv_lock_contents("1.0"))
@@ -414,7 +404,26 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         self.assert_recognised_marker_logged("package", Location(PYPROJECT_TOML, 2), marker)
         self.assert_no_redundant_directive_logged()
 
-    @kills.delete(RequirementsCompiler.steering_policy, " or policy.cooldown_redundancy(reference) is None")
+    def test_a_cooldown_in_a_source_uv_manages_is_redundant_where_pip_compile_recompiles_the_file(self):
+        """Test that a `set[cooldown=…]` in a source that uv locks and pip-compile reads gets uv's reason."""
+        pip_compiled = requirements_compiled_by_pip_compile("pyproject.toml", output=None)
+        directive = "set[cooldown=30]"
+        build_system = f'[build-system]\nrequires = ["package>=1"]  # update-time: {directive}\n'
+        cases = {
+            "a dependency": (pyproject("package>=1", marker=directive), 2, Cause.UV_PACKAGE_COOLDOWN_SETTING),
+            "a build requirement": (
+                f"{pyproject('other>=1')}{build_system}",
+                4,
+                Cause.BUILD_REQUIREMENT_NOT_LOCKED,
+            ),
+        }
+        for case, (source, line, cause) in cases.items():
+            with self.subTest(case):
+                self.update_a_source(
+                    source, pip_compiled.replace("flask==1.0", "package==1.0"), uv_lock=uv_lock_contents("1.0")
+                )
+                self.assert_redundant_directive_logged(cause, "package", Location(PYPROJECT_TOML, line), directive)
+
     def test_a_cooldown_in_a_source_pdm_manages_is_not_redundant_where_pip_compile_recompiles_the_file(self):
         """Test that a `set[cooldown=…]` that steers PDM goes unreported, though pip-compile takes none per package."""
         files = {
@@ -444,10 +453,9 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         "for compiled in compiled_files)",
         case="a header without a command",
     )
-    @kills.replace(
+    @kills.force_false(
         RequirementsCompiler.steering_policy,
-        "return Cause.COOLDOWN_PER_RUN",
-        "return None",
+        "cause in {Cause.UNMANAGED_FILE, Cause.NO_VERSION_TO_UPDATE}",
         case="a cooldown where pip-compile recompiles",
     )
     @kills.force_none(
@@ -493,7 +501,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 f"{build_requirement}set[cooldown=30]\n",
                 4,
                 "set[cooldown=30]",
-                Cause.COOLDOWN_PER_RUN,
+                Cause.BUILD_REQUIREMENT_NOT_LOCKED,
             ),
         }
         for case, (compiled_text, source, line, directive, reason) in cases.items():
@@ -506,7 +514,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         contents = pyproject("package==1.0", marker="set[cooldown=30]")
         self.files_after_update({PYPROJECT_TOML: contents, POETRY_LOCK: locked_package("package", "1.0")}, None)
         self.assertIn("poetry", [command.executable for command in executed_commands(self.mock_run)])
-        self.assert_cooldown_per_run_logged()
+        self.assert_redundant_cooldown_logged(Cause.COOLDOWN_PER_RUN)
 
     def test_a_cooldown_for_pdm_is_not_reported(self):
         """Test that a `set[cooldown=…]` goes unreported for PDM, which takes a cooldown per package."""
@@ -516,16 +524,13 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         self.assert_no_redundant_directive_logged()
 
     @kills.force_true(package_cooldown_redundancy, "declaration.names_a_release")
-    def test_a_cooldown_on_a_url_dependency_is_reported_for_pdm(self):
-        """Test that a `set[cooldown=…]` on a dependency PyPI does not serve is redundant for PDM."""
-        marked = (
-            '[dependency-groups]\ndev = ["other @ https://example.org/o.tar.gz"]  # update-time: set[cooldown=30]\n'
-        )
-        files = {PYPROJECT_TOML: pyproject("package==1.0") + marked, PDM_LOCK: locked_package("package", "1.0")}
-        self.files_after_update(files, None)
-        self.assert_redundant_directive_logged(
-            Cause.NO_PYPI_RELEASE, "other", Location(PYPROJECT_TOML, 4), "set[cooldown=30]"
-        )
+    def test_a_cooldown_on_a_url_dependency_is_reported(self):
+        """Test that a `set[cooldown=…]` on a dependency PyPI does not serve is redundant for that reason."""
+        directive = "set[cooldown=30]"
+        url_dependency = f'dev = ["other @ https://example.org/o.tar.gz"]  # update-time: {directive}'
+        contents = f"{pyproject('package==1.0')}[dependency-groups]\n{url_dependency}\n"
+        self.files_after_update(locked_project(contents), uv_lock_contents("1.0"))
+        self.assert_redundant_directive_logged(Cause.NO_PYPI_RELEASE, "other", Location(PYPROJECT_TOML, 4), directive)
 
     @kills.replace(
         _locking_choice, "managers_policy(MARKER_POLICY, manager)", "MARKER_POLICY", case="build requirement"
@@ -598,12 +603,6 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                     cause, "package", Location(PYPROJECT_TOML, 2), "ignore[update]", among_others=True
                 )
 
-    @kills.replace(
-        manager_choice,
-        "NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)\n        return later_run_policy(UV)",
-        "NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)\n        return MARKER_POLICY",
-        case="a workspace root outside the scan",
-    )
     @kills.force_false(
         manager_choice,
         "UvLock.beside(root).path.is_file()",
@@ -611,12 +610,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
     )
     @kills.replace(_other_manager_choice, "(*managers)", "(PDM)", case="the lock files of uv and Poetry")
     @kills.replace(_other_manager_choice, "(*managers)", "(UV)", case="the lock files of Poetry and PDM")
-    @kills.replace(
-        managers_policy,
-        "any(manager.cooldown_per_package",
-        "all(manager.cooldown_per_package",
-        case="the lock files of uv and PDM",
-    )
+    @kills.force_false(managers_policy, "None in causes", case="the lock files of uv and PDM")
     @kills.replace(
         _locking_choice,
         "later_run_policy(manager)",
@@ -656,15 +650,21 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 self.assert_recognised_marker_logged("package", Location(path, 2), parse_directives(directives))
                 self.assert_no_redundant_directive_logged()
 
-    @kills.replace(_read_workspace, "files=tuple(members)", "files=()", case="uv")
-    @kills.replace(
+    @kills.delete_statement(
         LockNotRead.report_markers_for_a_later_run,
-        "dict.fromkeys(self.files, LockResult(self.manager, policy, None))",
-        "{}",
+        "report_markers(self.manager.declarations(file), self.log, policy)",
         case="uv",
     )
-    @kills.replace(_read_poetry_project, "files=(pyproject_toml,)", "files=()", case="Poetry")
-    @kills.replace(_read_pdm_workspace, "files=tuple(projects)", "files=()", case="PDM")
+    @kills.delete_statement(
+        LockNotRead.report_markers_for_a_later_run,
+        "report_markers(self.manager.declarations(file), self.log, policy)",
+        case="Poetry",
+    )
+    @kills.delete_statement(
+        LockNotRead.report_markers_for_a_later_run,
+        "report_markers(self.manager.declarations(file), self.log, policy)",
+        case="PDM",
+    )
     def test_the_markers_of_a_project_whose_lock_cannot_be_read_are_reported_as_for_a_later_run(self):
         """Test that an invalid item warns beside an unreadable lock, and a directive a later run may obey does not."""
         marked = pyproject("package>=1", marker="ignore[update, yankd]")
@@ -696,24 +696,6 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
             Cause.POETRY_TABLE, "package", Location(PYPROJECT_TOML, 2), "ignore[update]"
         )
 
-    @kills.replace(
-        manager_choice,
-        "later_run_policy(UV)",
-        "later_run_policy(POETRY)",
-        case="a locked workspace whose root is outside the scan",
-    )
-    @kills.replace(
-        marker_policy,
-        "UNKEPT_LOCK_POLICY: Final[MarkerPolicy[Declaration]] = policy_leaving_poetry_tables",
-        "UNKEPT_LOCK_POLICY: Final[MarkerPolicy[Declaration]] = ",
-        case="an unlocked workspace whose root is outside the scan",
-    )
-    @kills.replace(
-        marker_policy,
-        "policy_leaving_poetry_tables(_LOCKLESS_POLICY)",
-        "_LOCKLESS_POLICY",
-        case="a project that declares nothing uv locks",
-    )
     def test_an_ignore_update_on_a_pin_in_poetrys_own_table_where_uv_does_not_run_is_reported(self):
         """Test that the `ignore[update]` is redundant in a file uv does not run for: uv leaves Poetry's table alone."""
         marked = _poetry_table('"1.0"', "ignore[update]")
@@ -737,13 +719,17 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 )
 
     @kills.force_true(manager_choice, "UvLock.beside(root).path.is_file()")
-    def test_an_ignore_update_on_a_range_in_a_member_of_a_workspace_without_a_lock_is_reported(self):
-        """Test that an `ignore[update]` on a range is reported in a member of an unlocked workspace scanned alone."""
-        files = workspace_above_the_scan(pyproject("package>=1", marker="ignore[update]"))
+    def test_a_directive_on_a_range_in_a_member_of_a_workspace_without_a_lock_is_reported(self):
+        """Test that an `ignore[update]` and a cooldown are reported in a member scanned without its unlocked root."""
+        files = workspace_above_the_scan(pyproject("package>=1", marker="ignore[update] set[cooldown=30]"))
         with scan_from_the_member():
             self.files_after_update(files, None, discovered=[MEMBER])
+            location = Location(MEMBER, 2)
             self.assert_redundant_directive_logged(
-                Cause.MANAGER_RESOLVES_THE_VERSION, "package", Location(MEMBER, 2), "ignore[update]"
+                Cause.MANAGER_RESOLVES_THE_VERSION, "package", location, "ignore[update]", among_others=True
+            )
+            self.assert_redundant_directive_logged(
+                Cause.UV_PACKAGE_COOLDOWN_SETTING, "package", location, "set[cooldown=30]", among_others=True
             )
 
     @kills.replace(warn_about_python_dependencies, "declarations_of(file)", "file.declarations()")
@@ -820,7 +806,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 files = {PYPROJECT_TOML: contents, UV_LOCK: _LOCK_WITHOUT_THE_PACKAGE}
                 self.files_after_update(files, uv_lock_contents("1.0"), lock_as_written=uv_lock_contents("1.0"))
                 self.assertEqual(self.text_locked_with_upgrade(), contents.replace("package>=0.9", locked_spec))
-                self.assert_cooldown_per_run_logged()
+                self.assert_redundant_cooldown_logged(Cause.UV_PACKAGE_COOLDOWN_SETTING)
 
     @kills.replace(
         current_version,
@@ -869,7 +855,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         forked = forked_uv_lock("1.1", "1.4")
         self.files_after_update({PYPROJECT_TOML: contents, UV_LOCK: forked}, forked, lock_as_written=forked)
         self.assertEqual(self.text_locked_with_upgrade(), contents.replace("package==1.1", "package==1.1.*,>=1.1"))
-        self.assert_cooldown_per_run_logged()
+        self.assert_redundant_cooldown_logged(Cause.UV_PACKAGE_COOLDOWN_SETTING)
 
 
 def _poetry_table(constraint: str, directive: str) -> str:

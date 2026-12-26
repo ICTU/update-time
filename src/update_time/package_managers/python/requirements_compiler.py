@@ -168,15 +168,17 @@ class RequirementsCompiler(ABC):
         """Return the policy, with the markers of a requirement without an exact pin judged as steering the recompile.
 
         A bound, a level, and an `ignore[update]` steer the recompile. So does a cooldown, where the tool takes the
-        cooldown of a package. A cooldown that the policy does not find redundant steers the lock of the source.
+        cooldown of a package. A cooldown that the policy does not find redundant steers the lock of the source. In a
+        source that a package manager locks, a redundant cooldown keeps the reason that manager gives.
         """
 
         def cooldown_redundancy(reference: ReferenceT) -> Cause | None:
+            cause = policy.cooldown_redundancy(reference)
             if reference.current_version:
-                return policy.cooldown_redundancy(reference)
-            if self.package_cooldown_option or policy.cooldown_redundancy(reference) is None:
+                return cause
+            if self.package_cooldown_option:
                 return None
-            return Cause.COOLDOWN_PER_RUN
+            return Cause.COOLDOWN_PER_RUN if cause in {Cause.UNMANAGED_FILE, Cause.NO_VERSION_TO_UPDATE} else cause
 
         return replace(
             policy,

@@ -334,7 +334,7 @@ To avoid adopting releases that are too fresh to trust, Update-time honours a co
 
 Some sources do not report when a version was published, so the cooldown does not reach every dependency (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
 
-Where a package manager applies the cooldown, Update-time hands it the value. Each package manager takes the value per run rather than per dependency, except uv when it recompiles a requirements file, and PDM. Update-time does not hand the value over where the package manager's own settings already hold a cooldown.
+Where a package manager applies the cooldown, Update-time hands it the value, once for the whole run. PDM, and uv when it recompiles a requirements file, also get the cooldown that a marker sets for a dependency. When uv locks a project or a script, uv takes the cooldown of a package from its own `exclude-newer-package` setting (see [Python dependencies](#cooldown)). Update-time does not hand the value over where the package manager's own settings already hold a cooldown.
 
 A lock file or a compiled requirements file can hold a version younger than the cooldown, for example on the first run that applies one. uv, pip-compile, Poetry, PDM, npm, and yarn then move that version back, and Update-time reports that at `INFO`. bun moves it back only where the declared range admits an older version. pnpm refuses to update, and names each version it rejects.
 
@@ -545,7 +545,7 @@ some-flaky-lib==2.1.0  # update-time: set[cooldown=30] (burned by 2.0.0)
 
 To adopt new releases for one reference as soon as they ship, write `set[cooldown=0]`.
 
-The override reaches the dependencies whose cooldown Update-time enforces itself, the packages of a requirements file uv recompiles, and the dependencies of a project PDM locks (see [Python dependencies](#cooldown)). It does nothing for the dependencies of a package manager that takes the cooldown per run rather than per dependency (see [Cooldown](#-cooldown)).
+The override reaches the dependencies whose cooldown Update-time enforces itself, the packages of a requirements file uv recompiles, and the dependencies of a project PDM locks (see [Python dependencies](#cooldown)). It does nothing for the dependencies that another package manager locks or pip-compile recompiles (see [Cooldown](#-cooldown)). For a package that uv locks, set the cooldown in uv's `exclude-newer-package` setting instead.
 
 #### Setting a risk level
 
@@ -818,6 +818,15 @@ For the dependencies of a `pyproject.toml` that uv locks, Update-time applies th
 Update-time keeps its own tagged value in step with `--cooldown`. An `exclude-newer` without the `managed by Update-time` comment stays as it is. Remove the comment to take ownership of the line.
 
 For inline script metadata, and for a `pyproject.toml` without a lock, Update-time also applies the cooldown through uv's `exclude-newer`. It passes the cutoff to uv on the command line, so the `# /// script` block, the `pyproject.toml`, and the lock do not record it.
+
+To give a package that uv locks a cooldown of its own, set uv's `exclude-newer-package`. uv reads it from the `pyproject.toml` of the workspace root, or from the `# /// script` block of a script:
+
+```toml
+[tool.uv]
+exclude-newer-package = { humanize = "30 days" }
+```
+
+uv does not read that cooldown from a marker when it locks, so Update-time reports a `set[cooldown=30]` on such a package as [redundant](#redundant-markers). The marker is not redundant on a dependency without an exact pin where uv also recompiles a requirements file from the project, since it sets the package's cooldown in that file.
 
 For a `pyproject.toml` that Poetry manages, Update-time passes the cooldown to Poetry in the `POETRY_SOLVER_MIN_RELEASE_AGE` environment variable. The variable sets Poetry's `solver.min-release-age` for the run alone, so the project's files do not record it. A `solver.min-release-age` of 0 does not count as a cooldown of your own, so Update-time hands its cooldown over.
 

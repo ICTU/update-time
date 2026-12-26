@@ -8,6 +8,7 @@ lazy from pathlib import Path
 
 from update_time.domain.dependency import DependencyVersion, PinnedDependency
 from update_time.domain.name import normalized_python_name
+from update_time.domain.redundancy import Cause
 from update_time.domain.reference import Reference
 from update_time.domain.version import PEP_440, VersionString, is_another_build
 from update_time.io.log import Logger, ToolTask, WriteFailureConsequence
@@ -31,7 +32,6 @@ from .marker_policy import (
     current_version,
     is_narrowable,
     kept_lock_policy,
-    package_cooldown_redundancy,
     policy_leaving_poetry_tables,
 )
 from .moved_versions import log_moved_versions, log_new_version
@@ -43,9 +43,9 @@ class LockingManager:
 
     A command names its target first, then holds the arguments, and ends in the options every command takes. The
     declarations are those of a file as the manager reads them. A manager whose cooldown makes it re-resolve every
-    package locks the files as written without the cooldown. `cooldown_per_package` says whether the manager takes a
-    cooldown per package as well. `locks_poetry_tables` says whether the manager locks the dependencies in Poetry's own
-    tables. Each command runs with the variables in `environment`.
+    package locks the files as written without the cooldown. `cooldown_redundancy` gives the reason the manager does not
+    obey a marker's cooldown, or None where it does. `locks_poetry_tables` says whether the manager locks the
+    dependencies in Poetry's own tables. Each command runs with the variables in `environment`.
 
     `lock_type` is the lock the manager writes beside the `workspace_root` of a project. A manager without workspaces
     locks each project on its own.
@@ -60,7 +60,7 @@ class LockingManager:
     update_projects: Callable[[Iterable[PyprojectToml], Logger], dict[PythonDependencyToml, LockResult]]
     workspace_root: Callable[[Path], Path] = lambda pyproject_toml: pyproject_toml
     cooldown_re_resolves: bool = False
-    cooldown_per_package: bool = False
+    cooldown_redundancy: Callable[[Declaration], Cause | None] = lambda _declaration: Cause.COOLDOWN_PER_RUN
     locks_poetry_tables: bool = False
     environment: Mapping[str, str] = frozendict()
 
@@ -206,10 +206,19 @@ def later_run_policy(*managers: LockingManager) -> MarkerPolicy[Declaration]:
 def managers_policy(policy: MarkerPolicy[Declaration], *managers: LockingManager) -> MarkerPolicy[Declaration]:
     """Return the policy, adapted to what at least one of the managers supports.
 
-    A manager can lock the dependencies in Poetry's own tables, and it can take a cooldown per package.
+    A manager can lock the dependencies in Poetry's own tables, and it can obey a marker's cooldown.
+    The managers that lock a dependency give the reason its cooldown is redundant, and all of them do where none locks
+    it. A reason of one manager's own goes before the reason that the cooldown applies per run.
     """
-    if any(manager.cooldown_per_package for manager in managers):
-        policy = replace(policy, cooldown_redundancy=package_cooldown_redundancy)
+
+    def cooldown_redundancy(declaration: Declaration) -> Cause | None:
+        locking = [manager for manager in managers if manager.locks(declaration)]
+        causes = [manager.cooldown_redundancy(declaration) for manager in locking or managers]
+        if None in causes:
+            return None
+        return next((cause for cause in causes if cause != Cause.COOLDOWN_PER_RUN), Cause.COOLDOWN_PER_RUN)
+
+    policy = replace(policy, cooldown_redundancy=cooldown_redundancy)
     return policy if any(manager.locks_poetry_tables for manager in managers) else policy_leaving_poetry_tables(policy)
 
 

@@ -88,22 +88,19 @@ def policy_leaving_poetry_tables(policy: MarkerPolicy[Declaration]) -> MarkerPol
     )
 
 
-# How Update-time judges a marker without a lock. The manager resolves the version an exact pin names, so a pin
-# Update-time leaves as the file writes it stays where it is. A bound narrows the lock.
-_LOCKLESS_POLICY: Final[MarkerPolicy[Declaration]] = MarkerPolicy(
+# The policy for the markers of a pyproject.toml and of an inline script metadata block, judged without a lock. The
+# manager resolves the version an exact pin names, so a pin Update-time leaves as the file writes it stays where it is.
+# A bound narrows the lock. `managers_policy` adapts the policy to the managers of the file.
+MARKER_POLICY: Final[MarkerPolicy[Declaration]] = MarkerPolicy(
     hold_back_redundancy=_hold_back_redundancy,
     bound_redundancy=_bound_redundancy,
     unchecked_scopes=_unchecked_scopes,
 )
 
-# The policy for the markers of a pyproject.toml and of an inline script metadata block, judged without a lock.
-MARKER_POLICY: Final[MarkerPolicy[Declaration]] = policy_leaving_poetry_tables(_LOCKLESS_POLICY)
-
-
 # The policy for the markers of a pyproject.toml that no manager runs for. Update-time leaves its dependencies as they
 # are, so a directive steering their update decides nothing.
 UNMANAGED_FILE_POLICY: Final[MarkerPolicy[Declaration]] = replace(
-    _LOCKLESS_POLICY,
+    MARKER_POLICY,
     hold_back_redundancy=lambda _declaration: Cause.UNMANAGED_FILE,
     bound_redundancy=lambda _declaration: bound_decides_nothing(Cause.UNMANAGED_FILE),
     cooldown_redundancy=lambda _declaration: Cause.UNMANAGED_FILE,
@@ -134,7 +131,7 @@ def kept_lock_policy(locked_as_written: RecordedVersions | None) -> MarkerPolicy
         return bound_redundancy(declaration) or _current_version_redundancy(declaration, locked_as_written)
 
     return replace(
-        _LOCKLESS_POLICY,
+        MARKER_POLICY,
         hold_back_redundancy=hold_back_redundancy,
         bound_redundancy=bound_redundancy,
         level_redundancy=level_redundancy,
@@ -178,7 +175,8 @@ def _unkept_lock_bound_redundancy(declaration: Declaration) -> Reason | None:
 
 
 # A run can remove the lock it created. What uv locks for a dependency without an exact pin then lasts for the run
-# alone, so an `ignore[update]` or a bound on one holds nothing back. This policy judges the markers of such a run.
-UNKEPT_LOCK_POLICY: Final[MarkerPolicy[Declaration]] = policy_leaving_poetry_tables(
-    replace(_LOCKLESS_POLICY, bound_redundancy=_unkept_lock_bound_redundancy)
+# alone, so an `ignore[update]` or a bound on one holds nothing back. This policy judges the markers of such a run,
+# once `managers_policy` adapts it to the manager.
+UNKEPT_LOCK_POLICY: Final[MarkerPolicy[Declaration]] = replace(
+    MARKER_POLICY, bound_redundancy=_unkept_lock_bound_redundancy
 )
