@@ -1,6 +1,7 @@
 """Unit tests for recompiling a requirements file that uv or pip-compile compiled."""
 
 import errno
+from datetime import timedelta
 from subprocess import CalledProcessError  # nosec
 from typing import Final, override
 from unittest.mock import DEFAULT, Mock
@@ -17,11 +18,11 @@ from update_time.domain.version import VersionScheme
 from update_time.io.log import FileContent, Logger, ToolTask, WriteFailureConsequence
 from update_time.lock_files import compiled_requirements_txt
 from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
-from update_time.manifests.requirements_txt_source import declarations
 from update_time.package_managers.moved_versions import moved_versions
 from update_time.package_managers.python import pip_tools
 from update_time.package_managers.python.moved_versions import log_moved_versions
-from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
+from update_time.package_managers.python.pin_cutoff import _names_a_pypi_release, _young_pin_cutoff, package_cutoffs
+from update_time.package_managers.python.requirements_compiler import RequirementsCompiler, _leaves_out
 from update_time.package_managers.python.requirements_txt_files import _compiler_for
 from update_time.package_managers.python.uv.requirements_compiler import UvPipCompile
 from update_time.primitives.command import Command
@@ -29,8 +30,9 @@ from update_time.primitives.location import Location
 
 from tests.environment import patch_environ
 from tests.file_mocks import FULL_DISK, FakeFiles
-from tests.http_mocks import patch_get
+from tests.http_mocks import error_response, patch_get
 from tests.process_mocks import SUBPROCESS_RUN_OPTIONS
+from tests.update_time.domain_objects import days_ago
 from tests.update_time.io.log_fields import published_version
 from tests.update_time.lock_files.lock_file_contents import (
     COMPILED_FILE,
@@ -43,9 +45,13 @@ from tests.update_time.lock_files.lock_file_contents import (
 from tests.update_time.manifests.manifest_contents import pyproject
 from tests.update_time.run_settings import max_update_level
 from tests.update_time.sources.pypi_answers import (
+    PYPI_OLD_UPLOAD,
     UPLOAD_TIME_WITHOUT_CHANGELOG,
+    YOUNG_CUTOFF,
     pypi_answer,
+    pypi_index,
     pypi_release,
+    young_pypi_answer,
 )
 
 from .uv.uv_settings import (
@@ -85,6 +91,12 @@ class RecompileTest(UvSettingsTestCase):
 
     # What `pip config list` answers: no setting at all, unless a test sets one or makes pip fail.
     pip_config: str | BaseException = ""
+
+    @override
+    def setUp(self) -> None:
+        """Have PyPI date every version before the cooldown started, unless a test has it answer otherwise."""
+        super().setUp()
+        self.mock_get = self.enterContext(patch_get(Mock(side_effect=pypi_answer)))
 
     @kills.replace(UvPipCompile.settings_hold_cutoff, "compile_directory", "path.parent")
     def test_a_compiled_file_is_recompiled_with_the_command_its_header_records(self):
@@ -496,7 +508,6 @@ class RecompileTest(UvSettingsTestCase):
                 )
                 self.assert_recompiled("--exclude-newer", "7 days", "--upgrade-package", "werkzeug")
 
-    @kills.force_false(declarations, "is_pyproject_toml(source)")
     def test_a_file_compiled_from_a_pyproject_toml_is_recompiled_with_its_options_steered_by_its_markers(self):
         """Test that uv recompiles a file compiled from a pyproject.toml with the header's options and its markers."""
         compiled = requirements_compiled_by_uv("pyproject.toml", options="--extra dev") + _TRANSITIVE_PIN
@@ -551,6 +562,174 @@ class RecompileTest(UvSettingsTestCase):
         self.recompile(compiled_from("flask>=1  # update-time: set[cooldown=30]\n"))
         cooldowns = ("--exclude-newer", "7 days", "--exclude-newer-package", "flask=30 days")
         self.assert_recompiled(*cooldowns, "--upgrade-package", "flask")
+
+    def test_an_exact_pin_younger_than_its_cooldown_gets_its_publication_date_as_the_cutoff(self):
+        """Test that uv gets the moment a young pinned version was published as the cutoff of its package."""
+        self.mock_get.side_effect = young_pypi_answer
+        cases = {
+            "without a marker": "flask==1.0\n",
+            "with a marker": "flask==1.0  # update-time: set[cooldown=30]\n",
+            "beside a requirement without an exact pin": "flask==1.0\nflask>=1\n",
+        }
+        for case, source in cases.items():
+            with self.subTest(case):
+                self.recompile(compiled_from(source))
+                cooldowns = ("--exclude-newer", "7 days", "--exclude-newer-package", f"flask={YOUNG_CUTOFF}")
+                self.assert_recompiled(*cooldowns, "--upgrade-package", "flask")
+
+    def test_a_young_exact_pin_that_the_compiled_file_does_not_hold_yet_gets_its_publication_date(self):
+        """Test that uv gets the cutoff of a young pin added to the source since the file was compiled."""
+        self.mock_get.side_effect = young_pypi_answer
+        self.recompile(compiled_from("flask>=1\nwerkzeug==1.0\n"))
+        cooldowns = ("--exclude-newer", "7 days", "--exclude-newer-package", f"werkzeug={YOUNG_CUTOFF}")
+        self.assert_recompiled(*cooldowns, "--upgrade-package", "flask")
+
+    @kills.force_true(_names_a_pypi_release, "names_a_release(reference)")
+    def test_a_young_exact_pin_that_a_source_of_its_own_serves_gets_no_cutoff(self):
+        """Test that PyPI is not asked about a pin that a path serves, so uv does not get a cutoff for its package."""
+        self.mock_get.side_effect = young_pypi_answer
+        source = f'{pyproject("flask==1.0")}[tool.uv.sources]\nflask = {{ path = "../flask" }}\n'
+        compiled = requirements_compiled_by_uv("pyproject.toml")
+        self.recompile({COMPILED_FILE: compiled, WORKING_DIRECTORY / "pyproject.toml": source})
+        command = (*_UV_TOOL, "pyproject.toml", "-o", "requirements.txt")
+        self.assert_recompiled("--exclude-newer", "7 days", "--upgrade-package", "flask", command=command)
+        self.mock_get.assert_not_called()
+
+    @kills.delete(RequirementsCompiler._package_cutoffs, " if not _is_build_requirement(declaration)")
+    def test_a_young_build_requirement_gives_its_package_no_cutoff(self):
+        """Test that uv does not get a cutoff for a dependency that a young pin of the build requirements names too."""
+        self.mock_get.side_effect = young_pypi_answer
+        source = f'{pyproject("flask>=1")}[build-system]\nrequires = ["flask==1.0"]\n'
+        compiled = requirements_compiled_by_uv("pyproject.toml")
+        self.recompile({COMPILED_FILE: compiled, WORKING_DIRECTORY / "pyproject.toml": source})
+        command = (*_UV_TOOL, "pyproject.toml", "-o", "requirements.txt")
+        self.assert_recompiled("--exclude-newer", "7 days", "--upgrade-package", "flask", command=command)
+
+    @kills.replace(_leaves_out, "map(normalized_python_name, command", "iter(command", case="an extra named")
+    @kills.delete(_leaves_out, 'not command.has_option("--all-extras") and ', case="every extra")
+    @kills.force_false(_leaves_out, "reference.group not in groups", case="a group left out")
+    @kills.force_true(_leaves_out, "reference.group not in groups", case="a group named")
+    @kills.delete(_leaves_out, '.rpartition(":")[-1]', case="a group named with its file")
+    def test_a_young_exact_pin_in_an_extra_or_a_group_gets_its_cutoff_where_the_command_includes_it(self):
+        """Test that uv gets the cutoff of a young pin only where the header names the extra or group declaring it."""
+        self.mock_get.side_effect = young_pypi_answer
+        extra, group = "project.optional-dependencies", "dependency-groups"
+        cutoff = ("--exclude-newer-package", f"flask={YOUNG_CUTOFF}")
+        for case, (table, options, cutoffs) in {
+            "an extra named": (extra, ("--extra", "docs", "--extra=test-All"), cutoff),
+            "every extra": (extra, ("--all-extras",), cutoff),
+            "a group left out": (group, ("--extra", "test-all"), ()),
+            "a group named": (group, ("--group", "test-all"), cutoff),
+            "a group named with its file": (group, ("--group", "pyproject.toml:test-all"), cutoff),
+        }.items():
+            with self.subTest(case):
+                source = f'{pyproject("flask>=1")}[{table}]\nTest_all = ["flask==1.0"]\n'
+                compiled = requirements_compiled_by_uv("pyproject.toml", options=" ".join(options))
+                self.recompile({COMPILED_FILE: compiled, WORKING_DIRECTORY / "pyproject.toml": source})
+                command = (*_UV_TOOL, "pyproject.toml", "-o", "requirements.txt", *options)
+                self.assert_recompiled(
+                    "--exclude-newer", "7 days", *cutoffs, "--upgrade-package", "flask", command=command
+                )
+
+    @kills.replace(
+        RequirementsCompiler._package_cutoffs,
+        """replace(declaration, current_version="") if _leaves_out(command, declaration) else declaration
+            for declaration in declarations
+            if not""",
+        """declaration
+            for declaration in declarations
+            if not _leaves_out(command, declaration) and not""",
+    )
+    @kills.force_false(_leaves_out, "reference.extra not in extras")
+    def test_the_cooldown_of_a_young_exact_pin_in_an_extra_left_out_is_the_one_its_marker_sets(self):
+        """Test that uv gets the cooldown a marker sets in an extra the header leaves out, and not the pin's cutoff."""
+        self.mock_get.side_effect = young_pypi_answer
+        compiled = requirements_compiled_by_uv("pyproject.toml")
+        extra = '[project.optional-dependencies]\ntest = ["flask==1.0"]  # update-time: set[cooldown=30]\n'
+        self.recompile({COMPILED_FILE: compiled, WORKING_DIRECTORY / "pyproject.toml": pyproject("flask>=1") + extra})
+        command = (*_UV_TOOL, "pyproject.toml", "-o", "requirements.txt")
+        cooldowns = ("--exclude-newer", "7 days", "--exclude-newer-package", "flask=30 days")
+        self.assert_recompiled(*cooldowns, "--upgrade-package", "flask", command=command)
+
+    def test_a_young_exact_pin_gets_its_cutoff_where_the_project_holds_the_cooldown_update_time_manages(self):
+        """Test that uv gets the cutoff of a young pin beside an `exclude-newer` of Update-time, and not of the user."""
+        self.mock_get.side_effect = young_pypi_answer
+        self.configured_exclude_newer = CONFIGURED_EXCLUDE_NEWER
+        cutoff = ("--exclude-newer-package", f"flask={YOUNG_CUTOFF}")
+        managed = '[tool.uv]\nexclude-newer = "7 days" # managed by Update-time\n'
+        member = "[tool.uv]\npackage = false\n"
+        for case, (tables, environment, cutoffs) in {
+            "in the project": ({WORKING_DIRECTORY: managed}, {}, cutoff),
+            "in the root of its workspace": (
+                {
+                    WORKING_DIRECTORY.parent: f'{managed}[tool.uv.workspace]\nmembers = ["*"]\n',
+                    WORKING_DIRECTORY: member,
+                },
+                {},
+                cutoff,
+            ),
+            "in the project, of the user": (
+                {WORKING_DIRECTORY: managed.replace(" # managed by Update-time", "")},
+                {},
+                (),
+            ),
+            "in the project, beside one in the environment": (
+                {WORKING_DIRECTORY: managed},
+                {"UV_EXCLUDE_NEWER": "2024-06-01"},
+                (),
+            ),
+        }.items():
+            with self.subTest(case), patch_environ(environment):
+                files = {directory / "pyproject.toml": table for directory, table in tables.items()}
+                self.recompile(compiled_from("flask==1.0\n") | files)
+                self.assert_recompiled(*cutoffs, "--upgrade-package", "flask")
+
+    @kills.replace(_young_pin_cutoff, "max(", "min(")
+    def test_the_newest_of_several_young_exact_pins_of_a_package_sets_its_cutoff(self):
+        """Test that uv gets a cutoff that lets it find each of the versions pinned for different environments."""
+        uploads = {"flask-1.0.tar.gz": days_ago(3), "flask-1.1.tar.gz": days_ago(1).replace(microsecond=0)}
+        files = [{"filename": filename, "upload-time": upload.isoformat()} for filename, upload in uploads.items()]
+        self.mock_get.side_effect = None
+        self.mock_get.return_value = pypi_index("1.0", "1.1", files=files)
+        self.recompile(compiled_from("flask==1.1; python_version > '3.12'\nflask==1.0; python_version <= '3.12'\n"))
+        cutoff = f"{uploads['flask-1.1.tar.gz'] + timedelta(seconds=1):%Y-%m-%dT%H:%M:%SZ}"
+        cooldowns = ("--exclude-newer", "7 days", "--exclude-newer-package", f"flask={cutoff}")
+        self.assert_recompiled(*cooldowns, "--upgrade-package", "flask")
+
+    @kills.replace(package_cutoffs, "COOLDOWN.get() if days is None else days", "COOLDOWN.get()")
+    def test_an_exact_pin_older_than_its_cooldown_gets_the_cooldown_its_marker_sets(self):
+        """Test that uv gets the cooldown of a marked pin whose version was published before the cooldown started."""
+        self.mock_get.side_effect = young_pypi_answer
+        self.recompile(compiled_from("flask==1.0  # update-time: set[cooldown=1]\n"))
+        cooldowns = ("--exclude-newer", "7 days", "--exclude-newer-package", "flask=1 days")
+        self.assert_recompiled(*cooldowns, "--upgrade-package", "flask")
+
+    @kills.replace(_young_pin_cutoff, "first_publication_date(version)", "publication_date(version)")
+    def test_an_old_exact_pin_with_a_file_uploaded_lately_gets_no_cutoff(self):
+        """Test that a wheel added within the cooldown does not make a pin young, since uv finds the older files."""
+        uploads = {"flask-1.0.tar.gz": PYPI_OLD_UPLOAD, "flask-1.0-py3-none-any.whl": days_ago(2).isoformat()}
+        files = [{"filename": filename, "upload-time": uploaded} for filename, uploaded in uploads.items()]
+        self.mock_get.side_effect = None
+        self.mock_get.return_value = pypi_index("1.0", files=files)
+        self.recompile(compiled_from("flask==1.0\n"))
+        self.assert_recompiled("--exclude-newer", "7 days", "--upgrade-package", "flask")
+
+    def test_an_exact_pin_whose_publication_date_cannot_be_read_gets_the_cooldown_its_marker_sets(self):
+        """Test that uv gets the cooldown of a marked pin where PyPI does not serve its package."""
+        self.mock_get.side_effect = None
+        self.mock_get.return_value = error_response(404)
+        self.recompile(compiled_from("flask==1.0  # update-time: set[cooldown=30]\n"))
+        cooldowns = ("--exclude-newer", "7 days", "--exclude-newer-package", "flask=30 days")
+        self.assert_recompiled(*cooldowns, "--upgrade-package", "flask")
+
+    @kills.delete(RequirementsCompiler._recompiled, "not command.has_option(self.cutoff_option) and ")
+    def test_a_young_exact_pin_without_a_marker_gets_no_cutoff_beside_the_users_own(self):
+        """Test that uv does not get a cutoff for an unmarked young pin where the header holds the user's cutoff."""
+        self.mock_get.side_effect = young_pypi_answer
+        compiled = requirements_compiled_by_uv("base.in", options="--exclude-newer 2024-06-01")
+        project = '[tool.uv]\nexclude-newer = "7 days" # managed by Update-time\n'
+        self.recompile(compiled_from(compiled=compiled) | {WORKING_DIRECTORY / "pyproject.toml": project})
+        self.assert_recompiled("--upgrade-package", "flask", command=(*_UV_COMMAND, "--exclude-newer", "2024-06-01"))
 
     @kills.replace(
         pip_tools.PipCompile,

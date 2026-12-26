@@ -4,7 +4,16 @@ from dataclasses import dataclass
 from typing import Final, override
 
 from update_time.domain.reference import Reference
-from update_time.formats.toml import CommentedValue, dumps, line_of, load_document, nested_value, set_nested_value
+from update_time.formats.toml import (
+    CommentedValue,
+    dumps,
+    line_of,
+    load_document,
+    nested_value,
+    set_nested_value,
+    set_sub_table_value,
+    without_nested_value,
+)
 from update_time.primitives.location import Location
 
 from .pyproject_config import parse
@@ -43,6 +52,16 @@ class PyprojectToml(PythonDependencyToml):
             return False
         self.write(dumps(document))
         return True
+
+    def set_tool_table_key(self, table: str, sub_table: str, key: str, value: str, *, comment: str) -> None:
+        """Set `[tool.<table>.<sub-table>] <key> = value`, with the comment trailing it, and write the file back."""
+        document = load_document(self.text())
+        set_sub_table_value(document, "tool", table, sub_table, key, value=value, comment=comment)
+        self.write(dumps(document))
+
+    def remove_tool_table_key(self, table: str, sub_table: str, key: str) -> None:
+        """Remove `[tool.<table>.<sub-table>] <key>`, and a sub-table that this empties, and write the file back."""
+        self.write(without_nested_value(self.text(), "tool", table, sub_table, key))
 
     def requires_python(self) -> Reference | None:
         """Return the `requires-python` the file declares, as a reference to Python, or None if it declares none."""

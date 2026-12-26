@@ -1,7 +1,7 @@
 """A faked uv lock, for the tests of the updaters that delegate to uv, and the test case that fakes it."""
 
 import subprocess  # nosec
-from itertools import repeat
+from itertools import pairwise, repeat
 from typing import ClassVar, Final, NoReturn, override
 from unittest.mock import DEFAULT, Mock, patch
 lazy from collections.abc import Callable, Mapping, Sequence
@@ -59,6 +59,18 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
     def flag_passed_per_lock(self, flag: str) -> list[bool]:
         """Return, for each uv lock the run started, in order, whether it passed the flag."""
         return [flag in command for command in uv_locks(self.mock_run)]
+
+    def package_cutoffs_per_lock(self) -> list[list[str]]:
+        """Return, for each uv lock the run started, in order, the package cutoffs it passed."""
+        return [
+            [value for option, value in pairwise(command) if option == "--exclude-newer-package"]
+            for command in uv_locks(self.mock_run)
+        ]
+
+    def assert_no_changelog_requested(self) -> None:
+        """Assert that the run asked PyPI for its index alone, which dates the versions, and not for a changelog."""
+        requests = [request.args[0] for request in self.mock_get.call_args_list]
+        self.assertEqual([url for url in requests if "/simple/" not in url], [])
 
     def assert_not_checked(self, files: Mapping[Path, str]) -> FakeFiles:
         """Assert that a run over the files neither checks their marked pin nor reports its marker, and return them."""
@@ -132,6 +144,7 @@ class UvLockTestCase(ScanTestCase, ExecutablesOnPathTestCase):
         """Update the manifest holding the contents, beside the lock if any, with every uv lock failing."""
         files = FakeFiles({self.manifest: contents} | ({} if lock is None else {self.lock_file: lock}))
         self.mock_run.side_effect = self._answering_queries(failing_uv_lock)
+        self.mock_get.side_effect = pypi_answer
         self.mock_glob.return_value = [self.manifest]
         with files.patched():
             self.update()

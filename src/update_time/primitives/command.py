@@ -1,6 +1,7 @@
 """An external command, and the outcome of running it."""
 
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Self
 
 
@@ -25,6 +26,11 @@ class Command(tuple[str, ...]):
     def has_option(self, option: str) -> bool:
         """Return whether the command holds the option, written `--option value` or `--option=value`."""
         return any(word == option or word.startswith(f"{option}=") for word in self)
+
+    def option_values(self, option: str) -> list[str]:
+        """Return the value of each occurrence of the option, written `--option value` or `--option=value`."""
+        separate = [value for word, value in pairwise(self) if word == option]
+        return [*separate, *(word.removeprefix(f"{option}=") for word in self if word.startswith(f"{option}="))]
 
     def without_option(self, option: str) -> Command:
         """Return the command without each occurrence of the option, written `--option value` or `--option=value`."""

@@ -236,15 +236,19 @@ flowchart TD
   manager_choice --> uv
   pdm --> lock_update
   pdm --> marker_policy
+  pdm --> pin_cutoff
   pip_tools --> requirements_compiler
   poetry --> lock_update
+  poetry --> pin_cutoff
   requirements_compiler --> moved_versions
+  requirements_compiler --> pin_cutoff
   requirements_txt_files --> manager_choice
   requirements_txt_files --> pip_tools
   requirements_txt_files --> requirements_compiler
   requirements_txt_files --> uv
   uv --> lock_update
   uv --> marker_policy
+  uv --> pin_cutoff
   uv --> requirements_compiler
 ```
 

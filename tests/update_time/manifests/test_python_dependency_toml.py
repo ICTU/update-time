@@ -11,7 +11,13 @@ from update_time.domain.marker import Marker, Scope
 from update_time.formats.toml import _is_table_without_header, replace_nested_value
 from update_time.manifests import pyproject_config
 from update_time.manifests.inline_script import InlineScript
-from update_time.manifests.pyproject_config import PoetryDependency, _exact_version, _poetry_dependencies, _UvTable
+from update_time.manifests.pyproject_config import (
+    DependencyArray,
+    PoetryDependency,
+    _exact_version,
+    _poetry_dependencies,
+    _UvTable,
+)
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_dependency_toml import (
     Declaration,
@@ -149,6 +155,7 @@ class RewriteDeclarationsTest(unittest.TestCase):
 class DeclarationsTest(unittest.TestCase):
     """Unit tests for reading every dependency a file declares: the exact pins, and the declarations without one."""
 
+    @kills.force_false(DependencyArray.group, 'self.keys == ("tool", "uv", "dev-dependencies")')
     def test_reads_declarations_across_arrays(self):
         """Test that a declaration without an exact pin is read from every array, each with the line it sits on."""
         contents = (
@@ -166,9 +173,9 @@ class DeclarationsTest(unittest.TestCase):
                 declaration("pkg", "1.0", path, 2, 1),
                 declaration("other", "", path, 2, 2),
                 declaration("bare", "", path, 2, 3),
-                declaration("sphinx", "", path, 4, 4),
-                declaration("ruff", "", path, 6, 5),
-                declaration("mypy", "", path, 8, 6),
+                declaration("sphinx", "", path, 4, 4, extra="docs"),
+                declaration("ruff", "", path, 6, 5, group="dev"),
+                declaration("mypy", "", path, 8, 6, group="dev"),
                 declaration("uv-build", "", path, 10, 7, build_requirement=True),
             ],
         )
@@ -336,7 +343,7 @@ class DeclarationsTest(unittest.TestCase):
         for case, (value, facts) in cases.items():
             with self.subTest(case):
                 path = mock_path(f"[tool.poetry.dependencies]\npkg = {value}\n")
-                expected = declaration("pkg", "", path, 2, 1, sourced=True, poetry_table=True, **facts)
+                expected = replace(declaration("pkg", "", path, 2, 1, sourced=True, poetry_table=True), **facts)
                 self.assertEqual(self.references(path), [expected])
 
     @kills.force_false(replace_nested_value, "isinstance(value, tomlkit.items.AoT)")
@@ -525,8 +532,8 @@ class PinnedDeclarationsTest(unittest.TestCase):
             self.pins(path),
             [
                 declaration("pkg", "1.0", path, 2, 1),
-                declaration("sphinx", "7.4", path, 4, 3),
-                declaration("ruff", "0.6.0", path, 6, 4),
+                declaration("sphinx", "7.4", path, 4, 3, extra="docs"),
+                declaration("ruff", "0.6.0", path, 6, 4, group="dev"),
             ],
         )
 
@@ -539,7 +546,7 @@ class PinnedDeclarationsTest(unittest.TestCase):
         """Test that a name pinned in two arrays is returned once per pin, so neither pin hides the other."""
         path = mock_path(f'{pyproject("pkg==1.0")}[dependency-groups]\ndev = ["pkg==2.0"]\n')
         self.assertEqual(
-            self.pins(path), [declaration("pkg", "1.0", path, 2, 1), declaration("pkg", "2.0", path, 4, 2)]
+            self.pins(path), [declaration("pkg", "1.0", path, 2, 1), declaration("pkg", "2.0", path, 4, 2, group="dev")]
         )
 
     @kills.replace(

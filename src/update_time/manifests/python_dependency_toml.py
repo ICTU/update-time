@@ -14,15 +14,18 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
 
 from update_time.domain.marker_parser import parse_marker
-from update_time.domain.name import normalized_python_name
+from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.reference import Reference
 from update_time.domain.version import VersionString, is_valid, public_version
 from update_time.formats.toml import (
+    CommentedValue,
     Document,
     DocumentString,
     array_strings,
     dumps,
+    load_document,
     nested_string,
+    nested_values,
     parse_document,
     plain_table,
     replace_nested_value,
@@ -33,12 +36,15 @@ from update_time.primitives.location import Location
 from update_time.primitives.text import line_number
 lazy from update_time.domain.marker import Marker
 
-from .pyproject_config import PoetryDependency, PyprojectConfig, from_table
+from .pyproject_config import DependencyArray, PoetryDependency, PyprojectConfig, from_table
 
 type _DeclarationPosition = int
 
 # What stands in for the entry in Poetry's own tables where a declaration sits in an array: none of its facts hold.
 _OUTSIDE_POETRYS_TABLES: Final[PoetryDependency] = PoetryDependency(keys=(), constraint="*")
+
+# What stands in for the array where a declaration sits in Poetry's own tables: none of its facts hold.
+_OUTSIDE_ARRAYS: Final[DependencyArray] = DependencyArray(keys=(), items=())
 
 
 @dataclass(frozen=True)
@@ -77,8 +83,7 @@ class PythonDependencyToml:
         document, config = parsed
         specs = _replace_by_placeholders(document, config)
         placed = self.with_toml(contents, dumps(document))
-        # Positions run through the resolved arrays first, then the build requirements, and Poetry's tables last.
-        resolved = sum(len(array.specs) for array in config.resolved_dependency_arrays)
+        arrays = dict(enumerate((array for array in config.dependency_arrays for _ in array.specs), start=1))
         poetry_dependencies = _poetry_dependencies(config)
         sourced = config.uv.sources | config.poetry_sourced
         requirements = {
@@ -97,7 +102,9 @@ class PythonDependencyToml:
                 locations[position],
                 sourced=normalized_python_name(requirement.name) in sourced,
                 direct_url=bool(requirement.url) or poetry_dependency.is_direct_url,
-                build_requirement=position > resolved and position not in poetry_dependencies,
+                build_requirement=array in config.build_requirements,
+                extra=array.extra,
+                group=array.group,
                 poetry_table=position in poetry_dependencies,
                 has_environment_marker=bool(requirement.marker) or poetry_dependency.has_environment_marker,
                 lacks_single_constraint=poetry_dependency.lacks_single_constraint,
@@ -105,7 +112,12 @@ class PythonDependencyToml:
                 marker=_marker(lines, position, locations[position]),
             )
             for position, requirement in requirements.items()
-            for poetry_dependency in [poetry_dependencies.get(position, _OUTSIDE_POETRYS_TABLES)]
+            for array, poetry_dependency in [
+                (
+                    arrays.get(position, _OUTSIDE_ARRAYS),
+                    poetry_dependencies.get(position, _OUTSIDE_POETRYS_TABLES),
+                )
+            ]
         ]
 
     def _parsed(self, contents: str) -> tuple[Document, PyprojectConfig] | None:
@@ -186,6 +198,10 @@ class PythonDependencyToml:
 
         return self._with_replaced_specs(contents, new_spec)
 
+    def tool_table(self, *keys: str) -> dict[str, CommentedValue | None]:
+        """Return each key of the `[tool]` table the nested keys lead to, with the value and the comment trailing it."""
+        return nested_values(load_document(self.toml(self.text())), "tool", *keys)
+
 
 def _replace_by_placeholders(document: Document, config: PyprojectConfig) -> dict[_DeclarationPosition, str]:
     """Put a placeholder in the place of each declaration, and return the spec each position held.
@@ -238,9 +254,11 @@ class Declaration(Reference):
     `sourced` says the file names a source of its own for this dependency, in uv's `[tool.uv] sources` table or in
     Poetry's own table, so the manager resolves it from a path, a workspace member, a git repository, a URL, or an index
     of its own. `direct_url` says the declaration names a file, a git repository, a path, or a URL instead of a release.
+
     `build_requirement` says the declaration sits in the `[build-system] requires` array, which no package manager
     locks. `has_environment_marker` says the declaration applies to some environments alone, as one with
-    `; python_version < "3.13"` after its version does.
+    `; python_version < "3.13"` after its version does. `extra` and `group` name the extra or the dependency group whose
+    array holds the declaration.
 
     `position` says which spec of the file this declaration is, counting from one. `poetry_table` says the declaration
     sits in one of Poetry's own dependency tables, and `lacks_single_constraint` that it holds several version
@@ -254,6 +272,8 @@ class Declaration(Reference):
     position: _DeclarationPosition
     poetry_table: bool = False
     lacks_single_constraint: bool = False
+    extra: DependencyName | None = None
+    group: DependencyName | None = None
 
     @property
     def names_a_release(self) -> bool:
@@ -327,6 +347,11 @@ def _narrowed_constraint(constraint: str, bound: str) -> str:
         return constraint
     alternatives = [alternative.strip(", ") for alternative in constraint.split("|")]
     return " || ".join(f"{alternative},{bound}" for alternative in alternatives if alternative)
+
+
+def names_a_release(reference: Reference) -> bool:
+    """Return whether the reference names a release, as each reference in a requirements file does."""
+    return not isinstance(reference, Declaration) or reference.names_a_release
 
 
 def declarations_naming_a_release(declarations: Iterable[Declaration]) -> list[Declaration]:

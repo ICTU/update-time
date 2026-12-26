@@ -17,6 +17,7 @@ from update_time.package_managers.manager_cooldown import ManagerCooldown
 from update_time.package_managers.python import poetry
 from update_time.package_managers.python.lock_update import _LockUpdate, managers_policy
 from update_time.package_managers.python.manager_choice import _locking_choice
+from update_time.package_managers.python.pin_cutoff import packages_pinned_young
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 
@@ -27,6 +28,7 @@ from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import dependencies_not_updated, not_run
 from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import pyproject
+from tests.update_time.sources.pypi_answers import young_pypi_answer
 from tests.update_time.updaters.scanning import PYPROJECT_TOML
 from tests.update_time.updaters.uv_lock import LOCK_FAILS, NEW_VERSION, uv_locks
 
@@ -86,7 +88,6 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         calls = self.mock_run.call_args_list
         return [(call.args[0], call.kwargs["env"]) for call in calls if "--directory" in call.args[0]]
 
-    @kills.delete_statement(ManagerCooldown.arguments_for, "return NO_COOLDOWN")
     @kills.replace(ManagerCooldown.arguments_for, "self.setting(path.parent)", "self.setting(path)")
     def test_poetry_keeps_the_cooldown_its_settings_hold(self):
         """Test that Poetry runs without the run's cooldown where its settings hold one, which is logged."""
@@ -182,6 +183,71 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         self.assert_new_version_logged("package", NEW_VERSION, Location(PYPROJECT_TOML, 2))
         cooldown = os.environ | {"POETRY_SOLVER_MIN_RELEASE_AGE": str(COOLDOWN.default)}
         self.assertEqual(self.project_commands(), [(_LOCK, cooldown), (_UPGRADE, cooldown), (_LOCK, None)])
+
+    @kills.delete(_LockUpdate.relax, " or normalized_python_name(pin.dependency) in kept_packages", case="one pin")
+    @kills.replace(_LockUpdate.relax, "normalized_python_name(pin.dependency)", "pin.dependency", case="two pins")
+    @kills.delete(
+        packages_pinned_young,
+        "\n            or any(_names_a_pypi_release(pin) and not pin.has_environment_marker for pin in group)",
+        case="beside a loose requirement",
+    )
+    @kills.force_false(packages_pinned_young, "all(map(_names_a_pypi_release, group))", case="for some environments")
+    @kills.replace(packages_pinned_young, "all(", "any(", case="for some environments, beside a loose requirement")
+    def test_an_exact_pin_younger_than_the_cooldown_keeps_its_version_without_the_cooldown(self):
+        """Test that Poetry exempts a package from the cooldown where a young exact pin holds it on its version."""
+        self.mock_get.side_effect = young_pypi_answer
+        exempt = {"POETRY_SOLVER_MIN_RELEASE_AGE_EXCLUDE": "package"}
+        loose, conditional = "package>=0.9", "package==1.0; python_version < '3.13'"
+        cases: dict[str, tuple[tuple[str, ...], dict[str, str], tuple[str, ...]]] = {
+            "one pin": (("package==1.0",), exempt, ("package==1.0,>=1.0",)),
+            "two pins": (("package==1.0", "Package==1.0"), exempt, ("package==1.0,>=1.0", "Package==1.0,>=1.0")),
+            "beside a loose requirement": (("package==1.0", loose), exempt, ("package==1.0,>=1.0", loose)),
+            "for some environments": ((conditional,), exempt, (conditional,)),
+            "for some environments, beside a loose requirement": ((conditional, loose), {}, (conditional, loose)),
+        }
+        cooldown = os.environ | {"POETRY_SOLVER_MIN_RELEASE_AGE": str(COOLDOWN.default)}
+        for case, (specs, exemption, locked) in cases.items():
+            with self.subTest(case):
+                self.mock_run.reset_mock()
+                self.files_after_update(_PINNED_PROJECT | {PYPROJECT_TOML: pyproject(*specs)}, _LOCKED)
+                self.assertEqual(self.upgrade_environments(), [cooldown | exemption])
+                self.assertEqual(self.text_locked_with_upgrade(), pyproject(*locked))
+
+    @kills.delete(poetry._with_cooldown, "*_configured_exclusions(path, log), ")
+    @kills.delete_statement(
+        poetry._configured_exclusions, "log.settings_unreadable(path, POETRY.name, setting, result)"
+    )
+    def test_the_packages_poetrys_settings_exempt_stay_exempt_beside_a_young_exact_pin(self):
+        """Test that Poetry keeps the exemptions its settings hold, and that unreadable settings are warned about."""
+        self.mock_get.side_effect = young_pypi_answer
+        self.configured_exclusions = '["six", "attrs"]'
+        self.files_after_update(_PINNED_PROJECT, _LOCKED)
+        self.assertEqual(self.exemptions(), "six,attrs,package")
+        self.assert_no_warnings_logged()
+        self.configured_exclusions = None
+        self.config_error = "no exclusions"
+        self.files_after_update(_PINNED_PROJECT, _LOCKED)
+        self.assertEqual(self.exemptions(), "package")
+        self.assert_logged(
+            Logger.settings_unreadable,
+            location=Location(PYPROJECT_TOML),
+            tool="poetry",
+            setting="solver.min-release-age-exclude",
+            reason="no exclusions",
+        )
+
+    def exemptions(self) -> str:
+        """Return the packages that the last upgrade had Poetry exempt from the cooldown."""
+        return (self.upgrade_environments()[-1] or {})["POETRY_SOLVER_MIN_RELEASE_AGE_EXCLUDE"]
+
+    @kills.delete(poetry._with_cooldown, "not cooldown.environment or ")
+    def test_a_young_exact_pin_moves_under_the_cooldown_poetrys_settings_hold(self):
+        """Test that Poetry does not get an exemption for a young pin where its settings hold a cooldown."""
+        self.mock_get.side_effect = young_pypi_answer
+        self.configured_cooldown = "3"
+        self.files_after_update(_PINNED_PROJECT, _LOCKED)
+        self.assertEqual(self.upgrade_environments(), [None])
+        self.assertEqual(self.text_locked_with_upgrade(), pyproject("package>=1.0"))
 
     @kills.force_false(managers_policy, "any(manager.locks_poetry_tables for manager in managers)")
     @kills.replace(PythonDependencyToml.with_locked_requirements, "minimum or spec", "spec")

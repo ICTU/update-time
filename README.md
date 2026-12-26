@@ -811,7 +811,7 @@ While a source carries that line, Update-time keeps the header's cooldown in ste
 
 A cooldown that uv's or pip's settings outside the project hold does not reach the compiled file's header. So a recompile on another machine, such as in CI, may give a different result.
 
-Where uv recompiles the file, a marker in a source sets the cooldown of its package, such as `set[cooldown=30]`. Update-time drops each package cooldown the header records, so set one you want to keep with a marker. pip-compile takes one cooldown for the whole file. So in its sources, a marker's cooldown reaches only an exact pin, which Update-time updates itself.
+Where uv recompiles the file, a marker in a source sets the cooldown of its package, such as `set[cooldown=30]`. On an exact pin, that cooldown holds back the update of the pin as well. Update-time drops each package cooldown the header records, so set one you want to keep with a marker. pip-compile takes one cooldown for the whole file. So in its sources, a marker's cooldown reaches only an exact pin, which Update-time updates itself.
 
 For the dependencies of a `pyproject.toml` that uv locks, Update-time applies the cooldown through uv's `exclude-newer` setting. It writes the setting into the workspace root's `pyproject.toml` under `[tool.uv]`, since uv reads the cooldown of a workspace member from the root. The value is a relative one such as `exclude-newer = "7 days"`, tagged with a `managed by Update-time` comment. The setting then applies to every uv command in the project (`uv lock`, `uv add`, CI), not just to Update-time.
 
@@ -831,6 +831,19 @@ uv does not read that cooldown from a marker when it locks, so Update-time repor
 For a `pyproject.toml` that Poetry manages, Update-time passes the cooldown to Poetry in the `POETRY_SOLVER_MIN_RELEASE_AGE` environment variable. The variable sets Poetry's `solver.min-release-age` for the run alone, so the project's files do not record it. A `solver.min-release-age` of 0 does not count as a cooldown of your own, so Update-time hands its cooldown over.
 
 For a `pyproject.toml` that PDM manages, Update-time passes the cooldown to PDM as a cutoff on the command line, such as `--exclude-newer 7d`, so the project's files do not record it. A marker sets the cooldown of its package, such as `set[cooldown=30]`, except on a build requirement or a dependency in Poetry's own tables, which PDM does not lock. Where the workspace declares a package more than once, the longest cooldown among the declarations applies, and a declaration whose marker does not set one has the run's cooldown.
+
+An exact pin can name a version younger than the cooldown, such as one you just added. A package manager that applies the cooldown does not find that version, and fails. So Update-time gives uv and PDM a cutoff for that package alone: the moment the version was published. The pin stays on its version until that version is older than the cooldown. Where uv locks a project that has a `uv.lock`, Update-time writes the cutoff into the `pyproject.toml` of the workspace root, so your own uv commands find the version too:
+
+```toml
+[tool.uv.exclude-newer-package]
+humanize = "2026-11-12T12:33:35Z" # managed by Update-time
+```
+
+Update-time removes the cutoff once the version is older than the cooldown. An entry without the `managed by Update-time` comment stays as it is.
+
+Poetry does not take a cutoff per package. So Update-time exempts the package from the cooldown, and keeps the pin on its version until that version is older than the cooldown. Where the pin has an environment marker, and the project also declares the package without an exact pin, Poetry applies the cooldown to it, and fails. pip-compile takes one cutoff for the whole file, so it fails on such a pin as well. Each package manager fails where the pinned version needs a version of another package that is also younger than the cooldown, as `boto3==1.45.8` needs the `botocore` published the same day. Lower the `--cooldown` to have the update succeed.
+
+Where your own settings hold the cooldown, Update-time does not add a cutoff for such a pin. Only a marker that sets the package's cooldown still adds one, where uv recompiles a file or PDM locks a project.
 
 Update-time looks for a cooldown of your own in these settings (see [Cooldown](#-cooldown)):
 

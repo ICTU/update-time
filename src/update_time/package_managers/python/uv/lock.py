@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from typing import Final
-lazy from collections.abc import Iterable
+lazy from collections.abc import Iterable, Sequence
 lazy from pathlib import Path
 
 from update_time.domain.cooldown import cooldown_cutoff
@@ -10,6 +10,7 @@ from update_time.domain.redundancy import Cause
 from update_time.lock_files.compiled_requirements_txt import EXCLUDE_NEWER_OPTION
 from update_time.lock_files.uv_lock import UvLock
 from update_time.manifests.pyproject_config import uv_workspace_root
+from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.package_managers.python.lock_update import (
@@ -21,14 +22,21 @@ from update_time.package_managers.python.lock_update import (
     update,
 )
 from update_time.package_managers.python.marker_policy import package_cooldown_redundancy
+from update_time.package_managers.python.pin_cutoff import packages_pinned_undated, young_pin_cutoffs
 from update_time.primitives.command import Command
+lazy from update_time.domain.name import DependencyName
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.inline_script import InlineScript
-lazy from update_time.manifests.pyproject_toml import PyprojectToml
-lazy from update_time.manifests.python_dependency_toml import PythonDependencyToml
+lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
-from .uv import configure_cooldown, exclude_newer_setting
-from .workspace import by_workspace, declarations_of
+from .uv import (
+    configure_cooldown,
+    configure_package_cutoffs,
+    exclude_newer_setting,
+    holds_managed_cooldown,
+    packages_with_a_user_cutoff,
+)
+from .workspace import by_workspace, declarations_of, locked_declarations
 
 
 def _update_workspaces(pyproject_tomls: Iterable[PyprojectToml], log: Logger) -> dict[PythonDependencyToml, LockResult]:
@@ -50,30 +58,63 @@ def _read_workspace(
 ) -> LockBeforeUpdate | LockNotRead:
     """Return the uv workspace with the root pyproject.toml, each member named by its directory relative to the root.
 
-    A workspace with a lock gets the cooldown in its root's config before its files are read, since uv reads it from
-    there. One without gets the cooldown as a cutoff, as a script does. Return the lock not read where the workspace's
-    lock is unreadable.
+    A workspace with a lock gets the cooldown, and the cutoffs of young pins, in its root's config before its files are
+    read, since uv reads them from there. One without gets them on uv's command line, as a script does. Return the lock
+    not read where the workspace's lock is unreadable.
     """
     members = list(pyproject_tomls)
     if (target := LockTarget.read(UV, ("--directory", str(root.parent)), UvLock.beside(root), log=log)) is None:
         return LockNotRead(manager=UV, files=tuple(members), log=log)
+    locked = [declaration for declaration in locked_declarations(root) if UV.locks(declaration)]
     if target.keeps_the_lock:
-        configure_cooldown(root)
+        target = replace(target, kept_packages=_configure_cutoffs(root, locked))
     else:
-        target = _with_cutoff(target, root, log)
+        target = _with_cutoffs(target, PyprojectToml(root), locked, log)
     project_directories: dict[PythonDependencyToml, str | None] = {
         pyproject_toml: pyproject_toml.path.parent.relative_to(root.parent).as_posix() for pyproject_toml in members
     }
     return LockBeforeUpdate.read(target, project_directories, log)
 
 
-def _with_cutoff(target: LockTarget, file: Path, log: Logger) -> LockTarget:
-    """Return what uv locks with the cooldown as a cutoff, unless uv's settings hold an `exclude-newer` already."""
+def _configure_cutoffs(root: Path, locked: Sequence[Declaration]) -> frozenset[DependencyName]:
+    """Configure the cooldown and the cutoffs of young pins in the workspace root, and return the packages so pinned.
+
+    Where the environment holds the cooldown, the cutoffs stay as they are beside the cooldown Update-time manages.
+    """
+    if configure_cooldown(root):
+        cutoffs = _young_pin_cutoffs(PyprojectToml(root), locked)
+        configure_package_cutoffs(root, cutoffs, packages_pinned_undated(locked))
+        return frozenset(cutoffs)
+    if not holds_managed_cooldown(root):
+        configure_package_cutoffs(root, {})
+    return frozenset()
+
+
+def _young_pin_cutoffs(file: PythonDependencyToml, locked: Iterable[Declaration]) -> dict[DependencyName, str]:
+    """Return the cutoff of each package that the declarations pin at a version younger than the cooldown.
+
+    A package that the user gives a cutoff in the file is left out.
+    """
+    users = packages_with_a_user_cutoff(file)
+    cutoffs = young_pin_cutoffs(locked)
+    return {name: cutoff for name, cutoff in cutoffs.items() if name not in users}
+
+
+def _with_cutoffs(
+    target: LockTarget, file: PythonDependencyToml, locked: Iterable[Declaration], log: Logger
+) -> LockTarget:
+    """Return what uv locks with the cooldown as a cutoff, unless uv's settings hold an `exclude-newer` already.
+
+    A package with a pin younger than the cooldown gets a cutoff of its own, unless the user gives it one in the file.
+    """
     cooldown = ManagerCooldown(
         setting=lambda directory: exclude_newer_setting(target.command, directory),
         arguments=lambda days: CooldownArguments((EXCLUDE_NEWER_OPTION, cooldown_cutoff(days))),
     )
-    return replace(target, cooldown=cooldown.arguments_for(file, "uv", log))
+    arguments = cooldown.arguments_for(file.path, "uv", log)
+    cutoffs = _young_pin_cutoffs(file, locked) if arguments.options else {}
+    options = [*("--exclude-newer-package", f"{name}={cutoff}") for name, cutoff in cutoffs.items()]
+    return replace(target, cooldown=CooldownArguments((*arguments.options, *options)), kept_packages=frozenset(cutoffs))
 
 
 def updatable_scripts(scripts: Iterable[InlineScript], log: Logger) -> list[InlineScript]:
@@ -98,7 +139,9 @@ def _read_script(script: InlineScript, log: Logger) -> LockBeforeUpdate | LockNo
     target = LockTarget.read(UV, ("--script", str(path)), UvLock(path.with_name(f"{path.name}.lock")), log=log)
     if target is None:
         return LockNotRead(manager=UV, files=(script,), log=log)
-    return LockBeforeUpdate.read(_with_cutoff(target, path, log), {script: None}, log)
+    return LockBeforeUpdate.read(
+        _with_cutoffs(target, script, UV.locked_declarations([script]), log), {script: None}, log
+    )
 
 
 UV: Final[LockingManager] = LockingManager(

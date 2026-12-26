@@ -12,7 +12,8 @@ from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
 from update_time.io.log import FileContent, Logger
 from update_time.package_managers.python.lock_update import LockNotRead, _LockUpdate, _Member
 from update_time.package_managers.python.marker_policy import _bound_redundancy, _unkept_lock_bound_redundancy
-from update_time.package_managers.python.uv.lock import _with_cutoff
+from update_time.package_managers.python.uv.lock import _with_cutoffs
+from update_time.package_managers.python.uv.uv import packages_with_a_user_cutoff
 from update_time.package_managers.python.uv.workspace import _sourcing_files
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
@@ -23,7 +24,12 @@ from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.lock_files.lock_file_contents import locked_package
 from tests.update_time.manifests.manifest_contents import script, uv_path_source
-from tests.update_time.package_managers.python.uv.uv_settings import CONFIGURED_EXCLUDE_NEWER, UV_BEFORE_ITS_MINIMUM
+from tests.update_time.package_managers.python.uv.uv_settings import (
+    CONFIGURED_EXCLUDE_NEWER,
+    UNSET_EXCLUDE_NEWER,
+    UV_BEFORE_ITS_MINIMUM,
+)
+from tests.update_time.sources.pypi_answers import YOUNG_CUTOFF, young_pypi_answer
 
 from .scanning import PYPROJECT_TOML
 from .uv_lock import (
@@ -59,7 +65,7 @@ class _ScriptLockTestCase(UvLockTestCase):
 class ScriptLockTest(_ScriptLockTestCase):
     """Unit tests for the exact pins of a script, which take the versions uv locks for the script."""
 
-    @kills.replace(_with_cutoff, "cooldown_cutoff(days)", "cooldown_cutoff(0)")
+    @kills.replace(_with_cutoffs, "cooldown_cutoff(days)", "cooldown_cutoff(0)")
     def test_a_script_without_a_lock_takes_the_locked_versions_and_is_left_without_a_lock(self):
         """Test that an exact pin moves to the version uv locks, with the cooldown passed to uv, and the lock goes."""
         with patch(
@@ -93,7 +99,7 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertEqual(self.flag_passed_per_lock("--upgrade"), [False, True, False])
         self.assertEqual(self.flag_passed_per_lock("--exclude-newer"), [True, True, False])
 
-    @kills.replace(_with_cutoff, "exclude_newer_setting(target.command,", "exclude_newer_setting(UV.command,")
+    @kills.replace(_with_cutoffs, "exclude_newer_setting(target.command,", "exclude_newer_setting(UV.command,")
     def test_a_script_locks_without_a_cutoff_where_uvs_settings_for_the_script_hold_an_exclude_newer(self):
         """Test that uv locks the script with the exclude-newer its settings hold, rather than with a cutoff."""
         self.configured_exclude_newer = CONFIGURED_EXCLUDE_NEWER
@@ -104,6 +110,31 @@ class ScriptLockTest(_ScriptLockTestCase):
             Command("uv", "lock", "--script", str(_SCRIPT), "--show-settings"), executed_commands(self.mock_run)
         )
         self.assert_cooldown_already_set_logged(_SCRIPT, "uv exclude-newer")
+
+    @kills.replace(_with_cutoffs, "(*arguments.options, *options)", "arguments.options", case="no cutoff of its own")
+    @kills.replace(
+        packages_with_a_user_cutoff,
+        "normalized_python_name(name)",
+        "name",
+        case="a cutoff of its own for the package",
+    )
+    @kills.delete(_with_cutoffs, " if arguments.options else {}", case="an exclude-newer in uv's settings")
+    def test_a_young_exact_pin_gets_its_publication_date_as_the_cutoff_while_uv_resolves(self):
+        """Test that uv gets the cutoff of a script's young pin where it gets the run's, unless the script sets one."""
+        self.mock_get.side_effect = young_pypi_answer
+        young = [f"package={YOUNG_CUTOFF}"]
+        own_cutoff = '[tool.uv.exclude-newer-package]\nPackage = "3 days"'
+        for case, (toml, exclude_newer, cutoffs) in {
+            "no cutoff of its own": ("", UNSET_EXCLUDE_NEWER, [young, young, []]),
+            "a cutoff of its own for the package": (own_cutoff, UNSET_EXCLUDE_NEWER, [[], [], []]),
+            "an exclude-newer in uv's settings": ("", CONFIGURED_EXCLUDE_NEWER, [[], [], []]),
+        }.items():
+            with self.subTest(case):
+                self.mock_run.reset_mock()
+                self.configured_exclude_newer = exclude_newer
+                files = {_SCRIPT: script("package==1.0", toml=toml), _SCRIPT_LOCK: _script_lock("1.0")}
+                self.files_after_update(files, _script_lock("1.0"))
+                self.assertEqual(self.package_cutoffs_per_lock(), cutoffs)
 
     def test_a_dependency_locked_at_several_versions_is_pinned_and_reported_at_the_lowest(self):
         """Test that a pin moves to the lowest version uv locks for the script, where it locks several."""
@@ -189,13 +220,16 @@ class ScriptLockTest(_ScriptLockTestCase):
         left = self.updated_with_failing_lock(contents)
         self.assertEqual(self.flag_passed_per_lock("--upgrade"), [False])
         self.assertEqual(left[_SCRIPT], contents)
-        self.mock_get.assert_not_called()
         self.assert_command_stderr_logged(stderr=NO_SOLUTION)
         self.assert_dependencies_not_updated_logged(_SCRIPT, "uv lock")
         self.assert_path_logged_first(_SCRIPT)
         self.assert_recognised_marker_logged("package", Location(_SCRIPT, 4), Marker(ignored_scopes=Scope.UPDATE))
 
-    @kills.delete(_scripts, " and has_block(text)")
+    @kills.delete(
+        _scripts,
+        " and has_block(text)",
+        raises='tomlkit.exceptions.ParseError: Invalid key "import os" at line 1 col 9',
+    )
     def test_skip_py_file_without_script_block(self):
         """Test that a .py file without a `# /// script` block is left untouched and not logged as checked."""
         contents = "import os\n\nprint(os.getcwd())\n"

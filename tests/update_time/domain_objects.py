@@ -6,6 +6,7 @@ lazy from unittest.mock import Mock
 from update_time.domain.dependency import NO_VERSION, DependencyVersion
 from update_time.domain.marker import NO_MARKER, Marker
 from update_time.domain.marker_parser import _parse_bound
+from update_time.domain.name import normalized_python_name
 from update_time.domain.project import NO_PROJECT, Project
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.vulnerability import Vulnerability
@@ -27,6 +28,8 @@ def declaration(  # noqa: PLR0913 — a declaration is that many facts
     has_environment_marker: bool = False,
     poetry_table: bool = False,
     lacks_single_constraint: bool = False,
+    extra: str | None = None,
+    group: str | None = None,
 ) -> Declaration:
     """Return the declaration a file makes at the line, by default of a dependency PyPI serves a release for."""
     return Declaration(
@@ -40,6 +43,8 @@ def declaration(  # noqa: PLR0913 — a declaration is that many facts
         position=position,
         poetry_table=poetry_table,
         lacks_single_constraint=lacks_single_constraint,
+        extra=None if extra is None else normalized_python_name(extra),
+        group=None if group is None else normalized_python_name(group),
     )
 
 

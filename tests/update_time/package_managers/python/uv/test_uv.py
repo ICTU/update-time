@@ -1,15 +1,20 @@
 """Unit tests for the cooldown uv applies through its exclude-newer setting."""
 
+from typing import Final
 from unittest.mock import ANY, Mock
 
 from mutation_time.mutation import kills
 
 from update_time.domain.cooldown import COOLDOWN
+from update_time.domain.name import DependencyName, normalized_python_name
+from update_time.formats.toml import without_nested_value
 from update_time.io.log import Logger
 from update_time.package_managers.python.uv import uv
 from update_time.package_managers.python.uv.uv import (
+    _is_managed,
     _user_sets_exclude_newer,
     configure_cooldown,
+    configure_package_cutoffs,
     settings_hold_exclude_newer,
 )
 from update_time.primitives.command import Command
@@ -26,6 +31,13 @@ from .uv_settings import (
     UvSettingsTestCase,
     unreadable_settings_fields,
 )
+
+# A cutoff for humanize, as the caller gives it and as Update-time writes it.
+_CUTOFF: Final[str] = "2026-11-12T12:33:34Z"
+_CUTOFFS: Final[dict[DependencyName, str]] = {normalized_python_name("humanize"): _CUTOFF}
+_MANAGED_CUTOFF: Final[str] = f'humanize = "{_CUTOFF}" # managed by Update-time'
+# The `[tool.uv]` table with the cooldown that Update-time manages.
+_MANAGED_COOLDOWN: Final[str] = f'[tool.uv]\nexclude-newer = "7 days" # {MANAGED_BY_COMMENT}\n'
 
 
 class ConfigureCooldownTest(UvSettingsTestCase):
@@ -69,7 +81,7 @@ class ConfigureCooldownTest(UvSettingsTestCase):
         self.configure(f'tool = "x"\n{pyproject("a==1.0")}').write_text.assert_not_called()
         self.assert_logged(Logger.uv_cooldown_not_set, location=ANY)
 
-    @kills.force_false(_user_sets_exclude_newer, '"update-time" not in existing.comment.lower()')
+    @kills.force_false(_user_sets_exclude_newer, "not _is_managed(existing)")
     def test_leaves_a_user_value_untouched(self):
         """Test that an exclude-newer without the managed-by comment is left alone, and logged as the cooldown."""
         pyproject_toml = self.configure(f'{pyproject("a==1.0")}\n[tool.uv]\nexclude-newer = "2024-01-01"\n')
@@ -123,3 +135,85 @@ class ConfigureCooldownTest(UvSettingsTestCase):
 def _managed(cooldown: str) -> str:
     """Return a `[tool.uv] exclude-newer` block with the given cooldown, carrying the managed-by comment."""
     return f'\n[tool.uv]\nexclude-newer = "{cooldown}" # {MANAGED_BY_COMMENT}\n'
+
+
+class ConfigurePackageCutoffsTest(UvSettingsTestCase):
+    """Unit tests for writing the cutoffs of packages into a single pyproject.toml, with the file I/O mocked."""
+
+    def test_writes_each_cutoff_that_the_table_does_not_hold(self):
+        """Test that a cutoff is added, or replaces the one Update-time manages, and that each write is logged."""
+        for case, (before, after) in {
+            "no table": ("", _package_table(_MANAGED_CUTOFF)),
+            "an earlier cutoff": (
+                _package_table(_MANAGED_CUTOFF.replace("2026", "2025")),
+                _package_table(_MANAGED_CUTOFF),
+            ),
+            "a cutoff of the user for another package": (
+                _package_table('six = "3 days"  # slow'),
+                _package_table('six = "3 days"  # slow', _MANAGED_CUTOFF),
+            ),
+            "an inline table of the user": (
+                "exclude-newer-package = { six = false }\n",
+                _package_table("six = false", _MANAGED_CUTOFF),
+            ),
+        }.items():
+            with self.subTest(case):
+                pyproject_toml = self.configure(_MANAGED_COOLDOWN + before, _CUTOFFS)
+                self.assertEqual(pyproject_toml.write_text.call_args.args[0], _MANAGED_COOLDOWN + after)
+                self.assert_logged(
+                    Logger.configured_cooldown,
+                    cooldown=_CUTOFF,
+                    location=ANY,
+                    configured=ANY,
+                    setting="uv exclude-newer-package.humanize",
+                )
+
+    def configure(self, contents: str, cutoffs: dict[DependencyName, str]) -> Mock:
+        """Run `configure_package_cutoffs` on a mock pyproject.toml with the contents and return the mock."""
+        pyproject_toml = mock_path(contents)
+        pyproject_toml.write_text.side_effect = lambda text, **_options: pyproject_toml.read_text.configure_mock(
+            return_value=text
+        )
+        configure_package_cutoffs(pyproject_toml, cutoffs)
+        return pyproject_toml
+
+    @kills.force_false(configure_package_cutoffs, "managed.get(name) == cutoff")
+    def test_leaves_a_current_cutoff_as_it_is(self):
+        """Test that nothing is written for a package whose managed cutoff is current."""
+        self.configure(_MANAGED_COOLDOWN + _package_table(_MANAGED_CUTOFF), _CUTOFFS).write_text.assert_not_called()
+        self.assert_no_info_logged()
+
+    @kills.replace(_is_managed, '"managed by update-time"', '"update-time"')
+    def test_leaves_a_cutoff_of_the_user_as_it_is(self):
+        """Test that a cutoff whose comment names Update-time stays without the managed-by comment."""
+        users = _package_table('humanize = "3 days" # not for Update-time')
+        self.configure(_MANAGED_COOLDOWN + users, {}).write_text.assert_not_called()
+        self.assert_no_info_logged()
+
+    @kills.replace(
+        without_nested_value,
+        "header - 1 if header and not lines[header - 1].strip() else header",
+        "header",
+        case="the last of the table",
+    )
+    @kills.delete_statement(
+        configure_package_cutoffs,
+        "_LOG.removed_package_cutoff(pyproject_toml, name)",
+        case="beside a cutoff of the user",
+    )
+    def test_removes_the_managed_cutoff_of_a_package_that_does_not_need_one(self):
+        """Test that a managed cutoff without a young pin goes and is logged, and that a cutoff of the user stays."""
+        user_entry = 'six = "3 days"'
+        for case, (before, after) in {
+            "the last of the table": (_package_table(_MANAGED_CUTOFF), ""),
+            "beside a cutoff of the user": (_package_table(user_entry, _MANAGED_CUTOFF), _package_table(user_entry)),
+        }.items():
+            with self.subTest(case):
+                pyproject_toml = self.configure(_MANAGED_COOLDOWN + before, {})
+                self.assertEqual(pyproject_toml.write_text.call_args.args[0], _MANAGED_COOLDOWN + after)
+                self.assert_logged(Logger.removed_package_cutoff, dependency="humanize", location=ANY)
+
+
+def _package_table(*entries: str) -> str:
+    """Return the `[tool.uv.exclude-newer-package]` table with the entries, after a blank line."""
+    return "\n".join(["", "[tool.uv.exclude-newer-package]", *entries, ""])

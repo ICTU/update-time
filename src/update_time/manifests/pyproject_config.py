@@ -108,6 +108,7 @@ def from_table(table: Mapping) -> PyprojectConfig | None:
     return PyprojectConfig(
         resolved_dependency_arrays=_dependency_arrays(_resolved_arrays(table)),
         build_requirements=_dependency_arrays(_build_requirements(table)),
+        name=None if (name := project.get("name")) is None else normalized_python_name(str(name)),
         # A value that is not a string, such as the number 3.10, is turned into one, and is not a specifier either.
         requires_python=None if (specifier := project.get("requires-python")) is None else str(specifier),
         dynamic=tuple(project.get("dynamic", [])),
@@ -134,13 +135,13 @@ def _declared(table: Mapping, keys: _Keys) -> list[tuple[_Keys, TOML]]:
     return [(keys, table[key])] if key in table else []
 
 
-def _dependency_arrays(declared: list[tuple[_Keys, TOML]]) -> tuple[_DependencyArray, ...]:
+def _dependency_arrays(declared: list[tuple[_Keys, TOML]]) -> tuple[DependencyArray, ...]:
     """Return the declared arrays of dependency specs, which `_is_well_formed` checks to be arrays."""
-    return tuple(_DependencyArray(keys=keys, items=tuple(cast("list[TOML]", array))) for keys, array in declared)
+    return tuple(DependencyArray(keys=keys, items=tuple(cast("list[TOML]", array))) for keys, array in declared)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _DependencyArray:
+class DependencyArray:
     """An array of dependency specs, and the keys that lead to it. An item that is not a string is not a spec."""
 
     keys: _Keys
@@ -150,6 +151,22 @@ class _DependencyArray:
     def specs(self) -> list[str]:
         """Return the specs in the array."""
         return [item for item in self.items if isinstance(item, str)]
+
+    @property
+    def extra(self) -> DependencyName | None:
+        """Return the normalised name of the extra the array declares, or None where it does not declare one."""
+        return normalized_python_name(self.keys[-1]) if "optional-dependencies" in self.keys[:-1] else None
+
+    @property
+    def group(self) -> DependencyName | None:
+        """Return the normalised name of the dependency group the array declares, or None where it does not declare one.
+
+        uv reads its legacy `[tool.uv] dev-dependencies` as the group `dev`.
+        """
+        if self.keys == ("tool", "uv", "dev-dependencies"):
+            return normalized_python_name("dev")
+        in_a_group_table = {"dependency-groups", "dev-dependencies"}.intersection(self.keys[:-1])
+        return normalized_python_name(self.keys[-1]) if in_a_group_table else None
 
 
 def _resolved_arrays(table: Mapping) -> list[tuple[_Keys, TOML]]:
@@ -383,15 +400,16 @@ class _PdmTable:
 class PyprojectConfig:
     """The config of a pyproject.toml or of inline script metadata.
 
-    `resolved_dependency_arrays` are the arrays of dependency specs a package manager resolves, in the order the config
-    is read in.
+    `name` is the normalised name of the project. `resolved_dependency_arrays` are the arrays of dependency specs a
+    package manager resolves, in the order the config is read in.
     `build_requirements` holds the `[build-system] requires` array, where the config declares one. `tools` names the
     tables under `[tool]`, and `build_backend_tables` names those that hold a build backend's settings alone.
     `poetry_dependencies` are the dependencies that Poetry's own tables declare.
     """
 
-    resolved_dependency_arrays: tuple[_DependencyArray, ...] = ()
-    build_requirements: tuple[_DependencyArray, ...] = ()
+    resolved_dependency_arrays: tuple[DependencyArray, ...] = ()
+    build_requirements: tuple[DependencyArray, ...] = ()
+    name: DependencyName | None = None
     requires_python: str | None = None
     dynamic: tuple[str, ...] = ()
     tools: frozenset[str] = frozenset()
@@ -413,7 +431,7 @@ class PyprojectConfig:
         )
 
     @property
-    def dependency_arrays(self) -> tuple[_DependencyArray, ...]:
+    def dependency_arrays(self) -> tuple[DependencyArray, ...]:
         """Return every array of dependency specs: the ones a package manager resolves, then the build requirements."""
         return (*self.resolved_dependency_arrays, *self.build_requirements)
 

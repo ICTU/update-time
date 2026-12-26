@@ -328,7 +328,7 @@ class PinTest(UpdatedPyprojectTomlTestCase):
     def test_a_pin_uv_lock_keeps_leaves_the_pyproject_toml_as_it_was(self):
         """Test that a pin uv lock keeps, spelled more precisely, leaves the file as it was, and goes unlogged."""
         self.assertEqual(self.updated_pin(latest="1.0.0")[PYPROJECT_TOML], pyproject("package==1.0"))
-        self.mock_get.assert_not_called()
+        self.assert_no_changelog_requested()
         self.assert_path_logged(UV_LOCK)
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()

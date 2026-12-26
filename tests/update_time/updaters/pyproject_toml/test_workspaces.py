@@ -12,15 +12,28 @@ from packaging.specifiers import SpecifierSet
 
 from update_time.io.log import Logger
 from update_time.package_managers.python.lock_update import _LockUpdate, _update_together
+from update_time.package_managers.python.uv.lock import _configure_cutoffs, _with_cutoffs
+from update_time.package_managers.python.uv.uv import configure_package_cutoffs
+from update_time.package_managers.python.uv.workspace import (
+    _locked_pyproject_tomls,
+    _workspace_members_declared_by,
+    locked_declarations,
+)
 from update_time.primitives.location import Location
 lazy from update_time.primitives.command import Command
 
 from tests.file_mocks import FakeFiles
+from tests.http_mocks import error_response
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import dependencies_not_updated, published_version
 from tests.update_time.manifests.manifest_contents import pyproject, uv_path_source
 from tests.update_time.package_managers.python.uv.uv_settings import CONFIGURED_EXCLUDE_NEWER
-from tests.update_time.sources.pypi_answers import UPLOAD_TIME_WITHOUT_CHANGELOG, pypi_answer
+from tests.update_time.sources.pypi_answers import (
+    UPLOAD_TIME_WITHOUT_CHANGELOG,
+    YOUNG_CUTOFF,
+    pypi_answer,
+    young_pypi_answer,
+)
 from tests.update_time.updaters.scanning import PYPROJECT_TOML
 from tests.update_time.updaters.uv_lock import NEW_VERSION, failing_uv_lock, uv_locks
 lazy from tests.process_mocks import RunStub
@@ -30,6 +43,7 @@ from .pyproject_toml_test_cases import (
     UV_LOCK,
     UV_TABLE,
     UpdatedPyprojectTomlTestCase,
+    locked_project,
     root_declaring,
     uv_lock_contents,
 )
@@ -71,6 +85,126 @@ class WorkspaceTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(cutoffs, ["cutoff", "cutoff"])
         version = published_version("1.2", UPLOAD_TIME_WITHOUT_CHANGELOG)
         self.assert_new_version_logged("package", version, Location(PYPROJECT_TOML, 5))
+
+    def test_without_an_earlier_lock_a_young_exact_pin_gets_its_publication_date_as_the_cutoff(self):
+        """Test that uv gets the cutoff of a young pin on its command line, unless the project sets one."""
+        self.mock_get.side_effect = young_pypi_answer
+        young = [f"package={YOUNG_CUTOFF}"]
+        for case, (table, cutoffs) in {
+            "no cutoff of its own": (UV_TABLE, [young, young]),
+            "a cutoff of its own for the package": (
+                "[tool.uv]\nexclude-newer-package = { package = false }\n",
+                [[], []],
+            ),
+        }.items():
+            with self.subTest(case):
+                self.mock_run.reset_mock()
+                self.files_after_update({PYPROJECT_TOML: pyproject("package==1.0") + table}, uv_lock_contents("1.0"))
+                self.assertEqual(self.package_cutoffs_per_lock(), cutoffs)
+
+    def test_the_root_of_a_workspace_with_a_lock_gets_the_cutoff_of_each_young_exact_pin_uv_locks_with_it(self):
+        """Test that uv locks with the cutoff of a young pin in the root, whichever project locked with it holds it."""
+        self.mock_get.side_effect = young_pypi_answer
+        pinned = pyproject("package==1.0")
+        uv_table = "[tool.uv]\npackage = false\n"
+        workspace = f'{pyproject("other>=1.0")}{uv_table}[tool.uv.workspace]\nmembers = ["member"]\n'
+        app = f'{pyproject("app")}{uv_table}[tool.uv.sources]\napp = {{ path = "app" }}\n'
+        lib = f'{pyproject("lib")}[tool.uv.sources]\nlib = {{ path = "../lib" }}\n'
+        table = f'\n[tool.uv.exclude-newer-package]\npackage = "{YOUNG_CUTOFF}" # managed by Update-time\n'
+        for case, files in {
+            "the project itself": {PYPROJECT_TOML: pinned + uv_table},
+            "a member outside the scan": {PYPROJECT_TOML: workspace, MEMBER: pinned},
+            "a project it sources by path": {
+                PYPROJECT_TOML: app,
+                _APP: lib,
+                _LIB: pinned,
+            },
+            "a member of the workspace of a project it sources by path": {
+                PYPROJECT_TOML: app,
+                _APP: f"{pyproject('Lib')}[tool.uv.sources]\nlib = {{ workspace = true }}\n"
+                '[tool.uv.workspace]\nmembers = ["lib"]\n',
+                _APP.parent / "lib/pyproject.toml": pinned.replace("[project]", '[project]\nname = "lib"'),
+            },
+        }.items():
+            with self.subTest(case):
+                left = self.files_after_update(files | {UV_LOCK: uv_lock_contents("1.0")}, uv_lock_contents("1.0"))
+                self.assertEqual(left[PYPROJECT_TOML], files[PYPROJECT_TOML] + table)
+                self.assertIn(table, self.text_locked_with_upgrade())
+
+    @kills.delete(locked_declarations, "declaration.extra or ", case="an extra")
+    @kills.delete(locked_declarations, " or declaration.group", case="a group")
+    @kills.delete(_workspace_members_declared_by, " if read(member).name in declared", case="a member of its workspace")
+    def test_a_young_exact_pin_that_uv_does_not_lock_for_a_path_source_gets_no_cutoff(self):
+        """Test that the root does not get a cutoff for a pin that the project it sources by path does not install."""
+        self.mock_get.side_effect = young_pypi_answer
+        contents = f'{pyproject("lib", "package>=1.0")}{UV_TABLE}[tool.uv.sources]\nlib = {{ path = "lib" }}\n'
+        array = 'test = ["package==1.0"]\n'
+        for case, files in {
+            "an extra": {_LIB: f"{pyproject()}[project.optional-dependencies]\n{array}"},
+            "a group": {_LIB: f"{pyproject()}[dependency-groups]\n{array}"},
+            "a member of its workspace": {
+                _LIB: f'{pyproject("other")}[tool.uv.workspace]\nmembers = ["member"]\n',
+                _LIB.parent / "member/pyproject.toml": pyproject("package==1.0"),
+            },
+        }.items():
+            with self.subTest(case):
+                left = self.files_after_update(locked_project(contents) | files, uv_lock_contents("1.0"))
+                self.assertEqual(left[PYPROJECT_TOML], contents)
+
+    @kills.delete(
+        _locked_pyproject_tomls,
+        " if read(path).declares_a_dependency",
+        raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+    )
+    def test_a_member_outside_the_scan_that_cannot_be_read_does_not_stop_the_run(self):
+        """Test that the pins of a workspace move where one of its members, outside the scan, is not valid UTF-8."""
+        workspace = '[tool.uv.workspace]\nmembers = ["member"]\n'
+        files = FakeFiles(locked_project(pyproject("package==1.0") + workspace) | {MEMBER: ""})
+        files.read_errors[MEMBER] = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        left = self.files_after_update(files, uv_lock_contents("1.1"))
+        self.assertEqual(left[PYPROJECT_TOML], pyproject("package==1.1") + workspace)
+
+    @kills.replace(_configure_cutoffs, "return frozenset(cutoffs)", "return frozenset()", case="with an earlier lock")
+    @kills.replace(
+        _with_cutoffs, "kept_packages=frozenset(cutoffs)", "kept_packages=frozenset()", case="without an earlier lock"
+    )
+    def test_a_young_exact_pin_stays_on_its_version_while_uv_upgrades(self):
+        """Test that uv upgrades the lock with a young pin held, since its cutoff admits releases as young as itself."""
+        self.mock_get.side_effect = young_pypi_answer
+        contents = pyproject("package==1.0") + UV_TABLE
+        for case, files in {
+            "with an earlier lock": locked_project(contents),
+            "without an earlier lock": {PYPROJECT_TOML: contents},
+        }.items():
+            with self.subTest(case):
+                self.files_after_update(files, uv_lock_contents("1.0"))
+                self.assertIn('"package==1.0,>=1.0"', self.text_locked_with_upgrade())
+
+    @kills.delete(configure_package_cutoffs, " and name not in undated", case="PyPI does not answer")
+    @kills.force_true(_configure_cutoffs, "not holds_managed_cooldown(root)", case="the environment holds the cooldown")
+    def test_a_managed_cutoff_stays_where_update_time_cannot_tell_that_its_pin_does_not_need_one(self):
+        """Test that the root keeps a cutoff where PyPI does not answer, or the environment holds the cooldown."""
+        contents = (
+            f'{pyproject("package==1.0")}[tool.uv]\nexclude-newer = "7 days" # managed by Update-time\n\n'
+            f'[tool.uv.exclude-newer-package]\npackage = "{YOUNG_CUTOFF}" # managed by Update-time\n'
+        )
+        for case, (answer, cooldown_applies) in {
+            "PyPI does not answer": (Mock(return_value=error_response(404)), True),
+            "the environment holds the cooldown": (young_pypi_answer, False),
+        }.items():
+            with self.subTest(case):
+                self.mock_get.side_effect = answer
+                self.configure_cooldown.return_value = cooldown_applies
+                left = self.files_after_update(locked_project(contents), uv_lock_contents("1.0"))
+                self.assertEqual(left[PYPROJECT_TOML], contents)
+
+    @kills.replace(_configure_cutoffs, "if configure_cooldown(root):", "if [configure_cooldown(root)]:")
+    def test_a_young_exact_pin_gets_no_cutoff_beside_the_exclude_newer_of_the_user(self):
+        """Test that the workspace root does not get a cutoff where the user sets the cooldown."""
+        self.mock_get.side_effect = young_pypi_answer
+        self.configure_cooldown.return_value = False
+        files = locked_project(pyproject("package==1.0") + UV_TABLE)
+        self.assertEqual(dict(self.files_after_update(files, uv_lock_contents("1.0"))), files)
 
     def test_without_an_earlier_lock_uv_locks_without_a_cutoff_where_uvs_settings_hold_an_exclude_newer(self):
         """Test that uv locks with the exclude-newer the project's settings hold, rather than with a cutoff."""

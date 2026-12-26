@@ -16,21 +16,6 @@ lazy from update_time.manifests.python_dependency_toml import Declaration, Pytho
 _LOG: Final[Logger] = get_logger("pyproject.toml")
 
 
-def uv_workspace_pyproject_tomls(pyproject_toml: Path) -> list[Path]:
-    """Return the pyproject.toml of each project in the uv workspace of the project, or the project's own alone."""
-    root = uv_workspace_root(pyproject_toml)
-    if (workspace := read(root).uv.workspace) is None:
-        return [pyproject_toml]
-    root_dir = root.parent
-    members = {
-        member / "pyproject.toml"
-        for pattern in workspace.members
-        for member in root_dir.glob(pattern)
-        if (member / "pyproject.toml").exists() and workspace.includes(root_dir, member)
-    }
-    return [root, *sorted(members - {root})]
-
-
 def by_workspace(pyproject_tomls: Iterable[PyprojectToml]) -> list[dict[Path, list[PyprojectToml]]]:
     """Return the projects by the pyproject.toml of the uv workspace root governing each, in groups of workspaces.
 
@@ -66,21 +51,18 @@ def _ordered_workspaces(workspaces: Mapping[Path, list[PyprojectToml]]) -> list[
 
 
 def _path_sourced_roots(projects: Iterable[PyprojectToml]) -> set[Path]:
-    """Return the workspace root of each project that the projects source by path.
+    """Return the workspace root of each project that the projects source by path."""
+    return {uv_workspace_root(path) for path in _path_sourced_by(projects)}
+
+
+def _path_sourced_by(projects: Iterable[PyprojectToml]) -> set[Path]:
+    """Return the pyproject.toml of each project that the projects source by path.
 
     uv passes over a source for a dependency that no project of the workspace declares, and so does the order.
     """
     pyproject_tomls = {*_sourcing_files(project) for project in projects}
-    declared = {
-        normalized_python_name(declaration.dependency)
-        for pyproject_toml in pyproject_tomls
-        for declaration in PyprojectToml(pyproject_toml).declarations()
-    }
-    return {
-        uv_workspace_root(path)
-        for pyproject_toml in pyproject_tomls
-        for path in _path_sourced_projects(pyproject_toml, declared)
-    }
+    declared = _declared_names(map(PyprojectToml, pyproject_tomls))
+    return {path for pyproject_toml in pyproject_tomls for path in _path_sourced_projects(pyproject_toml, declared)}
 
 
 def _sourcing_files(file: PythonDependencyToml) -> set[Path]:
@@ -94,6 +76,11 @@ def _sourcing_files(file: PythonDependencyToml) -> set[Path]:
     return {file.path, uv_workspace_root(file.path)}
 
 
+def _declared_names(files: Iterable[PythonDependencyToml]) -> set[DependencyName]:
+    """Return the normalised name of each dependency that the files declare."""
+    return {normalized_python_name(declaration.dependency) for file in files for declaration in file.declarations()}
+
+
 def _path_sourced_projects(pyproject_toml: Path, declared: Collection[DependencyName]) -> list[Path]:
     """Return the pyproject.toml of each project the `[tool.uv] sources` of the project resolve from a path.
 
@@ -104,6 +91,66 @@ def _path_sourced_projects(pyproject_toml: Path, declared: Collection[Dependency
         for source in read(pyproject_toml).uv.path_sources
         if source.dependency in declared
     ]
+
+
+def locked_declarations(root: Path) -> list[Declaration]:
+    """Return the declarations of the projects that uv locks with the workspace root.
+
+    Of a project outside the workspace, uv does not lock the dependency groups, nor an extra that no project requests.
+    So those declarations are left out.
+    """
+    workspace = uv_workspace_pyproject_tomls(root)
+    return [
+        declaration
+        for pyproject_toml in _locked_pyproject_tomls(root)
+        for declaration in declarations_of(PyprojectToml(pyproject_toml))
+        if pyproject_toml in workspace or not (declaration.extra or declaration.group)
+    ]
+
+
+def uv_workspace_pyproject_tomls(pyproject_toml: Path) -> list[Path]:
+    """Return the pyproject.toml of each project in the uv workspace of the project, or the project's own alone."""
+    root = uv_workspace_root(pyproject_toml)
+    if (workspace := read(root).uv.workspace) is None:
+        return [pyproject_toml]
+    root_dir = root.parent
+    members = {
+        member / "pyproject.toml"
+        for pattern in workspace.members
+        for member in root_dir.glob(pattern)
+        if (member / "pyproject.toml").exists() and workspace.includes(root_dir, member)
+    }
+    return [root, *sorted(members - {root})]
+
+
+def _locked_pyproject_tomls(root: Path) -> list[Path]:
+    """Return the pyproject.toml of each project with dependencies that uv locks with the workspace root.
+
+    Those are the projects of the workspace, the projects they source from a path or from a workspace, and the ones
+    those source in turn. A file that cannot be read, which can lie outside the scan, is left out.
+    """
+    projects: list[Path] = []
+    found = {*uv_workspace_pyproject_tomls(root)}
+    while added := sorted(path for path in found.difference(projects) if read(path).declares_a_dependency):
+        projects += added
+        sourcing = [PyprojectToml(path) for path in added]
+        found = _path_sourced_by(sourcing) | _workspace_members_declared_by(sourcing)
+    return projects
+
+
+def _workspace_members_declared_by(projects: Collection[PyprojectToml]) -> set[Path]:
+    """Return the pyproject.toml of each project that the projects declare as a dependency from their own workspace.
+
+    uv refuses a dependency that has the name of a workspace member and does not take the workspace as its source. So
+    the name alone tells that the member is the dependency.
+    """
+    declared = _declared_names(projects)
+    return {
+        member
+        for root in {uv_workspace_root(project.path) for project in projects}
+        for member in uv_workspace_pyproject_tomls(root)
+        if read(member).name in declared
+    }
 
 
 def declarations_of(file: PythonDependencyToml) -> list[Declaration]:
