@@ -244,6 +244,7 @@ flowchart TD
   requirements_txt_files --> requirements_compiler
   requirements_txt_files --> uv
   uv --> lock_update
+  uv --> marker_policy
   uv --> requirements_compiler
 ```
 

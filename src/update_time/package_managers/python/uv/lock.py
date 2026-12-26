@@ -6,6 +6,7 @@ lazy from collections.abc import Iterable
 lazy from pathlib import Path
 
 from update_time.domain.cooldown import cooldown_cutoff
+from update_time.domain.redundancy import Cause
 from update_time.lock_files.compiled_requirements_txt import EXCLUDE_NEWER_OPTION
 from update_time.lock_files.uv_lock import UvLock
 from update_time.manifests.pyproject_config import uv_workspace_root
@@ -19,6 +20,7 @@ from update_time.package_managers.python.lock_update import (
     LockTarget,
     update,
 )
+from update_time.package_managers.python.marker_policy import package_cooldown_redundancy
 from update_time.primitives.command import Command
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.inline_script import InlineScript
@@ -108,4 +110,7 @@ UV: Final[LockingManager] = LockingManager(
     lock_type=UvLock,
     update_projects=_update_workspaces,
     workspace_root=uv_workspace_root,
+    cooldown_redundancy=lambda declaration: (
+        package_cooldown_redundancy(declaration) or Cause.UV_PACKAGE_COOLDOWN_SETTING
+    ),
 )

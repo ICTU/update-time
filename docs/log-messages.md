@@ -503,7 +503,7 @@ A directive in a reference's marker decides nothing for that reference, and the 
 - Update-time does not update the reference, such as an image the file builds, or something else decides the update, such as the rules a pom's versions plugin configuration names. An `ignore[update]`, a bound, a level, and a `set[cooldown=…]` then decide nothing.
 - A bound never has an effect at the reference's version, or blocks every update. Write `ignore[update]` where you mean to hold every update back. See [A bound or a level](../README.md#a-bound-or-a-level).
 - The reference names a commit, a branch, or a floating tag rather than a version, so a bound or a level has nothing to narrow.
-- The cooldown holds nothing back, since the package manager takes one cooldown per run, or the source does not report a publication date.
+- The cooldown holds nothing back, since the package manager takes one cooldown per run, or the source does not report a publication date. uv takes the cooldown of a package it locks from its `exclude-newer-package` setting. See [Cooldown](../README.md#cooldown).
 - An `allow[floating-pin]` sits on a reference that Update-time would not pin anyway, such as a range or a reference whose pin does not float.
 - An `allow[hash-drift]` sits on a reference without a hash pin that can drift, or on a jsDelivr URL, whose drift Update-time never adopts.
 - An `allow[floating-pin]` or an `allow[hash-drift]` sits beside an `ignore[update]`, which holds the update back.

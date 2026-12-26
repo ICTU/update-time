@@ -7,7 +7,6 @@ from update_time.manifests.python_dependency_toml import (
     PythonDependencyToml,
     declarations_naming_a_release,
 )
-from update_time.package_managers.python.marker_policy import MARKER_POLICY
 from update_time.package_managers.python.uv.workspace import declarations_of
 from update_time.references.delegated import warn_about_delegated_checks
 from update_time.references.marker_report import warn_about_redundant_directives
@@ -36,7 +35,7 @@ def warn_about_python_dependencies(
     locked_references: list[Declaration] = []
     for file in files:
         declarations = [declaration for declaration in declarations_of(file) if not left_out(declaration)]
-        file_policy = policies.get(file, MARKER_POLICY)
+        file_policy = policies[file]
         versions_to_check = _versions_to_check(
             [declaration for declaration in declarations if not file_policy.versions_checked_elsewhere(declaration)],
             lock_results.get(file),

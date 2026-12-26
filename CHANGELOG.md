@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 - Check an npm, pnpm, yarn, or bun dependency, a jsDelivr URL, and an image outside Docker Hub for archival, by looking up its repository on GitHub. Closes [#651](https://github.com/ICTU/update-time/issues/651).
 - Stop sending requests to GitHub once the rate limit is used up, until it resets.
 - Log at `DEBUG` instead of `WARNING` that GitHub does not serve the repository Update-time checks for archival, such as a private one.
+- Point at uv's `exclude-newer-package` setting in the warning about a redundant `set[cooldown=…]` on a dependency that uv locks. Closes [#650](https://github.com/ICTU/update-time/issues/650).
 - Rename the log message `cooldown-set-by-project` to `cooldown-already-set`, since the cooldown can also be set outside the project, such as in `UV_EXCLUDE_NEWER`.
 
 ### Fixed

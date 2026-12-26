@@ -39,10 +39,10 @@ def manager_choice(pyproject_toml: Path, config: PyprojectConfig) -> LockingMana
         return _other_manager_choice(pyproject_toml, config, root, names)
     if not config.declares_a_dependency:
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)
-        return MARKER_POLICY
+        return managers_policy(MARKER_POLICY, UV)
     if not is_scanned(root):
         _LOG.manager_not_run(pyproject_toml, "uv", NotRunCause.WORKSPACE_ROOT_OUTSIDE_THE_SCAN, root)
-        return later_run_policy(UV) if UvLock.beside(root).path.is_file() else UNKEPT_LOCK_POLICY
+        return later_run_policy(UV) if UvLock.beside(root).path.is_file() else managers_policy(UNKEPT_LOCK_POLICY, UV)
     if names.name_uv_alone:
         return None if _rules_out_the_update_at(UV, root) else UV
     if root_config.uv.managed:

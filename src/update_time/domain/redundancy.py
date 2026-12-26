@@ -42,6 +42,9 @@ class Cause(StrEnum):
     NO_LOCKED_VERSION = "the lock file does not record a version for this dependency"
     SEVERAL_LOCKED_VERSIONS = "the lock file records more than one version of this dependency"
     COOLDOWN_PER_RUN = "the package manager applies the cooldown per run rather than per dependency"
+    UV_PACKAGE_COOLDOWN_SETTING = (
+        "uv takes the cooldown of a package from its exclude-newer-package setting rather than from a marker"
+    )
     NO_PYPI_RELEASE = "PyPI does not serve a release for this dependency"
     NO_NPM_RELEASE = "the npm registry does not serve a release for this dependency"
     WORKSPACE_MEMBER = "the package manager links this dependency to a member of its workspace"
