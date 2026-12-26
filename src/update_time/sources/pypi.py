@@ -157,10 +157,10 @@ def _newest_release(package: DependencyName) -> Release | None:
 _ARCHIVED_STATUS: Final[str] = "archived"
 
 
-@partial(ProjectGetter, declares_archival=every_project)
-def project(package: DependencyName) -> Project:
+@partial(ProjectGetter, may_report_archival=every_project)
+def project(pinned: PinnedDependency) -> Project:
     """Return what PyPI reports about the project: its newest release, and whether it declares it archived."""
-    return Project(newest=_newest_release(package), archival=_archival(package))
+    return Project(newest=_newest_release(pinned.name), archival=_archival(pinned.name))
 
 
 def _archival(package: DependencyName) -> Archival | None:

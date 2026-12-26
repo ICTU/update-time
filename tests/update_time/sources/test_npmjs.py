@@ -15,14 +15,17 @@ from update_time.sources.npmjs import (
     _get_changes,
     _newest_release,
     _package_metadata,
+    _repository,
     _RepositoryJSON,
     _VersionJSON,
     deprecation,
     get_publication_datetime,
+    project,
 )
 lazy from update_time.formats.json import JSON
 
 from tests.http_mocks import (
+    error_response,
     mock_response,
     patch_get,
     patch_get_response,
@@ -121,6 +124,42 @@ class NpmjsNewestReleaseTest(LoggingTestCase):
         self.assert_invalid_response_logged(_package_url("package"), reason)
 
 
+class NpmjsArchivalTest(LoggingTestCase):
+    """Unit tests for telling the packages whose archival GitHub may declare from the rest."""
+
+    @kills.force_true(_repository, "repository is None", case="a repository on GitHub")
+    @kills.replace(
+        _repository, "repository is None", '"repository" not in metadata', case="a repository outside GitHub"
+    )
+    @kills.replace(
+        _repository,
+        'metadata.get("repository")',
+        'metadata["repository"]',
+        case="no repository",
+        raises="KeyError: 'repository'",
+    )
+    @kills.replace(
+        _repository,
+        '"repository") or ""',
+        '"repository", "")',
+        case="a repository of null",
+        raises="AttributeError: 'NoneType' object has no attribute 'get'",
+    )
+    @kills.append(_repository, "LookedUp(None", ", absent=True", case="a document that fails to fetch")
+    def test_archival_may_be_reported_unless_the_registry_names_no_github_repository(self):
+        """Test that a package document rules archival out where it does not name a GitHub repository."""
+        cases = {
+            "a repository on GitHub": (mock_response({"repository": _REPOSITORY}), True),
+            "a repository outside GitHub": (mock_response({"repository": {"url": "https://gitlab.com/o/r"}}), False),
+            "no repository": (mock_response({}), False),
+            "a repository of null": (mock_response({"repository": None}), False),
+            "a document that fails to fetch": (error_response(503), True),
+        }
+        for case, (response, reported) in cases.items():
+            with self.subTest(case=case), patch_get(return_value=response):
+                self.assertEqual(project.may_report_archival(PinnedDependency(case, "1.0")), reported)
+
+
 class NpmjsDeprecationTest(LoggingTestCase):
     """Unit tests for reading a version's npm deprecation state."""
 
@@ -181,6 +220,7 @@ class GetChangesRepositoryTest(LoggingTestCase):
         """Test that metadata naming no GitHub URL yields no changelog, without raising and without asking GitHub."""
         for package, metadata in (
             ("no_repo", {}),  # no `repository` field
+            ("null_repo", {"repository": None}),
             ("no_url", {"repository": {"type": "git"}}),
         ):
             with self.subTest(metadata=metadata), patch_get_response({"versions": {"1.0": metadata}}) as mock_get:

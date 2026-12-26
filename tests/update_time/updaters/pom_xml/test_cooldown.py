@@ -77,7 +77,7 @@ class CooldownTest(PomXmlTestCase):
         self.assertEqual(asked, [GUAVA])
         self.assertEqual(first_arguments(self.mock_serves), [GUAVA])
         assert_osv_asked_about_maven(mock_post, (GUAVA, "33.7.1-jre"))
-        self.assertEqual(first_arguments(self.mock_project), [GUAVA])
+        self.assertEqual(first_arguments(self.mock_project), [PinnedDependency(GUAVA, "33.7.1-jre")])
         self.assertEqual(first_arguments(self.mock_changes), [PinnedDependency(GUAVA, "33.7.1-jre")])
         self.assertEqual(first_arguments(self.mock_publication_date), [PinnedDependency(GUAVA, "33.7.1-jre")])
 

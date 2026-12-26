@@ -61,11 +61,11 @@ class Source:
         return self.yank is not None
 
     def reports_archival(self, pinned: PinnedDependency) -> bool:
-        """Return whether the source declares the dependency's archival, where it is asked about the dependency."""
+        """Return whether the source or GitHub declares the archival, where the source is asked about the dependency."""
         return (
             self.project is not None
-            and self.project.declares_archival(pinned.name)
             and self.why_not_looked_up(pinned) is None
+            and self.project.may_report_archival(pinned)  # Last, since it may ask the source about the dependency
         )
 
     def reports_vulnerabilities(self, pinned: PinnedDependency) -> bool:

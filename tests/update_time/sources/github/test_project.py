@@ -7,12 +7,14 @@ from mutation_time.mutation import kills
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.release import Release
+from update_time.io.log import _REPOSITORY
 from update_time.sources.github.project import _GitHubRepositoryJSON, _newest_release, archival
 from update_time.sources.github.tags import TaggedVersion
 
-from tests.http_mocks import mock_response, patch_get, patch_get_response, requested_urls
+from tests.http_mocks import error_response, mock_response, patch_get, patch_get_response, requested_urls
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.fixtures import FRESH_DATE, PAST_COOLDOWN_DATE
+from tests.update_time.io.log_messages import url_not_served
 from tests.update_time.sources.github_answers import (
     github_commits_json,
     github_release_json,
@@ -123,6 +125,16 @@ class ArchivalTest(LoggingTestCase):
                 else:
                     self.assert_no_warnings_logged()
         self.assertEqual(requested_urls(mock_get), [repository_url(f"owner/{name}") for name in cases])
+
+    @kills.uncache(archival)
+    def test_a_repository_github_does_not_serve_is_logged_once_at_debug(self):
+        """Test that a repository GitHub answers 404 for, such as a private one, leaves the archival unknown."""
+        url = repository_url("owner/private")
+        with patch_get(return_value=error_response(404, url=url)):
+            self.assertEqual([archival(GitHubRepository("owner", "private")) for _ in range(2)], [None] * 2)
+        self.assert_no_warnings_logged()
+        log_method, fields = url_not_served(url, "HTTP 404 Not Found", _REPOSITORY)
+        self.assert_logged(log_method, **fields)
 
     @kills.replace(archival, "body=_GitHubRepositoryJSON", "body=dict")
     @patch_get_response({"archived": "yes"}, url=repository_url("owner/repo"))

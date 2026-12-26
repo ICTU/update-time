@@ -832,7 +832,9 @@ class GetLatestVersionTest(LoggingTestCase):
         files += [{"filename": "package-2.0.tar.gz", "upload-time": fresh}]
         mock_get.side_effect = [pypi_index("1.0", "2.0", files=files), pypi_release()]
         self.assertEqual(get_latest_version("stale", "1.0").version, "1.0")
-        self.assertEqual(Release("2.0", datetime.fromisoformat(fresh)), project("stale").newest)
+        self.assertEqual(
+            Release("2.0", datetime.fromisoformat(fresh)), project(PinnedDependency("stale", "1.0")).newest
+        )
 
     def test_bound_narrows_candidates(self, mock_get: Mock):
         """Test that a version bound drops out-of-bound candidates so a bounded version wins over a higher one."""

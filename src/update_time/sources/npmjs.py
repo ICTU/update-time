@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from functools import partial
 from typing import Final, NotRequired, TypedDict
 lazy from datetime import datetime
 
@@ -13,11 +14,13 @@ from update_time.domain.vulnerability import Ecosystem
 from update_time.domain.yank import Yank
 from update_time.io.fetch import fetch_json
 from update_time.io.log import Logger, get_logger
+from update_time.primitives.lookup import LookedUp
 from update_time.primitives.timestamp import parse_timestamp
 lazy from update_time.domain.changelog import Changes
 lazy from update_time.domain.dependency import PinnedDependency
 
 from .github.changelog import changes_from_changelog_file, changes_from_release
+from .github.project import archival
 
 _LOG: Final[Logger] = get_logger("npmjs")
 
@@ -33,7 +36,7 @@ _BARE_SHORTHAND_RE: Final[re.Pattern[str]] = re.compile(r"^[\w.-]+/[\w.-]+$")
 
 
 class _RepositoryJSON(TypedDict):
-    """The repository object a version names in the npm registry's package document."""
+    """The repository object a package or a version names in the npm registry's package document."""
 
     url: NotRequired[str]
     directory: NotRequired[str]  # The directory a monorepo builds the package from
@@ -42,7 +45,7 @@ class _RepositoryJSON(TypedDict):
 class _VersionJSON(TypedDict):
     """One version of a package, as the npm registry's package document lists it."""
 
-    repository: NotRequired[_RepositoryJSON | str]
+    repository: NotRequired[_RepositoryJSON | str | None]
     # The message the maintainer withdrew the version with, npm's counterpart to a yank. Some versions say false.
     deprecated: NotRequired[str | bool]
 
@@ -50,21 +53,21 @@ class _VersionJSON(TypedDict):
 class _PackageJSON(TypedDict):
     """The npm registry's document for a package."""
 
+    repository: NotRequired[_RepositoryJSON | str | None]
     time: NotRequired[dict[str, str]]  # The publication timestamp per version
     versions: NotRequired[dict[str, _VersionJSON]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _PackageRepository:
-    """Where the npm registry says a version's code lives: a GitHub repository, and a directory in it."""
+    """Where the npm registry says a package's or a version's code lives: a GitHub repository and a directory in it."""
 
     repository: GitHubRepository | None = None
     directory: str = ""
 
     @classmethod
-    def from_metadata(cls, metadata: _VersionJSON) -> _PackageRepository:
-        """Return the repository the metadata names, the directory it builds the package from included."""
-        repository = metadata.get("repository", "")
+    def from_metadata(cls, repository: _RepositoryJSON | str) -> _PackageRepository:
+        """Return the repository a `repository` field names, with the directory it builds the package from."""
         if isinstance(repository, str):
             url, directory = repository, ""
         else:
@@ -77,7 +80,8 @@ class _PackageRepository:
 def _get_changes(pinned: PinnedDependency) -> Changes:
     """Return the changelog for the pinned version, or empty string if it can't be fetched or found."""
     package, version = pinned.name, pinned.version
-    package_repository = _PackageRepository.from_metadata(_listed_version(package, version) or {})
+    metadata = _listed_version(package, version) or {}
+    package_repository = _PackageRepository.from_metadata(metadata.get("repository") or "")
     return changes_from_release(package_repository.repository, package, version) or changes_from_changelog_file(
         package_repository.repository, version, package_repository.directory
     )
@@ -113,10 +117,23 @@ def deprecation(pinned: PinnedDependency) -> Yank | None:
     return Yank.from_flag(flag=listed.get("deprecated"))
 
 
-@ProjectGetter
-def project(package: str) -> Project:
-    """Return what the registry reports about the package: its newest release."""
-    return Project(newest=_newest_release(package))
+def _may_have_a_github_repository(pinned: PinnedDependency) -> bool:
+    """Return whether the package has a GitHub repository, or its document could not be read and may name one."""
+    return not _repository(pinned.name).absent
+
+
+@partial(ProjectGetter, may_report_archival=_may_have_a_github_repository)
+def project(pinned: PinnedDependency) -> Project:
+    """Return the package's newest release on the npm registry, with the archival GitHub declares for its source."""
+    return Project(newest=_newest_release(pinned.name), archival=archival(_repository(pinned.name).value))
+
+
+def _repository(package: str) -> LookedUp[GitHubRepository]:
+    """Return the GitHub repository the registry names for the package, absent where it names none."""
+    if (metadata := _package_metadata(package)) is None:
+        return LookedUp(None)
+    repository = _PackageRepository.from_metadata(metadata.get("repository") or "").repository
+    return LookedUp(repository, absent=repository is None)
 
 
 def _newest_release(package: str) -> Release | None:

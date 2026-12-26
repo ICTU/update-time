@@ -2,9 +2,8 @@
 
 import os
 from datetime import UTC, datetime
-from functools import cache, partial
+from functools import cache
 from typing import Final
-lazy from collections.abc import Callable
 
 from update_time.io.fetch import Response, fetch_json, look_up
 from update_time.io.log import Logger, get_logger
@@ -33,42 +32,56 @@ def listing[Item](
 
 def github_json[Body](url: str, statuses_meaning_absent: tuple[int, ...] = (), *, body: type[Body]) -> LookedUp[Body]:
     """Return the JSON body GitHub answers the API URL with, as the body type, or why it can't be read."""
-    headers, on_response = _authorization()
+    headers, rate_limit = _authorization()
     return fetch_json(
-        url, _LOG, body=body, statuses_meaning_absent=statuses_meaning_absent, on_response=on_response, headers=headers
+        url, _LOG, body=body, statuses_meaning_absent=statuses_meaning_absent, rate_limit=rate_limit, headers=headers
     )
 
 
-def _authorization() -> tuple[dict[str, str], Callable[[Response], None]]:
-    """Return the headers authorizing a request where a token is set, and the check of the rate limit it spends.
+def _authorization() -> tuple[dict[str, str], _GitHubRateLimit]:
+    """Return the headers authorizing a request where a token is set, and the rate limit the request spends.
 
     Omitting the authorization header spends rate limit rather than failing, which nothing but an exhausted run
     catches, so every API request takes these headers.
     """
     headers = {"Authorization": f"Bearer {github_token}"} if (github_token := os.environ.get(TOKEN_VARIABLE)) else {}
-    return headers, partial(_report_used_up_rate_limit, authenticated="Authorization" in headers)
-
-
-def _report_used_up_rate_limit(response: Response, *, authenticated: bool) -> None:
-    """Report when the response says the rate limit of the GitHub API is used up."""
-    if response.headers.get("X-RateLimit-Remaining") != "0":
-        return
-    try:
-        limit = int(response.headers["X-RateLimit-Limit"])
-        reset = datetime.fromtimestamp(int(response.headers["X-RateLimit-Reset"]), UTC)
-    except (KeyError, ValueError) as error:
-        _LOG.unreadable_github_rate_limit(error)
-        return
-    _log_used_up_rate_limit(limit, reset, authenticated=authenticated)
+    return headers, _rate_limit(authenticated="Authorization" in headers)
 
 
 @cache
-def _log_used_up_rate_limit(limit: int, reset: datetime, *, authenticated: bool) -> None:
-    """Report that GitHub's API rate limit is used up until the reset, once per rate limit window in each process."""
-    _LOG.github_rate_limit_used_up(limit, reset, authenticated=authenticated)
+def _rate_limit(*, authenticated: bool) -> _GitHubRateLimit:
+    """Return the process's rate limit for requests with or without a token."""
+    return _GitHubRateLimit(authenticated=authenticated)
+
+
+class _GitHubRateLimit:
+    """The limit GitHub puts on the API requests, reported once each time the run uses it up."""
+
+    def __init__(self, *, authenticated: bool) -> None:
+        """Start with requests remaining, for requests with or without a token."""
+        self._authenticated = authenticated
+        self._reset: datetime | None = None
+
+    def is_used_up(self) -> bool:
+        """Return whether GitHub refuses every request until a reset that is still to come."""
+        return self._reset is not None and datetime.now(UTC) < self._reset
+
+    def read(self, response: Response) -> None:
+        """Read from the response whether the limit is used up, and report it where it is."""
+        if response.headers.get("X-RateLimit-Remaining") != "0":
+            return
+        try:
+            limit = int(response.headers["X-RateLimit-Limit"])
+            reset = datetime.fromtimestamp(int(response.headers["X-RateLimit-Reset"]), UTC)
+        except (KeyError, ValueError) as error:
+            _LOG.unreadable_github_rate_limit(error)
+            return
+        if reset != self._reset:
+            self._reset = reset
+            _LOG.github_rate_limit_used_up(limit, reset, authenticated=self._authenticated)
 
 
 def look_up_github(url: str, statuses_meaning_absent: tuple[int, ...] = ()) -> LookedUp[Response]:
     """Look up a GitHub API URL, authenticated where a token is set."""
-    headers, on_response = _authorization()
-    return look_up(url, _LOG, statuses_meaning_absent=statuses_meaning_absent, on_response=on_response, headers=headers)
+    headers, rate_limit = _authorization()
+    return look_up(url, _LOG, statuses_meaning_absent=statuses_meaning_absent, rate_limit=rate_limit, headers=headers)

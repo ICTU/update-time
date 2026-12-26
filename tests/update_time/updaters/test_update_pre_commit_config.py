@@ -241,7 +241,7 @@ class UpdatePreCommitConfigsTest(GitHubProjectMixin, LoggingTestCase):
         _scanned_config(mock_glob, config(f"rev: {COMMIT_SHA1}\n")).write_text.assert_not_called()
         mock_get_latest_version.assert_not_called()
         self.assertEqual(github_requests("commits"), [])
-        self.get_project.assert_called_once_with(self.HOOK)
+        self.get_project.assert_called_once_with(PinnedDependency(self.HOOK, COMMIT_SHA1))
         self.assert_no_warnings_logged()
 
     @kills.force_false(_has_a_comment_of_its_own, "bool(rest) and not opens_with_a_marker(rest)")

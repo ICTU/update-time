@@ -249,7 +249,7 @@ class CheckTest(RequirementsTxtTestCase):
 
     @kills.append(
         redundancy,
-        "cause=Cause.NO_ARCHIVAL_SIGNAL,",
+        "cause=Cause.NO_GITHUB_REPOSITORY,",
         "\n        without_a_version=Cause.NO_VERSION_TO_CHECK_FOR_A_YANK,",
     )
     def test_ignore_archived_marker_silences_a_loose_requirement(self):

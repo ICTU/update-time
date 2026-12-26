@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
 
+from update_time.domain.dependency import PinnedDependency
 from update_time.domain.redundancy import Cause
 from update_time.io.log import (
     _effective_pom_without_input_locations,
@@ -123,7 +124,13 @@ class CheckTest(PomXmlTestCase):
                 # Guava is asked about, so the dependency beside it going unasked says something about its version.
                 assert_osv_asked_about_maven(mock_post, (GUAVA, "33.0.0-jre"))
                 # Staleness judges the coordinates alone, so the dependency OSV skips still reaches Maven Central.
-                self.assertEqual(first_arguments(self.mock_project), [GUAVA, "org.springframework:spring-core"])
+                self.assertEqual(
+                    first_arguments(self.mock_project),
+                    [
+                        PinnedDependency(GUAVA, "33.0.0-jre"),
+                        PinnedDependency("org.springframework:spring-core", version or ""),
+                    ],
+                )
 
     def test_a_vulnerable_artefact_is_warned_about_as_maven_resolves_it(self):
         """Test that a dependency or plugin an advisory names is warned about as Maven resolves it."""
@@ -411,7 +418,7 @@ class CheckTest(PomXmlTestCase):
         assert_osv_asked_about_maven(mock_post, (GUAVA, "33.0.0-jre"))
         self.assert_no_warnings_logged()
 
-    @kills.delete(maven_central, "declares_archival=every_project")
+    @kills.replace(maven_central, "may_report_archival=every_project", "may_report_archival=lambda _artefact: False")
     @staleness_disabled()
     def test_staleness_disabled_still_warns_about_an_archived_dependency(self):
         """Test that an archived dependency is warned about when the staleness check is switched off.

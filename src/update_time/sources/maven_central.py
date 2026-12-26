@@ -50,11 +50,10 @@ _VERSION_ROW: Final[re.Pattern[str]] = re.compile(
 _PUBLISHED_FORMAT: Final[str] = "%Y-%m-%d %H:%M"
 
 
-@partial(ProjectGetter, declares_archival=every_project)
-def project(artefact: DependencyName) -> Project:
+@partial(ProjectGetter, may_report_archival=every_project)
+def project(pinned: PinnedDependency) -> Project:
     """Return the artefact's newest release on Maven Central, with the archival GitHub declares for its source."""
-    repository = _repository(artefact).value
-    return Project(newest=_newest_release(artefact), archival=None if repository is None else archival(repository))
+    return Project(newest=_newest_release(pinned.name), archival=archival(_repository(pinned.name).value))
 
 
 def _get_changes(pinned: PinnedDependency) -> Changes:

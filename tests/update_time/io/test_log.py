@@ -1288,8 +1288,9 @@ class LoggerTests(LoggingTestCase):
 
     @kills.replace(Logger.unserved_changelog, "_CHANGELOG)", "_VERSION_LISTING)", case="changelog")
     @kills.replace(Logger.unserved_listing, "_VERSION_LISTING)", "_CHANGELOG)", case="version listing")
+    @kills.replace(Logger.unserved_repository, "_REPOSITORY)", "_CHANGELOG)", case="repository")
     def test_an_unserved_url_is_logged_at_debug_naming_what_was_not_served(self):
-        """Test that an unserved changelog and an unserved version listing are logged as one message."""
+        """Test that an unserved changelog, version listing, or repository is logged as one message."""
         cases = {
             "changelog": (
                 lambda logger: logger.unserved_changelog("https://changes", "HTTP 404"),
@@ -1298,6 +1299,10 @@ class LoggerTests(LoggingTestCase):
             "version listing": (
                 lambda logger: logger.unserved_listing("https://listing/", "HTTP 404"),
                 "the version listing at https://listing/: HTTP 404",
+            ),
+            "repository": (
+                lambda logger: logger.unserved_repository("https://repository", "HTTP 404"),
+                "the repository at https://repository: HTTP 404",
             ),
         }
         for case, (log_unserved, ending) in cases.items():

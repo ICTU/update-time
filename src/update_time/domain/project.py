@@ -6,7 +6,7 @@ lazy from collections.abc import Callable
 
 from .staleness import is_stale
 lazy from .archival import Archival
-lazy from .name import DependencyName
+lazy from .dependency import PinnedDependency
 lazy from .release import Release
 
 
@@ -15,7 +15,7 @@ class Project:
     """What a source reports about the project behind a dependency, rather than about one of its versions."""
 
     newest: Release | None = None
-    archival: Archival | None = None  # None where the source does not say whether it archived the project
+    archival: Archival | None = None  # None where neither the source nor GitHub says whether the project is archived
 
     def stale_release(self, threshold: int) -> Release | None:
         """Return the newest release when it is old enough to warn about, or None when it is not."""
@@ -27,23 +27,21 @@ class Project:
 NO_PROJECT: Final[Project] = Project()
 
 
-def every_project(_dependency: DependencyName) -> bool:
-    """Return whether the source declares the archival of the dependency's project, which it does for every one."""
+def every_project(_pinned: PinnedDependency) -> bool:
+    """Return whether the archival of the dependency's project may be reported, which it may for every one."""
     return True
-
-
-def _no_project(_dependency: DependencyName) -> bool:
-    """Return whether the source declares the archival of the dependency's project, which it does for none."""
-    return False
 
 
 @dataclass(frozen=True)
 class ProjectGetter:
-    """How a source gets the project behind a dependency, and for which dependencies the source declares archival."""
+    """How a source gets the project behind a dependency, and for which dependencies it can tell the archival.
 
-    get: Callable[[DependencyName], Project]
-    declares_archival: Callable[[DependencyName], bool] = _no_project
+    A source that does not declare archival itself can tell it where GitHub declares it for the dependency's repository.
+    """
 
-    def __call__(self, dependency: DependencyName, /) -> Project:
+    get: Callable[[PinnedDependency], Project]
+    may_report_archival: Callable[[PinnedDependency], bool]
+
+    def __call__(self, pinned: PinnedDependency, /) -> Project:
         """Return what the source reports about the dependency's project."""
-        return self.get(dependency)
+        return self.get(pinned)

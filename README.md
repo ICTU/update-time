@@ -250,20 +250,20 @@ Update-time skips hidden directories and files, such as `.git/` and `.venv/`, ex
 
 #### What applies to each dependency type
 
-The table shows for which dependency types Update-time adds a [hash pin](#-pinning), honours the [cooldown](#-cooldown), and gives each of the [warnings](#️-warnings). A cell that names a source, such as Docker Hub, applies to the dependencies that source hosts. The [details per dependency type](#-details-per-dependency-type) explain each cell:
+The table shows for which dependency types Update-time adds a [hash pin](#-pinning), honours the [cooldown](#-cooldown), and gives each of the [warnings](#️-warnings). A cell that names a source, such as Docker Hub, applies to the dependencies that source hosts. In the last column, GitHub applies to the dependencies whose repository GitHub hosts. The [details per dependency type](#-details-per-dependency-type) explain each cell:
 
 | Dependency type | Hash pin | Cooldown | Stale | Yanked | Vulnerable | Archived |
 | :-------------- | :------: | :------: | :---: | :----: | :--------: | :------: |
 | [Python dependencies](#python-dependencies) | — | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | — | ✅ | ✅ | ✅ | ✅ | — |
+| [npm, pnpm, yarn, and bun dependencies](#npm-pnpm-yarn-and-bun-dependencies) | — | ✅ | ✅ | ✅ | ✅ | GitHub |
 | [Maven dependencies](#maven-dependencies) | — | Maven Central | Maven Central | — | ✅ | GitHub |
 | [Node engine version](#node-engine-version-node-version-and-python-version) | — | ✅ | ✅ | — | — | ✅ |
 | [Node version](#node-engine-version-node-version-and-python-version) | — | ✅ | ✅ | — | — | ✅ |
 | [Python version](#node-engine-version-node-version-and-python-version) | — | ✅ | ✅ | — | — | ✅ |
-| [Docker images](#docker-images) | ✅ | Docker Hub | Docker Hub | — | — | Docker Hub |
+| [Docker images](#docker-images) | ✅ | Docker Hub | Docker Hub | — | — | Docker Hub, GitHub |
 | [GitHub Actions](#github-actions-and-pre-commit-hooks) | ✅ | ✅ | ✅ | — | ✅ | ✅ |
 | [Pre-commit hooks](#github-actions-and-pre-commit-hooks) | ✅ | ✅ | ✅ | — | — | ✅ |
-| [jsDelivr npm URLs](#jsdelivr-npm-urls) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| [jsDelivr npm URLs](#jsdelivr-npm-urls) | ✅ | ✅ | ✅ | ✅ | ✅ | GitHub |
 
 #### Package managers
 
@@ -409,18 +409,18 @@ OSV does not hold advisories for every dependency type (see [What applies to eac
 
 ### 🗄️ Archived dependencies
 
-An archived dependency is one its maintainer declared finished: expect no further release. Update-time warns when a dependency's source declares it archived. For example, Update-time reports an archived project and an archived repository as:
+An archived dependency is one its maintainer declared finished: expect no further release. Update-time uses the archival status that the dependency's source publishes. Where the source does not publish one, Update-time looks for the dependency's repository and uses the status GitHub reports for that repository. For example, Update-time reports an archived project and an archived repository as:
 
 ```console
 WARNING Archived dependency aioredis in docs/requirements.txt:12: the project was archived (archived-dependency)
 WARNING Archived dependency actions/setup-ruby in .github/workflows/ci.yml:17: the repository was archived (archived-dependency)
 ```
 
-The warning quotes a reason if the source publishes one.
+The warning quotes a reason if PyPI publishes one.
 
 An archived dependency is still updated to its newest release, if one is available. To silence the warning for a dependency you decided to keep using, mark it `# update-time: ignore[archived]` (see [Silencing a warning](#silencing-a-warning)).
 
-Not every source reports whether a dependency is archived (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
+Update-time does not check a dependency for archival where the source does not publish a status and Update-time does not find a repository on GitHub (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
 
 ## 🎛️ Controlling updates and warnings per reference
 
@@ -927,7 +927,9 @@ Update-time checks each dependency and each catalog entry at the version it reso
 
 #### Archived dependencies
 
-The npm registry does not publish an archival signal, so Update-time checks neither a `package.json` dependency nor a catalog entry.
+The npm registry does not publish an archival signal of its own. So Update-time looks up the repository of each dependency and each catalog entry on GitHub, and warns when GitHub reports that repository as archived.
+
+Update-time finds the repository in the package's metadata on the npm registry. Where the metadata does not name a repository on GitHub, Update-time does not check archival.
 
 #### Markers
 
@@ -951,7 +953,7 @@ catalog:
   semver: ^7.0.0  # update-time: set[stale-after=0]
 ```
 
-A marker steers the checks rather than the update, since npm, pnpm, yarn, and bun move a dependency within the range its `package.json` or its catalog declares. Declare an upper bound or an exact version to opt a dependency out of updates. The `stale` scope applies to every dependency that resolves to a registry release, and the `yanked` and `vulnerable` scopes apply to a dependency pinned to an exact version or recorded in the lock file. Update-time reports every other scope as [redundant](#redundant-markers).
+A marker steers the checks rather than the update, since npm, pnpm, yarn, and bun move a dependency within the range its `package.json` or its catalog declares. Declare an upper bound or an exact version to opt a dependency out of updates. The `stale` scope applies to every dependency that resolves to a registry release. The `archived` scope applies to such a dependency where the npm registry names its repository on GitHub. The `yanked` and `vulnerable` scopes apply to a dependency pinned to an exact version or recorded in the lock file. Update-time reports every other scope as [redundant](#redundant-markers).
 
 Update-time reports every scope as redundant on a dependency that does not resolve to a registry release, such as a git URL or a dependency the lock file links to a member of the workspace.
 
@@ -1302,7 +1304,11 @@ Update-time does not check an image, because OSV has no ecosystem for container 
 
 #### Archived dependencies
 
-Update-time checks an image on Docker Hub against the status Docker Hub publishes for the image's repository. Archival is a fact about the repository rather than about one of its tags, so Update-time reads the status whatever tag the reference names. Docker Hub does not publish a reason beside the status, so the warning does not give one. Update-time does not check an image on another registry.
+Update-time checks an image on Docker Hub against the status Docker Hub publishes for the image's repository. Archival is a fact about the repository rather than about one of its tags, so Update-time reads the status whatever tag the reference names.
+
+Other registries do not publish an archival signal. So Update-time looks up the repository an image is built from on GitHub, and warns when GitHub reports that repository as archived. Update-time finds the repository in the `org.opencontainers.image.source` label or annotation of the tag the file names. Where the image does not name a repository on GitHub, Update-time does not check archival.
+
+Neither Docker Hub nor GitHub publishes a reason beside the status, so the warning does not give one.
 
 #### Markers
 
@@ -1346,7 +1352,7 @@ Update-time checks the version in the URL against OSV's npm advisories.
 
 #### Archived dependencies
 
-Update-time does not check a jsDelivr URL, since the npm registry does not publish an archival signal.
+Update-time checks the repository of the URL's package on GitHub, as it does for an [npm dependency](#archived-dependencies-1).
 
 #### Markers
 

@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 
 from mutation_time.mutation import kills
 
+from update_time.domain.dependency import PinnedDependency
 from update_time.io.log import (
     FileContent,
     Logger,
@@ -292,7 +293,7 @@ class MavenRunTest(PomXmlTestCase):
         self.assert_unreadable_reactor_logged(ReactorCause.AS_FOUND, 1)
         self.assert_maven_runs(maven_command())
         assert_osv_asked_about_maven(mock_post, (GUAVA, "33.0.0-jre"))
-        self.assertEqual(first_arguments(self.mock_project), [GUAVA])
+        self.assertEqual(first_arguments(self.mock_project), [PinnedDependency(GUAVA, "33.0.0-jre")])
 
     @kills.replace(reactor_module, r'"The build could not read \d+ projects?"', r'"\[ERROR\]"')
     def test_a_goal_failing_for_one_pom_still_runs_maven_over_the_next(self):

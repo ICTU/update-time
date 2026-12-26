@@ -82,6 +82,7 @@ def _guava_pom_url(artifact: str) -> str:
 
 _GUAVA_LISTING: Final[str] = maven_central_listing_url(GUAVA)
 _GUAVA_VERSION: Final[str] = "33.7.1-jre"
+_PINNED_GUAVA: Final[PinnedDependency] = PinnedDependency(GUAVA, _GUAVA_VERSION)
 _GUAVA_POM: Final[str] = _guava_pom_url("guava")
 _GUAVA_REPOSITORY: Final[str] = repository_url("google/guava")
 # A module's `<url>` may name this umbrella project rather than the module's own repository.
@@ -127,7 +128,7 @@ class ProjectTest(LoggingTestCase):
             with self.subTest(case=case):
                 served = maven_central_pom(scm, tag, parent=_GUAVA_PARENT)
                 with patch_maven_central(_DATED_LISTING, served, archived=True) as mock_get:
-                    self.assert_archived(mock_get, project(GUAVA).archival, _GUAVA_REPOSITORY)
+                    self.assert_archived(mock_get, project(_PINNED_GUAVA).archival, _GUAVA_REPOSITORY)
 
     def assert_archived(self, mock_get: Mock, archival: Archival | None, *urls: str) -> None:
         """Assert that the run reported the archival, having asked for guava's listing, its pom, and the given URLs."""
@@ -149,14 +150,14 @@ class ProjectTest(LoggingTestCase):
         }
         for case, (served, name) in cases.items():
             with self.subTest(case=case), patch_maven_central(_DATED_LISTING, served, archived=True) as mock_get:
-                self.assert_archived(mock_get, project(GUAVA).archival, repository_url(f"google/{name}"))
+                self.assert_archived(mock_get, project(_PINNED_GUAVA).archival, repository_url(f"google/{name}"))
 
     def test_a_pom_naming_its_repository_through_its_own_properties(self):
         """Test that a pom naming its repository through a property it declares is checked with that filled in."""
         scm = "https://github.com/${github.org}/${project.artifactId}"
         served = maven_central_pom(scm, properties=properties_element({"github.org": "google"}))
         with patch_maven_central(_DATED_LISTING, served, archived=True) as mock_get:
-            self.assert_archived(mock_get, project(GUAVA).archival, _GUAVA_REPOSITORY)
+            self.assert_archived(mock_get, project(_PINNED_GUAVA).archival, _GUAVA_REPOSITORY)
 
     def test_a_url_is_passed_over_where_its_owner_or_repository_names_a_property(self):
         """Test that a URL is passed over where its owner or repository names a property, not where its path does."""
@@ -170,7 +171,7 @@ class ProjectTest(LoggingTestCase):
             with self.subTest(case=case):
                 served = maven_central_pom(scm, project_url=_GUAVA_UMBRELLA)
                 with patch_maven_central(_DATED_LISTING, served, archived=True) as mock_get:
-                    self.assert_archived(mock_get, project(GUAVA).archival, repository)
+                    self.assert_archived(mock_get, project(_PINNED_GUAVA).archival, repository)
 
     def test_a_pom_naming_no_repository_takes_the_one_its_parent_pom_names(self):
         """Test that an artefact whose own pom does not name a GitHub repository is checked against its parent's.
@@ -182,14 +183,14 @@ class ProjectTest(LoggingTestCase):
             with self.subTest(case=case), patch_get() as mock_get:
                 archived = {_GUAVA_REPOSITORY: mock_response({"archived": True})}
                 _serve_guava_with_parent(mock_get, maven_central_pom(scm), archived)
-                self.assert_archived(mock_get, project(GUAVA).archival, _GUAVA_PARENT_POM, _GUAVA_REPOSITORY)
+                self.assert_archived(mock_get, project(_PINNED_GUAVA).archival, _GUAVA_PARENT_POM, _GUAVA_REPOSITORY)
 
     def test_a_parent_pom_naming_no_repository_leaves_its_own_parent_unread(self):
         """Test that a parent pom that does not name a GitHub repository leaves GitHub and its own parent unasked."""
         parent_pom = maven_central_pom(parent=f"com.google.guava:guava-grandparent:{_GUAVA_VERSION}")
         with patch_get() as mock_get:
             _serve_guava_with_parent(mock_get, parent_pom)
-            archival = project(GUAVA).archival
+            archival = project(_PINNED_GUAVA).archival
         self.assert_github_unasked(mock_get, archival, _GUAVA_LISTING, _GUAVA_POM, _GUAVA_PARENT_POM)
 
     def assert_github_unasked(self, mock_get: Mock, archival: Archival | None, *urls: str) -> None:
@@ -214,7 +215,7 @@ class ProjectTest(LoggingTestCase):
         for case, parent in cases.items():
             with self.subTest(case=case):
                 with patch_maven_central(_DATED_LISTING, maven_central_pom(parent=parent), archived=True) as mock_get:
-                    archival = project(GUAVA).archival
+                    archival = project(_PINNED_GUAVA).archival
                 self.assert_github_unasked(mock_get, archival, _GUAVA_LISTING, _GUAVA_POM)
 
     @kills.delete(_parent_pom, "    if pom.scm_urls:\n        return LookedUp(None, absent=True)\n")
@@ -222,20 +223,20 @@ class ProjectTest(LoggingTestCase):
         """Test that an artefact whose pom names a repository outside GitHub leaves its parent and GitHub unasked."""
         served = maven_central_pom(GITBOX_SCM, parent=_GUAVA_PARENT)
         with patch_maven_central(_DATED_LISTING, served, archived=True) as mock_get:
-            archival = project(GUAVA).archival
+            archival = project(_PINNED_GUAVA).archival
         self.assert_github_unasked(mock_get, archival, _GUAVA_LISTING, _GUAVA_POM)
 
     def test_an_artefact_the_repository_dates_no_version_for(self):
         """Test that an artefact whose listing dates no version has no pom to read, so nothing follows the listing."""
         with patch_maven_central(maven_central_listing(), maven_central_pom(GUAVA_SCM), archived=True) as mock_get:
-            reported = project(GUAVA)
+            reported = project(_PINNED_GUAVA)
         self.assertEqual(reported, Project())
         self.assertEqual(requested_urls(mock_get), [_GUAVA_LISTING])
 
     def test_a_pom_the_repository_does_not_serve(self):
         """Test that a pom the repository withholds is warned about, and leaves GitHub unasked about the artefact."""
         with patch_maven_central(_DATED_LISTING, None, archived=True) as mock_get:
-            archival = project(GUAVA).archival
+            archival = project(_PINNED_GUAVA).archival
         self.assert_github_unasked(mock_get, archival, _GUAVA_LISTING, _GUAVA_POM)
         self.assert_could_not_fetch_logged(_GUAVA_POM, status=404, reason="Not Found")
 
@@ -244,8 +245,8 @@ class ProjectTest(LoggingTestCase):
     def test_a_pom_whose_xml_does_not_parse(self):
         """Test that an artefact whose pom does not parse is warned about once, and leaves GitHub unasked."""
         with patch_maven_central(_DATED_LISTING, "<project><scm>", archived=True) as mock_get:
-            archival = project(GUAVA).archival
-            self.assertEqual(project(GUAVA).archival, archival)
+            archival = project(_PINNED_GUAVA).archival
+            self.assertEqual(project(_PINNED_GUAVA).archival, archival)
         self.assert_github_unasked(mock_get, archival, _GUAVA_LISTING, _GUAVA_POM)
         self.assert_invalid_response_logged(_GUAVA_POM, "the response is not valid XML")
 
@@ -312,7 +313,7 @@ class GetChangesTest(LoggingTestCase):
     def test_an_artefact_without_a_github_repository_has_no_changes(self):
         """Test that an artefact whose pom does not name a GitHub repository lacks changes, and GitHub goes unasked."""
         with patch_maven_central(_DATED_LISTING, maven_central_pom()) as mock_get:
-            self.assertEqual(_get_changes(PinnedDependency(GUAVA, _GUAVA_VERSION)), "")
+            self.assertEqual(_get_changes(_PINNED_GUAVA), "")
         self.assertEqual(requested_urls(mock_get), [_GUAVA_LISTING, _GUAVA_POM])
 
     @kills.append(_get_changes, "_release_tags(artefact, repository, ", "_newest_release(artefact).")
@@ -403,7 +404,7 @@ class GetChangesTest(LoggingTestCase):
         """Test that the changes come from the changelog file when the repository did not release the version."""
         with patch_get() as mock_get:
             self.serve_releases_and_changelog(mock_get, [github_release_json("v33.6.0-jre")], "33.7.1")
-            self.assertEqual(_get_changes(PinnedDependency(GUAVA, _GUAVA_VERSION)), markdown_changes("33.7.1"))
+            self.assertEqual(_get_changes(_PINNED_GUAVA), markdown_changes("33.7.1"))
 
     @staticmethod
     def serve_releases_and_changelog(
@@ -432,7 +433,7 @@ class GetChangesTest(LoggingTestCase):
         releases = [github_release_json(f"v{_GUAVA_VERSION}", body="Changes in 33.7.1")]
         with patch_get() as mock_get:
             self.serve_releases_and_changelog(mock_get, releases)
-            self.assertEqual(_get_changes(PinnedDependency(GUAVA, _GUAVA_VERSION)), "Changes in 33.7.1")
+            self.assertEqual(_get_changes(_PINNED_GUAVA), "Changes in 33.7.1")
         self.assertNotIn(contents_url("google/guava"), requested_urls(mock_get))
 
     def test_the_changes_come_from_the_first_repository_on_github_the_pom_names(self):
@@ -449,7 +450,7 @@ class GetChangesTest(LoggingTestCase):
         for case, (pom, repository) in cases.items():
             with self.subTest(case=case):
                 with patch_maven_central(_DATED_LISTING, pom, releases=releases) as mock_get:
-                    self.assertEqual(_get_changes(PinnedDependency(GUAVA, _GUAVA_VERSION)), "Changes in 33.7.1")
+                    self.assertEqual(_get_changes(_PINNED_GUAVA), "Changes in 33.7.1")
                 self.assertIn(releases_url(repository), requested_urls(mock_get))
 
     @kills.replace(
@@ -464,7 +465,7 @@ class GetChangesTest(LoggingTestCase):
             _serve_guava_with_parent(
                 mock_get, maven_central_pom(GUAVA_SCM), {releases_url("google/guava"): mock_response(releases)}
             )
-            self.assertEqual(_get_changes(PinnedDependency(GUAVA, _GUAVA_VERSION)), "Changes in 33.7.1")
+            self.assertEqual(_get_changes(_PINNED_GUAVA), "Changes in 33.7.1")
 
 
 class VersionsHeldBackTest(LoggingTestCase):

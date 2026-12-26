@@ -2,16 +2,17 @@
 
 This is a generic OCI distribution client: it resolves image references on any registry (Docker Hub, ghcr.io,
 mcr.microsoft.com, quay.io, ...) by listing tag names, discovering the registry's auth via the OCI
-`WWW-Authenticate` challenge, and reading the digest to pin from the tag's manifest. Docker-Hub-specific behavior
-(the push date the cooldown and the staleness check rely on, a repository's archival, and credentials that raise the
-rate limit) lives in `docker_hub`.
+`WWW-Authenticate` challenge, and reading the digest to pin from the tag's manifest. It also finds the GitHub
+repository an image is built from, in the image's annotations and labels. Docker-Hub-specific behavior (the push date
+the cooldown and the staleness check rely on, a repository's archival, and credentials that raise the rate limit)
+lives in `docker_hub`.
 """
 
 import re
 from functools import cache, partial
 from http import HTTPStatus
 from typing import Final, NotRequired, TypedDict, cast
-lazy from collections.abc import Callable
+lazy from collections.abc import Callable, Iterator, Mapping
 lazy from datetime import datetime
 
 lazy from packaging.version import Version
@@ -25,6 +26,7 @@ from update_time.domain.dependency import (
     PinnedDependency,
     Unserved,
 )
+from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.image import Image
 from update_time.domain.image_tag import DEFAULT_TAG, ImageTag, newest_image_release
 from update_time.domain.project import Project, ProjectGetter
@@ -33,10 +35,11 @@ from update_time.io.fetch import Response, failure_reason, fetch, fetch_json, js
 from update_time.io.log import Logger, get_logger
 from update_time.manifests.image_reference import VARIABLE
 from update_time.primitives.lookup import DeferredLookup, LookedUp, Lookup
-lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.version import VersionString
 
-from .docker_hub import archival, credentials, last_pushed, newest_pushes, tag_listing
+from . import docker_hub
+from .docker_hub import credentials, last_pushed, newest_pushes, tag_listing
+from .github.project import archival
 
 _LOG: Final[Logger] = get_logger("oci")
 
@@ -53,7 +56,7 @@ _LINK_TO_A_PAGE_READ: Final[str] = "the response links to a page already read"
 # What a registry's challenge says when it refuses the token rather than the repository the token is for.
 _AUTHORIZATION_REFUSED: Final[str] = 'error="invalid_token"'
 
-# Media types offered when resolving a manifest digest, so the registry returns the multi-arch index digest (the
+# Media types offered when requesting a manifest, so the registry returns the multi-arch index digest (the
 # digest to pin) when the image is multi-arch, and the single image-manifest digest otherwise.
 _MANIFEST_MEDIA_TYPES: Final[tuple[str, ...]] = (
     "application/vnd.oci.image.index.v1+json",
@@ -63,9 +66,9 @@ _MANIFEST_MEDIA_TYPES: Final[tuple[str, ...]] = (
 )
 
 
-def _on_docker_hub(name: DependencyName) -> bool:
-    """Return whether the image the name names is on Docker Hub, the one registry that dates the tags it serves."""
-    return Image.of(name).on_docker_hub
+def _on_docker_hub(pinned: PinnedDependency) -> bool:
+    """Return whether the pinned image is on Docker Hub, the one registry that dates the tags it serves."""
+    return Image.of(pinned.name).on_docker_hub
 
 
 def _latest_tag(pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int) -> DependencyVersion:
@@ -135,7 +138,7 @@ def image_source(
     return Source(
         project=_project,
         new_version=_latest_tag,
-        dates_versions_of=lambda pinned: _on_docker_hub(pinned.name),
+        dates_versions_of=_on_docker_hub,
         why_not_looked_up=partial(_image_not_looked_up, image_not_pulled),
     )
 
@@ -218,18 +221,113 @@ def _unpinned_floating_tag(
     )
 
 
-@partial(ProjectGetter, declares_archival=_on_docker_hub)
-def _project(name: DependencyName) -> Project:
-    """Return what the image's registry reports about the image: its newest release and its archival, where it can.
+def _may_report_archival(pinned: PinnedDependency) -> bool:
+    """Return whether Docker Hub declares the image's archival, or GitHub may declare it for the image's source."""
+    return _on_docker_hub(pinned) or not _source_repository(pinned).absent
+
+
+@partial(ProjectGetter, may_report_archival=_may_report_archival)
+def _project(pinned: PinnedDependency) -> Project:
+    """Return the image's newest release and its archival, which GitHub declares for an image outside Docker Hub.
 
     The newest release is the tag the registry pushed most recently, and is the whole image's, whatever labels its tag
     carries. Only Docker Hub exposes a push date (the OCI protocol doesn't), so an image on another registry is never
     flagged as stale.
     """
-    image = Image.of(name)
+    image = Image.of(pinned.name)
     if not image.on_docker_hub:
-        return Project(newest=None, archival=None)
-    return Project(newest=newest_image_release(newest_pushes(image.repository)), archival=archival(image.repository))
+        return Project(archival=archival(_source_repository(pinned).value))
+    return Project(
+        newest=newest_image_release(newest_pushes(image.repository)), archival=docker_hub.archival(image.repository)
+    )
+
+
+def _source_repository(pinned: PinnedDependency) -> LookedUp[GitHubRepository]:
+    """Return the GitHub repository the pinned image names as its source, absent where the image names none."""
+    image = Image.of(pinned.name)
+    if _tag_names(image).absent:
+        return LookedUp(None, absent=True)
+    for described in _descriptions(image, pinned.version or DEFAULT_TAG):
+        if described.value is None:
+            return described.failure()
+        if source := described.value.get("org.opencontainers.image.source"):
+            repository = GitHubRepository.from_url(source)
+            return LookedUp(repository, absent=repository is None)
+    return LookedUp(None, absent=True)
+
+
+# The media types of an image's config. Another artefact, such as a devcontainer feature, has a config without labels.
+_IMAGE_CONFIG_MEDIA_TYPES: Final[frozenset[str]] = frozenset(
+    {"application/vnd.oci.image.config.v1+json", "application/vnd.docker.container.image.v1+json"}
+)
+
+
+def _descriptions(image: Image, tag: str) -> Iterator[LookedUp[Mapping[str, str]]]:
+    """Yield what the image's manifests say about it in annotations, and then what its config says in labels.
+
+    Each document is requested once the caller asks for what it says. The platforms of an image are built from one
+    source, so the first one speaks for all.
+    """
+    manifest = _registry_json(image, f"manifests/{tag}", body=_ManifestJSON)
+    yield _annotations(manifest)
+    if platforms := (manifest.value or {}).get("manifests"):
+        yield LookedUp(platforms[0].get("annotations") or {})
+        manifest = _registry_json(image, f"manifests/{platforms[0]['digest']}", body=_ManifestJSON)
+        yield _annotations(manifest)
+    descriptor = (manifest.value or {}).get("config", {})
+    if descriptor.get("mediaType") in _IMAGE_CONFIG_MEDIA_TYPES:
+        yield _labels(_registry_json(image, f"blobs/{descriptor['digest']}", body=_ImageConfigJSON))
+
+
+def _annotations(manifest: LookedUp[_ManifestJSON]) -> LookedUp[Mapping[str, str]]:
+    """Return the annotations of the manifest, or why the manifest was not found."""
+    return manifest.failure() if manifest.value is None else LookedUp(manifest.value.get("annotations") or {})
+
+
+def _labels(config: LookedUp[_ImageConfigJSON]) -> LookedUp[Mapping[str, str]]:
+    """Return the labels of the image's config, or why the config was not found."""
+    if config.value is None:
+        return config.failure()
+    return LookedUp((config.value.get("config") or {}).get("Labels") or {})
+
+
+def _registry_json[Body](image: Image, path: str, *, body: type[Body]) -> LookedUp[Body]:
+    """Return the JSON at the path under the image's repository, absent where the registry does not serve it."""
+    return fetch_json(
+        _registry_url(image, path),
+        _LOG,
+        body=body,
+        headers=_manifest_headers(image),
+        statuses_meaning_absent=(HTTPStatus.NOT_FOUND,),
+    )
+
+
+class _DescriptorJSON(TypedDict):
+    """What a manifest says about a document it refers to."""
+
+    digest: str
+    mediaType: NotRequired[str]
+    annotations: NotRequired[dict[str, str] | None]
+
+
+class _ManifestJSON(TypedDict):
+    """The manifest of an image, which refers to the image's config, or else to a manifest per platform."""
+
+    annotations: NotRequired[dict[str, str] | None]
+    manifests: NotRequired[list[_DescriptorJSON]]
+    config: NotRequired[_DescriptorJSON]
+
+
+class _ContainerJSON(TypedDict):
+    """The container settings of an image."""
+
+    Labels: NotRequired[dict[str, str] | None]
+
+
+class _ImageConfigJSON(TypedDict):
+    """The config of an image."""
+
+    config: NotRequired[_ContainerJSON | None]
 
 
 def _eligible_tag(image: Image, current: ImageTag, candidate: ImageTag, walk: CooldownWalk) -> DependencyVersion | None:
@@ -317,11 +415,16 @@ def _manifest_digest(image: Image, tag: str) -> str:
     A `HEAD` on the manifest returns the canonical digest in the `Docker-Content-Digest` header (the multi-arch
     index digest when the Accept header offers the index/list media types). This works on every OCI registry.
     """
-    headers = {"Accept": ", ".join(_MANIFEST_MEDIA_TYPES), **_auth_headers(image)}
-    response = look_up(_registry_url(image, f"manifests/{tag}"), _LOG, method="head", headers=headers).value
+    url = _registry_url(image, f"manifests/{tag}")
+    response = look_up(url, _LOG, method="head", headers=_manifest_headers(image)).value
     if response is None:
         return ""
     return response.headers.get("Docker-Content-Digest", "")
+
+
+def _manifest_headers(image: Image) -> dict[str, str]:
+    """Return the headers for requesting a manifest or a config, with the token to pull with, if any."""
+    return {"Accept": ", ".join(_MANIFEST_MEDIA_TYPES), **_auth_headers(image)}
 
 
 def _registry_url(image: Image, path: str) -> str:

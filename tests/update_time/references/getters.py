@@ -19,5 +19,5 @@ def mock_new_version_getter(release: DependencyVersion) -> Mock:
 
 
 def mock_project_getter(project: Project = NO_PROJECT) -> Mock:
-    """Return a mock project getter answering with the project, whose archival it declares where it has one."""
-    return Mock(return_value=project, declares_archival=Mock(return_value=project.archival is not None))
+    """Return a mock project getter answering with the project, whose archival it may report where it has one."""
+    return Mock(return_value=project, may_report_archival=Mock(return_value=project.archival is not None))
