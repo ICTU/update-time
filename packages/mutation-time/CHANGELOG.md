@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.5 - 2026-12-27
+
 ### Added
 
 - `raises` takes an exception type as well as a string. A type matches an error of exactly that type, whatever its message. Closes [#10](https://github.com/ICTU/mutation-time/issues/10).
