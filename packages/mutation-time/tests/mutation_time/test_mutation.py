@@ -2,6 +2,7 @@
 
 import dataclasses
 import functools
+import imaplib
 import importlib
 import importlib.machinery
 import os
@@ -43,6 +44,7 @@ from mutation_time.mutation import (
     _names_imported,
     _names_read,
     _node_span,
+    _object_named,
     _occurrences,
     _RecordedRun,
     _register_above,
@@ -64,6 +66,7 @@ from .mutation_subject import (
     Banner,
     DelegatingDoubler,
     Doubler,
+    DoublingError,
     Greeter,
     first,
     is_even,
@@ -698,7 +701,7 @@ class CheckTest(unittest.TestCase):
     )
     @kills.append(
         Mutation.check,
-        "!= self.raises.strip()",
+        "not self._declares(raised := errors[0][1])",
         " and self.case is None",
         case="naming a case raising an undeclared error",
     )
@@ -864,7 +867,6 @@ class CheckTest(unittest.TestCase):
         raises="ZeroDivisionError: division by zero",
         case="the mutated definition raises when executed",
     )
-    @kills.force_false(Mutation.check, "(raised := errors[0][1]) != self.raises.strip()", case="the test errors")
     def test_a_mutation_that_cannot_be_judged_is_reported_as_broken(self):
         """Test that a mutation the check could not judge is reported as broken rather than as survived."""
         deletes_the_registration = _MUTATION(
@@ -877,7 +879,6 @@ class CheckTest(unittest.TestCase):
         raises_on_import = _MUTATION(anchor=step, old=_STEP_ASSIGNMENT, new="STEPS: Final[int] = 1")
         for case, mutation, error in (
             ("the mutated source does not import", makes_unparsable, "SyntaxError"),
-            ("the test errors", _MUTATION(anchor=is_even, old=_EVEN, new=_ERRORING), "NameError"),
             ("the mutated definition raises when executed", raises, "ZeroDivisionError"),
             ("the test module raises when imported", deletes_the_registration, "AttributeError"),
             ("the parent package raises when imported", raises_on_import, "ImportError"),
@@ -904,12 +905,53 @@ class CheckTest(unittest.TestCase):
         expected_result = _MutationResult(outcome=Outcome.BROKEN, reason="ValueError: first line\nsecond line")
         self.assertEqual(mutation.check(_SUBJECT_TEST_NAME), expected_result)
 
-    @kills.delete(Mutation.check, ".strip()")
+    @kills.delete(Mutation._declares, ".strip()")
     def test_a_test_that_raises_an_error_declared_with_the_newline_its_message_ends_in(self):
         """Test that a mutation declaring an error with the newline its message ends in is reported as killed."""
         raising = f"exec({r"raise ValueError('the message\n')"!r})"
         mutation = _MUTATION(anchor=is_even, old=_EVEN, new=raising, raises="ValueError: the message\n")
         self.assertEqual(mutation.check(_SUBJECT_TEST_NAME), _KILLED)
+
+    @kills.delete(Mutation._declares, '.partition(":")[0]', case="an error of the type")
+    @kills.prepend(Mutation._declares, "partition", "r", case="an error of the type without a message")
+    @kills.replace(Mutation._declares, 'partition(":")[0] == (', "startswith(", case="an error of a subclass")
+    @kills.replace(Mutation._declares, "__qualname__", "__name__", case="an error of a nested type")
+    @kills.replace(
+        Mutation._declares,
+        "[0] == (",
+        "[0].endswith(",
+        case="an error of another module's type of the same name",
+    )
+    @kills.delete(Mutation._declares, ', "__main__"', case="an error of a type the main module defines")
+    def test_a_test_that_raises_an_error_declared_by_its_type(self):
+        """Test that a mutation declaring a type is killed by an error of exactly that type, whatever its message."""
+        main_error = type("LocalError", (Exception,), {"__module__": "__main__"})
+        main_statement = "raise type('LocalError', (Exception,), {'__module__': '__main__'})"
+        other_statement = "raise type('ValueError', (Exception,), {'__module__': 'other'})"
+        for case, statement, raises, outcome in (
+            ("an error of the type", "raise ValueError('the message')", ValueError, Outcome.KILLED),
+            ("an error of the type without a message", "raise ValueError", ValueError, Outcome.KILLED),
+            ("an error of a subclass", "raise ExceptionGroup('the group', [ValueError()])", Exception, Outcome.BROKEN),
+            (
+                "an error of a nested type",
+                "import imaplib; raise imaplib.IMAP4.error",
+                imaplib.IMAP4.error,
+                Outcome.KILLED,
+            ),
+            ("an error of another module's type of the same name", other_statement, ValueError, Outcome.BROKEN),
+            ("an error of a type the main module defines", main_statement, main_error, Outcome.KILLED),
+        ):
+            with self.subTest(case=case):
+                mutation = _MUTATION(anchor=is_even, old=_EVEN, new=f"exec({statement!r})", raises=raises)
+                self.assertEqual(mutation.check(_SUBJECT_TEST_NAME).outcome, outcome)
+
+    @kills.force_true(Mutation._declares, 'module in ("builtins", "__main__")')
+    def test_a_test_that_raises_an_error_of_a_type_the_mutated_module_defines(self):
+        """Test that a declared type matches the type of the same name that the module executed afresh defines."""
+        mutation = _MUTATION(
+            anchor=Doubler, old="return self.doubled(1)", new="raise DoublingError", raises=DoublingError
+        )
+        self.assertEqual(_checked(mutation, _ONE_DOUBLED_TEST_NAME), (_KILLED, 1))
 
     @kills.delete_statement(_RecordedRun._exc_info_to_string, "error.__notes__ = None", case="a note")
     @kills.append(
@@ -1218,13 +1260,13 @@ class PickleTest(unittest.TestCase):
     """Unit tests for pickling a mutation."""
 
     @kills.replace(
-        Mutation.__setstate__,
+        _object_named,
         'filter(None, qualified_name.split("."))',
         'qualified_name.split(".")',
         raises="AttributeError: module 'tests.mutation_time.mutation_subject' has no attribute ''",
         case="a module",
     )
-    @kills.append(Mutation.__setstate__, 'qualified_name.split(".")', "[:1]", case="a property")
+    @kills.append(_object_named, 'qualified_name.split(".")', "[:1]", case="a property")
     @kills.delete(
         _attribute,
         ' and not name.endswith("__")',
@@ -1256,6 +1298,15 @@ class PickleTest(unittest.TestCase):
             with self.subTest(case):
                 mutation = _MUTATION(anchor=anchor, old=_EVEN, new=_ODD, raises="E", case=OUTSIDE, by_replace=True)
                 self.assertEqual(pickle.loads(pickle.dumps(mutation)), mutation)  # noqa: S301 # nosec # pickled here
+
+    @kills.force_false(Mutation.__getstate__, "not isinstance(self.raises, str)", raises=pickle.PicklingError)
+    def test_a_declared_type_comes_back_from_pickling_as_the_type_its_module_now_holds(self):
+        """Test that a declared type whose module was reloaded comes back as the type the reloaded module holds."""
+        mutation = _MUTATION(anchor=is_even, old=_EVEN, new=_ODD, raises=DoublingError)
+        reloaded = type("DoublingError", (Exception,), {"__module__": DoublingError.__module__})
+        with patch.object(mutation_subject, "DoublingError", reloaded):
+            unpickled = pickle.loads(pickle.dumps(mutation))  # noqa: S301 # nosec # pickled here
+        self.assertIs(unpickled.raises, reloaded)
 
 
 class NamesImportedTest(unittest.TestCase):

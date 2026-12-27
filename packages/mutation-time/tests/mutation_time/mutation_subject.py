@@ -150,3 +150,7 @@ class _Vault:
     def __secret(self) -> int:
         """Return the value."""
         return self.value
+
+
+class DoublingError(Exception):
+    """An error for a mutated doubler to raise, of a type this module defines."""

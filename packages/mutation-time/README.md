@@ -73,13 +73,21 @@ The anchor is the code the snippet sits in: a module, or a class, function, meth
 
 ### A mutation that makes the test raise
 
-A regression can crash the code instead of changing its result. The test then raises rather than fails. To count such a crash as a kill, pass the error the mutation causes as `raises`:
+A regression can crash the code instead of changing its result. The test then raises rather than fails. To count such a crash as a kill, pass the type of the error the mutation causes as `raises`:
 
 ```python
-@kills.delete(parse, " or ()", raises="TypeError: 'NoneType' object is not iterable")
+@kills.delete(parse, " or ()", raises=TypeError)
 ```
 
-`raises` names the type of the error and its whole message, as Python prints them in a traceback, however many lines the message has:
+A type matches an error of exactly that type, whatever its message. So it still matches when a new Python release rewords the message. An error of a subclass does not match.
+
+A broken test setup can raise an error of the same type. For example, the mutation below looks up a missing package, and a fixture that lacks another key causes a `KeyError` as well. With the type alone, both crashes count as a kill. Pass a string where the message tells the two apart:
+
+```python
+@kills.force_true(version, "package in versions", raises="KeyError: 'flask'")
+```
+
+A string names the type of the error and its whole message, as Python prints them in a traceback, however many lines the message has:
 
 ```python
 @kills.force_true(check, "not flag", raises="ValueError: first line\nsecond line")
@@ -108,10 +116,10 @@ def test_parity(self):
 
 Checking a mutation has one of four outcomes:
 
-- **Killed**: the test failed against the mutation, or raised the error `raises` names.
+- **Killed**: the test failed against the mutation, or raised an error that `raises` matches.
 - **Survived**: the test passed against the mutation, so it does not guard the change.
 - **Stale**: the mutation could not be applied. The anchor holds the snippet other than once, for example, or the test has no case of the name.
-- **Broken**: the mutated code does not import, or the test raised an error other than the one `raises` names.
+- **Broken**: the mutated code does not import, or the test raised an error that `raises` does not match.
 
 Any outcome other than killed fails the test.
 

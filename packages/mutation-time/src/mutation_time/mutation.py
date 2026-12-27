@@ -104,6 +104,9 @@ OUTSIDE: Final[_Outside] = _Outside.OUTSIDE
 # A mutation names a case of the test's table, or what the test checks outside it.
 type _CaseName = str | _Outside
 
+# A mutation declares the error it causes by the error's type and message, as Python prints them, or by its type alone.
+type _DeclaredError = str | type[BaseException]
+
 # A module's names, each bound to its value.
 type _Namespace = dict[str, object]  # simplint: ignore[imprecise-annotation] # a name may bind any value
 
@@ -117,7 +120,7 @@ class Outcome(StrEnum):
     KILLED and SURVIVED judge the test: it failed against the mutation, or it did not. STALE and BROKEN call for
     rewriting the mutation. Stale means the mutation was never applied, as when the anchor holds the snippet other
     than once, or the mutation names a case the test does not have exactly once. Broken means the mutated source did
-    not import, or the test errored with an error other than the one the mutation declares.
+    not import, or the test errored with an error the mutation does not declare.
     """
 
     KILLED = "killed"
@@ -152,8 +155,9 @@ class _MutationResult:
     cases: tuple[_Case, ...] = ()
 
 
-# What a mutation pickles to: the names of its anchor's module and definition, and the values of its other fields.
-type _State = tuple[str, str, dict[str, str | _CaseName | bool | None]]
+# What a mutation pickles to: the names of its anchor's module and definition, and the values of its other fields. A
+# declared type is given by its two names as well.
+type _State = tuple[str, str, dict[str, tuple[str, str] | _CaseName | bool | None]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -161,8 +165,8 @@ class Mutation:
     """A change to a source file, standing in for a regression, and the description a report gives of the change.
 
     A regression that crashes makes the test raise rather than fail, and so does a mutation that broke the test's
-    scaffolding. Naming the error in `raises` tells the two apart: the test kills the mutation by raising that
-    error, while any other error is reported as broken.
+    scaffolding. Naming the error or its type in `raises` tells the two apart: the test kills the mutation by raising
+    such an error, while any other error is reported as broken.
 
     A mutation that names a case of the test's table is judged on that case alone, whatever the other cases report.
     One that names `OUTSIDE` is judged on what the test checks outside its table.
@@ -177,15 +181,20 @@ class Mutation:
     old: str
     new: str
     change: str
-    raises: str = ""
+    raises: _DeclaredError = ""
     case: _CaseName | None = None
     by_replace: bool = False  # Whether `kills.replace` registered the mutation
 
     def __getstate__(self) -> _State:
-        """Return the anchor's names and the other fields' values, since a module or a property does not pickle."""
+        """Return the anchor's names and the other fields' values, since a module or a property does not pickle.
+
+        A declared type does not pickle once its module is reloaded, so its names stand in for it.
+        """
         values = {
             attribute.name: getattr(self, attribute.name) for attribute in fields(self) if attribute.name != "anchor"
         }
+        if not isinstance(self.raises, str):
+            values["raises"] = (self.raises.__module__, self.raises.__qualname__)
         return self._module.__name__, self._qualified_name, values
 
     @property
@@ -213,13 +222,11 @@ class Mutation:
         return "" if isinstance(anchor, types.ModuleType) else anchor.__qualname__
 
     def __setstate__(self, state: _State) -> None:
-        """Set the anchor that the module's name and the qualified name lead to, and the other fields' values."""
+        """Set the anchor and the declared type that their names lead to, and the other fields' values."""
         module, qualified_name, values = state
-        names = [*filter(None, qualified_name.split("."))]
-        attributes = [*names[:1], *itertools.starmap(_attribute, itertools.pairwise(names))]
-        anchor = functools.reduce(getattr, attributes, importlib.import_module(module))
-        for name, value in {"anchor": anchor, **values}.items():
-            object.__setattr__(self, name, value)
+        object.__setattr__(self, "anchor", _object_named(module, qualified_name))
+        for name, value in values.items():
+            object.__setattr__(self, name, _object_named(*value) if isinstance(value, tuple) else value)
 
     @property
     def anchor_name(self) -> str:
@@ -265,7 +272,7 @@ class Mutation:
             failures, errors = self._reports(run)
         except StaleError as error:
             return _MutationResult(outcome=Outcome.STALE, reason=str(error))
-        if errors and (raised := errors[0][1]) != self.raises.strip():
+        if errors and not self._declares(raised := errors[0][1]):
             return _MutationResult(outcome=Outcome.BROKEN, reason=raised)
         if not failures and not errors:
             return _MutationResult(outcome=Outcome.SURVIVED)
@@ -472,6 +479,21 @@ class Mutation:
             return outside_failures, outside_errors
         message = f"the test has no case named {self.case!r}"
         raise StaleError(message)
+
+    def _declares(self, error: str) -> bool:
+        """Return whether the mutation declares the error, given by its type and message."""
+        if isinstance(self.raises, str):
+            return error == self.raises.strip()
+        module, name = self.raises.__module__, self.raises.__qualname__
+        # Python prints the module in front of the type's name, except for these two modules.
+        return error.partition(":")[0] == (name if module in ("builtins", "__main__") else f"{module}.{name}")
+
+
+def _object_named(module: str, qualified_name: str) -> _Anchor | type[BaseException]:
+    """Return the definition the module holds under the qualified name, or the module where that name is empty."""
+    names = [*filter(None, qualified_name.split("."))]
+    attributes = [*names[:1], *itertools.starmap(_attribute, itertools.pairwise(names))]
+    return functools.reduce(getattr, attributes, importlib.import_module(module))
 
 
 def _attribute(owner: str, name: str) -> str:
@@ -953,7 +975,7 @@ def _register_above[Method: Callable[..., object]](method: Method, mutation: Mut
 class _Kill(TypedDict, total=False):
     """How the test is to kill a mutation: by raising which error, and in which case of its table."""
 
-    raises: str
+    raises: _DeclaredError
     case: _CaseName | None
 
 
