@@ -101,9 +101,9 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
 
     @kills.replace(
         _Workspace.links,
-        "or (path := self.manager.lock.path(self.root)) is None",
-        "or (path := self.manager.lock.path(self.root)) is False",
-        raises="AttributeError: 'NoneType' object has no attribute 'read_text'",
+        "(path := self.manager.lock.path(self.root)) is None",
+        "(path := self.manager.lock.path(self.root)) is False",
+        raises=AttributeError,
     )
     def test_a_dependency_on_a_member_of_a_workspace_without_a_lock_is_checked(self):
         """Test that a dependency on a member's name is looked up where the workspace does not hold a lock."""
@@ -137,9 +137,8 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         """Test that a lock that cannot be read is warned about, and a pin on a member's name is looked up after all."""
         lock = SCAN_ROOT / "package-lock.json"
         mock_post = self.run_checked_by_osv({lock: '{"packages": []}'})
-        self.assert_unreadable_file_logged(
-            lock, FileContent.WORKSPACE_LINKS, ValueError("its packages are not objects")
-        )
+        error = ValueError("its packages are not objects")
+        self.assert_unreadable_file_logged(lock, FileContent.WORKSPACE_LINKS, error)
         assert_osv_asked_about(mock_post, ("a", "0.1.0"), ("clipboard", "2.0.11"), ecosystem="npm")
 
     @kills.replace(ManagerLock.path, "reversed(self.files)", "self.files")
@@ -167,11 +166,10 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         clipboard = ("clipboard", "2.0.11")
         # The document pnpm 12 writes ahead of the lock where the package.json names pnpm as its package manager.
         env = "---\nlockfileVersion: '9.0'\nimporters:\n  .:\n    configDependencies: {}\n---\n"
-        cases = {
+        for case, (pnpm_lock, looked_up) in {
             "link after pnpm's env document": (env + _pnpm_lock_yaml("link:../a"), [clipboard]),
             "registry release": (_pnpm_lock_yaml("0.1.0"), [("a", "0.1.0"), clipboard]),
-        }
-        for case, (pnpm_lock, looked_up) in cases.items():
+        }.items():
             with self.subTest(case):
                 assert_osv_asked_about(self.run_in_pnpm_workspace(pnpm_lock), *looked_up, ecosystem="npm")
 
@@ -199,16 +197,15 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         """Test that a pin bun's lock links to a member is not looked up, while one it nests a release of is."""
         clipboard = ("clipboard", "2.0.11")
         member_link = {"a": "a@workspace:packages/a"}
-        cases = {
-            "link": (member_link, [clipboard]),
-            "registry release": ({**member_link, "b/a": "a@0.1.0"}, [("a", "0.1.0"), clipboard]),
-        }
         workspaces = {
             "": {"name": "root"},
             "packages/a": {"name": "a", "version": "0.1.0"},
             "packages/b": {"name": "b", "dependencies": {"a": "0.1.0", "clipboard": "2.0.11"}},
         }
-        for case, (packages, looked_up) in cases.items():
+        for case, (packages, looked_up) in {
+            "link": (member_link, [clipboard]),
+            "registry release": ({**member_link, "b/a": "a@0.1.0"}, [("a", "0.1.0"), clipboard]),
+        }.items():
             with self.subTest(case):
                 locks = {SCAN_ROOT / "bun.lock": bun_lock_contents(workspaces, packages)}
                 assert_osv_asked_about(
@@ -228,28 +225,22 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
 
     @kills.replace(_YarnLock.links, '.startswith(f"{name}@workspace:")', '.startswith(f"{name}@file:")', case="link")
     @kills.delete(_YarnLock._resolved, ".endswith(locator_end)", case="link")
-    @kills.replace(
-        _YarnLock.links, '.startswith(f"{name}@workspace:")', '.startswith(f"{name}@")', case="registry release"
-    )
+    @kills.replace(_YarnLock.links, '.startswith(f"{name}@workspace:")', '.startswith(f"{name}@")', case="release")
     @staleness_disabled()
     def test_yarn_links_a_member_where_its_lock_says_so(self):
         """Test that a pin yarn's lock links to a member is not looked up, while one it locks a release of is."""
         clipboard = ("clipboard", "2.0.11")
-        cases = {
+        for case, (key, resolution, looked_up) in {
             "link": ('"a@npm:0.1.0, a@workspace:packages/a"', "a@workspace:packages/a", [clipboard]),
-            "registry release": ('"a@npm:0.1.0"', "a@npm:0.1.0", [("a", "0.1.0"), clipboard]),
-        }
-        for case, (key, resolution, looked_up) in cases.items():
+            "release": ('"a@npm:0.1.0"', "a@npm:0.1.0", [("a", "0.1.0"), clipboard]),
+        }.items():
             with self.subTest(case):
                 locks = {SCAN_ROOT / "yarn.lock": _yarn_lock(key, resolution)}
                 mock_post = self.run_checked_by_osv(locks, yarn_runs(Mock(stdout="")))
                 assert_osv_asked_about(mock_post, *looked_up, ecosystem="npm")
 
     @kills.replace(
-        yaml_lock,
-        "(document := parse_last(text)) is None",
-        "(document := parse_last(text)) is False",
-        raises="TypeError: 'NoneType' object is not subscriptable",
+        yaml_lock, "(document := parse_last(text)) is None", "(document := parse_last(text)) is False", raises=TypeError
     )
     @staleness_disabled()
     def test_an_unreadable_pnpm_lock_is_warned_about_and_a_pin_on_a_member_looked_up(self):

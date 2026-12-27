@@ -36,11 +36,10 @@ class ManagersPolicyTest(unittest.TestCase):
         humanize = declaration("humanize", "4.15.0", Mock(), 4, 1)
         build_requirement = declaration("humanize", "4.15.0", Mock(), 4, 1, build_requirement=True)
         in_poetry_table = declaration("humanize", "4.15.0", Mock(), 4, 1, poetry_table=True)
-        cases = {
+        for case, (managers, marked, cause) in {
             "uv and Poetry": ((UV, POETRY), humanize, Cause.UV_PACKAGE_COOLDOWN_SETTING),
             "Poetry and PDM": ((POETRY, PDM), build_requirement, Cause.BUILD_REQUIREMENT_NOT_LOCKED),
             "Poetry's own table": ((UV, POETRY), in_poetry_table, Cause.COOLDOWN_PER_RUN),
-        }
-        for case, (managers, marked, cause) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(managers_policy(MARKER_POLICY, *managers).cooldown_redundancy(marked), cause)

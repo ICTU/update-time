@@ -63,11 +63,10 @@ class MarkerTest(PomXmlTestCase):
     @kills.delete_statement(report_markers, "_LOG.ignored(declaration)", case="a bound naming a pre-release")
     def test_a_marker_holding_every_version_back_is_reported_as_holding_it_back(self):
         """Test that a marker holding every version back is reported once as holding the update, with its directive."""
-        cases = {
+        for case, (directives, directive) in {
             "a version": ("ignore[update]", "ignore[update]"),
             "a bound naming a pre-release": ("ignore[update<=34.1rc1]", "ignore[update<=34.1rc1]"),
-        }
-        for case, (directives, directive) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 pom = self.updated_pom(pom_marking_guava(directives))
                 self.assert_ignored_logged(GUAVA, Location(pom, 6), directive, among_others=True)
@@ -123,15 +122,14 @@ class MarkerTest(PomXmlTestCase):
     def test_a_marker_on_a_parents_property_is_redundant(self):
         """Test that a marker steering the update of a version a parent's property gives is redundant."""
         held_elsewhere = Cause.VERSION_HELD_ELSEWHERE
-        markers = {
+        for directive, (marker, reason) in {
             "ignore[update]": (Marker(ignored_scopes=Scope.UPDATE), held_elsewhere),
             "allow[update>=33]": (
                 Marker(version_bound=bound(Verb.ALLOW, "update>=33")),
                 bound_decides_nothing(held_elsewhere),
             ),
             "set[cooldown=30]": (Marker(cooldown=Override(value=30)), held_elsewhere),
-        }
-        for directive, (marker, reason) in markers.items():
+        }.items():
             with self.subTest(directive=directive):
                 pom = self.find_pom_versioned_by_a_parent(directive)
                 self.mock_serves.return_value = False
@@ -197,12 +195,11 @@ class MarkerTest(PomXmlTestCase):
 
     def test_an_opt_in_is_reported_as_redundant(self):
         """Test that each opt-in is reported for the reason it decides nothing, with or without a version."""
-        cases = {
+        for case, (directive, pom_marking, line, reason) in {
             "floating": ("allow[floating-pin]", pom_marking_guava, 6, Cause.PIN_NOT_FLOATING),
             "hash drift": ("allow[hash-drift]", pom_marking_guava, 6, Cause.NO_HASH_PIN),
             "floating unversioned": ("allow[floating-pin]", _pom_marking_unversioned_guava, 3, Cause.PIN_NOT_FLOATING),
-        }
-        for case, (directive, pom_marking, line, reason) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 pom = self.updated_pom(pom_marking(directive))
                 self.assert_redundant_directive_logged(reason, GUAVA, Location(pom, line), directive)

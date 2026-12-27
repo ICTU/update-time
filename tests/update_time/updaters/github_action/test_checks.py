@@ -115,12 +115,11 @@ class CheckTest(LoggingTestCase):
     @patch_github_with_release("v1.0", STALE_DATE)
     def test_reference_to_the_scanned_repository_is_left_as_it_is_unasked(self, mock_glob: Mock):
         """Test that a reusable workflow of the repository a remote names, in any case, is left as it is, unasked."""
-        cases = {
+        for case, (repository, remote) in {
             "the same spelling": ("react/react", GitHubRepository("react", "react")),
             "a remote in another case": ("react/react", GitHubRepository("React", "React")),
             "a reference in another case": ("React/React", GitHubRepository("react", "react")),
-        }
-        for case, (repository, remote) in cases.items():
+        }.items():
             with self.subTest(case):
                 workflow = f"{repository}/.github/workflows/shared.yml"
                 workflow_yml = scanned_workflow(mock_glob, f"uses: {workflow}@main\n", remotes=frozenset({remote}))
@@ -212,14 +211,13 @@ class CheckTest(LoggingTestCase):
     @patch_github_with_release("v1.1")
     def test_vulnerability_level_none_marker_silences_the_warning(self, mock_glob: Mock):
         """Test that `set[vulnerability-level=none]` on an action silences its warning, and the action still updates."""
-        marker = "  # update-time: set[vulnerability-level=none]"
+        directive = "set[vulnerability-level=none]"
+        marker = f"  # update-time: {directive}"
         with osv(action_advisory("action/action", {"introduced": "0"})):
             workflow_yml = scanned_workflow(mock_glob, f"uses: action/action@{COMMIT_SHA1} # v1.0{marker}\n")
         workflow_yml.write_text.assert_called_once_with(f"uses: action/action@{COMMIT_SHA2} # v1.1{marker}\n")
         location = Location(workflow_yml, 1)
-        self.assert_ignored_vulnerability_logged(
-            "action/action", location, VULNERABILITY.advisory, "set[vulnerability-level=none]"
-        )
+        self.assert_ignored_vulnerability_logged("action/action", location, VULNERABILITY.advisory, directive)
         self.assert_no_warnings_logged()
 
     @patch_github_with_release("v1.1", archived=True)
@@ -229,9 +227,7 @@ class CheckTest(LoggingTestCase):
         workflow_yml.write_text.assert_called_once_with(f"uses: action/action@{COMMIT_SHA2} # v1.1\n")
         self.assert_archived_repository_logged("action/action", Location(workflow_yml, 1))
 
-    @kills.delete(
-        github_workflow, r"[\w\d\.-]+/", raises="ValueError: not enough values to unpack (expected at least 2, got 1)"
-    )
+    @kills.delete(github_workflow, r"[\w\d\.-]+/", raises=ValueError)
     @patch_github_with_release("1.1")
     def test_a_reference_naming_no_repository_is_passed_over(self, mock_glob: Mock):
         """Test that a `uses:` naming no owner and repository is left alone rather than ending the run."""
@@ -242,20 +238,19 @@ class CheckTest(LoggingTestCase):
     @patch_github_with_release("1.1")
     def test_a_scope_the_source_cannot_apply_is_reported_on_a_reference_naming_no_version(self, mock_glob: Mock):
         """Test that a scope GitHub can never apply is reported for a branch reference, which resolves no update."""
-        marker = "  # update-time: ignore[yanked]"
-        workflow_yml = scanned_workflow(mock_glob, f"uses: action/action@main{marker}\n")
-        workflow_yml.write_text.assert_called_once_with(f"uses: action/action@{COMMIT_SHA2} # main{marker}\n")
-        self.assert_redundant_directive_logged(
-            Cause.NO_YANK_CONCEPT, "action/action", Location(workflow_yml, 1), "ignore[yanked]"
-        )
+        directive = "ignore[yanked]"
+        marker = f"  # update-time: {directive}"
+        dependency = "action/action"
+        workflow_yml = scanned_workflow(mock_glob, f"uses: {dependency}@main{marker}\n")
+        workflow_yml.write_text.assert_called_once_with(f"uses: {dependency}@{COMMIT_SHA2} # main{marker}\n")
+        self.assert_redundant_directive_logged(Cause.NO_YANK_CONCEPT, dependency, Location(workflow_yml, 1), directive)
 
     @patch_github_with_release("v1.1", archived=True)
     def test_ignore_archived_marker_silences_the_warning(self, mock_glob: Mock):
         """Test that `ignore[archived]` on an action silences the warning its archived repository would get."""
-        marker = "  # update-time: ignore[archived]"
+        directive = "ignore[archived]"
+        marker = f"  # update-time: {directive}"
         workflow_yml = scanned_workflow(mock_glob, f"uses: action/action@{COMMIT_SHA1} # v1.0{marker}\n")
         workflow_yml.write_text.assert_called_once_with(f"uses: action/action@{COMMIT_SHA2} # v1.1{marker}\n")
-        self.assert_ignored_warning_logged(
-            Scope.ARCHIVED, "action/action", Location(workflow_yml, 1), "ignore[archived]"
-        )
+        self.assert_ignored_warning_logged(Scope.ARCHIVED, "action/action", Location(workflow_yml, 1), directive)
         self.assert_no_warnings_logged()

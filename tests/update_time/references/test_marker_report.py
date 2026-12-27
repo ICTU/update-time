@@ -131,7 +131,7 @@ class WarnAboutRedundantUpdateDirectivesTest(unittest.TestCase):
         reference = Reference("left-pad", "", Mock(), marker=parse_directives("ignore[update] allow[update<3]"))
         policy = MarkerPolicy(
             hold_back_redundancy=lambda _reference: Cause.MANAGER_RESOLVES_THE_VERSION,
-            bound_redundancy=lambda _reference: bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION),
+            bound_redundancy=lambda _reference: Cause.MANAGER_RESOLVES_THE_VERSION,
         )
         warn_about_redundant_update_directives(reference, log, policy)
         log.redundant_directive.assert_called_once_with(reference, "ignore[update]", Cause.MANAGER_RESOLVES_THE_VERSION)
@@ -141,11 +141,14 @@ class WarnAboutRedundantUpdateDirectivesTest(unittest.TestCase):
         "(level := marker.max_update_level.directive)",
         "(level := marker.version_bound_directive)",
     )
+    @kills.delete(MarkerPolicy._redundant_hold_back_directives, "bound_reason or ")
     def test_a_level_is_reported_where_a_bound_decides_nothing(self):
         """Test that a level on a reference whose bound the policy judges to decide nothing is reported, saying why."""
         log = Mock()
         reference = Reference("left-pad", "", Mock(), marker=parse_directives("set[max-update-level=minor]"))
-        reason = bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION)
-        policy = MarkerPolicy(hold_back_redundancy=lambda _reference: None, bound_redundancy=lambda _reference: reason)
+        cause = Cause.MANAGER_RESOLVES_THE_VERSION
+        policy = MarkerPolicy(hold_back_redundancy=lambda _reference: None, bound_redundancy=lambda _reference: cause)
         warn_about_redundant_update_directives(reference, log, policy)
-        log.redundant_directive.assert_called_once_with(reference, "set[max-update-level=minor]", reason)
+        log.redundant_directive.assert_called_once_with(
+            reference, "set[max-update-level=minor]", bound_decides_nothing(cause)
+        )

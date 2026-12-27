@@ -91,7 +91,7 @@ class CooldownTest(PomXmlTestCase):
                 "org.springframework:spring-core", "6.1.0", line=10, managed_at=(PARENT_POM_ID, 12)
             ),
         )
-        cases = {
+        for case, (guava, version, effective_pom) in {
             "no version": (guava_element("33.0.0-jre"), None, EMPTY_EFFECTIVE_POM),
             "an empty version": (guava_element("33.0.0-jre"), "", EMPTY_EFFECTIVE_POM),
             "a version the parent manages": (
@@ -99,8 +99,7 @@ class CooldownTest(PomXmlTestCase):
                 None,
                 managed,
             ),
-        }
-        for case, (guava, version, effective_pom) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 unversioned = dependency_element("org.springframework", "spring-core", version)
                 self.find_pom(pom_declaring(guava, unversioned), effective_pom)

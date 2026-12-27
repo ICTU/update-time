@@ -79,12 +79,11 @@ class StaleDependencyTest(PythonDependencyTomlTestCase):
     def test_stale_dependency_warned(self, get: Mock):
         """Test that a dependency whose newest release is old is warned about, at the line declaring it."""
         get.return_value = dated_pypi_index("1.0")
-        cases = {
+        for case, contents in {
             "an exact pin": pyproject("package==1.0"),
             "a range": pyproject("package>=1.0"),
             "an entry of Poetry's own table": '[tool.poetry.dependencies]\npackage = "^1.0"\n',
-        }
-        for case, contents in cases.items():
+        }.items():
             with self.subTest(case):
                 file = self.file_holding(contents)
                 self.warn_about_dependencies_of(file)
@@ -272,11 +271,10 @@ class ArchivedDependencyTest(PythonDependencyTomlTestCase):
 
     def test_a_marker_silences_a_dependency_that_pins_no_version(self, get: Mock):
         """Test that both project scopes silence their warning for a dependency declared without an exact pin."""
-        cases = {
+        for marker, index in {
             "set[stale-after=0]": dated_pypi_index("1.0"),
             "ignore[archived]": dated_pypi_index("1.0", upload_time=PYPI_RECENT_UPLOAD, archived=True),
-        }
-        for marker, index in cases.items():
+        }.items():
             with self.subTest(marker=marker):
                 get.return_value = index
                 self.warn_about_dependencies_of(self.dependency_toml_file("package>=1.0", marker=marker))
@@ -379,12 +377,11 @@ class RedundantDirectiveTest(PythonDependencyTomlTestCase):
 
     def test_an_opt_in_directive_is_reported(self, get: Mock):
         """Test that each opt-in is reported for the reason it decides nothing, on an exact pin and on a range."""
-        cases = {
+        for case, (spec, directive, reason) in {
             "floating pin on an exact pin": ("package==1.0", "allow[floating-pin]", Cause.PIN_NOT_FLOATING),
             "floating pin on a range": ("package>=1.0", "allow[floating-pin]", Cause.RANGE_NEVER_PINNED),
             "hash drift on an exact pin": ("package==1.0", "allow[hash-drift]", Cause.NO_HASH_PIN),
-        }
-        for case, (spec, directive, reason) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 file = self.dependency_toml_file(spec, marker=directive)
                 self.check_dependencies(get, file)

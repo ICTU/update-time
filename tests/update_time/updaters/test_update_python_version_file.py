@@ -4,13 +4,12 @@ from typing import override
 
 from mutation_time.mutation import kills
 
-from update_time.domain.redundancy import Cause
 from update_time.domain.reference import Reference
-from update_time.io.log import _REQUIRES_PYTHON, FileContent, Logger
+from update_time.io.log import REQUIRES_PYTHON, FileContent, Logger
 from update_time.package_managers.python.uv.workspace import uv_workspace_pyproject_tomls
 from update_time.primitives.location import Location
+from update_time.updaters.runtime_version_files import RuntimeVersionFiles
 from update_time.updaters.update_python_version_file import (
-    _report_requires_python,
     _requires_python,
     _update_python_version_files,
 )
@@ -34,10 +33,6 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
     def run_updater(self) -> None:
         """Update the Python version of the version files."""
         _update_python_version_files()
-
-    def test_unchanged(self):
-        """Test that the version file is not written when it already pins the latest `python` release."""
-        self.assert_file_left_as_it_is(self.update_file("3.13.2\n"))
 
     def test_update(self):
         """Test that the entry is updated to the full latest `python` release on Docker Hub, however precise it is."""
@@ -114,7 +109,7 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         lines = {}
         for member, requires_python in members.items():
             member_file = Location(SCAN_ROOT / f"packages/{member}/pyproject.toml", 2)
-            log_method, fields = held_back_by_range(_REQUIRES_PYTHON, requires_python, member_file)
+            log_method, fields = held_back_by_range(REQUIRES_PYTHON, requires_python, member_file)
             lines[member] = len(self.records_of(log_method, cause=fields["cause"]))
         self.assertEqual(lines, {"a": 1, "b": 1})
 
@@ -125,7 +120,7 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         version_file = self.update_file("3.10\n", latest=("3.11.9", "3.15.1"), directory=SCAN_ROOT / "src/lib")
         version_file.write_text.assert_called_once_with("3.15.1\n")
 
-    @kills.force_false(_report_requires_python, "not bound.admits(reference.current_version)")
+    @kills.force_false(RuntimeVersionFiles.update, "not bound.admits(reference.current_version)")
     def test_an_entry_outside_the_requires_python_is_warned_about(self):
         """Test that an entry the `requires-python` excludes, and the run leaves there, is warned about."""
         self.write_pyproject_toml(">=3.10,<3.12")
@@ -133,21 +128,11 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         version_file.write_text.assert_not_called()
         entry = reference("python", Location(version_file, 1), "3.13.2")
         requires_python = reference("python", Location(PYPROJECT_TOML, 2), ">=3.10,<3.12")
-        log_method, fields = incompatible_runtime_version(entry, requires_python, _REQUIRES_PYTHON)
+        log_method, fields = incompatible_runtime_version(entry, requires_python, REQUIRES_PYTHON)
         self.assert_logged(log_method, **fields)
 
-    @kills.delete(
-        _requires_python,
-        "OSError, ",
-        raises="PermissionError: [Errno 13] Permission denied: '/pyproject.toml'",
-        case="a file it may not read",
-    )
-    @kills.delete(
-        _requires_python,
-        "UnicodeDecodeError",
-        raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
-        case="a file that is not UTF-8",
-    )
+    @kills.delete(_requires_python, "OSError, ", raises=PermissionError, case="a file it may not read")
+    @kills.delete(_requires_python, "UnicodeDecodeError", raises=UnicodeDecodeError, case="a file that is not UTF-8")
     @kills.delete(
         _requires_python,
         "_LOG.unreadable_file(pyproject_toml, error, FileContent.REQUIRES_PYTHON)",
@@ -179,7 +164,7 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         self.update_files(*version_files, latest=("3.11.9", "3.15.1"))
         for version_file in version_files:
             version_file.write_text.assert_called_once_with("3.15.1\n")
-        log_method, fields = version_range_ignored(_REQUIRES_PYTHON, Location(PYPROJECT_TOML, 2))
+        log_method, fields = version_range_ignored(REQUIRES_PYTHON, Location(PYPROJECT_TOML, 2))
         self.assert_logged(log_method, **fields)
 
     def test_requires_python_and_the_marker_bound_both_bound_the_update(self):
@@ -214,49 +199,6 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
                 self.assert_ignored_logged("python", Location(version_file, line))
                 self.assert_no_new_version_logged()
                 self.assert_no_warnings_logged()
-
-    def test_inline_marker_bound_preserves_comment(self):
-        """Test that an inline bound is honoured and its comment is preserved when the version is rewritten."""
-        latest = ("3.12.9", "3.13.2", "3.14.1", "3.16.0")
-        for case, bound, updated in (
-            ("a ceiling", "allow[update<3.13]", "3.12.9"),
-            ("a range to skip", "ignore[update>=3.13,<3.15]", "3.16.0"),
-        ):
-            with self.subTest(case):
-                version_file = self.update_file(f"3.12.6  # update-time: {bound}\n", latest=latest)
-                version_file.write_text.assert_called_once_with(f"{updated}  # update-time: {bound}\n")
-                self.assert_new_version_logged("python", docker_hub_version(updated), Location(version_file, 1))
-                self.assert_no_warnings_logged()
-
-    def test_an_invalid_specifier_is_warned_about_and_the_entry_updates(self):
-        """Test that an unparsable marker specifier is warned about, and the entry updates as usual."""
-        version_file = self.update_file("# update-time: allow[update<<3.13]\n3.12.6\n")
-        version_file.write_text.assert_called_once_with("# update-time: allow[update<<3.13]\n3.13.2\n")
-        # The marker sits on line 1 and the entry it governs on line 2; the warning points at the entry's line.
-        self.assert_invalid_bracket_item_logged("python", Location(version_file, 2), "<<3.13")
-
-    def test_the_cooldown_scope_is_not_reported_as_redundant(self):
-        """Test that a `cooldown` marker on an entry is not reported as redundant."""
-        version_file = self.update_file("# update-time: set[cooldown=30]\n3.12.6\n")
-        version_file.write_text.assert_called_once_with("# update-time: set[cooldown=30]\n3.13.2\n")
-        self.assert_no_warnings_logged()
-
-    def test_the_stale_scope_warns_at_its_own_threshold(self):
-        """Test that a `stale` threshold on an entry warns at that threshold, rather than being redundant."""
-        version_file = self.update_file("# update-time: set[stale-after=90]\n3.12.6\n")
-        version_file.write_text.assert_called_once_with("# update-time: set[stale-after=90]\n3.13.2\n")
-        self.assert_stale_dependency_logged("python", "3.13.2", Location(version_file, 2))
-
-    def test_the_yanked_and_vulnerable_scopes_are_reported_as_redundant(self):
-        """Test that a `yanked` or `vulnerable` marker on an entry is reported as redundant."""
-        for directive, reason in (
-            ("ignore[yanked]", Cause.NO_YANK_CONCEPT),
-            ("set[vulnerability-level=none]", Cause.NO_VULNERABILITY_REPORTS),
-        ):
-            with self.subTest(directive=directive):
-                version_file = self.update_file(f"# update-time: {directive}\n3.12.6\n")
-                version_file.write_text.assert_called_once_with(f"# update-time: {directive}\n3.13.2\n")
-                self.assert_redundant_directive_logged(reason, "python", Location(version_file, 2), directive)
 
     def test_stale_warned(self):
         """Test that a stale `python` release (newest tag pushed long ago) is warned about."""

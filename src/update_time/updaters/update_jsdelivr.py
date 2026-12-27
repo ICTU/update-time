@@ -48,7 +48,7 @@ class _ResolvedURL(ResolvedReference):
         A hash that can't be resolved (an unreachable API, a file jsDelivr doesn't list) leaves nothing to compare, so
         it stays silent and the failed request reports itself.
         """
-        served_hash = integrity_hash(self.dependency, self.current_version, self.filename)
+        served_hash = integrity_hash(self.pinned, self.filename)
         if self.hash_drifted(served_hash):
             _LOG.hash_mismatch(self, self.current_sha, served_hash)
 
@@ -58,7 +58,7 @@ class _ResolvedURL(ResolvedReference):
         Such a URL loads whatever the CDN serves. The pin is only reported when the version stayed put:
         when it moved, the new version is the change to report and the pin travels with it.
         """
-        sha = self.version.sha or integrity_hash(self.dependency, self.version.version, self.filename)
+        sha = self.version.sha or integrity_hash(replace(self.pinned, version=self.version.version), self.filename)
         if not self.version_moved:
             _LOG.pinned(self, replace(self.version, sha=sha))
         return rewrite_string(match, {"open": spell_integrity(sha)})

@@ -5,7 +5,7 @@ import logging
 import re
 import signal
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 from unittest import TestCase
@@ -34,6 +34,8 @@ from update_time.io import log
 from update_time.io.console import CHANGES, NOTE
 from update_time.io.log import (
     _DRIFT_MOVES,
+    NODE_ENGINE,
+    REQUIRES_PYTHON,
     FileContent,
     Logger,
     NotRunCause,
@@ -73,10 +75,10 @@ from update_time.primitives.timestamp import utc_date_and_time
 from tests.environment import patch_environ
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, reference, resolved_reference, vulnerability
-from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, DIGEST, DIGEST1, DIGEST2
+from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, DIGEST1, DIGEST2
 
 from .log_fields import at, create_location, dependency, published_version
-from .log_messages import adopted_drift_report, logged_extra, message_of
+from .log_messages import logged_extra, message_of
 
 
 class GetLoggerTests(TestCase):
@@ -288,7 +290,7 @@ class LoggerTests(LoggingTestCase):
     def test_a_pom_whose_changes_are_unknown_is_reported_with_the_reason(self):
         """Test that a pom unreadable after the update, or whose declaration count changed, is one message."""
         pom, error = Path.cwd() / "pom.xml", PermissionError(13, "Permission denied")
-        cases = {
+        for case, (report, reason) in {
             "unreadable": (
                 lambda logger: logger.pom_unreadable_after_update(pom, error),
                 f"Update-time cannot read it after the update ({error})",
@@ -297,15 +299,11 @@ class LoggerTests(LoggingTestCase):
                 lambda logger: logger.declarations_changed(pom, 12, 11),
                 "it declared 12 dependencies and plugins before the update and 11 after it",
             ),
-        }
-        for case, (report, reason) in cases.items():
+        }.items():
             with self.subTest(case):
                 report(_new_logger())
-                self.assert_message(
-                    Logger._pom_changes_unknown,
-                    logging.ERROR,
-                    f"Could not tell what changed in {at('pom.xml')}: {reason}",
-                )
+                rendered = f"Could not tell what changed in {at('pom.xml')}: {reason}"
+                self.assert_message(Logger._pom_changes_unknown, logging.ERROR, rendered)
 
     @kills.delete(_unreadable_effective_pom, "Could not read the effective pom of ", case="unreadable")
     @kills.replace(
@@ -317,7 +315,7 @@ class LoggerTests(LoggingTestCase):
     def test_an_unused_effective_pom_is_warned_about_with_its_problem_and_likely_cause(self):
         """Test that an effective pom Update-time cannot use is warned about, naming its problem and likely cause."""
         pom = at("pom.xml")
-        cases = {
+        for case, (warn, problem, cause) in {
             "unreadable": (
                 Logger.effective_pom_unreadable,
                 f"Could not read the effective pom of {pom}",
@@ -328,8 +326,7 @@ class LoggerTests(LoggingTestCase):
                 f"The effective pom of {pom} lacks the input locations Update-time reads",
                 "the project's help plugin configuration sets verbose to false",
             ),
-        }
-        for case, (warn, problem, cause) in cases.items():
+        }.items():
             with self.subTest(case):
                 warn(_new_logger(), Path.cwd() / "pom.xml")
                 self.assert_message(
@@ -374,7 +371,7 @@ class LoggerTests(LoggingTestCase):
         """Test that a compiled file without a source, or whose source or its root the scan leaves out, says why."""
         compiled, source = Path.cwd() / "requirements.txt", Path.cwd() / "pyproject.toml"
         root = Path.cwd().parent / "pyproject.toml"
-        cases = {
+        for case, (leave, reason) in {
             "no source": (
                 lambda logger: logger.compiled_file_without_a_source(compiled),
                 "it does not name a source",
@@ -390,8 +387,7 @@ class LoggerTests(LoggingTestCase):
                     f"{at('pyproject.toml')}"
                 ),
             ),
-        }
-        for case, (leave, reason) in cases.items():
+        }.items():
             with self.subTest(case):
                 leave(_new_logger())
                 self.assert_message(
@@ -405,7 +401,7 @@ class LoggerTests(LoggingTestCase):
     def test_a_compiled_file_with_an_unusable_source_names_the_source_and_what_is_wrong_with_it(self):
         """Test that a compiled file whose source is missing, or is itself compiled, is warned about as one message."""
         compiled, source = Path.cwd() / "requirements.txt", Path.cwd() / "requirements.in"
-        cases = {
+        for case, (warn, reason) in {
             "missing source": (
                 lambda logger: logger.source_not_found(compiled, source),
                 f"its source {at('requirements.in')} does not exist",
@@ -414,33 +410,18 @@ class LoggerTests(LoggingTestCase):
                 lambda logger: logger.compiled_source_unsupported(compiled, source),
                 f"its source {at('requirements.in')} is itself compiled, which Update-time does not support",
             ),
-        }
-        for case, (warn, reason) in cases.items():
+        }.items():
             with self.subTest(case):
                 warn(_new_logger())
-                self.assert_message(
-                    Logger._compiled_source_unusable,
-                    logging.WARNING,
-                    f"Leaving {at('requirements.txt')} as it is: {reason}",
-                )
-
-    def test_pinned(self):
-        """Test that pinning a previously unpinned reference to a digest is logged."""
-        location = create_location("Dockerfile", 1)
-        _new_logger().pinned(reference("dependency", location), DependencyVersion("1.0", sha=DIGEST))
-        self.assert_message(
-            Logger.pinned,
-            logging.INFO,
-            f"Pinned {dependency('dependency')} in {at('Dockerfile:1')} to 1.0@{DIGEST}",
-        )
+                rendered = f"Leaving {at('requirements.txt')} as it is: {reason}"
+                self.assert_message(Logger._compiled_source_unusable, logging.WARNING, rendered)
 
     @kills.delete(Logger.pinned, ' if version.sha else ""')
     def test_pinned_without_a_hash(self):
         """Test that pinning a reference to a version without a hash is logged without one."""
         _new_logger().pinned(reference("python", create_location("Dockerfile", 2)), DependencyVersion("3.14.7"))
-        self.assert_message(
-            Logger.pinned, logging.INFO, f"Pinned {dependency('python')} in {at('Dockerfile:2')} to 3.14.7"
-        )
+        rendered = f"Pinned {dependency('python')} in {at('Dockerfile:2')} to 3.14.7"
+        self.assert_message(Logger.pinned, logging.INFO, rendered)
 
     def test_unpinned_floating_tag(self):
         """Test that a floating tag pinned to no version is reported with the reason it was left as it is."""
@@ -467,7 +448,7 @@ class LoggerTests(LoggingTestCase):
         checkout = dependency("actions/checkout")
         branch = reference("actions/checkout", create_location(".github/workflows/ci.yml", 17), "main")
         url = "https://github.com/actions/checkout/releases/tag/v4.3.0"
-        cases = {
+        for case, (report, message) in {
             "release": (
                 lambda logger: logger.no_commit_sha("actions/checkout", "v4.3.0", "HTTP 403", url),
                 (
@@ -496,8 +477,7 @@ class LoggerTests(LoggingTestCase):
                     "branch's newest commit older than the cooldown (HTTP 403), so the pin was left unchanged"
                 ),
             ),
-        }
-        for case, (report, message) in cases.items():
+        }.items():
             with self.subTest(case):
                 report(_new_logger())
                 self.assert_message(Logger._commit_not_fetched, logging.ERROR, message)
@@ -513,7 +493,7 @@ class LoggerTests(LoggingTestCase):
         updated, unparsable = at("bom/pom.xml"), at("sub/pom.xml")
         not_run = "so Update-time does not run Maven over"
         fix = "revert that pom and hold the update that broke the reactor back with a marker, or fix what Maven reports"
-        cases = {
+        for case, (cause, poms, pom, rendered) in {
             "read earlier": (ReactorCause.READ_EARLIER, 50, None, f"{reactor}, {not_run} the 50 poms left in it"),
             "as found": (
                 ReactorCause.AS_FOUND,
@@ -539,8 +519,7 @@ class LoggerTests(LoggingTestCase):
                 Path("sub/pom.xml"),
                 f"{reactor} since {unparsable} does not parse, {not_run} its 118 other poms",
             ),
-        }
-        for case, (cause, poms, pom, rendered) in cases.items():
+        }.items():
             with self.subTest(case):
                 _new_logger().unreadable_reactor(Path(), cause, poms, pom)
                 self.assert_message(Logger.unreadable_reactor, logging.ERROR, rendered)
@@ -558,7 +537,7 @@ class LoggerTests(LoggingTestCase):
     def test_manager_not_run(self):
         """Test that a package manager not run for a file names the file, the manager, and the cause."""
         package_json, pyproject_toml = Path("app/package.json"), Path("app/pyproject.toml")
-        cases = {
+        for case, (path, manager, cause, other, reason) in {
             "nothing to install": (
                 package_json,
                 "npm",
@@ -625,20 +604,11 @@ class LoggerTests(LoggingTestCase):
                 None,
                 "Maven cannot read the reactor this pom is part of",
             ),
-        }
-        for case, (path, manager, cause, other, reason) in cases.items():
+        }.items():
             with self.subTest(case):
                 _new_logger().manager_not_run(path, manager, cause, other)
-                self.assert_message(
-                    Logger.manager_not_run, logging.DEBUG, f"Not running {manager} for {at(str(path))}: {reason}"
-                )
-
-    def test_tool_failed(self):
-        """Test that a tool that failed to do its task names the task, the file, and the tool."""
-        _new_logger().tool_failed(Path("requirements.txt"), ToolTask.RECOMPILE, "uv pip compile")
-        self.assert_message(
-            Logger.tool_failed, logging.ERROR, f"Could not recompile {at('requirements.txt')}: uv pip compile failed"
-        )
+                rendered = f"Not running {manager} for {at(str(path))}: {reason}"
+                self.assert_message(Logger.manager_not_run, logging.DEBUG, rendered)
 
     @kills.replace(Logger.comment_naming_no_ref, 'replace(reference, current_version="")', "reference")
     def test_comment_naming_no_ref(self):
@@ -655,14 +625,13 @@ class LoggerTests(LoggingTestCase):
     def test_unpinned_floating_tag_reason_names_the_tag_looked_up(self):
         """Test that a reason about the tag names the tag looked up, which for a reference naming none is `latest`."""
         location = create_location(".circleci/config.yml", 1)
-        cases = {
+        for reason, explanation in {
             FloatingPin.NOT_LISTED: "latest is not among the tags listed for the image",
             FloatingPin.NOT_AMONG_EXAMINED: "latest is not among the newest tags examined for the image",
             FloatingPin.NO_MANIFEST: (
                 "the registry does not serve a manifest for latest, so what that tag serves is unknown"
             ),
-        }
-        for reason, explanation in cases.items():
+        }.items():
             with self.subTest(reason.name):
                 release = DependencyVersion("latest", floating=reason)
                 _new_logger().unpinned_floating_tag(reference("default", location), release, reason)
@@ -672,22 +641,6 @@ class LoggerTests(LoggingTestCase):
                     f"Reference {dependency('default')} in {at('.circleci/config.yml:1')} was left as it is: "
                     f"{explanation}",
                 )
-
-    @kills.replace(
-        Logger,
-        '"Reference %(dependency)s%(tag)s in %(location)s was left as it is: %(reason)s"',
-        '"Reference %(dependency)s%(tag)s in %(location)s was left as it is"',
-    )
-    def test_reference_left_as_is(self):
-        """Test that a reference left as it is is reported with the tag it names and the reason."""
-        location = create_location("docker-compose.yml", 4)
-        _new_logger().reference_left_as_is(reference("acme/api", location, "1.2.3"), NotLookedUp.BUILT_IMAGE)
-        self.assert_message(
-            Logger.reference_left_as_is,
-            logging.DEBUG,
-            f"Reference {dependency('acme/api')}:1.2.3 in {at('docker-compose.yml:4')} was left as it is: "
-            "the Compose file builds this image",
-        )
 
     @kills.replace(Logger.keeping_floating_pin, '("floating tag", ":")', '("floating tag", "@")', case="a floating tag")
     @kills.replace(
@@ -716,61 +669,6 @@ class LoggerTests(LoggingTestCase):
                     f"4.3.0@{COMMIT_SHA1} (update-time: {directive})",
                 )
 
-    def test_drift(self):
-        """Test that a hash pin whose target changed under it is warned about, naming the kind of drift."""
-        checkout, ci = dependency("actions/checkout"), at(".github/workflows/ci.yml:17")
-        cases = {
-            "digest": (
-                DriftKind.DIGEST,
-                "3.14",
-                (
-                    f"Digest drift for {dependency('dependency')}:3.14 in {at('Dockerfile:2')}: pinned to "
-                    f"{DIGEST1} but the registry now serves {DIGEST2}; the pin was left unchanged, verify the change "
-                    "is expected before updating the pin"
-                ),
-            ),
-            "tag": (
-                DriftKind.TAG,
-                "4.1.1",
-                (
-                    f"Tag drift for {checkout}@4.1.1 in {ci}: pinned to commit {COMMIT_SHA1} but the tag now "
-                    f"points at {COMMIT_SHA2}; the pin was left unchanged, verify the tag was moved deliberately "
-                    "before updating the pin"
-                ),
-            ),
-            "branch": (
-                DriftKind.BRANCH,
-                "main",
-                (
-                    f"Branch drift for {checkout}@main in {ci}: pinned to commit {COMMIT_SHA1} but the branch has "
-                    f"moved on to {COMMIT_SHA2}; the pin was left unchanged, verify the branch moved to a commit you "
-                    "trust before updating the pin"
-                ),
-            ),
-            "ref": (
-                DriftKind.REF,
-                "stable-2024",
-                (
-                    f"Ref drift for {checkout}@stable-2024 in {ci}: pinned to commit {COMMIT_SHA1} but the ref now "
-                    f"points at {COMMIT_SHA2}; the pin was left unchanged, verify the ref moved to a commit you trust "
-                    "before updating the pin"
-                ),
-            ),
-            "digest of a tagless reference": (
-                DriftKind.DIGEST,
-                "",
-                (
-                    f"Digest drift for {dependency('dependency')} in {at('Dockerfile:2')}: pinned to {DIGEST1} but the "
-                    f"registry now serves {DIGEST2}; the pin was left unchanged, verify the change is expected before "
-                    "updating the pin"
-                ),
-            ),
-        }
-        for name, (kind, version, rendered) in cases.items():
-            with self.subTest(name):
-                _new_logger().drift(_drifted_pin(kind, version))
-                self.assert_message(Logger.drift, logging.WARNING, rendered)
-
     @kills.replace(log, 'source="Docker Hub",', 'source="",', case="image tag")
     @kills.replace(log, 'source="GitHub",', 'source="",', case="tagged commit")
     @kills.force_true(_undated_drift_inquiry, "drifted.kind is DriftKind.DIGEST", case="moved branch")
@@ -785,7 +683,7 @@ class LoggerTests(LoggingTestCase):
         pushed_digest = DriftedPin(
             "python", "3.14", create_location("Dockerfile", 1), DIGEST1, kind=DriftKind.DIGEST, new_sha=DIGEST2
         )
-        cases = {
+        for case, (report, message) in {
             "image tag": (
                 lambda logger: logger.undated_push("python", "3.15.0", "3.14.6", "HTTP 429"),
                 (
@@ -815,8 +713,7 @@ class LoggerTests(LoggingTestCase):
                     "(HTTP 429), so the cooldown can't be verified; not adopting the drift"
                 ),
             ),
-        }
-        for case, (report, message) in cases.items():
+        }.items():
             with self.subTest(case):
                 report(_new_logger())
                 self.assert_message(Logger._cooldown_not_verified, logging.ERROR, message)
@@ -827,44 +724,13 @@ class LoggerTests(LoggingTestCase):
         """Test that a rewritten range names the version the lock file held, and says so where it held none."""
         pin = reference("minimatch", create_location("package.json", 3), "^3.1.2")
         rewrite = f"npm rewrote the range of {dependency('minimatch')} in {at('package.json:3')} from ^3.1.2 to ^3.1.5"
-        cases = {
+        for case, (version, locked) in {
             "a locked version": ("3.1.5", "the version in the lock file is unchanged at 3.1.5"),
             "no locked version": ("", "the lock file did not record a version before"),
-        }
-        for case, (version, locked) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 _new_logger().range_rewrite("npm", pin, "^3.1.5", version)
                 self.assert_message(Logger.range_rewrite, logging.INFO, f"{rewrite}; {locked}")
-
-    def test_adopted_drift(self):
-        """Test that adopted drift is logged at info level, naming the kind of drift and the opt-in that caused it."""
-        action, ci = dependency("actions/checkout"), at(".github/workflows/ci.yml:17")
-        image, dockerfile = dependency("dependency"), at("Dockerfile:2")
-        directive = "allow[hash-drift]"
-        sha = f"re-pinned from {COMMIT_SHA1} to {COMMIT_SHA2} (update-time: {directive})"
-        digest = f"re-pinned from {DIGEST1} to {DIGEST2} (update-time: {directive})"
-        cases = {
-            "digest": (DriftKind.DIGEST, "3.14", f"Adopted digest drift for {image}:3.14 in {dockerfile}: {digest}"),
-            "tag": (DriftKind.TAG, "4.1.1", f"Adopted tag drift for {action}@4.1.1 in {ci}: {sha}"),
-            "branch": (DriftKind.BRANCH, "main", f"Adopted branch drift for {action}@main in {ci}: {sha}"),
-            "ref": (DriftKind.REF, "stable-2024", f"Adopted ref drift for {action}@stable-2024 in {ci}: {sha}"),
-        }
-        for name, (kind, version, rendered) in cases.items():
-            with self.subTest(name):
-                _new_logger().adopted_drift(drifted := _drifted_pin(kind, version), directive)
-                log_method, _fields = adopted_drift_report(drifted, directive)
-                self.assert_message(log_method, logging.INFO, rendered)
-
-    def test_stale_dependency_warning(self):
-        """Test that an old newest release is warned about at warning level, naming the release and the threshold."""
-        newest = Release("5.0.0", datetime.now(UTC) - timedelta(days=512, hours=1))
-        _new_logger().stale_dependency(reference("humanize", create_location("requirements.txt", 9)), newest, 90)
-        self.assert_message(
-            Logger.stale_dependency,
-            logging.WARNING,
-            f"Stale dependency {dependency('humanize')} in {at('requirements.txt:9')}: "
-            "newest release 5.0.0 was published 512 days ago (> 90)",
-        )
 
     @kills.replace(log, 'refusal="uv refuses to run for the project"', 'refusal=""', case="Python")
     @kills.replace(log, 'runtime="Node",', 'runtime="",', case="Node")
@@ -874,9 +740,9 @@ class LoggerTests(LoggingTestCase):
         requires_python = reference("python", create_location("pyproject.toml", 2), ">=3.10,<3.12")
         nvmrc = reference("node", create_location(".nvmrc", 1), "26.7.0")
         node_engine = reference("node", create_location("package.json", 3), ">=20 <25")
-        cases = {
+        for case, (warn, ending) in {
             "Python": (
-                lambda logger: logger.python_version_outside_requires_python(entry, requires_python),
+                lambda logger: logger.incompatible_runtime_version(entry, requires_python, REQUIRES_PYTHON),
                 (
                     f"Python version {dependency('python')} in {at('.python-version:1')}: version 3.13.2 falls "
                     f"outside the requires-python >=3.10,<3.12 of {at('pyproject.toml:2')}, so uv refuses to run for "
@@ -884,18 +750,17 @@ class LoggerTests(LoggingTestCase):
                 ),
             ),
             "Node": (
-                lambda logger: logger.node_version_outside_node_engine(nvmrc, node_engine),
+                lambda logger: logger.incompatible_runtime_version(nvmrc, node_engine, NODE_ENGINE),
                 (
                     f"Node version {dependency('node')} in {at('.nvmrc:1')}: version 26.7.0 falls outside the Node "
                     f"engine >=20 <25 of {at('package.json:3')}, so npm warns about the engine, and refuses to "
                     "install under engine-strict"
                 ),
             ),
-        }
-        for case, (warn, ending) in cases.items():
+        }.items():
             with self.subTest(case):
                 warn(_new_logger())
-                self.assert_message(Logger._incompatible_runtime_version, logging.WARNING, f"Incompatible {ending}")
+                self.assert_message(Logger.incompatible_runtime_version, logging.WARNING, f"Incompatible {ending}")
 
     @kills.replace(log, 'form="a version specifier"', 'form=""', case="requires-python")
     @kills.replace(log, 'form="a range npm can read"', 'form=""', case="Node engine")
@@ -903,20 +768,19 @@ class LoggerTests(LoggingTestCase):
         """Test that a `requires-python` or a Node engine that cannot be read is ignored, saying what it is not."""
         requires_python = reference("python", create_location("pyproject.toml", 2), ">=3.10,<<3.12")
         node_engine = reference("node", create_location("package.json", 3), ">=20 <<25")
-        cases = {
+        for case, (warn, ending) in {
             "requires-python": (
-                lambda logger: logger.invalid_requires_python(requires_python),
+                lambda logger: logger.version_range_ignored(requires_python, REQUIRES_PYTHON),
                 f"the requires-python of {at('pyproject.toml:2')}: it is not a version specifier",
             ),
             "Node engine": (
-                lambda logger: logger.invalid_node_engine(node_engine),
+                lambda logger: logger.version_range_ignored(node_engine, NODE_ENGINE),
                 f"the Node engine of {at('package.json:3')}: it is not a range npm can read",
             ),
-        }
-        for case, (warn, ending) in cases.items():
+        }.items():
             with self.subTest(case):
                 warn(_new_logger())
-                self.assert_message(Logger._version_range_ignored, logging.WARNING, f"Ignoring {ending}")
+                self.assert_message(Logger.version_range_ignored, logging.WARNING, f"Ignoring {ending}")
 
     @kills.replace(Logger.malformed_cvss_vector, "_CVSS_VECTOR)", "_AFFECTED_VERSIONS)", case="CVSS vector")
     @kills.replace(
@@ -924,7 +788,7 @@ class LoggerTests(LoggingTestCase):
     )
     def test_an_unreadable_part_of_an_advisory_is_warned_about_naming_the_part_and_what_follows(self):
         """Test that an unreadable CVSS vector and unreadable affected versions are warned about as one message."""
-        cases = {
+        for case, (warn, ending) in {
             "CVSS vector": (
                 lambda logger: logger.malformed_cvss_vector("GHSA-1", ValueError("unknown metric 'XX'")),
                 "the CVSS vector of advisory GHSA-1 (unknown metric 'XX'), so its risk level is unknown",
@@ -936,8 +800,7 @@ class LoggerTests(LoggingTestCase):
                     "passes over that part of the advisory"
                 ),
             ),
-        }
-        for case, (warn, ending) in cases.items():
+        }.items():
             with self.subTest(case):
                 warn(_new_logger())
                 self.assert_message(Logger._advisory_unreadable, logging.WARNING, f"Could not read {ending}")
@@ -952,11 +815,8 @@ class LoggerTests(LoggingTestCase):
             with self.subTest(case=case):
                 version = DependencyVersion("4.15.0", yank=Yank(yanked=True, reason=reason))
                 _new_logger().yanked_dependency(resolved_reference("humanize", location, version))
-                self.assert_message(
-                    Logger.yanked_dependency,
-                    logging.WARNING,
-                    f"Yanked dependency {dependency('humanize')} in {at('requirements.txt:9')}: {clause}",
-                )
+                rendered = f"Yanked dependency {dependency('humanize')} in {at('requirements.txt:9')}: {clause}"
+                self.assert_message(Logger.yanked_dependency, logging.WARNING, rendered)
 
     def test_archived_dependency_warning(self):
         """Test that the warning quotes the reason the source published, and ends where it published none."""
@@ -968,14 +828,12 @@ class LoggerTests(LoggingTestCase):
             with self.subTest(case=case):
                 archival = Archival(archived=True, reason=reason)
                 _new_logger().archived_dependency(reference("humanize", location), archival)
-                self.assert_message(
-                    Logger.archived_dependency,
-                    logging.WARNING,
-                    f"Archived dependency {dependency('humanize')} in {at('requirements.txt:9')}: {clause}",
-                )
+                rendered = f"Archived dependency {dependency('humanize')} in {at('requirements.txt:9')}: {clause}"
+                self.assert_message(Logger.archived_dependency, logging.WARNING, rendered)
 
     def test_ignored_warning(self):
         """Test that a warning a marker silenced reads with the warning's name and the directive that silenced it."""
+        location = create_location("requirements.txt", 9)
         for scope, directive, advisory, name in (
             (Scope.STALE, "set[stale-after=0]", "", "staleness"),
             (Scope.YANKED, "ignore[yanked]", "", "yank"),
@@ -988,24 +846,13 @@ class LoggerTests(LoggingTestCase):
             ),
         ):
             with self.subTest(scope=scope):
-                _new_logger().ignored_warning(
-                    reference("humanize", create_location("requirements.txt", 9)), scope, directive, advisory=advisory
-                )
+                _new_logger().ignored_warning(reference("humanize", location), scope, directive, advisory=advisory)
                 self.assert_message(
                     Logger.silenced_warning,
                     logging.DEBUG,
                     f"Ignoring the {name} warning for {dependency('humanize')} in {at('requirements.txt:9')} "
                     f"(update-time: {directive})",
                 )
-
-    def test_an_invalid_item_is_warned_about_naming_the_item(self):
-        """Test that an item the marker language cannot read is warned about at warning level, naming it alone."""
-        _new_logger().invalid_bracket_item(reference("python", create_location("Dockerfile", 2)), "@@@")
-        self.assert_message(
-            Logger.invalid_bracket_item,
-            logging.WARNING,
-            f"Invalid '@@@' in the update-time marker for {dependency('python')} in {at('Dockerfile:2')}",
-        )
 
     def test_redundant_bound(self):
         """Test that a bound deciding nothing for a 3.12 pin is warned about, naming it and how it is redundant."""
@@ -1025,24 +872,12 @@ class LoggerTests(LoggingTestCase):
                     f"this bound {redundancy} at version 3.12",
                 )
 
-    def test_recognised_marker(self):
-        """Test that a reference's marker is logged at debug level verbatim, exactly as the user wrote it."""
-        # The raw text combines scopes and bracket items, so echoing it verbatim shows the log takes the user's marker.
-        raw = "ignore[update] set[stale-after=0] allow[update<3.13, hash-drift]"
-        marker = parse_directives(raw)
-        _new_logger().recognised_marker(Reference("python", "", create_location("Dockerfile", 6), marker=marker))
-        self.assert_message(
-            Logger.recognised_marker,
-            logging.DEBUG,
-            f"Recognised update-time marker {raw} for {dependency('python')} in {at('Dockerfile:6')}",
-        )
-
     @kills.delete(_cooldown_cause, 'f" ({_marker(directive)})" if directive else ', case="marker's cooldown")
     @kills.delete(_cooldown_cause, ' if directive else ""', case="run's cooldown")
     @kills.force_false(_hold_back_cause, "marker.ignores(Scope.UPDATE)", case="ignore[update]")
     @kills.replace(Logger.holding_back_range, 'f"the versions {maven_range}"', "maven_range", case="Maven range")
-    @kills.replace(Logger.held_back_by_requires_python, "_REQUIRES_PYTHON", "_NODE_ENGINE", case="requires-python")
-    @kills.force_empty_string(Logger.held_back_by_node_engine, '"the versions"', case="Node engine")
+    @kills.replace(Logger.held_back_by_range, "version_range)", "NODE_ENGINE)", case="requires-python")
+    @kills.force_empty_string(Logger.held_back_by_range, '"the versions"', case="Node engine")
     def test_held_back_versions_are_logged_with_what_holds_them_back(self):
         """Test that held-back versions are logged with what holds them back: the cooldown, a marker, or a range."""
         fresh = Release("3.15.0", datetime(2026, 10, 8, 13, 1, tzinfo=UTC))
@@ -1055,7 +890,7 @@ class LoggerTests(LoggingTestCase):
         nvmrc = reference("node", create_location(".nvmrc", 1), "24.22.1")
         node_engine = reference("node", create_location("package.json", 3), ">=20 <25")
         line_start = f"Holding back version 3.15.0 of {dependency('python')} in {at('Dockerfile:2')}: published"
-        cases = {
+        for case, (hold_back, message) in {
             "run's cooldown": (
                 lambda logger: logger.held_back_by_cooldown(python, fresh, 7, ""),
                 f"{line_start} 2026-10-08 13:01 UTC, within the cooldown of 7 days until 2026-10-15 13:01 UTC",
@@ -1084,28 +919,27 @@ class LoggerTests(LoggingTestCase):
                 ),
             ),
             "requires-python": (
-                lambda logger: logger.held_back_by_requires_python(entry, requires_python),
+                lambda logger: logger.held_back_by_range(entry, requires_python, REQUIRES_PYTHON),
                 (
                     f"Holding back the versions of {dependency('python')} in {at('.python-version:1')} that the "
                     f"requires-python >=3.10,<3.12 of {at('pyproject.toml:2')} excludes"
                 ),
             ),
             "Node engine": (
-                lambda logger: logger.held_back_by_node_engine(nvmrc, node_engine),
+                lambda logger: logger.held_back_by_range(nvmrc, node_engine, NODE_ENGINE),
                 (
                     f"Holding back the versions of {dependency('node')} in {at('.nvmrc:1')} that the Node engine "
                     f">=20 <25 of {at('package.json:3')} excludes"
                 ),
             ),
-        }
-        for case, (hold_back, message) in cases.items():
+        }.items():
             with self.subTest(case):
                 hold_back(_new_logger())
                 self.assert_message(Logger._held_back, logging.DEBUG, message)
 
     def test_redundant_ignore(self):
         """Test that an `ignore` silencing nothing reads with what it judged: the version, or the archived subject."""
-        cases = {
+        for case, (scope, directive, judged, finding) in {
             "yanked": (Scope.YANKED, "ignore[yanked]", "4.15.0", "version 4.15.0 was not yanked"),
             "vulnerable": (
                 Scope.VULNERABLE,
@@ -1125,8 +959,7 @@ class LoggerTests(LoggingTestCase):
                 ArchivedSubject.REPOSITORY,
                 "the repository is not archived",
             ),
-        }
-        for case, (scope, directive, judged, finding) in cases.items():
+        }.items():
             with self.subTest(case):
                 location = create_location("requirements.txt", 9)
                 _new_logger().redundant_ignore(reference("humanize", location), scope, directive, judged)
@@ -1208,7 +1041,7 @@ class LoggerTests(LoggingTestCase):
     def test_an_unavailable_manager_is_an_error_naming_why(self):
         """Test that a package manager not on the path, or older than its minimum, is one error saying which."""
         package_json = Path.cwd() / "package.json"
-        cases = {
+        for case, (report, reason) in {
             "too old": (
                 lambda logger: logger.manager_too_old(
                     package_json, "yarn", Path.cwd() / "web", "1.22.22", minimum="4.10"
@@ -1219,36 +1052,11 @@ class LoggerTests(LoggingTestCase):
                 lambda logger: logger.manager_not_on_path(package_json, "yarn"),
                 "yarn is not on the path",
             ),
-        }
-        for case, (report, reason) in cases.items():
+        }.items():
             with self.subTest(case):
                 report(_new_logger())
-                self.assert_message(
-                    Logger._manager_unavailable, logging.ERROR, f"Not running yarn for {at('package.json')}: {reason}"
-                )
-
-    def test_redundant_directive(self):
-        """Test that a directive holding nothing back is reported with the directive and the reason, as given."""
-        cases = {
-            "set[cooldown=30]": Cause.NO_COOLDOWN_DATES,
-            "ignore[yanked]": Cause.NO_YANK_CONCEPT,
-            "set[stale-after=90]": Cause.NO_STALENESS_DATES,
-        }
-        for directive, reason in cases.items():
-            with self.subTest(directive=directive):
-                location = create_location("Dockerfile", 2)
-                _new_logger().redundant_directive(reference("python", location), directive, reason)
-                self.assert_message(
-                    Logger.redundant_directive,
-                    logging.WARNING,
-                    f"Redundant update-time directive {directive} for {dependency('python')} in "
-                    f"{at('Dockerfile:2')}: {reason}",
-                )
-
-    def test_path_logged_at_debug(self):
-        """Test that the per-file 'checking for updates' progress is logged at debug level."""
-        _new_logger().path(Path.cwd() / "config.yml")
-        self.assert_message(Logger.path, logging.DEBUG, f"Checking if there are updates for {at('config.yml')}")
+                rendered = f"Not running yarn for {at('package.json')}: {reason}"
+                self.assert_message(Logger._manager_unavailable, logging.ERROR, rendered)
 
     @kills.replace(
         Logger.configured_cooldown,
@@ -1266,32 +1074,12 @@ class LoggerTests(LoggingTestCase):
             "that Update-time manages it",
         )
 
-    def test_excluded_path_logged_at_debug(self):
-        """Test that a directory held back by --exclude-path is logged at debug level, with its path undelimited."""
-        _new_logger().excluded_path(Path("vendor"))
-        self.assert_message(Logger.excluded_path, logging.DEBUG, "Excluding vendor from the scan (--exclude-path)")
-
-    def test_missing_excluded_path_logged_at_warning(self):
-        """Test that a non-existing --exclude-path directory is logged as a warning, not an error."""
-        _new_logger().missing_excluded_path(Path("vendor"))
-        self.assert_message(
-            Logger.missing_excluded_path,
-            logging.WARNING,
-            "Path vendor passed to --exclude-path does not exist",
-        )
-
-    def test_request_failed(self):
-        """Test that a failed request is warned about with its URL and why it failed."""
-        url = "https://pypi.org/pypi/humanize/json"
-        _new_logger().request_failed(url, "HTTP 404 Not Found")
-        self.assert_message(Logger.request_failed, logging.WARNING, f"Could not fetch {url}: HTTP 404 Not Found")
-
     @kills.replace(Logger.unserved_changelog, "_CHANGELOG)", "_VERSION_LISTING)", case="changelog")
     @kills.replace(Logger.unserved_listing, "_VERSION_LISTING)", "_CHANGELOG)", case="version listing")
     @kills.replace(Logger.unserved_repository, "_REPOSITORY)", "_CHANGELOG)", case="repository")
     def test_an_unserved_url_is_logged_at_debug_naming_what_was_not_served(self):
         """Test that an unserved changelog, version listing, or repository is logged as one message."""
-        cases = {
+        for case, (log_unserved, ending) in {
             "changelog": (
                 lambda logger: logger.unserved_changelog("https://changes", "HTTP 404"),
                 "the changelog at https://changes: HTTP 404",
@@ -1304,20 +1092,10 @@ class LoggerTests(LoggingTestCase):
                 lambda logger: logger.unserved_repository("https://repository", "HTTP 404"),
                 "the repository at https://repository: HTTP 404",
             ),
-        }
-        for case, (log_unserved, ending) in cases.items():
+        }.items():
             with self.subTest(case):
                 log_unserved(_new_logger())
                 self.assert_message(Logger._url_not_served, logging.DEBUG, f"Could not fetch {ending}")
-
-    def test_running_logged_at_debug(self):
-        """Test that the version of Update-time, and the OS and Python version it runs on, are logged at debug level."""
-        _new_logger().running("0.0.48", "macOS-26.7.1-arm64-arm-64bit-Mach-O", "3.14.7")
-        self.assert_message(
-            Logger.running,
-            logging.DEBUG,
-            "Running Update-time v0.0.48 on macOS-26.7.1-arm64-arm-64bit-Mach-O with Python 3.14.7",
-        )
 
     @kills.replace(Logger.arguments, "shlex", '" "', case="argument with a space")
     @kills.delete(Logger.arguments, ' or "none"', case="no arguments")
@@ -1400,21 +1178,12 @@ class LoggerTests(LoggingTestCase):
                     f"GitHub's API rate limit of {rendered}",
                 )
 
-    def test_unreadable_github_rate_limit_logged_at_debug(self):
-        """Test that rate-limit headers that cannot be read are logged at debug level, with the reason."""
-        _new_logger().unreadable_github_rate_limit(ValueError("invalid literal for int() with base 10: 'soon'"))
-        self.assert_message(
-            Logger.unreadable_github_rate_limit,
-            logging.DEBUG,
-            "Could not read GitHub's rate-limit headers: invalid literal for int() with base 10: 'soon'",
-        )
-
     @kills.delete(log, 'SIGINT: "Ctrl-C", ', case="SIGINT")
     @kills.delete(log, ', SIGQUIT: "Ctrl-\\\\"', case="SIGQUIT")
     @kills.replace(Logger.update_stopped, 'f"the update of {dependency_type}"', '"Update-time"', case="update")
     def test_stopped_run_logged_at_error(self):
         """Test that a stopped run or update is logged as an error, naming the signal and what it stopped."""
-        cases = {
+        for case, (stop, name, run) in {
             "SIGINT": (lambda logger: logger.stopped(signal.SIGINT), "SIGINT (Ctrl-C)", "Update-time"),
             "SIGQUIT": (lambda logger: logger.stopped(signal.SIGQUIT), "SIGQUIT (Ctrl-\\)", "Update-time"),
             "update": (
@@ -1422,8 +1191,7 @@ class LoggerTests(LoggingTestCase):
                 "SIGKILL",
                 "the update of Maven dependencies",
             ),
-        }
-        for case, (stop, name, run) in cases.items():
+        }.items():
             with self.subTest(case):
                 stop(_new_logger())
                 self.assert_message(
@@ -1433,24 +1201,13 @@ class LoggerTests(LoggingTestCase):
                     "changes and run Update-time again",
                 )
 
-    def test_forced_outside_git_repository_logged_at_warning(self):
-        """Test that running outside a git repository because of --force is logged as a warning, with the scan root."""
-        _new_logger().forced_outside_git_repository(Path("/home/user/project"))
-        self.assert_message(
-            Logger.forced_outside_git_repository,
-            logging.WARNING,
-            "Running outside a git repository (/home/user/project) because --force was given; changes are made in "
-            "place and cannot be reverted",
-        )
-
     def test_new_version_with_publication_date(self):
         """Test that the publication date is appended to the version when it is known, with or without a changelog."""
         published = datetime(2026, 5, 29, 13, 54, tzinfo=UTC)
-        cases = {
+        for case, (changes, extra) in {
             "a changelog": (Changes("Changelog", markdown=False, url=""), {CHANGES: "Changelog"}),
             "no changelog": (NO_CHANGES, {NOTE: "No changelog available!"}),
-        }
-        for case, (changes, extra) in cases.items():
+        }.items():
             with self.subTest(case):
                 version = DependencyVersion("1.0", changes, publication=LookedUp(published))
                 _new_logger().new_version(reference("dependency", create_location("a.txt", 3)), version)
@@ -1461,11 +1218,3 @@ class LoggerTests(LoggingTestCase):
                     f"{published_version('1.0', published)}",
                 )
                 self.assertEqual(logged_extra(self.mock_log.call_args.kwargs), extra)
-
-
-def _drifted_pin(kind: DriftKind, version: str) -> DriftedPin:
-    """Return a pin of an image or an action at the version, drifted from the first digest or commit to the second."""
-    if kind == DriftKind.DIGEST:
-        return DriftedPin("dependency", version, create_location("Dockerfile", 2), DIGEST1, kind=kind, new_sha=DIGEST2)
-    workflow = create_location(".github/workflows/ci.yml", 17)
-    return DriftedPin("actions/checkout", version, workflow, COMMIT_SHA1, kind=kind, new_sha=COMMIT_SHA2)

@@ -2,12 +2,12 @@
 
 lazy from collections.abc import Callable, Iterable, Mapping
 
+from update_time.manifests.pyproject_toml import declarations_of
 from update_time.manifests.python_dependency_toml import (
     Declaration,
     PythonDependencyToml,
     declarations_naming_a_release,
 )
-from update_time.package_managers.python.uv.workspace import declarations_of
 from update_time.references.delegated import warn_about_delegated_checks
 from update_time.references.marker_report import warn_about_redundant_directives
 from update_time.sources.pypi import SOURCE

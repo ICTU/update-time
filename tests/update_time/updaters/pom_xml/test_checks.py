@@ -105,15 +105,14 @@ class CheckTest(PomXmlTestCase):
         """Test that a version Maven rejects reaches Maven Central but not OSV, and that Maven's error is reported."""
         # Maven stops before any goal runs, so it prints its error but does not write an effective pom.
         spring = "'dependencies.dependency.version' for org.springframework:spring-core:jar"
-        cases = {
+        for case, (version, output) in {
             "property": (
                 "${spring.version}",
                 f"[ERROR] {spring} must be a valid version but is '${{spring.version}}'.",
             ),
             "empty": ("", f"[ERROR] {spring} is missing."),
             "missing": (None, f"[ERROR] {spring} is missing."),
-        }
-        for case, (version, output) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 unversioned = dependency_element("org.springframework", "spring-core", version)
                 self.find_pom(pom_declaring(guava_element("33.0.0-jre"), unversioned), "")
@@ -143,7 +142,7 @@ class CheckTest(PomXmlTestCase):
         # leaves out its `<groupId>`.
         surefire = effective_plugin_element(SUREFIRE, "3.5.0", line=8, managed_at=(PARENT_POM_ID, 12))
         # The warning names the line of the `<version>` element, or of the `<plugin>` lacking one.
-        cases = {
+        for case, (declared, effective_pom, name, version, line) in {
             "a dependency's version from the parent": (
                 pom_declaring(guava_element("${guava.version}")),
                 effective_guava_pom,
@@ -165,8 +164,7 @@ class CheckTest(PomXmlTestCase):
                 "3.5.0",
                 6,
             ),
-        }
-        for case, (declared, effective_pom, name, version, line) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 pom = self.find_pom(declared, effective_pom)
                 with osv(ADVISORY):
@@ -216,7 +214,7 @@ class CheckTest(PomXmlTestCase):
             ),
         )
         # The managing pom comes first.
-        cases = {
+        for case, (contents, effective_pom, artefact, version, line) in {
             "a dependency a scanned parent manages": (
                 (_PARENT_MANAGING_GUAVA, child),
                 _CHILDS_EFFECTIVE_POM_LISTING_A_PROFILE,
@@ -232,8 +230,7 @@ class CheckTest(PomXmlTestCase):
                 "33.0.0-jre",
                 14,
             ),
-        }
-        for case, (contents, effective_pom, artefact, version, line) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 managing, *_ = self.find_poms(*contents, effective_pom=effective_pom)
                 with stale_maven_central_release(version):

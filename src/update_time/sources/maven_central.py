@@ -14,6 +14,7 @@ lazy from collections.abc import Iterator
 
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.cooldown import within_cooldown
+from update_time.domain.dependency import PinnedDependency
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.name import DependencyName, maven_coordinates
 from update_time.domain.project import Project, ProjectGetter, every_project
@@ -26,7 +27,6 @@ from update_time.io.log import Logger, get_logger
 from update_time.manifests.pom_xml import Pom, is_resolved
 from update_time.primitives.iterables import unique
 from update_time.primitives.lookup import LookedUp
-lazy from update_time.domain.dependency import PinnedDependency
 lazy from update_time.domain.version import VersionString
 
 from .github.changelog import (
@@ -112,7 +112,7 @@ def _repository(artefact: DependencyName) -> LookedUp[GitHubRepository]:
     dated version of. The repository is absent where the poms Update-time read name none on GitHub.
     """
     newest = _newest_release(artefact)
-    return LookedUp(None) if newest is None else _pom_repository(artefact, newest.version)
+    return LookedUp(None) if newest is None else _pom_repository(PinnedDependency(artefact, newest.version))
 
 
 def lacks_a_github_repository(artefact: DependencyName) -> bool:
@@ -125,18 +125,18 @@ def lacks_a_github_repository(artefact: DependencyName) -> bool:
     return _repository(artefact).absent
 
 
-def _pom_repository(artefact: DependencyName, version: VersionString) -> LookedUp[GitHubRepository]:
+def _pom_repository(pinned: PinnedDependency) -> LookedUp[GitHubRepository]:
     """Return the GitHub repository the version's pom names, or else the one its parent pom names."""
-    pom = _pom(artefact, version)
+    pom = _pom(pinned)
     if pom is None:
         return LookedUp(None)
-    named = _named_repository(pom, artefact)
+    named = _named_repository(pom, pinned.name)
     if not named.absent:
         return named
     parent_pom = _parent_pom(pom)
     if parent_pom.value is None:
         return parent_pom.failure()
-    return _named_repository(parent_pom.value, artefact)
+    return _named_repository(parent_pom.value, pinned.name)
 
 
 def _parent_pom(pom: Pom) -> LookedUp[Pom]:
@@ -147,7 +147,7 @@ def _parent_pom(pom: Pom) -> LookedUp[Pom]:
     if pom.scm_urls:
         return LookedUp(None, absent=True)
     parent_pom = pom.parent
-    return LookedUp(None, absent=True) if parent_pom is None else LookedUp(_pom(parent_pom.name, parent_pom.version))
+    return LookedUp(None, absent=True) if parent_pom is None else LookedUp(_pom(parent_pom))
 
 
 def _named_repository(pom: Pom, artefact: DependencyName) -> LookedUp[GitHubRepository]:
@@ -159,10 +159,10 @@ def _named_repository(pom: Pom, artefact: DependencyName) -> LookedUp[GitHubRepo
 
 
 @cache
-def _pom(artefact: DependencyName, version: VersionString) -> Pom | None:
+def _pom(pinned: PinnedDependency) -> Pom | None:
     """Return the pom served beside the artefact's version, or None where it is unserved or unparsable."""
-    _group_id, artifact_id = maven_coordinates(artefact)
-    url = f"{_artefact_url(artefact)}/{version}/{artifact_id}-{version}.pom"
+    _group_id, artifact_id = maven_coordinates(pinned.name)
+    url = f"{_artefact_url(pinned.name)}/{pinned.version}/{artifact_id}-{pinned.version}.pom"
     response = look_up(url, _LOG).value
     if response is None:
         return None
@@ -249,7 +249,7 @@ def _published(published: str) -> datetime | None:
         return None
 
 
-SOURCE = Source(
+SOURCE: Final[Source] = Source(
     project=project,
     changes=_get_changes,
     publication_date=publication,

@@ -108,14 +108,14 @@ class GetVulnerabilitiesTest(LoggingTestCase):
         _vulnerability,
         'frozenset(record.get("aliases") or []),',
         'frozenset(record.get("aliases", [])),',
-        raises="TypeError: 'NoneType' object is not iterable",
+        raises=TypeError,
         case="aliases",
     )
     @kills.replace(
         _risk_level,
         'for severity in record.get("severity") or []}',
         'for severity in record.get("severity", [])}',
-        raises="TypeError: 'NoneType' object is not iterable",
+        raises=TypeError,
         case="severity",
     )
     def test_advisory_with_a_null_array(self, mock_post: Mock):
@@ -156,13 +156,12 @@ class GetVulnerabilitiesTest(LoggingTestCase):
         malformed = osv_advisory(_ADVISORY, _SUMMARY, aliases=[_CVE], vectors={"CVSS_V3": _MALFORMED_VECTOR})
         two_advisories = [_expected_vulnerability(_GHSA, "high", aliases=[_CVE, _ADVISORY])]
         three_advisories = [_expected_vulnerability(_GHSA, "high", aliases=[_CVE, _ADVISORY, _BIT])]
-        cases = {
+        for case, (advisories, expected) in {
             "rated first": ((ghsa, pysec), two_advisories),
             "rated second": ((pysec, ghsa), two_advisories),
             "rated last, tying the others": ((pysec, bit, tying_ghsa), three_advisories),
             "rated second, the other's vector malformed": ((malformed, ghsa), two_advisories),
-        }
-        for case, (advisories, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.assert_vulnerabilities(mock_post, advisories, expected)
 
@@ -179,7 +178,7 @@ class GetVulnerabilitiesTest(LoggingTestCase):
         """Test that a vulnerability the databases rate alike is read at the advisory OSV answered with first."""
         ghsa = osv_advisory(_GHSA, _SUMMARY, level="HIGH", aliases=[_CVE])
         pysec = osv_advisory(_ADVISORY, _OTHER_SUMMARY, level="HIGH", aliases=[_CVE])
-        cases = {
+        for case, (advisories, expected) in {
             "the GHSAn advisory first": (
                 (ghsa, pysec),
                 [_expected_vulnerability(_GHSA, "high", aliases=[_CVE, _ADVISORY])],
@@ -188,15 +187,14 @@ class GetVulnerabilitiesTest(LoggingTestCase):
                 (pysec, ghsa),
                 [_expected_vulnerability(_ADVISORY, "high", _OTHER_SUMMARY, aliases=[_CVE, _GHSA])],
             ),
-        }
-        for case, (advisories, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.assert_vulnerabilities(mock_post, advisories, expected)
 
     def test_an_advisory_rated_by_a_cvss_vector_is_compared_at_the_level_it_bands_into(self, mock_post: Mock):
         """Test that an advisory carrying a CVSS vector ranks at the vector's level, above and below a stated one."""
         stated_high = osv_advisory(_GHSA, _SUMMARY, level="HIGH", aliases=[_CVE])
-        cases = {
+        for case, (vector, expected) in {
             "banding above the stated level": (
                 "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",  # 9.8, critical
                 [_expected_vulnerability(_ADVISORY, "critical", _OTHER_SUMMARY, aliases=[_CVE, _GHSA])],
@@ -205,8 +203,7 @@ class GetVulnerabilitiesTest(LoggingTestCase):
                 "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N",  # 3.7, low
                 [_expected_vulnerability(_GHSA, "high", aliases=[_CVE, _ADVISORY])],
             ),
-        }
-        for case, (vector, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 scored = osv_advisory(_ADVISORY, _OTHER_SUMMARY, aliases=[_CVE], vectors={"CVSS_V3": vector})
                 self.assert_vulnerabilities(mock_post, [stated_high, scored], expected)
@@ -243,20 +240,19 @@ class GetVulnerabilitiesTest(LoggingTestCase):
         tied_pairs = [
             _expected_vulnerability(other_cve, "high", _OTHER_SUMMARY, [_ADVISORY, _CVE, third_cve, _BIT, _GHSA])
         ]
-        cases = {
+        for case, (advisories, expected) in {
             "the tying advisory first": ((pysec, ghsa, bit), tied),
             "the tying advisory between": ((ghsa, pysec, bit), tied),
             "the tying advisory last": ((ghsa, bit, pysec), tied),
             "the tied vulnerabilities hold several advisories each": ((*pysec_pair, *bit_pair, tying_ghsa), tied_pairs),
-        }
-        for case, (advisories, expected) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assert_vulnerabilities(mock_post, advisories, expected)
 
     def test_vulnerabilities_naming_nothing_in_common_are_each_reported(self, mock_post: Mock):
         """Test that two vulnerabilities affecting one version are each warned about, however alike their advisories."""
         other_cve = "CVE-2021-2222"
-        cases = {
+        for case, (advisories, expected) in {
             "one vulnerability merged, one on its own": (
                 (
                     osv_advisory(_ADVISORY, _SUMMARY, aliases=[_CVE]),
@@ -283,8 +279,7 @@ class GetVulnerabilitiesTest(LoggingTestCase):
                 (osv_advisory(_ADVISORY, _SUMMARY), osv_advisory(_GHSA, _OTHER_SUMMARY, level="HIGH")),
                 [_expected_vulnerability(_ADVISORY, ""), _expected_vulnerability(_GHSA, "high", _OTHER_SUMMARY)],
             ),
-        }
-        for case, (advisories, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.assert_vulnerabilities(mock_post, advisories, expected)
 
@@ -415,17 +410,16 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
 
     def test_an_affected_version_that_does_not_parse_is_passed_over_with_a_warning(self, mock_post: Mock):
         """Test that the check reads what it can of an advisory whose affected versions do not all parse."""
+        log_method, fields = advisory_unreadable(_GHSA, _AFFECTED_VERSIONS)
         unreadable_bound = {"last_known_affected_version_range": "unknown"}
-        cases = {
+        for case, (advisory, expected) in {
             "a listed version": (_action_advisory(_GHSA, versions=["latest", "1"]), _ACTION_VULNERABILITIES),
             "a range's version": (_action_advisory(_GHSA, {"introduced": "0"}, {"fixed": "unknown"}), []),
             "a last known affected version range": (
                 _action_advisory(_GHSA, {"introduced": "0"}, database_specific=unreadable_bound),
                 _ACTION_VULNERABILITIES,
             ),
-        }
-        log_method, fields = advisory_unreadable(_GHSA, _AFFECTED_VERSIONS)
-        for case, (advisory, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 mock_post.side_effect = osv_api(advisory)
                 self.assertEqual(_action_vulnerabilities("v1"), [expected])
@@ -433,12 +427,11 @@ class GitHubActionVulnerabilitiesTest(LoggingTestCase):
 
     def test_an_unreadable_version_is_warned_about_once_however_many_references_meet_it(self, mock_post: Mock):
         """Test that two references to one action, whose advisory states a version that does not parse, warn once."""
-        advisories = {
+        log_method, fields = advisory_unreadable(_GHSA, _AFFECTED_VERSIONS)
+        for case, advisory in {
             "a listed version": _action_advisory(_GHSA, versions=["latest", "1"]),
             "a range's version": _action_advisory(_GHSA, {"introduced": "0"}, {"fixed": "unknown"}),
-        }
-        log_method, fields = advisory_unreadable(_GHSA, _AFFECTED_VERSIONS)
-        for case, advisory in advisories.items():
+        }.items():
             with self.subTest(case=case):
                 mock_post.side_effect = osv_api(advisory)
                 for version in ("v1", "v2"):

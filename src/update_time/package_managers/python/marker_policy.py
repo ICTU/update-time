@@ -5,7 +5,7 @@ from typing import Final
 
 from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
-from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
+from update_time.domain.redundancy import Cause
 from update_time.lock_files.python_lock import RecordedVersions, recorded_versions_of
 lazy from update_time.domain.version import VersionString
 lazy from update_time.manifests.python_dependency_toml import Declaration
@@ -32,7 +32,7 @@ def _hold_back_redundancy(declaration: Declaration) -> Cause | None:
     return Cause.ENVIRONMENT_MARKER_PIN if declaration.has_environment_marker else None
 
 
-def _bound_redundancy(declaration: Declaration) -> Reason | None:
+def _bound_redundancy(declaration: Declaration) -> Cause | None:
     """Return why a bound decides nothing for the declaration, or None where it narrows the requirement the lock holds.
 
     The manager does not lock a build requirement, and a direct URL does not name a version. Update-time leaves a
@@ -40,14 +40,14 @@ def _bound_redundancy(declaration: Declaration) -> Reason | None:
     is, and an exact pin an `ignore[update]` holds back.
     """
     if declaration.build_requirement:
-        return bound_decides_nothing(Cause.BUILD_REQUIREMENT_NOT_LOCKED)
+        return Cause.BUILD_REQUIREMENT_NOT_LOCKED
     if declaration.direct_url:
-        return bound_decides_nothing(Cause.URL_RATHER_THAN_VERSION)
+        return Cause.URL_RATHER_THAN_VERSION
     if not declaration.pins_a_version:
-        return bound_decides_nothing(Cause.NO_SINGLE_CONSTRAINT) if declaration.lacks_single_constraint else None
+        return Cause.NO_SINGLE_CONSTRAINT if declaration.lacks_single_constraint else None
     if declaration.has_environment_marker:
-        return bound_decides_nothing(Cause.ENVIRONMENT_MARKER_PIN)
-    return bound_decides_nothing(Cause.UPDATE_HELD_BACK) if declaration.marker.ignores(Scope.UPDATE) else None
+        return Cause.ENVIRONMENT_MARKER_PIN
+    return Cause.UPDATE_HELD_BACK if declaration.marker.ignores(Scope.UPDATE) else None
 
 
 def package_cooldown_redundancy(declaration: Declaration) -> Cause | None:
@@ -72,20 +72,10 @@ def policy_leaving_poetry_tables(policy: MarkerPolicy[Declaration]) -> MarkerPol
     def hold_back_redundancy(declaration: Declaration) -> Cause | None:
         return Cause.POETRY_TABLE if declaration.poetry_table else policy.hold_back_redundancy(declaration)
 
-    def bound_redundancy(declaration: Declaration) -> Reason | None:
-        if declaration.poetry_table:
-            return bound_decides_nothing(Cause.POETRY_TABLE)
-        return policy.bound_redundancy(declaration)
+    def bound_redundancy(declaration: Declaration) -> Cause | None:
+        return Cause.POETRY_TABLE if declaration.poetry_table else policy.bound_redundancy(declaration)
 
-    def level_redundancy(declaration: Declaration) -> Reason | None:
-        return bound_redundancy(declaration) or policy.level_redundancy_of(declaration)
-
-    return replace(
-        policy,
-        hold_back_redundancy=hold_back_redundancy,
-        bound_redundancy=bound_redundancy,
-        level_redundancy=level_redundancy,
-    )
+    return replace(policy, hold_back_redundancy=hold_back_redundancy, bound_redundancy=bound_redundancy)
 
 
 # The policy for the markers of a pyproject.toml and of an inline script metadata block, judged without a lock. The
@@ -102,7 +92,7 @@ MARKER_POLICY: Final[MarkerPolicy[Declaration]] = MarkerPolicy(
 UNMANAGED_FILE_POLICY: Final[MarkerPolicy[Declaration]] = replace(
     MARKER_POLICY,
     hold_back_redundancy=lambda _declaration: Cause.UNMANAGED_FILE,
-    bound_redundancy=lambda _declaration: bound_decides_nothing(Cause.UNMANAGED_FILE),
+    bound_redundancy=lambda _declaration: Cause.UNMANAGED_FILE,
     cooldown_redundancy=lambda _declaration: Cause.UNMANAGED_FILE,
 )
 
@@ -120,21 +110,18 @@ def kept_lock_policy(locked_as_written: RecordedVersions | None) -> MarkerPolicy
             return _hold_back_redundancy(declaration)
         return _current_version_redundancy(declaration, locked_as_written)
 
-    def bound_redundancy(declaration: Declaration) -> Reason | None:
+    def bound_redundancy(declaration: Declaration) -> Cause | None:
         if (reason := _bound_redundancy(declaration)) or locked_as_written is None:
             return reason
         if declaration.marker.ignores(Scope.UPDATE) and hold_back_redundancy(declaration) is None:
-            return bound_decides_nothing(Cause.UPDATE_HELD_BACK)
+            return Cause.UPDATE_HELD_BACK
         return None
-
-    def level_redundancy(declaration: Declaration) -> Reason | None:
-        return bound_redundancy(declaration) or _current_version_redundancy(declaration, locked_as_written)
 
     return replace(
         MARKER_POLICY,
         hold_back_redundancy=hold_back_redundancy,
         bound_redundancy=bound_redundancy,
-        level_redundancy=level_redundancy,
+        level_redundancy=lambda declaration: _current_version_redundancy(declaration, locked_as_written),
     )
 
 
@@ -167,11 +154,11 @@ def _versions_locked_for(declaration: Declaration, locked_as_written: RecordedVe
     return set(recorded_versions_of(locked_as_written or {}, declaration.dependency))
 
 
-def _unkept_lock_bound_redundancy(declaration: Declaration) -> Reason | None:
+def _unkept_lock_bound_redundancy(declaration: Declaration) -> Cause | None:
     """Return why a bound decides nothing where the run does not keep the lock: uv resolves a range afresh each run."""
     if reason := _bound_redundancy(declaration):
         return reason
-    return None if declaration.pins_a_version else bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION)
+    return None if declaration.pins_a_version else Cause.MANAGER_RESOLVES_THE_VERSION
 
 
 # A run can remove the lock it created. What uv locks for a dependency without an exact pin then lasts for the run

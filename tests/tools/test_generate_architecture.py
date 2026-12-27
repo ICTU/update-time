@@ -68,9 +68,8 @@ class DiagramTest(unittest.TestCase):
         """Test that a module of the package without an arrow is drawn on its own, and an `__init__.py` is not."""
         edges = [_edge("lock_files/bun_lock.py", "lock_files/locked_versions.py")]
         files = [f"update_time/{path}" for path in ("lock_files/__init__.py", "lock_files/uv_lock.py", "io/fetch.py")]
-        self.assertEqual(
-            _package_diagram(edges, files, "lock_files"), "flowchart TD\n  bun_lock --> locked_versions\n  uv_lock\n"
-        )
+        diagram = _package_diagram(edges, files, "lock_files")
+        self.assertEqual(diagram, "flowchart TD\n  bun_lock --> locked_versions\n  uv_lock\n")
 
 
 def _edge(source: str, target: str, count: int = 1) -> GraphReportEdge:
@@ -104,7 +103,7 @@ class MainTest(unittest.TestCase):
             layers=(_edge("io", "domain"),),
             modules=(
                 _edge("sources/github/refs.py", "sources/github/api.py"),
-                _edge("package_managers/python/uv/lock.py", "package_managers/python/uv/uv.py"),
+                _edge("package_managers/python/uv/lock.py", "package_managers/python/uv/cooldown.py"),
                 _edge("package_managers/python/uv/lock.py", "sources/github/api.py"),
                 _edge("package_managers/maven/reactor.py", "io/process.py"),
             ),
@@ -134,7 +133,7 @@ class MainTest(unittest.TestCase):
                 "flowchart TD\n  maven\n  python\n",
                 "flowchart TD\n  reactor\n",
                 "flowchart TD\n  uv\n",
-                "flowchart TD\n  lock --> uv\n",
+                "flowchart TD\n  lock --> cooldown\n",
                 "flowchart TD\n  github\n",
                 "flowchart TD\n  refs --> api\n",
             ],
@@ -187,6 +186,5 @@ def _serve_edges(
     project_graph.return_value.collapse_to_folder_depth.return_value.snapshot.return_value.edges = layers
     project_graph.return_value.snapshot.return_value.edges = modules
     labels = dict.fromkeys([*(*(edge.source, edge.target) for edge in modules), *files])
-    project_graph.return_value.snapshot.return_value.nodes = tuple(
-        GraphReportNode(id=f"n{index}", label=label) for index, label in enumerate(labels)
-    )
+    nodes = tuple(GraphReportNode(id=f"n{index}", label=label) for index, label in enumerate(labels))
+    project_graph.return_value.snapshot.return_value.nodes = nodes

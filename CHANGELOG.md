@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ### Fixed
 
+- Stop checking and updating a dependency in the `pyproject.toml` source of a compiled requirements file as a PyPI package, where only the root of its uv workspace points it at another index, a path, or a workspace member under `[tool.uv.sources]`.
 - Stop failing to update a project or a script that uv, Poetry, or PDM locks, or a requirements file that uv compiled, where an exact pin names a version younger than the cooldown. Fixes [#670](https://github.com/ICTU/update-time/issues/670).
 - Stop crashing on a Python dependency that pins a local version, such as `torch==2.1.0+cu118`, and move such a pin only to a version with the same label. Fixes [#662](https://github.com/ICTU/update-time/issues/662).
 - Stop reporting a `set[cooldown=…]` as redundant in a project that PDM locks, or may lock in a later run, such as where Update-time cannot read the `pdm.lock`. Fixes [#660](https://github.com/ICTU/update-time/issues/660).

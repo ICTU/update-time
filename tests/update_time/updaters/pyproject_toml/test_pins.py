@@ -10,7 +10,7 @@ from update_time.io.log import Logger
 from update_time.lock_files.uv_lock import _dependencies, _Dependency
 from update_time.manifests.python_dependency_toml import PythonDependencyToml
 from update_time.package_managers.python.lock_update import _locked_pin, _LockUpdate
-from update_time.package_managers.python.uv.uv import _LOG
+from update_time.package_managers.python.uv.cooldown import _LOG
 from update_time.primitives.location import Location
 lazy from update_time.sources.pypi import _ReleaseMetadata  # simplint: ignore[private-import-path] # annotates with it
 
@@ -173,7 +173,7 @@ class PinTest(UpdatedPyprojectTomlTestCase):
     def test_the_locked_version_of_a_dependency_without_an_exact_pin_is_reported_where_it_moved_up(self):
         """Test that a dependency without an exact pin is reported at its line with the version uv lock moved it to."""
         spec = '"package>=1.0,<1.2"'
-        cases = {
+        for case, (contents, group) in {
             "an extra": (
                 f'[project]\nname = "a"\n[project.optional-dependencies]\ncli = [{spec}]\n',
                 ("optional-dependencies", "cli"),
@@ -182,13 +182,11 @@ class PinTest(UpdatedPyprojectTomlTestCase):
                 f'[project]\nname = "a"\n[dependency-groups]\ndev = [{spec}]\n',
                 ("dev-dependencies", "dev"),
             ),
-        }
-        for case, (contents, group) in cases.items():
+        }.items():
             with self.subTest(case):
                 files = {PYPROJECT_TOML: contents, UV_LOCK: uv_lock_contents("1.0", group=group)}
-                self.assertEqual(
-                    self.files_after_update(files, uv_lock_contents("1.1", group=group))[PYPROJECT_TOML], contents
-                )
+                updated_files = self.files_after_update(files, uv_lock_contents("1.1", group=group))
+                self.assertEqual(updated_files[PYPROJECT_TOML], contents)
                 self.assert_new_version_logged("package", NEW_VERSION, Location(PYPROJECT_TOML, 4))
                 self.assert_no_warnings_logged()
 

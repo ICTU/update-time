@@ -117,7 +117,7 @@ class MainTest(unittest.TestCase):
         raises="tools.language_server.LanguageServerError: the language server stopped answering",
         case="a failing server",
     )
-    @kills.force_false(_rename, "not places", case="nothing to rename")
+    @kills.force_false(_rename, "not places", case="no rename")
     @kills.delete(_rename, "not new.isidentifier() or ", case="not an identifier")
     @kills.delete(_rename, " or iskeyword(new)", case="a keyword")
     def test_a_rename_that_is_not_possible(self):
@@ -125,19 +125,13 @@ class MainTest(unittest.TestCase):
         source = _FUNCTION[DEFINING_MODULE]
         sources = {DEFINING_MODULE: source}
         failure = LanguageServerError("the language server stopped answering")
-        cases = {
+        for case, (old, new, answer, reason) in {
             "an unknown name": ("missing", "new", None, "nothing defines missing"),
             "a failing server": ("pkg.mod.old", "new", failure, "the language server stopped answering"),
-            "nothing to rename": (
-                "pkg.mod.old",
-                "new",
-                lambda *_: [],
-                "the language server renames pkg.mod.old nowhere",
-            ),
+            "no rename": ("pkg.mod.old", "new", lambda *_: [], "the language server renames pkg.mod.old nowhere"),
             "not an identifier": ("pkg.mod.old", "1st", None, "1st is not a name Python accepts"),
             "a keyword": ("pkg.mod.old", "class", None, "class is not a name Python accepts"),
-        }
-        for case, (old, new, answer, reason) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(self.rename(old, new, sources, answer=answer), 1)
                 self.assertIn(f"Error: {reason}", self.reported.getvalue())
@@ -149,17 +143,12 @@ class MainTest(unittest.TestCase):
         """Test that a new name is refused where a subclass with an override defines it, or a module using the name."""
         method = "    def {0}(self):\n        pass\n"
         sub_class = f"class Sub(Base):\n{method}\n    def new(self):\n        pass\n"
-        cases = {
-            "a subclass": ("Base.old", f"class Base:\n{method}", sub_class, "pkg.user.Sub.new is defined already"),
-            "a module": (
-                "pkg.mod.old",
-                _FUNCTION[DEFINING_MODULE],
-                "from pkg.mod import {0}\n\ndef new():\n    {0}()\n",
-                "pkg.user.new is defined already",
-            ),
-        }
         overrides = [Position(path=path, line=1, column=8) for path in (DEFINING_MODULE, USING_MODULE)]
-        for case, (old, defining, using, reason) in cases.items():
+        module = "from pkg.mod import {0}\n\ndef new():\n    {0}()\n"
+        for case, (old, defining, using, reason) in {
+            "a subclass": ("Base.old", f"class Base:\n{method}", sub_class, "pkg.user.Sub.new is defined already"),
+            "a module": ("pkg.mod.old", _FUNCTION[DEFINING_MODULE], module, "pkg.user.new is defined already"),
+        }.items():
             with self.subTest(case):
                 sources = {DEFINING_MODULE: defining, USING_MODULE: using}
                 self.assertEqual(self.rename(old, "new", sources, overrides if case == "a subclass" else ()), 1)

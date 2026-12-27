@@ -10,7 +10,7 @@ from update_time.domain.redundancy import Cause
 from update_time.lock_files.compiled_requirements_txt import EXCLUDE_NEWER_OPTION
 from update_time.lock_files.uv_lock import UvLock
 from update_time.manifests.pyproject_config import uv_workspace_root
-from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.manifests.pyproject_toml import PyprojectToml, declarations_of
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.package_managers.python.lock_update import (
@@ -29,14 +29,14 @@ lazy from update_time.io.log import Logger
 lazy from update_time.manifests.inline_script import InlineScript
 lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
-from .uv import (
+from .cooldown import (
     configure_cooldown,
     configure_package_cutoffs,
     exclude_newer_setting,
     holds_managed_cooldown,
     packages_with_a_user_cutoff,
 )
-from .workspace import by_workspace, declarations_of, locked_declarations
+from .workspace import by_workspace, locked_declarations
 
 
 def _update_workspaces(pyproject_tomls: Iterable[PyprojectToml], log: Logger) -> dict[PythonDependencyToml, LockResult]:

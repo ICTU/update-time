@@ -9,8 +9,7 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.formats.toml import without_nested_value
 from update_time.io.log import Logger
-from update_time.package_managers.python.uv import uv
-from update_time.package_managers.python.uv.uv import (
+from update_time.package_managers.python.uv.cooldown import (
     _is_managed,
     _user_sets_exclude_newer,
     configure_cooldown,
@@ -44,7 +43,7 @@ class ConfigureCooldownTest(UvSettingsTestCase):
     """Unit tests for writing the cooldown into a single pyproject.toml, with the file I/O mocked."""
 
     @kills.replace(
-        uv.configure_cooldown,
+        configure_cooldown,
         'remove this comment to set exclude-newer yourself"',
         'remove this comment to prevent Update-time from changing it"',
     )
@@ -75,7 +74,7 @@ class ConfigureCooldownTest(UvSettingsTestCase):
         self.assertIn(exclude_newer, written)
         self.assertIn(f'exclude-newer = "{COOLDOWN.default} days"', written)
 
-    @kills.delete_statement(uv.configure_cooldown, "_LOG.uv_cooldown_not_set(pyproject_toml)")
+    @kills.delete_statement(configure_cooldown, "_LOG.uv_cooldown_not_set(pyproject_toml)")
     def test_warns_about_a_file_whose_tool_tables_cannot_hold_the_cooldown(self):
         """Test that a pyproject.toml whose `tool` is not a table is warned about, and neither written nor logged."""
         self.configure(f'tool = "x"\n{pyproject("a==1.0")}').write_text.assert_not_called()
@@ -122,7 +121,7 @@ class ConfigureCooldownTest(UvSettingsTestCase):
         pyproject_toml = self.configure(pyproject("a==1.0") + _managed("7 days"))
         self.assertIn('exclude-newer = "14 days"', pyproject_toml.write_text.call_args.args[0])
 
-    @kills.delete(uv.configure_cooldown, '_LOG.cooldown_already_set(pyproject_toml, "UV_EXCLUDE_NEWER")')
+    @kills.delete(configure_cooldown, '_LOG.cooldown_already_set(pyproject_toml, "UV_EXCLUDE_NEWER")')
     @patch_environ({"UV_EXCLUDE_NEWER": "2024-01-01"})
     def test_environment_override_writes_nothing(self):
         """Test that nothing is written, nor uv asked for its settings, when UV_EXCLUDE_NEWER is set."""

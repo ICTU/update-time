@@ -94,7 +94,7 @@ class UpdateGitHubActionsTest(GitHubProjectMixin, LoggingTestCase):
 
     @kills.replace(
         _checked_version,
-        "version_at_tag(reference.dependency, reference.current_version)",
+        "version_at_tag(reference.pinned)",
         "reference.current_version",
         case="a version tag",
     )

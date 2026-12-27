@@ -114,14 +114,13 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
     def test_nearest_directory_naming_a_manager_decides(self):
         """Test that a package.json naming npm, or one in a directory between, wins over a pnpm workspace above."""
         npm_project = json.dumps({"packageManager": "npm@11.0.0", **GIT_DEPENDENCY})
-        cases = {
+        for case, files in {
             "the package.json's own field": {SCAN_ROOT / "a/b/package.json": npm_project},
             "a package.json in a directory between": {
                 SCAN_ROOT / "a/package.json": npm_project,
                 SCAN_ROOT / "a/b/package.json": json.dumps(GIT_DEPENDENCY),
             },
-        }
-        for case, files in cases.items():
+        }.items():
             with self.subTest(case):
                 # Without a lock in a/b, the walk up has to reach the field that names npm:
                 self.files.replace_all({SCAN_ROOT / "pnpm-workspace.yaml": "packages:\n  - a/b\n", **files})
@@ -266,11 +265,10 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
     def test_an_unreadable_listing_is_warned_about_and_the_update_reports_no_version(self):
         """Test that unreadable npm list output is warned about, and that npm updates without a version logged."""
         not_objects = "its dependencies are not objects"
-        cases = {
+        for case, (listing, error) in {
             "output that is not JSON": (UNREADABLE, str(UNREADABLE_ERROR)),
             "dependencies that are not an object": ('{"dependencies": []}', not_objects),
-        }
-        for case, (listing, error) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.mock_run.reset_mock()
                 package_json = self.create_package_json(PACKAGE_RANGE)
@@ -479,11 +477,10 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
     @patch_get(registry_publishing_version_1_1())
     def test_new_version_of_each_member_dependency_the_root_updated_is_logged_at_the_member(self):
         """Test that the new version of each member's dependency that npm moved when updating the root is logged."""
-        roots = {
+        for case, contents in {
             "root with dependencies": _WORKSPACE_ROOT_WITH_A_DEPENDENCY,
             "root without dependencies": WORKSPACE_ROOT_WITHOUT_DEPENDENCIES,
-        }
-        for case, contents in roots.items():
+        }.items():
             with self.subTest(case):
                 root = self.write_package_json(contents)
                 members = [

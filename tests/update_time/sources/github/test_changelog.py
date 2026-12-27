@@ -9,6 +9,7 @@ lazy from unittest.mock import Mock
 import requests
 from mutation_time.mutation import kills
 
+from update_time.domain.dependency import PinnedDependency
 from update_time.domain.github_repository import GitHubRepository
 from update_time.sources.github.changelog import (
     _changes_from_files,
@@ -87,13 +88,10 @@ class GetReleaseTest(LoggingTestCase):
 
     def assert_releases(self, repository: str, cases: list[tuple[str, str, str]]) -> None:
         """Assert that each case's package and version resolve, in the repository, to the release its tag names."""
+        github_repository = GitHubRepository("owner", repository)
         for package, version, tag in cases:
             with self.subTest(tag=tag):
-                self.assert_release(
-                    _get_release(GitHubRepository("owner", repository), release_tags(package, version)),
-                    tag,
-                    "Changelog",
-                )
+                self.assert_release(_get_release(github_repository, release_tags(package, version)), tag, "Changelog")
 
     def assert_release(self, release: TaggedVersion | None, tag_name: str, body: str = "") -> None:
         """Assert that the release found is the one the tag names, carrying the changes it was published with."""
@@ -104,7 +102,7 @@ class GetReleaseTest(LoggingTestCase):
         release_tags,
         'for name in names for joiner in ("-v", "-", "@", "/")',
         ' if name == package or joiner != "/"',
-        raises="AttributeError: 'NoneType' object has no attribute 'tag_name'",
+        raises=AttributeError,
         case="gizmo/7.0.0",
     )
     @patch_get_response(
@@ -159,10 +157,8 @@ class GetReleaseTest(LoggingTestCase):
     )
     def test_monorepo_tag_takes_precedence(self):
         """Test that the package-prefixed tag with a v wins over the other spellings of the same version."""
-        self.assert_release(
-            _get_release(GitHubRepository("puppeteer", "monorepo"), release_tags("puppeteer-core", "25.0.4")),
-            "puppeteer-core-v25.0.4",
-        )
+        release = _get_release(GitHubRepository("puppeteer", "monorepo"), release_tags("puppeteer-core", "25.0.4"))
+        self.assert_release(release, "puppeteer-core-v25.0.4")
 
     @patch_get_response(
         [github_release_json("v1.2.3", body="Changelog"), github_release_json("4.5.6", body="Changelog")]
@@ -174,26 +170,23 @@ class GetReleaseTest(LoggingTestCase):
     @patch_get_response([github_release_json("v1.0")])
     def test_no_matching_tag(self):
         """Test that None is returned when no tag matches the requested version."""
-        self.assertIsNone(
-            _get_release(GitHubRepository("owner", "repo with non matching tag"), release_tags("any", "1.1"))
-        )
+        repository = GitHubRepository("owner", "repo with non matching tag")
+        self.assertIsNone(_get_release(repository, release_tags("any", "1.1")))
 
     @patch_get()
     def test_repo_without_releases(self, mock_get: Mock):
         """Test that a non-OK response yields no release, and is reported as a failed fetch."""
         mock_get.return_value = mock_response([], ok=False)
-        self.assertIsNone(
-            _get_release(GitHubRepository("owner", "repo without releases for get_release"), release_tags("any", "1.0"))
-        )
+        repository = GitHubRepository("owner", "repo without releases for get_release")
+        self.assertIsNone(_get_release(repository, release_tags("any", "1.0")))
         self.assert_could_not_fetch_logged(mock_get().url, status=mock_get().status_code)
 
     @patch_get()
     def test_timeout(self, mock_get: Mock):
         """Test that a timed-out request yields no release, and is reported as a timeout."""
         mock_get.side_effect = requests.exceptions.Timeout
-        self.assertIsNone(
-            _get_release(GitHubRepository("owner", "repo without releases for get_release"), release_tags("any", "1.0"))
-        )
+        repository = GitHubRepository("owner", "repo without releases for get_release")
+        self.assertIsNone(_get_release(repository, release_tags("any", "1.0")))
         self.assert_timeout_logged(releases_url("owner/repo without releases for get_release"))
 
 
@@ -205,13 +198,13 @@ class ChangesFromReleaseTest(CacheClearingTestCase):
     @patch_get()
     def test_no_repository(self, mock_get: Mock):
         """Test that the changes are empty, without querying GitHub, when there is no repository."""
-        self.assertEqual(changes_from_release(None, "any", "1.0"), "")
+        self.assertEqual(changes_from_release(None, PinnedDependency("any", "1.0")), "")
         mock_get.assert_not_called()
 
     @patch_get_response([github_release_json("1.1", body="Changelog", html_url=RELEASE_PAGE)])
     def test_the_body_is_returned_as_markdown_linking_the_release_page(self):
         """Test that the body of the matching release is returned as Markdown, linking the release's page."""
-        changes = changes_from_release(GitHubRepository("owner", "repo with changes"), "any", "1.1")
+        changes = changes_from_release(GitHubRepository("owner", "repo with changes"), PinnedDependency("any", "1.1"))
         self.assertEqual(changes, "Changelog")
         self.assertTrue(changes.markdown)
         self.assertEqual(changes.url, self.RELEASE_PAGE)
@@ -219,9 +212,8 @@ class ChangesFromReleaseTest(CacheClearingTestCase):
     @patch_get_response([github_release_json("9.9")])
     def test_no_matching_release(self):
         """Test that the changes are empty when no release matches the version."""
-        self.assertEqual(
-            changes_from_release(GitHubRepository("owner", "repo without matching release"), "any", "1.1"), ""
-        )
+        repository = GitHubRepository("owner", "repo without matching release")
+        self.assertEqual(changes_from_release(repository, PinnedDependency("any", "1.1")), "")
 
     @kills.replace(TaggedVersion.from_release, 'release.get("body")', 'release["body"]', raises="KeyError: 'body'")
     @patch_get_response(
@@ -229,9 +221,8 @@ class ChangesFromReleaseTest(CacheClearingTestCase):
     )
     def test_release_without_body(self):
         """Test that the changes are empty when the release GitHub answers carries no body."""
-        self.assertEqual(
-            changes_from_release(GitHubRepository("owner", "repo without a release body"), "any", "1.1"), ""
-        )
+        repository = GitHubRepository("owner", "repo without a release body")
+        self.assertEqual(changes_from_release(repository, PinnedDependency("any", "1.1")), "")
 
 
 class ChangesFromChangelogFileTest(LoggingTestCase):
@@ -304,14 +295,13 @@ class ChangesFromChangelogFileTest(LoggingTestCase):
     @patch_get()
     def test_directory_that_cannot_be_listed_leaves_the_root_to_supply_the_changes(self, mock_get: Mock):
         """Test that a directory GitHub doesn't list leaves the root to supply the changes, warning only if refused."""
-        cases = {  # The status GitHub answers the listing with, and whether that is a refusal
+        gone = contents_url(self.MONOREPO, "packages/gone")
+        for case, (status, refused) in {  # The status GitHub answers the listing with, and whether that is a refusal
             "not served": (HTTPStatus.NOT_FOUND, False),
             "refused": (HTTPStatus.SERVICE_UNAVAILABLE, True),
-        }
-        for case, (status, refused) in cases.items():
+        }.items():
             with self.subTest(case):
                 unlisted = error_response(status, url="https://not/listed")
-                gone = contents_url(self.MONOREPO, "packages/gone")
                 self.create_responses(mock_get, {"": ("CHANGELOG.md",)}, {gone: unlisted})
                 self.assertEqual(changes_from_changelog_file(self.MONOREPO, "1.1", "packages/gone"), self.CHANGES)
                 if refused:
@@ -319,11 +309,7 @@ class ChangesFromChangelogFileTest(LoggingTestCase):
                 else:
                     self.assert_no_warnings_logged()
 
-    @kills.delete(
-        _list_contents,
-        " if isinstance(entries, list) else ()",
-        raises="TypeError: string indices must be integers, not 'str'",
-    )
+    @kills.delete(_list_contents, " if isinstance(entries, list) else ()", raises=TypeError)
     @kills.replace(_list_contents, ", _ContentsJSON)", ", list[_ContentJSON])")
     @patch_get()
     def test_directory_answered_as_a_file(self, mock_get: Mock):

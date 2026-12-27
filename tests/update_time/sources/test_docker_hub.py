@@ -95,12 +95,11 @@ class DockerHubHeadersTest(LoggingTestCase):
     @patch_get()
     def test_a_request_carries_the_bearer_token_the_credentials_are_exchanged_for(self, mock_get: Mock):
         """Test that each Docker Hub API request carries the bearer token the credentials are exchanged for."""
-        requests_made = {
+        for request, make_request in {
             "push date": lambda: last_pushed("library/python", "3.14"),
             "listing": lambda: tag_listing("library/python", "latest"),
             "archival": lambda: archival("library/python"),
-        }
-        for request, make_request in requests_made.items():
+        }.items():
             with self.subTest(request=request):
                 mock_get.return_value = mock_response({"results": [], "tag_last_pushed": "2026-01-01T00:00:00Z"})
                 make_request()
@@ -131,12 +130,7 @@ class ArchivalTest(LoggingTestCase):
     """Unit tests for the archival state Docker Hub declares for a repository."""
 
     @kills.delete(archival, "HTTPStatus.NOT_FOUND,", case="unserved")
-    @kills.replace(
-        archival,
-        "statuses_meaning_absent=(HTTPStatus.NOT_FOUND,)",
-        "statuses_meaning_absent=tuple(HTTPStatus)",
-        case="unreachable",
-    )
+    @kills.replace(archival, "(HTTPStatus.NOT_FOUND,)", "tuple(HTTPStatus)", case="unreachable")
     @patch_get()
     def test_a_repository_docker_hub_does_not_answer_for_leaves_the_archival_unknown(self, mock_get: Mock):
         """Test that a repository Docker Hub does not serve, or fails to answer for, leaves the archival unknown.

@@ -14,9 +14,9 @@ from update_time.io.filesystem import glob_for
 from update_time.io.log import FileContent, Logger, NotRunCause, get_logger
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.package_json import PackageJson
-from update_time.package_managers.node.manager_choice import SUPPORTED_MANAGERS, manager_choice
+from update_time.package_managers.node.manager_choice import SUPPORTED_MANAGERS, ManagerChoice, manager_choice
 from update_time.package_managers.node.marker_policy import MARKER_POLICY, CheckedFile
-from update_time.package_managers.node.package_manager import ManagedPackageJson
+from update_time.package_managers.node.package_manager import ManagedPackageJson, PackageManager
 from update_time.package_managers.node.pnpm_workspace import update_pnpm_workspace
 from update_time.primitives.text import prose_list
 from update_time.references.delegated import warn_about_delegated_checks
@@ -37,12 +37,9 @@ _UNREADABLE_CATALOGS: Final[partial[None]] = partial(_LOG.unreadable_file, conte
 def _update_package_jsons() -> None:
     """Find all package.json files, update each with its package manager, and check them and the catalogs.
 
-    The package manager runs only for a package.json that declares a dependency or roots a workspace, since it writes
-    a lockfile beside any package.json it runs for. pnpm also runs for a workspace root that does not hold a
-    package.json. A manager runs only where the project's files name one manager. Where it would run but is not on the
+    pnpm also runs for a workspace root that does not hold a package.json. Where a manager would run but is not on the
     path, or too old, nothing of its workspace is checked.
     """
-    # The run for a workspace root updates its members, so the roots go first, and a member is read as that run left it:
     unchecked_roots: set[Path] = set()
     pnpm_workspace_files = list(glob_for(PNPM_WORKSPACE_YAML))
     locked_versions: dict[Path, Mapping[DependencyName, VersionString]] = {}
@@ -52,41 +49,62 @@ def _update_package_jsons() -> None:
         else:
             locked_versions |= managed_root.locked_versions
     supported: list[CheckedFile[PackageJson]] = []
+    # The run for a workspace root updates its members, so the roots go first, and a member is read as that run left it:
     for package_json in sorted(glob_for(PACKAGE_JSON), key=lambda path: len(path.parts)):
         _LOG.path(package_json)
         if (file := PackageJson.readable(package_json, _UNREADABLE_PACKAGE_JSON)) is None:
             continue
         choice = manager_choice(file)
-        if (manager := SUPPORTED_MANAGERS.get(name := choice.name)) is None:
-            _LOG.unsupported_package_manager(package_json, name, prose_list(SUPPORTED_MANAGERS))
+        if (manager := SUPPORTED_MANAGERS.get(choice.name)) is None:
+            _LOG.unsupported_package_manager(package_json, choice.name, prose_list(SUPPORTED_MANAGERS))
             continue
-        if not (file.declares_a_dependency() or manager.roots_a_workspace(file)):
-            _LOG.manager_not_run(package_json, name, NotRunCause.NO_DEPENDENCIES_TO_INSTALL)
-            managed: ManagedPackageJson | None = ManagedPackageJson(file)
-        elif choice.names_more_than_one_manager():
-            _LOG.files_of_more_than_one_manager(package_json, choice.files)
-            managed = ManagedPackageJson(file)
-        else:
-            managed = manager.update_package_json(file)
-        if managed is None or (file_to_check := managed.file) is None:
+        if (managed := _managed_package_json(file, manager, choice)) is None or managed.file is None:
             unchecked_roots.add(manager.workspace_of(package_json.parent).root)
         else:
             locked_versions |= managed.locked_versions
-            checked_package_json = CheckedFile(file_to_check, MARKER_POLICY).judged_by(
-                manager.checked_catalogs(file_to_check)
-            )
-            links = manager.workspace_of(package_json.parent).links(checked_package_json)
-            supported.append(checked_package_json.linked_to(links))
-    files_to_check: list[CheckedFile[PackageJson] | CheckedFile[CatalogsYaml]] = [
-        *supported,
-        *_checked_workspace_files([*pnpm_workspace_files, *glob_for(YARNRC_YML)], unchecked_roots),
-    ]
-    catalog_versions = _catalog_versions(supported, locked_versions)
+            supported.append(_checked_package_json(managed.file, manager))
+    workspace_files = _checked_workspace_files([*pnpm_workspace_files, *glob_for(YARNRC_YML)], unchecked_roots)
+    _warn_about_dependencies(supported, workspace_files, locked_versions)
+    _report_undeclared_references([each.file for each in supported])
+
+
+def _managed_package_json(
+    package_json: PackageJson, manager: PackageManager, choice: ManagerChoice
+) -> ManagedPackageJson | None:
+    """Return the package.json as its manager leaves it, or None where the manager cannot update it.
+
+    The manager runs only for a package.json that declares a dependency or roots a workspace, since it writes a
+    lockfile beside any package.json it runs for. It runs only where the project's files name one manager.
+    """
+    path = package_json.path
+    if not (package_json.declares_a_dependency() or manager.roots_a_workspace(package_json)):
+        _LOG.manager_not_run(path, manager.name, NotRunCause.NO_DEPENDENCIES_TO_INSTALL)
+        return ManagedPackageJson(package_json)
+    if choice.names_more_than_one_manager():
+        _LOG.files_of_more_than_one_manager(path, choice.files)
+        return ManagedPackageJson(package_json)
+    return manager.update_package_json(package_json)
+
+
+def _checked_package_json(package_json: PackageJson, manager: PackageManager) -> CheckedFile[PackageJson]:
+    """Return the package.json to check, with the catalogs of its workspace and its links to the members."""
+    checked_file = CheckedFile(package_json, MARKER_POLICY).judged_by(manager.checked_catalogs(package_json))
+    return checked_file.linked_to(manager.workspace_of(package_json.path.parent).links(checked_file))
+
+
+def _warn_about_dependencies(
+    package_jsons: list[CheckedFile[PackageJson]],
+    workspace_files: list[CheckedFile[CatalogsYaml]],
+    locked_versions: Mapping[Path, Mapping[DependencyName, VersionString]],
+) -> None:
+    """Report the markers in the files, and warn about the dependencies at the versions the locks record."""
+    catalog_versions = _catalog_versions(package_jsons, locked_versions)
+    files: list[CheckedFile[PackageJson] | CheckedFile[CatalogsYaml]] = [*package_jsons, *workspace_files]
     checked_files = [
         checked_file.locked_at(
             _versions_to_check(checked_file, locked_versions.get(checked_file.file.path, {}), catalog_versions)
         )
-        for checked_file in files_to_check
+        for checked_file in files
     ]
     for checked_file in checked_files:
         report_markers(checked_file.declarations, _LOG, checked_file.policy)
@@ -94,7 +112,6 @@ def _update_package_jsons() -> None:
     locked_references: list[Declaration] = [*checked_file.locked_references for checked_file in checked_files]
     served = [*checked_file.registry_declarations for checked_file in checked_files]
     warn_about_delegated_checks(served, _LOG, SOURCE, locked_references=locked_references)
-    _report_undeclared_references([each.file for each in supported])
 
 
 def _catalog_versions(

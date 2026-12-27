@@ -23,7 +23,11 @@ from update_time.package_managers.node.manager_choice import manager_choice
 from update_time.package_managers.node.package_manager import PackageManager, _warn_about_the_binary_lock, _Workspace
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
-from update_time.updaters.update_package_json import _checked_workspace_files, _update_package_jsons
+from update_time.updaters.update_package_json import (
+    _checked_workspace_files,
+    _managed_package_json,
+    _update_package_jsons,
+)
 
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT, STALE_DATE
@@ -91,7 +95,7 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
 
     def test_npm_not_run(self):
         """Test that npm, on the path or not, leaves a project without a lock at its root, and the checks run."""
-        cases = {
+        for case, (files, workspace_root, missing) in {
             "no lock file": ({}, _MEMBER, ()),
             "no lock file, npm not on the path": ({}, _MEMBER, ("npm",)),
             "a lock file beside a workspace member alone": (
@@ -99,8 +103,7 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                 _MEMBER.parent,
                 (),
             ),
-        }
-        for case, (files, workspace_root, missing) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.leave_off_the_path(*missing)
                 self.assert_left_as_it_is(
@@ -113,20 +116,20 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
     @kills.delete(
         is_workspace_member,
         "not excluded and ",
-        raises="StopIteration",
+        raises=StopIteration,
         case="excluded by a negated pattern of the root's workspaces",
     )
     @kills.replace(
         is_workspace_member,
         'any(member.full_match(pattern) for pattern in patterns if not pattern.startswith("!"))',
         "bool(patterns)",
-        raises="StopIteration",
+        raises=StopIteration,
         case="left out of the root's workspaces",
     )
     def test_bun_not_run(self):
         """Test that bun does not update a project whose workspace root does not hold a lock, and the checks run."""
         root = _MEMBER.parent
-        cases = {
+        for case, (files, workspace_root) in {
             "excluded by a negated pattern of the root's workspaces": (
                 {root / "package.json": '{"workspaces": ["*", "!a"]}', root / "bun.lock": ""},
                 _MEMBER,
@@ -135,8 +138,7 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                 {root / "package.json": '{"workspaces": ["b"]}', root / "bun.lock": ""},
                 _MEMBER,
             ),
-        }
-        for case, (files, workspace_root) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assert_left_as_it_is(
                     files=files,
@@ -145,10 +147,9 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                     **not_run("bun", NotRunCause.NO_LOCK_FILE, workspace_root / "bun.lock"),
                 )
 
-    @kills.replace(
+    @kills.delete(
         _warn_about_the_binary_lock,
         "_LOG.binary_lock(workspace.root_file(), binary_lock, workspace.root / workspace.manager.lock.files[0])",
-        "del binary_lock",
     )
     @kills.replace(
         _Workspace.runs_for,
@@ -179,14 +180,13 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
 
     def test_pnpm_not_run(self):
         """Test that pnpm does not update a project whose workspace root does not hold a lock, and the checks run."""
-        cases = {
+        for case, (files, workspace_root) in {
             "no lock file": ({}, _MEMBER),
             "a lock file beside a workspace member alone": (
                 {_MEMBER.parent / "pnpm-workspace.yaml": "packages:\n  - a\n", _MEMBER / "pnpm-lock.yaml": ""},
                 _MEMBER.parent,
             ),
-        }
-        for case, (files, workspace_root) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assert_left_as_it_is(
                     files=files,
@@ -200,22 +200,21 @@ class FilesOfMoreThanOneManagerTest(_ProjectLeftAsItIsTestCase):
     """Unit tests for a package.json whose directory holds the files of more than one package manager."""
 
     @kills.force_false(
-        _update_package_jsons, "choice.names_more_than_one_manager()", case="npm's shrinkwrap file and pnpm's lock"
+        _managed_package_json, "choice.names_more_than_one_manager()", case="npm's shrinkwrap file and pnpm's lock"
     )
     @kills.replace(npm, "(PACKAGE_LOCK, SHRINKWRAP)", "(PACKAGE_LOCK,)", case="npm's shrinkwrap file and pnpm's lock")
     @kills.replace(
         manager_choice,
         "choice_in_directory(ancestor):\n            return choice",
-        "choice_in_directory(ancestor):\n            return _ManagerChoice(name=choice.name)",
+        "choice_in_directory(ancestor):\n            return ManagerChoice(name=choice.name)",
         case="pnpm's and bun's locks at the workspace root",
     )
     def test_no_manager_runs(self):
         """Test that no manager runs where the files of the package.json's project name two, which are warned about."""
-        cases = {
+        for case, (directory, names) in {
             "npm's shrinkwrap file and pnpm's lock": (_MEMBER, ("npm-shrinkwrap.json", "pnpm-lock.yaml")),
             "pnpm's and bun's locks at the workspace root": (_MEMBER.parent, ("pnpm-lock.yaml", "bun.lock")),
-        }
-        for case, (directory, names) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.files.replace_all(dict.fromkeys((directory / name for name in names), ""))
                 package_json = self.write_package_json(self.clipboard_contents(), _MEMBER)
@@ -248,7 +247,7 @@ class FilesOfMoreThanOneManagerTest(_ProjectLeftAsItIsTestCase):
 
     def test_the_manager_runs_where_one_is_named(self):
         """Test that bun runs without a warning where a packageManager field or the files beside it name bun alone."""
-        cases = {
+        for case, (name_field, files) in {
             "a packageManager field beside pnpm's lock": (
                 '"name": "app", "packageManager": "bun@1.4.4"',
                 {_MEMBER / "pnpm-lock.yaml": "", _MEMBER / "bun.lock": bun_lock_at()},
@@ -257,8 +256,7 @@ class FilesOfMoreThanOneManagerTest(_ProjectLeftAsItIsTestCase):
                 '"name": "app"',
                 {_MEMBER / "bun.lock": bun_lock_at(), _MEMBER / "bun.lockb": ""},
             ),
-        }
-        for case, (name_field, files) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.files.replace_all(files)
                 self.write_package_json(self.clipboard_contents().replace('"name": "app"', name_field), _MEMBER)
@@ -313,20 +311,19 @@ class WorkspaceRootOutsideTheScanTest(_ProjectLeftAsItIsTestCase):
 class ManagerVersionTest(_ProjectLeftAsItIsTestCase):
     """Unit tests for a package.json whose workspace root runs a manager too old to update it, or that cannot run."""
 
-    @kills.replace(manager_version, "(11, 10)", "(11, 9)", raises="StopIteration", case="npm")
-    @kills.replace(manager_version, "(10, 23)", "(10, 22)", raises="StopIteration", case="pnpm")
+    @kills.replace(manager_version, "(11, 10)", "(11, 9)", raises=StopIteration, case="npm")
+    @kills.replace(manager_version, "(10, 23)", "(10, 22)", raises=StopIteration, case="pnpm")
     @kills.delete(_Workspace.root_file, ".exists()", case="pnpm")
-    @kills.replace(manager_version, "(4, 10)", "(2,)", raises="StopIteration", case="yarn")
-    @kills.replace(manager_version, "(1, 4)", "(1, 3)", raises="StopIteration", case="bun")
+    @kills.replace(manager_version, "(4, 10)", "(2,)", raises=StopIteration, case="yarn")
+    @kills.replace(manager_version, "(1, 4)", "(1, 3)", raises=StopIteration, case="bun")
     def test_a_manager_before_its_minimum_neither_updates_nor_checks_the_project(self):
         """Test that a manager before its minimum neither updates nor checks the project, which is an error."""
-        cases = {
+        for manager, (lock, version, minimum) in {
             "npm": ("package-lock.json", "11.9.0", "11.10"),
             "pnpm": ("pnpm-lock.yaml", "10.22.0", "10.23"),
             "yarn": ("yarn.lock", "4.9.0", "4.10"),
             "bun": ("bun.lock", "1.3.14", "1.4"),
-        }
-        for manager, (lock, version, minimum) in cases.items():
+        }.items():
             with self.subTest(manager):
                 self.files.replace_all({SCAN_ROOT / lock: ""})
                 self.assert_too_old_manager_left_alone(manager, version, minimum)

@@ -14,12 +14,11 @@ class ProseListTest(unittest.TestCase):
 
     def test_the_items_are_listed_as_a_sentence_lists_them(self):
         """Test that one item stands alone, two take `and`, and three or more take commas and `and` before the last."""
-        cases = {
+        for case, (items, expected) in {
             "one item": (["a"], "a"),
             "two items": (["a", "b"], "a and b"),
             "three items": (["a", "b", "c"], "a, b, and c"),
-        }
-        for case, (items, expected) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(prose_list(items), expected)
 

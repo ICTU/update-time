@@ -110,12 +110,7 @@ class NpmjsNewestReleaseTest(LoggingTestCase):
         """Test that an unreachable registry yields no release instead of crashing."""
         self.assertIsNone(_newest_release("package"))
 
-    @kills.replace(
-        _package_metadata,
-        "body=_PackageJSON",
-        "body=dict",
-        raises="TypeError: fromisoformat() argument must be str, not int",
-    )
+    @kills.replace(_package_metadata, "body=_PackageJSON", "body=dict", raises=TypeError)
     @patch_get_response({"time": {"1.0.0": 5}}, url=_package_url("package"))
     def test_a_time_map_holding_a_number_yields_no_release_and_is_warned_about(self):
         """Test that a package document dating a version with a number is warned about, its newest release unknown."""
@@ -139,23 +134,18 @@ class NpmjsArchivalTest(LoggingTestCase):
         raises="KeyError: 'repository'",
     )
     @kills.replace(
-        _repository,
-        '"repository") or ""',
-        '"repository", "")',
-        case="a repository of null",
-        raises="AttributeError: 'NoneType' object has no attribute 'get'",
+        _repository, '"repository") or ""', '"repository", "")', case="a repository of null", raises=AttributeError
     )
     @kills.append(_repository, "LookedUp(None", ", absent=True", case="a document that fails to fetch")
     def test_archival_may_be_reported_unless_the_registry_names_no_github_repository(self):
         """Test that a package document rules archival out where it does not name a GitHub repository."""
-        cases = {
+        for case, (response, reported) in {
             "a repository on GitHub": (mock_response({"repository": _REPOSITORY}), True),
             "a repository outside GitHub": (mock_response({"repository": {"url": "https://gitlab.com/o/r"}}), False),
             "no repository": (mock_response({}), False),
             "a repository of null": (mock_response({"repository": None}), False),
             "a document that fails to fetch": (error_response(503), True),
-        }
-        for case, (response, reported) in cases.items():
+        }.items():
             with self.subTest(case=case), patch_get(return_value=response):
                 self.assertEqual(project.may_report_archival(PinnedDependency(case, "1.0")), reported)
 
@@ -228,12 +218,7 @@ class GetChangesRepositoryTest(LoggingTestCase):
                 self.assertEqual(requested_urls(mock_get), [_package_url(package)])
                 self.assert_no_warnings_logged()
 
-    @kills.append(
-        _RepositoryJSON,
-        "url: NotRequired[str",
-        " | int",
-        raises="TypeError: expected string or bytes-like object, got 'int'",
-    )
+    @kills.append(_RepositoryJSON, "url: NotRequired[str", " | int", raises=TypeError)
     @patch_get_response({"versions": {"1.0": {"repository": {"url": 42}}}}, url=_package_url("package"))
     def test_a_repository_url_that_is_not_a_string_is_warned_about(self):
         """Test that metadata whose repository URL is a number is warned about, and gives an empty changelog."""
@@ -252,13 +237,11 @@ class GetChangesRepositoryTest(LoggingTestCase):
         ):
             with self.subTest(repository=repository):
                 mock_get.reset_mock()
-                respond_per_url(
-                    mock_get,
-                    {
-                        _package_url(package): _package_document(repository),
-                        releases_url(_REPOSITORY): mock_response([release]),
-                    },
-                )
+                responses = {
+                    _package_url(package): _package_document(repository),
+                    releases_url(_REPOSITORY): mock_response([release]),
+                }
+                respond_per_url(mock_get, responses)
                 self.assertEqual(_get_changes(PinnedDependency(package, "1.0")), "Changelog")
                 self.assertEqual(requested_urls(mock_get), [_package_url(package), releases_url(_REPOSITORY)])
 
@@ -289,18 +272,16 @@ class GetChangesFallbackTest(LoggingTestCase):
         holds, keyed by directory and by the empty string for its root. A file named like a changelog answers the
         changelog naming version 1.0.
         """
-        respond_per_url(
-            mock_get,
-            {
-                _package_url("package"): _package_document(repository or name),
-                releases_url(name): mock_response(releases),
-                **{
-                    contents_url(name, directory): mock_response(contents_json(file))
-                    for directory, file in listings.items()
-                },
-                file_url("CHANGELOG.md"): mock_response(text=self.CHANGELOG),
+        responses = {
+            _package_url("package"): _package_document(repository or name),
+            releases_url(name): mock_response(releases),
+            **{
+                contents_url(name, directory): mock_response(contents_json(file))
+                for directory, file in listings.items()
             },
-        )
+            file_url("CHANGELOG.md"): mock_response(text=self.CHANGELOG),
+        }
+        respond_per_url(mock_get, responses)
 
     @patch_get()
     def test_no_changelog_file_when_a_release_matches(self, mock_get: Mock):

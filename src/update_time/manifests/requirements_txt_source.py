@@ -6,13 +6,13 @@ lazy from pathlib import Path
 lazy from update_time.domain.reference import Reference
 
 from . import requirements_txt
-from .pyproject_toml import PyprojectToml
+from .pyproject_toml import PyprojectToml, declarations_of
 
 
 def declarations(source: Path) -> Sequence[Reference]:
     """Return the requirements the source declares."""
     if is_pyproject_toml(source):
-        return PyprojectToml(source).declarations()
+        return declarations_of(PyprojectToml(source))
     return requirements_txt.declarations(source)
 
 

@@ -32,12 +32,11 @@ class RepositoryTest(unittest.TestCase):
     @kills.replace(Image.of, "host, path = first, remainder", "host, path = first, name", case="ghcr.io/owner/repo")
     def test_the_repository_drops_the_host_and_adds_docker_hubs_namespace(self):
         """Test that the repository drops the host, and puts a Docker Hub name without a namespace in `library/`."""
-        cases = {
+        for name, repository in {
             "node": "library/node",
             "docker.io/redis": "library/redis",
             "docker.io/library/redis": "library/redis",
             "ghcr.io/owner/repo": "owner/repo",
-        }
-        for name, repository in cases.items():
+        }.items():
             with self.subTest(case=name):
                 self.assertEqual(Image.of(name).repository, repository)

@@ -215,11 +215,10 @@ class SectionEndTest(unittest.TestCase):
     @kills.force_false(is_anchor, "_ANCHOR.fullmatch(line) is not None", case="HTML anchor")
     def test_changes_end_before_the_anchor_of_the_next_section(self):
         """Test that the changes leave out the anchor a changelog puts above the next version's heading."""
-        cases = {
+        for case, (v1_change, next_section) in {
             "reStructuredText label": ("1.0\n===\n\n- Fixed ...", ".. _v0-9:\n\n0.9\n===\n\n- Changed ...\n"),
             "HTML anchor": ("## 1.0\n\n- Fixed ...", '<a name="release-0-9"></a>\n\n## 0.9\n\n- Changed ...\n'),
-        }
-        for case, (v1_change, next_section) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 text = f"Changelog\n\n{v1_change}\n\n{next_section}"
                 self.assertEqual(get_version_changes_from_changelog(text, "1.0"), v1_change)

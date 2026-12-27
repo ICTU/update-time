@@ -226,16 +226,15 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         _numbers,
         "all(number.isdigit() for number in numbers)",
         "numbers",
-        raises="ValueError: invalid literal for int() with base 10: 'PDM 2'",
+        raises=ValueError,
         case="prints its version in another form",
     )
     def test_a_pdm_whose_version_cannot_be_read_updates_the_project(self):
         """Test that PDM runs where Update-time cannot read the version it prints, which is warned about."""
-        cases = {
+        for case, (printed, reason) in {
             "prints nothing": ("", "it did not print a version"),
             "prints its version in another form": ("PDM 2.29.8", "it printed PDM 2.29.8, which is not a version"),
-        }
-        for case, (printed, reason) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.mock_run.reset_mock()
                 self.printed_pdm_version = printed
@@ -440,7 +439,7 @@ class PdmTest(UpdatedPyprojectTomlTestCase):
         self.assertIn(upgrade, self.pdm_locks())
 
     @kills.force_false(_locking_choice, "not manager.locks_a_dependency_of(config)")
-    @kills.delete_statement(
+    @kills.delete(
         _locking_choice, "_LOG.manager_not_run(pyproject_toml, manager.name, NotRunCause.NO_DEPENDENCIES_TO_RESOLVE)"
     )
     @kills.delete(LockingManager.locks_a_dependency_of, "self.locks_poetry_tables and ")

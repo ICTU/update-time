@@ -55,7 +55,7 @@ _MODULE_RANKS: Final[frozendict[str, tuple[tuple[str, ...], ...]]] = frozendict(
             ("requirements_txt_files",),
         ),
         "package_managers/python/uv": (
-            ("uv", "workspace"),
+            ("cooldown", "workspace"),
             ("lock", "requirements_compiler"),
         ),
     }
@@ -91,51 +91,59 @@ class DependenciesTest(unittest.TestCase):
 
     def test_no_script_imports(self):
         """Test that scripts are not imported, by name or through the package holding them."""
-        assert_passes(project_files("src/").should_not().depend_on_files().with_name("update_*.py"))
+        assert_passes(project_files("src/").should_not().depend_on_files().in_path(_modules("updaters/update_*.py")))
         assert_passes(project_files("src/").should_not().depend_on_files().in_path(_package_init("updaters")))
 
     def test_name_and_version_modules_are_leaves(self):
         """Test that `name.py` and `version.py` depend on nothing else in `domain`, so the rest can build on them."""
         for module in ("name.py", "version.py"):
             with self.subTest(module):
-                leaf = project_files("src/").with_name(module)
+                leaf = project_files("src/").in_path(_modules(f"domain/{module}"))
                 assert_passes(leaf.should_not().depend_on_files().in_path(_in_layer("domain")))
 
     def test_dependency_module_depends_on_its_building_blocks_alone(self):
         """Test that `dependency.py` depends on its building blocks alone, so the rest of `domain` can build on it."""
-        rule = project_files("src/").with_name("dependency.py").should_not().depend_on_files()
+        rule = project_files("src/").in_path(_modules("domain/dependency.py")).should_not().depend_on_files()
         assert_passes(rule.in_path(_DOMAIN_MODULES_DEPENDENCY_DOES_NOT_BUILD_ON))
 
     def test_no_manifest_judges_a_directive(self):
         """Test that no manifest imports why a directive is redundant, since a marker policy decides that."""
         manifests = project_files("src/").in_path(_in_layer("manifests"))
-        assert_passes(manifests.should_not().depend_on_files().with_name("redundancy.py"))
+        assert_passes(manifests.should_not().depend_on_files().in_path(_modules("domain/redundancy.py")))
         assert_passes(manifests.should_not().depend_on_files().in_path(_package_init("domain")))
 
     def test_the_lock_flow_uv_poetry_and_pdm_share_depends_on_no_module_of_uv(self):
         """Test that the lock flow, the policies for the markers it reports, Poetry, and PDM import nothing from uv."""
         for module in ("python/lock_update", "python/marker_policy", "python/poetry", "python/pdm"):
             with self.subTest(module):
-                files = project_files("src/").in_path(f"*/package_managers/{module}.py")
-                assert_passes(files.should_not().depend_on_files().in_path("*/package_managers/python/uv/*"))
+                files = project_files("src/").in_path(_modules(f"package_managers/{module}.py"))
+                assert_passes(files.should_not().depend_on_files().in_path(_modules("package_managers/python/uv/*")))
 
     def test_no_package_manager_module_imports_an_ecosystem_it_does_not_belong_to(self):
         """Test that a shared package-manager module does not import an ecosystem, nor an ecosystem another one."""
         root = pathlib.Path("src/update_time/package_managers")
         ecosystems = sorted(path.name for path in root.iterdir() if (path / "__init__.py").exists())
-        shared = {module.stem: f"*/package_managers/{module.name}" for module in root.glob("*.py")}
-        importers = shared | {ecosystem: f"*/package_managers/{ecosystem}/*" for ecosystem in ecosystems}
+        shared = {module.stem: _modules(f"package_managers/{module.name}") for module in root.glob("*.py")}
+        importers = shared | {ecosystem: _modules(f"package_managers/{ecosystem}/*") for ecosystem in ecosystems}
         for importer, path in importers.items():
             for ecosystem in ecosystems:
                 if ecosystem != importer:
                     with self.subTest(importer=importer, ecosystem=ecosystem):
                         rule = project_files("src/").in_path(path).should_not().depend_on_files()
-                        assert_passes(rule.in_path(f"*/package_managers/{ecosystem}/*"))
+                        assert_passes(rule.in_path(_modules(f"package_managers/{ecosystem}/*")))
 
     def test_the_tool_imports_nothing_from_the_mutation_checks(self):
         """Test that the tool imports nothing from the mutation checks, which only the development dependencies hold."""
         tool = project_files("src/").should_not().depend_on_external_modules()
         assert_passes(tool.matching(_module_pattern("mutation_time")))
+
+
+def _modules(glob: str) -> str:
+    """Return the path pattern of the tool's modules the glob matches, or fail where it matches none."""
+    if not any(path.suffix == ".py" for path in pathlib.Path("src/update_time").glob(glob)):
+        message = f"no module matches {glob}"
+        raise ValueError(message)
+    return f"*/update_time/{glob}"
 
 
 def _package_init(package: str) -> str:
@@ -151,7 +159,7 @@ def _package_init(package: str) -> str:
 
 def _in_layer(layer: str) -> str:
     """Return the pattern of the layer's modules, also those in a nested package, which `in_folder` leaves out."""
-    return f"*/update_time/{layer}/*"
+    return _modules(f"{layer}/*")
 
 
 def _module_pattern(module: str) -> re.Pattern[str]:
@@ -220,8 +228,9 @@ class LayeringTest(unittest.TestCase):
             for module in _names(ranks):
                 for outer_module in _outer_names(module, ranks):
                     with self.subTest(package=package, module=module, outer_module=outer_module):
-                        files = project_files("src/").in_path(f"*/{package}/{module}.py")
-                        assert_passes(files.should_not().depend_on_files().in_path(f"*/{package}/{outer_module}.py"))
+                        files = project_files("src/").in_path(_modules(f"{package}/{module}.py"))
+                        outer = _modules(f"{package}/{outer_module}.py")
+                        assert_passes(files.should_not().depend_on_files().in_path(outer))
 
     def test_no_module_imports_a_ranked_package_through_its_init(self):
         """Test that no module imports a ranked package's module through the package, which the ranks cannot see."""
@@ -243,31 +252,28 @@ class LayeringTest(unittest.TestCase):
         contents = {package: [*package.glob("[!_]*.py"), *package.glob("*/__init__.py")] for package in packages}
         self.assertEqual([str(package) for package, held in contents.items() if len(held) <= 1], [])
 
-    def test_every_folder_a_rule_names_is_a_layer(self):
-        """Test that each folder name spelled out in a rule is a layer.
+    def test_a_glob_that_matches_no_module_is_rejected(self):
+        """Test that a rule cannot name a module that does not exist, since such a rule passes without checking."""
+        self.assertEqual(_modules("domain/version.py"), "*/update_time/domain/version.py")
+        for glob in ("domain/no_such_module.py", "domain"):  # The second matches a folder
+            with self.subTest(glob), self.assertRaisesRegex(ValueError, f"no module matches {glob}"):
+                _modules(glob)
 
-        A rule scoped to a mistyped folder is caught whether or not whoever wrote it thought about the check.
+    def test_every_rule_selects_modules_through_a_helper(self):
+        """Test that no rule spells out a path, or calls `with_name` or `in_folder`, so `_modules` checks its modules.
+
+        `with_name` also matches a name that ends in the given one, and `in_folder` leaves out a nested package.
         """
-        tree = syntax_tree(pathlib.Path(__file__).read_text())
-        named = [
-            node.args[0].value
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == _in_layer.__name__
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)
+        calls = [
+            (node.func.attr, node)
+            for node in ast.walk(syntax_tree(pathlib.Path(__file__).read_text()))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
         ]
-        self.assertNotEqual(named, [])  # An empty list would pass the check below without checking anything.
-        self.assertEqual([name for name in named if name not in _LAYERS], [])
-
-    def test_no_rule_selects_by_folder(self):
-        """Test that no rule calls `in_folder`, which leaves out the modules in a nested package."""
-        tree = syntax_tree(pathlib.Path(__file__).read_text())
-        attributes = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
-        self.assertIn("in_path", attributes)  # An empty set would pass the check below without checking anything.
-        self.assertNotIn("in_folder", attributes)
+        in_path = [call for method, call in calls if method == "in_path"]
+        self.assertNotEqual(in_path, [])  # An empty list would pass the check below without checking anything.
+        unchecked = [call for method, call in calls if method in {"with_name", "in_folder"}]
+        unchecked += [call for call in in_path if isinstance(call.args[0], ast.Constant | ast.JoinedStr)]
+        self.assertEqual([ast.unparse(call) for call in unchecked], [])
 
     def test_the_layers_are_the_folders(self):
         """Test that every layer named here is a folder, and every folder under the package is a layer.
@@ -306,7 +312,7 @@ class LayeringTest(unittest.TestCase):
     def test_registry_access_goes_through_sources(self):
         """Test that updaters reach registries through the sources layer, never fetching from them directly."""
         updaters = project_files("src/").in_path(_in_layer("updaters"))
-        assert_passes(updaters.should_not().depend_on_files().with_name("fetch.py"))
+        assert_passes(updaters.should_not().depend_on_files().in_path(_modules("io/fetch.py")))
         assert_passes(updaters.should_not().depend_on_files().in_path(_package_init("io")))
 
     def test_manifests_use_no_io_but_reading_a_file(self):
@@ -321,7 +327,7 @@ class LayeringTest(unittest.TestCase):
         self.assertNotEqual(modules, [])  # An empty list would pass the check below without checking anything.
         for module in modules:
             with self.subTest(module=module):
-                assert_passes(files.should_not().depend_on_files().in_path(f"*/update_time/{inner_layer}/{module}"))
+                assert_passes(files.should_not().depend_on_files().in_path(_modules(f"{inner_layer}/{module}")))
 
     def test_lock_files_use_no_io_but_reading_a_file(self):
         """Test that the lock files use `io/file.py` alone of io, so reading a lock does not log, fetch, or run."""
@@ -403,13 +409,13 @@ class ConfigurationReadingTest(unittest.TestCase):
     def test_the_marker_and_its_parser_read_no_configuration_global(self):
         """Test that the marker and its parser read no setting, so a marker means the same in every run.
 
-        `parser.py` imports `RISK_LEVELS` from the module that also defines `VULNERABILITY_LEVEL`, which puts a
+        `marker_parser.py` imports `RISK_LEVELS` from the module that also defines `VULNERABILITY_LEVEL`, which puts a
         setting one import away.
         """
         settings = self.settings()
-        for module in ("marker.py", "parser.py"):
+        for module in ("marker.py", "marker_parser.py"):
             with self.subTest(module=module):
-                marker_module = project_files("src/").with_name(module)
+                marker_module = project_files("src/").in_path(_modules(f"domain/{module}"))
                 assert_passes(marker_module.should_not().adhere_to(_reads_one_of(settings), _READS_A_SETTING))
 
     def test_a_module_reading_a_setting_is_reported(self):
@@ -574,11 +580,12 @@ class PackageImportBlindSpotTest(unittest.TestCase):
         The alias is a case of its own, since a module renamed on import is how several of this project's own
         package imports are written.
         """
+        target = "*/pkg/target.py"
         for importer in ("from pkg import target\n\ntarget\n", "from pkg import target as alias\n\nalias\n"):
             with self.subTest(importer=importer.splitlines()[0]):
                 files = {"pkg/__init__.py": "", "pkg/target.py": "thing = 1\n", "importer.py": importer}
                 with project(files) as directory:
-                    by_module = project_files(directory).should_not().depend_on_files().with_name("target.py")
+                    by_module = project_files(directory).should_not().depend_on_files().in_path(target)
                     by_package = project_files(directory).should_not().depend_on_files().in_path(_package_init("pkg"))
                     self.assertEqual(by_module.check(), [])
                     self.assertEqual(len(by_package.check()), 1)

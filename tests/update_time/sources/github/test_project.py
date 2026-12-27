@@ -56,13 +56,12 @@ class NewestReleaseTest(LoggingTestCase):
 
     def test_a_listing_that_fails_leaves_the_repository_undated(self):
         """Test that no release is returned when the releases or the tags can't be fetched, whatever the other lists."""
-        cases = {
+        for case, github_api in {
             "the tags fail": patch_github(releases=[github_release_json("1.0", published_at=PAST_COOLDOWN_DATE)]),
             "the releases fail": patch_github(
                 tags=[github_tag_json("v2.0")], commit=github_commits_json(date=FRESH_DATE)
             ),
-        }
-        for case, github_api in cases.items():
+        }.items():
             with self.subTest(case=case), github_api:
                 self.assertIsNone(_newest_release(GitHubRepository("owner", "partly unreachable")))
                 self.assert_could_not_fetch_logged()

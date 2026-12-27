@@ -33,13 +33,12 @@ class UpdateMarkerTest(PackageJsonFilesTestCase, NoUpdateTestCase):
 
     def test_a_directive_steering_the_update_is_reported_as_deciding_nothing(self):
         """Test that each directive steering the update is reported as redundant, saying why."""
-        cases = {
+        for case, (spec, directive, reason) in {
             "ignore[update] on a range": ("^2.0.11", "ignore[update]", Cause.MANAGER_RESOLVES_THE_VERSION),
             "ignore[update] on an exact pin": ("2.0.11", "ignore[update]", Cause.MANAGER_RESOLVES_THE_VERSION),
             "bound": ("^2.0.11", "allow[update<3]", bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION)),
             "cooldown": ("^2.0.11", "set[cooldown=30]", Cause.COOLDOWN_PER_RUN),
-        }
-        for case, (spec, directive, reason) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.files.replace_all(self.lock_file(SCAN_ROOT))
                 package_json = self.write_package_json(self.clipboard_contents(directive, spec))
@@ -79,7 +78,7 @@ class MarkerTest(NoUpdateTestCase):
 
     def test_a_directive_deciding_nothing_is_reported(self):
         """Test that each directive that decides nothing for a `package.json` dependency is reported, saying why."""
-        cases = {
+        for case, (spec, directive, reason) in {
             "archived": ("^2.0.11", "ignore[archived]", Cause.NO_GITHUB_REPOSITORY),
             "archived on an exact pin": ("2.0.11", "ignore[archived]", Cause.NO_GITHUB_REPOSITORY),
             "yanked on a range": ("^2.0.11", "ignore[yanked]", Cause.NO_VERSION_TO_CHECK_FOR_A_YANK),
@@ -91,8 +90,7 @@ class MarkerTest(NoUpdateTestCase):
             "hash drift": ("^2.0.11", "allow[hash-drift]", Cause.NO_HASH_PIN),
             "floating pin on an exact pin": ("2.0.11", "allow[floating-pin]", Cause.PIN_NOT_FLOATING),
             "floating pin on a range": ("^2.0.11", "allow[floating-pin]", Cause.RANGE_NEVER_PINNED),
-        }
-        for case, (spec, directive, reason) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 package_json = self.run_on_marker(directive, spec)
                 self.assert_redundant_directive_logged(reason, "clipboard", Location(package_json, 4), directive)
@@ -155,7 +153,7 @@ class MarkerTest(NoUpdateTestCase):
         _marker,
         "if not isinstance(directives, str):",
         "if directives is None:",
-        raises="TypeError: expected string or bytes-like object, got 'list'",
+        raises=TypeError,
         case="a value that is not a string",
     )
     def test_an_undeclared_marker_that_cannot_be_read_is_reported_as_invalid(self):

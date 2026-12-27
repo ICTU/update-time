@@ -136,8 +136,7 @@ class PinUpdater:
             return self._unversioned_pin(reference, _CommitSha.of(reference), commented_by_hand=commented_by_hand)
         # The reference uses the commit its tag points at, named by the highest version tag at it.
         if not current_sha:
-            version = version_at_tag(reference.dependency, reference.current_version)
-            reference = replace(reference, current_version=version)
+            reference = replace(reference, current_version=version_at_tag(reference.pinned))
         latest = latest_version(reference, self.source, self.logger)
         if latest is not None and latest.unserved is Unserved.RELEASES:
             self.logger.reference_left_as_is(replace(reference, current_version=""), Unserved.RELEASES)
@@ -296,7 +295,7 @@ def _checked_version(reference: Reference) -> LookedUp[VersionString]:
     if list_tags(repository) is None:  # The failed request says why
         return _commented_version(reference, LookedUp(None, "GitHub does not list the repository's tags"))
     if not reference.current_sha and _names_a_version(reference):
-        return LookedUp(version_at_tag(reference.dependency, reference.current_version))
+        return LookedUp(version_at_tag(reference.pinned))
     commit = _commit_sha(reference)
     if (sha := commit.value) is None:
         return commit.failure()

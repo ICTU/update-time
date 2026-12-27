@@ -75,11 +75,10 @@ class CommitShaTest(LoggingTestCase):
     def test_bare_commit_sha_no_version_tag_names_is_left_as_it_is(self, mock_glob: Mock):
         """Test that a bare commit SHA is left as it is, saying at debug which of its repository's tags were read."""
         releases = [github_release_json("v6.0.0", published_at=PAST_COOLDOWN_DATE)]
-        cases = {
+        for case, (tags, reason) in {
             "some tags": ([github_tag_json("v6.0.0", COMMIT_SHA2)], Unserved.VERSION_TAG),
             "a full page of tags": (FULL_PAGE_OF_TAGS, Unserved.VERSION_TAG_ON_THE_FIRST_PAGE),
-        }
-        for case, (tags, reason) in cases.items():
+        }.items():
             with self.subTest(case), patch_github(releases=releases, tags=tags):
                 workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1}\n")
                 workflow_yml.write_text.assert_not_called()
@@ -101,12 +100,11 @@ class CommitShaTest(LoggingTestCase):
     @patch_github(releases=None, tags=None)
     def test_commit_sha_whose_tags_cannot_be_listed_is_checked_at_the_version_its_comment_names(self, mock_glob: Mock):
         """Test that a commit SHA whose tags cannot be listed is checked at the version its comment names."""
+        dependency = "actions/checkout"
         with osv(CHECKOUT_ADVISORY):
-            workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # v5.0.0\n")
+            workflow_yml = scanned_workflow(mock_glob, f"uses: {dependency}@{COMMIT_SHA1} # v5.0.0\n")
         location = Location(workflow_yml, 1)
-        self.assert_vulnerable_dependency_logged(
-            "actions/checkout", "5.0.0", VULNERABILITY, location, among_others=True
-        )
+        self.assert_vulnerable_dependency_logged(dependency, "5.0.0", VULNERABILITY, location, among_others=True)
 
     @kills.delete_statement(
         PinUpdater._reference_named_by_its_version_tag,

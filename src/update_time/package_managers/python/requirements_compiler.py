@@ -140,7 +140,7 @@ class RequirementsCompiler(ABC):
         upgrades: list[str] = []
         for pin in self.compiled.pins:
             if not is_valid(pin.version):
-                self.log.pinned_version_unreadable(self.compiled.path, pin.name, pin.version)
+                self.log.pinned_version_unreadable(self.compiled.path, pin)
                 continue
             for declaration in declarations.get(normalized_python_name(pin.name), ()):
                 self._warn_if_the_bound_is_redundant(declaration, pin)
@@ -208,7 +208,7 @@ class RequirementsCompiler(ABC):
                 policy.bound_redundancy(reference) if reference.current_version else None
             ),
             level_redundancy=lambda reference: (
-                policy.level_redundancy_of(reference) if reference.current_version else None
+                policy.level_redundancy(reference) if reference.current_version else None
             ),
             cooldown_redundancy=cooldown_redundancy,
         )

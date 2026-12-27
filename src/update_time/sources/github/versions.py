@@ -12,7 +12,6 @@ from update_time.domain.dependency import DependencyVersion, PinnedDependency, U
 from update_time.domain.github_repository import GitHubRepository
 from update_time.io.log import Logger, get_logger
 lazy from update_time.domain.bound import VersionBound
-lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.version import VersionString
 
 from .tags import TaggedVersion, highest_version_at, repository_versions
@@ -20,12 +19,12 @@ from .tags import TaggedVersion, highest_version_at, repository_versions
 _LOG: Final[Logger] = get_logger("github")
 
 
-def version_at_tag(dependency: DependencyName, version: VersionString) -> VersionString:
+def version_at_tag(pinned: PinnedDependency) -> VersionString:
     """Return the highest version tagging the commit the version's own tag points at, or the version itself."""
-    repository = GitHubRepository.of(dependency)
-    own_tag = _own_tag(repository_versions(repository) or (), Version(version))
+    repository = GitHubRepository.of(pinned.name)
+    own_tag = _own_tag(repository_versions(repository) or (), Version(pinned.version))
     if own_tag is None or (highest := highest_version_at(repository, own_tag.sha)) is None:
-        return version
+        return pinned.version
     return highest.version_string
 
 

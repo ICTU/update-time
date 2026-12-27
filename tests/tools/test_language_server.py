@@ -51,10 +51,7 @@ class LanguageServerTest(unittest.TestCase):
         server = MagicMock(stdout=io.BytesIO(_framed(_INITIALIZED, *answers)))
         server.stdin.write.side_effect = self._written.append
         process = MagicMock(__enter__=Mock(return_value=server))
-        with (
-            patch("subprocess.Popen", Mock(return_value=process, side_effect=failure)),
-            language_server() as session,
-        ):
+        with patch("subprocess.Popen", Mock(return_value=process, side_effect=failure)), language_server() as session:
             yield session
 
     def sent(self) -> list[dict]:
@@ -108,12 +105,11 @@ class LanguageServerTest(unittest.TestCase):
 
     def test_a_server_that_fails(self):
         """Test that a server that does not start, answers with an error, or stops answering raises, saying why."""
-        cases = {
+        for case, (failure, answers, reason) in {
             "not started": (FileNotFoundError(2, "No such file or directory", "uv"), [], "No such file or directory"),
             "an error answer": (None, [{"id": 2, "error": {"message": "boom"}}], "boom"),
             "a closed output": (None, [], "stopped answering"),
-        }
-        for case, (failure, answers, reason) in cases.items():
+        }.items():
             with (
                 self.subTest(case),
                 self.assertRaisesRegex(LanguageServerError, reason),
@@ -127,7 +123,6 @@ def _framed(*messages: dict) -> bytes:
     frames = []
     for message in messages:
         body = json.dumps({"jsonrpc": "2.0", **message}).encode()
-        frames.append(
-            f"Content-Length: {len(body)}\r\nContent-Type: application/vscode-jsonrpc\r\n\r\n".encode() + body
-        )
+        headers = f"Content-Length: {len(body)}\r\nContent-Type: application/vscode-jsonrpc\r\n\r\n".encode()
+        frames.append(headers + body)
     return b"".join(frames)

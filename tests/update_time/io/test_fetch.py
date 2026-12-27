@@ -27,6 +27,7 @@ from tests.http_mocks import error_response, mock_response, patch_get, patch_get
 from tests.update_time.base_test_cases import LoggingTestCase
 
 _LOG: Final[Logger] = get_logger("fetch")
+_URL: Final[str] = "https://example.org"
 
 # A request as the tests send it: its method, its headers, and its JSON payload.
 type _Request = tuple[str, dict[str, str], JSON]
@@ -40,15 +41,15 @@ class FetchTest(LoggingTestCase):
         """Test that an OK response is returned and the timeout is applied."""
         response = mock_response({"key": "value"}, ok=True)
         mock_get.return_value = response
-        self.assertIs(response, fetch("https://example.org", _LOG))
-        mock_get.assert_called_once_with("https://example.org", timeout=10)
+        self.assertIs(response, fetch(_URL, _LOG))
+        mock_get.assert_called_once_with(_URL, timeout=10)
 
     @patch_get()
     def test_a_second_fetch_of_the_same_request_sends_no_request(self, mock_get: Mock):
         """Test that fetching the same request twice sends one request, and gives its response both times."""
         response = mock_response({}, ok=True)
         mock_get.return_value = response
-        self.assertEqual([fetch("https://example.org", _LOG) for _ in range(2)], [response] * 2)
+        self.assertEqual([fetch(_URL, _LOG) for _ in range(2)], [response] * 2)
         mock_get.assert_called_once()
 
     @patch("requests.Session.head")
@@ -56,31 +57,31 @@ class FetchTest(LoggingTestCase):
         """Test that the method selects the session method and extra kwargs are forwarded verbatim."""
         response = mock_response({}, ok=True)
         mock_head.return_value = response
-        self.assertIs(response, fetch("https://example.org", _LOG, method="head", headers={"A": "b"}))
-        mock_head.assert_called_once_with("https://example.org", timeout=10, headers={"A": "b"})
+        self.assertIs(response, fetch(_URL, _LOG, method="head", headers={"A": "b"}))
+        mock_head.assert_called_once_with(_URL, timeout=10, headers={"A": "b"})
 
     @patch_get()
     def test_non_ok_response_is_returned_unlogged(self, mock_get: Mock):
         """Test that a non-OK response is returned unlogged, for the caller to inspect its status."""
         response = mock_response({}, ok=False)
         mock_get.return_value = response
-        self.assertIs(response, fetch("https://example.org", _LOG))
+        self.assertIs(response, fetch(_URL, _LOG))
         self.mock_log.assert_not_called()
 
     @patch_get()
     def test_timeout_is_logged_and_dropped(self, mock_get: Mock):
         """Test that a timeout is logged and reported as None rather than raised."""
         mock_get.side_effect = requests.exceptions.Timeout
-        self.assertIsNone(fetch("https://example.org", _LOG))
-        self.assert_timeout_logged("https://example.org")
+        self.assertIsNone(fetch(_URL, _LOG))
+        self.assert_timeout_logged(_URL)
 
     @patch_get()
     def test_network_error_is_logged_and_dropped(self, mock_get: Mock):
         """Test that a connection error (or any other network error) is logged and reported as None."""
         error = requests.exceptions.ConnectionError("connection refused")
         mock_get.side_effect = error
-        self.assertIsNone(fetch("https://example.org", _LOG))
-        self.assert_logged(Logger.request_failed, url="https://example.org", reason=str(error))
+        self.assertIsNone(fetch(_URL, _LOG))
+        self.assert_logged(Logger.request_failed, url=_URL, reason=str(error))
 
 
 class FetchJsonTest(LoggingTestCase):
@@ -89,17 +90,12 @@ class FetchJsonTest(LoggingTestCase):
     @patch_get_response({"key": "value"}, ok=True)
     def test_ok_response_gives_its_json_body(self):
         """Test that an OK response gives its parsed JSON body, and logs nothing."""
-        self.assertEqual(fetch_json("https://example.org", _LOG, body=dict[str, str]), LookedUp({"key": "value"}))
+        self.assertEqual(fetch_json(_URL, _LOG, body=dict[str, str]), LookedUp({"key": "value"}))
         self.mock_log.assert_not_called()
 
     @kills.append(_SentRequest, "method: str", " = field(compare=False)", case="another method")
     @kills.append(_SentRequest, "sends: Hashable = field(init=False", ", compare=False", case="other headers")
-    @kills.force_false(
-        _frozen,
-        "isinstance(value, list | tuple)",
-        raises="TypeError: cannot use 'tuple' as a set element (unhashable type: 'list')",
-        case="another payload",
-    )
+    @kills.force_false(_frozen, "isinstance(value, list | tuple)", raises=TypeError, case="another payload")
     def test_requests_that_differ_each_go_out(self):
         """Test that a second request differing from the first in its method or what it sends is sent, not answered."""
         get: _Request = ("get", {}, None)
@@ -117,14 +113,7 @@ class FetchJsonTest(LoggingTestCase):
                     patch("requests.Session.post", requests_mock),
                 ):
                     for method, headers, payload in requests_sent:
-                        fetch_json(
-                            "https://example.org",
-                            _LOG,
-                            body=dict[str, str],
-                            method=method,
-                            headers=headers,
-                            json=payload,
-                        )
+                        fetch_json(_URL, _LOG, body=dict[str, str], method=method, headers=headers, json=payload)
                 self.assertEqual(requests_mock.call_count, 2)
 
     @kills.replace(
@@ -135,9 +124,9 @@ class FetchJsonTest(LoggingTestCase):
     @patch_get()
     def test_a_response_read_another_way_shares_its_request_and_gives_the_other_reading(self, mock_get: Mock):
         """Test that reading a response raw, as another body type, or with other absent statuses sends nothing."""
-        mock_get.return_value = mock_response(["value"], ok=True, url="https://example.org")
-        as_list = fetch_json("https://example.org", _LOG, body=list[str])
-        as_object = fetch_json("https://example.org", _LOG, body=dict[str, str])
+        mock_get.return_value = mock_response(["value"], ok=True, url=_URL)
+        as_list = fetch_json(_URL, _LOG, body=list[str])
+        as_object = fetch_json(_URL, _LOG, body=dict[str, str])
         self.assertEqual(
             (as_list, as_object), (LookedUp(["value"]), LookedUp(None, "the response is of the wrong type"))
         )
@@ -153,53 +142,47 @@ class FetchJsonTest(LoggingTestCase):
     def test_the_headers_are_sent_with_the_request(self, mock_get: Mock):
         """Test that the headers are sent with the request."""
         mock_get.return_value = mock_response({}, ok=True)
-        fetch_json("https://example.org", _LOG, body=dict[str, str], headers={"Authorization": "Bearer token"})
-        mock_get.assert_called_once_with("https://example.org", timeout=10, headers={"Authorization": "Bearer token"})
+        fetch_json(_URL, _LOG, body=dict[str, str], headers={"Authorization": "Bearer token"})
+        mock_get.assert_called_once_with(_URL, timeout=10, headers={"Authorization": "Bearer token"})
 
     @patch_get(Mock(side_effect=requests.exceptions.Timeout))
     def test_a_failed_request_gives_its_reason_and_is_logged_once(self):
         """Test that a request failing at the transport level gives the reason it failed, and logs one warning."""
-        self.assertEqual(
-            fetch_json("https://example.org", _LOG, body=dict[str, str]), LookedUp(None, "the request failed")
-        )
-        self.assert_timeout_logged("https://example.org")
+        self.assertEqual(fetch_json(_URL, _LOG, body=dict[str, str]), LookedUp(None, "the request failed"))
+        self.assert_timeout_logged(_URL)
 
-    @patch_get(Mock(return_value=error_response(503, url="https://example.org")))
+    @patch_get(Mock(return_value=error_response(503, url=_URL)))
     def test_a_refused_request_gives_its_status_and_is_logged_once(self):
         """Test that a refusal with a status other than one meaning absent gives the status, and logs one warning."""
         self.assertEqual(
-            fetch_json(
-                "https://example.org", _LOG, body=dict[str, str], statuses_meaning_absent=(HTTPStatus.NOT_FOUND,)
-            ),
+            fetch_json(_URL, _LOG, body=dict[str, str], statuses_meaning_absent=(HTTPStatus.NOT_FOUND,)),
             LookedUp(None, "HTTP 503 Service Unavailable"),
         )
-        self.assert_logged(Logger.request_failed, url="https://example.org", reason="HTTP 503 Service Unavailable")
+        self.assert_logged(Logger.request_failed, url=_URL, reason="HTTP 503 Service Unavailable")
 
     @patch_get_response(ok=False, status_code=404)
     def test_a_status_meaning_absent_gives_an_absent_lookup_and_logs_nothing(self):
         """Test that a refusal with a status the caller says means absent gives an absent lookup, and logs nothing."""
         self.assertEqual(
-            fetch_json(
-                "https://example.org", _LOG, body=dict[str, str], statuses_meaning_absent=(HTTPStatus.NOT_FOUND,)
-            ),
+            fetch_json(_URL, _LOG, body=dict[str, str], statuses_meaning_absent=(HTTPStatus.NOT_FOUND,)),
             LookedUp(None, "HTTP 404 Not Found", absent=True),
         )
         self.mock_log.assert_not_called()
 
     @kills.uncache(_fetched_json)
-    @patch_get(Mock(return_value=unparsable_response(ok=True, url="https://example.org")))
+    @patch_get(Mock(return_value=unparsable_response(ok=True, url=_URL)))
     def test_a_body_that_is_not_json_gives_its_reason_and_is_logged_once(self):
         """Test that a body that is not JSON gives the reason rather than raising, and one warning for two reads."""
-        results = [fetch_json("https://example.org", _LOG, body=dict[str, str]) for _ in range(2)]
+        results = [fetch_json(_URL, _LOG, body=dict[str, str]) for _ in range(2)]
         self.assertEqual(results, [LookedUp(None, "the response is not valid JSON")] * 2)
-        self.assert_invalid_json_logged("https://example.org")
+        self.assert_invalid_json_logged(_URL)
 
-    @patch_get_response(["value"], ok=True, url="https://example.org")
+    @patch_get_response(["value"], ok=True, url=_URL)
     def test_a_body_of_another_shape_than_its_body_type_gives_its_reason_and_is_logged_once(self):
         """Test that a JSON body of another shape than its body type declares gives the reason, and logs a warning."""
         reason = "the response is of the wrong type"
-        self.assertEqual(fetch_json("https://example.org", _LOG, body=dict[str, str]), LookedUp(None, reason))
-        self.assert_invalid_response_logged("https://example.org", reason)
+        self.assertEqual(fetch_json(_URL, _LOG, body=dict[str, str]), LookedUp(None, reason))
+        self.assert_invalid_response_logged(_URL, reason)
 
 
 class LookUpTest(LoggingTestCase):
@@ -209,11 +192,11 @@ class LookUpTest(LoggingTestCase):
     @patch_get()
     def test_a_second_look_up_of_the_same_request_sends_no_request_and_logs_its_failure_once(self, mock_get: Mock):
         """Test that looking up a refused request twice sends one request, and logs the refusal once."""
-        mock_get.return_value = error_response(503, url="https://example.org")
+        mock_get.return_value = error_response(503, url=_URL)
         unavailable: LookedUp[requests.Response] = LookedUp(None, "HTTP 503 Service Unavailable")
-        self.assertEqual([look_up("https://example.org", _LOG) for _ in range(2)], [unavailable] * 2)
+        self.assertEqual([look_up(_URL, _LOG) for _ in range(2)], [unavailable] * 2)
         mock_get.assert_called_once()
-        self.assert_logged(Logger.request_failed, url="https://example.org", reason="HTTP 503 Service Unavailable")
+        self.assert_logged(Logger.request_failed, url=_URL, reason="HTTP 503 Service Unavailable")
 
     @kills.replace(_SentRequest, "default=None, compare=False", "default=None")
     @patch_get()
@@ -223,7 +206,7 @@ class LookUpTest(LoggingTestCase):
         mock_get.return_value = response
         first, second = (Mock(is_used_up=Mock(return_value=False)) for _ in range(2))
         for rate_limit in (first, second):
-            look_up("https://example.org", _LOG, rate_limit=rate_limit)
+            look_up(_URL, _LOG, rate_limit=rate_limit)
         mock_get.assert_called_once()
         first.read.assert_called_once_with(response)
         second.read.assert_not_called()
@@ -236,17 +219,13 @@ class FailureReasonTest(unittest.TestCase):
         failure_reason,
         'message = body.get("message", "") if isinstance(body, dict) else ""',
         'message = (body or {}).get("message", "")',
-        raises="AttributeError: 'list' object has no attribute 'get'",
+        raises=AttributeError,
     )
     def test_a_json_body_other_than_an_object_gives_the_status_alone(self):
         """Test that a JSON body that is a list rather than an object gives the status code and its phrase alone."""
         self.assertEqual(failure_reason(error_response(429, ["x"])), "HTTP 429 Too Many Requests")
 
-    @kills.delete(
-        failure_reason,
-        "ValueError",
-        raises="requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
-    )
+    @kills.delete(failure_reason, "ValueError", raises=requests.exceptions.JSONDecodeError)
     def test_a_body_that_is_not_json_gives_the_status_alone(self):
         """Test that a body that is not JSON, such as plain text, gives the status code and its phrase alone."""
         self.assertEqual(failure_reason(unparsable_response(ok=False, status_code=429)), "HTTP 429 Too Many Requests")

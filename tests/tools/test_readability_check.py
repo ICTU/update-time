@@ -20,10 +20,13 @@ from tools.readability_check import (
     _extract_prose_from_python,
     _faults,
     _is_code,
+    _is_plain,
     _Limits,
+    _negates_a_noun_phrase,
     _Prose,
     _sentence_complexity,
     _sentence_tokenizer,
+    _subject_is_split,
     _tagged,
     _Verdicts,
     _whitelisted_sentences,
@@ -45,26 +48,19 @@ _FLATTENED_BLOCK: Final[str] = "if found:\nanchor = getattr(anchor, name)"
 class IsCodeTest(unittest.TestCase):
     """Unit tests for telling Python source from prose, so a lint rule's test cases are not measured as sentences."""
 
-    @kills.delete(
-        readability_check._is_code,
-        r', f"{header}\n{textwrap.indent(body, _INDENT)}\n{_INDENT}pass"',
-        case=_HEADER_ALONE,
-    )
-    @kills.delete(readability_check._is_code, "{_INDENT}pass", case=_HEADER_ALONE)
-    @kills.replace(readability_check._is_code, "{textwrap.indent(body, _INDENT)}", "{body}", case=_FLATTENED_BLOCK)
-    @kills.append(readability_check._is_code, "for candidate in (source", '.split("\\n")[0]', case=_ACROSS_LINES)
-    @kills.force_true(
-        readability_check._is_code, "any(isinstance(node, ast.Call) for node in ast.walk(tree))", case="code"
-    )
+    @kills.delete(_is_code, r', f"{header}\n{textwrap.indent(body, _INDENT)}\n{_INDENT}pass"', case=_HEADER_ALONE)
+    @kills.delete(_is_code, "{_INDENT}pass", case=_HEADER_ALONE)
+    @kills.replace(_is_code, "{textwrap.indent(body, _INDENT)}", "{body}", case=_FLATTENED_BLOCK)
+    @kills.append(_is_code, "for candidate in (source", '.split("\\n")[0]', case=_ACROSS_LINES)
+    @kills.force_true(_is_code, "any(isinstance(node, ast.Call) for node in ast.walk(tree))", case="code")
     def test_only_source_with_a_call_is_code(self):
         """Test that source with a call is code, even as a snippet that does not parse alone, and a bare word is not."""
-        classifications = {
+        for text, is_code in {
             _ACROSS_LINES: True,  # A lint rule's test case.
             _HEADER_ALONE: True,  # The header of a compound statement, quoted without its body.
             _FLATTENED_BLOCK: True,  # A block whose indentation the cleaning of a docstring stripped.
             "code": False,  # A bare word parses as a name, with no call in it.
-        }
-        for text, is_code in classifications.items():
+        }.items():
             with self.subTest(text=text):
                 self.assertEqual(_is_code(text), is_code)
 
@@ -190,7 +186,7 @@ class SentenceComplexityTest(unittest.TestCase):
 
     def test_complexity(self):
         """Test that a nested aside costs more than a flat one, and that a lone em-dash joins clauses."""
-        complexities = {
+        for sentence, complexity in {
             "A plain sentence.": 1,
             "A sentence (with an aside).": 2,
             # Written as a raw string, which the extractor does not read as prose, so this check does not flag its
@@ -199,8 +195,7 @@ class SentenceComplexityTest(unittest.TestCase):
             "A sentence — with a join (and an aside).": 3,  # A lone em-dash joins, so the aside stays at depth zero.
             "A sentence — an aside — and the rest.": 2,  # A pair of em-dashes brackets one aside.
             "`code`": 0,  # Nothing is left to measure once the inline code is dropped.
-        }
-        for sentence, complexity in complexities.items():
+        }.items():
             with self.subTest(sentence=sentence):
                 self.assertEqual(_sentence_complexity(sentence), complexity)
 
@@ -213,13 +208,12 @@ class FaultsTest(unittest.TestCase):
 
     def test_each_threshold_is_reported_on_its_own(self):
         """Test that complexity, word count and density are each reported alone when only that one is exceeded."""
-        cases = (  # The sentence, the limits it is measured against, and what is reported.
+        for sentence, limits, expected in (  # The sentence, the limits it is measured against, and what is reported.
             (self.ASIDE, _Limits(complexity=1, words=50, density=1.0), "complexity 2"),
             (self.ASIDE, _Limits(complexity=10, words=3, density=1.0), "5 words"),
             (self.LONG, _Limits(complexity=10, words=50, density=0.05), "0.07 complexity-density"),
             (self.ASIDE, _Limits(complexity=10, words=50, density=1.0), ""),
-        )
-        for sentence, limits, expected in cases:
+        ):
             with self.subTest(expected=expected):
                 self.assertEqual(_faults(sentence, limits), expected)
 
@@ -232,13 +226,13 @@ class FaultsTest(unittest.TestCase):
     LISTED_SUBJECT = r"A wildcard, an arbitrary equality, and a combined specifier are read without a version."
 
     @kills.force_false(
-        readability_check._subject_is_split,
+        _subject_is_split,
         "determiners >= _SPLIT_SUBJECT_DETERMINERS",
         case="a clause between the subject and its verb",
     )
-    @kills.force_false(readability_check._tagged, "_ASIDE.search(sentence)", case="an aside holds the noun phrase")
+    @kills.force_false(_tagged, "_ASIDE.search(sentence)", case="an aside holds the noun phrase")
     @kills.delete(
-        readability_check._subject_is_split,
+        _subject_is_split,
         " and previous not in _BESIDE_THE_SUBJECT",
         case="a preposition opens the noun phrase",
     )
@@ -252,14 +246,13 @@ class FaultsTest(unittest.TestCase):
         An aside holds one kind of second noun phrase, a preposition or `to` opens another, and `and` or a comma
         joins a third to the first. None of them wedges a clause between the subject and its verb.
         """
-        cases = {
+        for case, (sentence, expected) in {
             "a clause between the subject and its verb": (self.SPLIT, "subject split from its verb"),
             "an aside holds the noun phrase": (self.ASIDE_CLAUSE, ""),
             "a preposition opens the noun phrase": (self.PREPOSITION, ""),
             "`to` opens the noun phrase": (self.TO_PHRASE, ""),
             "a comma lists three subjects": (self.LISTED_SUBJECT, ""),
-        }
-        for case, (sentence, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.assertEqual(_faults(sentence, _RELAXED), expected)
 
@@ -270,24 +263,20 @@ class FaultsTest(unittest.TestCase):
     NEGATED_EXISTENCE = r"The check passes when there is no new version."
     NEGATED_POSSESSION = r"A body that isn't JSON has no message to include."
 
-    @kills.force_false(readability_check._faults, "_negates_a_noun_phrase(tagged)", case="a negation hung on an object")
+    @kills.force_false(_faults, "_negates_a_noun_phrase(tagged)", case="a negation hung on an object")
     @kills.replace(
-        readability_check._negates_a_noun_phrase,
+        _negates_a_noun_phrase,
         'tag == _DETERMINER and word.lower() == "no"',
         'word.lower() in {"no", "not"}',
         case="a negation on the verb",
     )
-    @kills.delete(readability_check._negates_a_noun_phrase, "seen_verb and ", case="a negation opening the subject")
-    @kills.delete(readability_check._is_plain, "denies_existence or ", case="a negation denying that anything exists")
-    @kills.delete(
-        readability_check._is_plain, " or opens_a_clause_subject", case="a negation opening the subject of a clause"
-    )
-    @kills.delete(
-        readability_check._is_plain, " or denies_possession", case="a negation denying that the subject has something"
-    )
+    @kills.delete(_negates_a_noun_phrase, "seen_verb and ", case="a negation opening the subject")
+    @kills.delete(_is_plain, "denies_existence or ", case="a negation denying that anything exists")
+    @kills.delete(_is_plain, " or opens_a_clause_subject", case="a negation opening the subject of a clause")
+    @kills.delete(_is_plain, " or denies_possession", case="a negation denying that the subject has something")
     def test_a_negation_in_a_noun_phrase_is_reported(self):
         """Test that a negation the sentence hangs on a noun phrase is reported, and one on its verb is not."""
-        cases = {
+        for case, (sentence, expected) in {
             "a negation hung on an object": (
                 self.NEGATED_NOUN,
                 "negation in a noun phrase (put the negation on the verb, as in 'does not report a date')",
@@ -297,8 +286,7 @@ class FaultsTest(unittest.TestCase):
             "a negation opening the subject of a clause": (self.NEGATED_CLAUSE_SUBJECT, ""),
             "a negation denying that anything exists": (self.NEGATED_EXISTENCE, ""),
             "a negation denying that the subject has something": (self.NEGATED_POSSESSION, ""),
-        }
-        for case, (sentence, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.assertEqual(_faults(sentence, _RELAXED), expected)
 
@@ -423,9 +411,8 @@ class MainTest(unittest.TestCase):
         """Test that an entry of the file `--check-whitelist` names that the run does not match is reported."""
         stale = r"A sentence the prose no longer holds."
         whitelist = (self.NESTED, stale)  # The flagged sentence is held, so the stale entry is the only report.
-        exit_code, written = self.check(
-            tokenizer, extract, self.NESTED, whitelist=whitelist, option="--check-whitelist"
-        )
+        option = "--check-whitelist"
+        exit_code, written = self.check(tokenizer, extract, self.NESTED, whitelist=whitelist, option=option)
         self.assertEqual(exit_code, 1)
         self.assertIn(
             f"prose.txt holds a sentence the prose no longer has, run `just update-whitelists`:\n{stale}", written
@@ -462,9 +449,8 @@ class MainTest(unittest.TestCase):
     ):
         """Test that a sentence the cache holds a verdict for is reported with that verdict instead of being scored."""
         sentence = "A short sentence."
-        exit_code, written = self.check(
-            tokenizer, extract, sentence, files=FakeFiles({_CACHE: _cache_text({sentence: "complexity 9"})})
-        )
+        files = FakeFiles({_CACHE: _cache_text({sentence: "complexity 9"})})
+        exit_code, written = self.check(tokenizer, extract, sentence, files=files)
         self.assertEqual(exit_code, 1)
         self.assertIn("conf.py:1: complexity 9:", written)
 
@@ -482,13 +468,12 @@ class MainTest(unittest.TestCase):
             another_checker = _cache_key(_Limits())
         with patch.object(readability_check.nltk, "__version__", "0.0"):
             another_nltk = _cache_key(_Limits())
-        keys = {
+        sentence = "A short sentence."
+        for case, key in {
             "another checker source": another_checker,
             "other limits": _cache_key(_Limits(complexity=99)),
             "another nltk": another_nltk,
-        }
-        sentence = "A short sentence."
-        for case, key in keys.items():
+        }.items():
             with self.subTest(case=case):
                 exit_code, written = self.check(
                     tokenizer,
@@ -500,13 +485,12 @@ class MainTest(unittest.TestCase):
 
     def test_a_cache_of_another_shape_counts_as_empty_and_says_why(self, tokenizer: Mock, extract: Mock):
         """Test that a cache that does not parse, or does not hold its mappings, is passed over and named."""
-        caches = {
+        sentence = "A short sentence."
+        for case, cache_file in {
             "not JSON": "{",
             "not a mapping": "[]",
             "verdicts not a mapping": json.dumps({"key": _cache_key(_Limits()), "verdicts": []}),
-        }
-        sentence = "A short sentence."
-        for case, cache_file in caches.items():
+        }.items():
             stderr = io.StringIO()
             with self.subTest(case=case):
                 with redirect_stderr(stderr):
@@ -539,11 +523,10 @@ class MainTest(unittest.TestCase):
 
     def test_naming_the_whitelist_twice_is_an_error(self, _tokenizer: Mock, _extract: Mock):
         """Test that a run naming the whitelist in two options at once ends with a usage error."""
-        cases = {
+        for case, (first, second) in {
             "plain and check": ("--whitelist", "--check-whitelist"),
             "check and make": ("--check-whitelist", "--make-whitelist"),
-        }
-        for case, (first, second) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 argv = ["check", first, "one.txt", second, "two.txt", "src"]
                 files = FakeFiles()
@@ -578,9 +561,8 @@ class MainTest(unittest.TestCase):
     def make_whitelist(self, tokenizer: Mock, extract: Mock, *texts: str, whitelist: tuple[str, ...]) -> str:
         """Make the whitelist from the given runs of prose, and return the text the run left in the whitelist file."""
         files = FakeFiles()
-        exit_code, written = self.check(
-            tokenizer, extract, *texts, whitelist=whitelist, option="--make-whitelist", files=files
-        )
+        option = "--make-whitelist"
+        exit_code, written = self.check(tokenizer, extract, *texts, whitelist=whitelist, option=option, files=files)
         self.assertEqual((exit_code, written), (0, ""))
         return files[Path("prose.txt")]
 

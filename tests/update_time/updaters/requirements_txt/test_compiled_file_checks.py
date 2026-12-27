@@ -26,7 +26,12 @@ from tests.update_time.sources.osv_answers import osv
 from tests.update_time.sources.pypi_answers import pypi_index, yanked_file
 from tests.update_time.updaters.fixtures import DJANGO_ADVISORY, DJANGO_VULNERABILITY
 
-from .requirements_txt_test_cases import COMPILED_FROM_PYPROJECT, PYPROJECT_TOML_SOURCE, RequirementsTxtTestCase
+from .requirements_txt_test_cases import (
+    COMPILED_FROM_PYPROJECT,
+    PYPROJECT_TOML_SOURCE,
+    RequirementsTxtTestCase,
+    uv_workspace_root_files,
+)
 
 
 class CompiledFileCheckTest(RequirementsTxtTestCase):
@@ -140,15 +145,14 @@ class CompiledFileCheckTest(RequirementsTxtTestCase):
 
     def test_a_version_check_in_a_source_is_judged_at_the_pinned_version_or_lacks_one(self):
         """Test that a yank or vulnerability directive is judged at the compiled file's version, if it pins one."""
-        cases = {
+        redundant = Logger.redundant_directive
+        for directive, (lacking_a_version, scope) in {
             "ignore[yanked]": (Cause.NO_VERSION_TO_CHECK_FOR_A_YANK, Scope.YANKED),
             f"ignore[vulnerable={DJANGO_VULNERABILITY.advisory}]": (
                 Cause.NO_VERSION_TO_CHECK_FOR_A_VULNERABILITY,
                 Scope.VULNERABLE,
             ),
-        }
-        redundant = Logger.redundant_directive
-        for directive, (lacking_a_version, scope) in cases.items():
+        }.items():
             requirement = f"humanize>=4  # update-time: {directive}"
             with self.subTest(f"{directive}, pinned"):
                 self.update_a_source("humanize==4.15.0", requirement, [pypi_index("4.15.0")])
@@ -173,13 +177,25 @@ class CompiledFileCheckTest(RequirementsTxtTestCase):
         self.assert_none_logged(redundant, "redundant directive", reason=Cause.NO_VERSION_TO_CHECK_FOR_A_YANK)
         self.assertNotEqual(self.records_of(redundant, reason=NothingToSilence(Scope.YANKED, "1.0")), [])
 
-    @kills.force_false(_check_pinned_versions, "not names_a_release(declaration)")
     def test_a_requirement_a_source_of_its_own_serves_is_not_checked_at_the_version_the_compiled_file_pins(self):
         """Test that a requirement uv resolves through `[tool.uv] sources` is not checked against PyPI and OSV."""
         compiled = COMPILED_FROM_PYPROJECT.replace("flask==1.0", "django==3.2.0")
         source = f"{pyproject('django>=3')}{uv_path_source('django')}"
         with osv(DJANGO_ADVISORY):
             self.run_update({COMPILED_FILE: compiled, PYPROJECT_TOML_SOURCE: source}, responses=self.pypi("3.2.0"))
+        self.assert_recompiled(COMPILED_FILE)
+        self.assert_none_logged(Logger.vulnerable_dependency, "vulnerable dependency")
+        self.mock_get.assert_not_called()
+
+    @kills.replace(declarations, "declarations_of(PyprojectToml(source))", "PyprojectToml(source).declarations()")
+    def test_a_requirement_the_workspace_root_sources_is_not_checked_at_the_version_the_compiled_file_pins(self):
+        """Test that a member's requirement that only the root's `[tool.uv] sources` names is not checked."""
+        files = uv_workspace_root_files("member")
+        files[PYPROJECT_TOML_SOURCE] += uv_path_source("django")
+        files[WORKING_DIRECTORY / "member/pyproject.toml"] = pyproject("django>=3")
+        files[COMPILED_FILE] = requirements_compiled_by_uv("member/pyproject.toml", pin="django==3.2.0")
+        with osv(DJANGO_ADVISORY):
+            self.run_update(files, responses=self.pypi("3.2.0"))
         self.assert_recompiled(COMPILED_FILE)
         self.assert_none_logged(Logger.vulnerable_dependency, "vulnerable dependency")
         self.mock_get.assert_not_called()

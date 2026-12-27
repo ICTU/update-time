@@ -78,12 +78,11 @@ class AnchorTest(unittest.TestCase):
     @kills.replace(markdown, r"[^\w\s-]", r"[^\w\s.-]", case="`pyproject.toml` dependencies")
     def test_github_anchor_rules(self):
         """Test that the anchor is lower-cased, drops punctuation and emoji, keeps marks, and hyphenates spaces."""
-        cases = {
+        for heading, expected in {
             "\u26a0\ufe0f Warnings": "#\ufe0f-warnings",
             "Cafe\u0301": "#cafe\u0301",
             "`pyproject.toml` dependencies": "#pyprojecttoml-dependencies",
-        }
-        for heading, expected in cases.items():
+        }.items():
             with self.subTest(heading=heading):
                 self.assertEqual(anchor(heading), expected)
 

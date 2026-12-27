@@ -4,7 +4,7 @@ from typing import Final
 
 from update_time.domain.marker import Scope
 from update_time.domain.marker_policy import MarkerPolicy
-from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing, scopes_the_source_cannot_apply
+from update_time.domain.redundancy import Cause, scopes_the_source_cannot_apply
 from update_time.io.log import Logger, get_logger
 from update_time.manifests.pom_xml import Declaration, is_resolved
 from update_time.references.marker_report import (
@@ -63,10 +63,6 @@ def _marker_policy(
             return Cause.PLUGIN_UPDATES_SWITCHED_OFF
         return Cause.RULES_OF_THE_POM if overriding.names_rules_of_its_own else None
 
-    def bound_redundancy(declaration: Declaration) -> Reason | None:
-        cause = reason(declaration)
-        return None if cause is None else bound_decides_nothing(cause)
-
     def cooldown_redundancy(declaration: Declaration) -> Cause | None:
         if steering_reason := reason(declaration):
             return steering_reason
@@ -76,7 +72,7 @@ def _marker_policy(
 
     return MarkerPolicy(
         hold_back_redundancy=reason,
-        bound_redundancy=bound_redundancy,
+        bound_redundancy=reason,
         cooldown_redundancy=cooldown_redundancy,
         floating_pin_redundancy=lambda _declaration: Cause.PIN_NOT_FLOATING,
         unchecked_scopes=lambda declaration: _unchecked_scopes(

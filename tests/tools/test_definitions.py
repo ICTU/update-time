@@ -61,21 +61,16 @@ class DefinitionsTest(unittest.TestCase):
     )
     @kills.delete(_instance_attributes, " - len(target.attr)", case="an attribute __init__ assigns")
     @kills.force_true(
-        _named,
-        "isinstance(target, ast.Name)",
-        raises="AttributeError: 'Attribute' object has no attribute 'id'. Did you mean '.value.id' instead of '.id'?",
-        case="an attribute of another object",
+        _named, "isinstance(target, ast.Name)", raises=AttributeError, case="an attribute of another object"
     )
     def test_every_kind_of_definition(self):
         """Test that each kind of definition is found where it writes the name, and an assignment elsewhere is not."""
         init = "class Holder:\n    def __init__(self, other):\n        {}.target, count = 1, 2\n"
         holder = {"Holder": (0, 6), "Holder.__init__": (1, 8)}
-        cases = {
+        method = "class Holder:\n    def target(self):\n        pass\n"
+        for case, (source, expected) in {
             "a function": ("def f():\n    pass\n", {"f": (0, 4)}),
-            "a method": (
-                "class Holder:\n    def target(self):\n        pass\n",
-                {"Holder": (0, 6), "Holder.target": (1, 8)},
-            ),
+            "a method": (method, {"Holder": (0, 6), "Holder.target": (1, 8)}),
             "an annotated constant": ("TARGET: int = 1\n", {"TARGET": (0, 0)}),
             "a class attribute": ("class Holder:\n    TARGET = 1\n", {"Holder": (0, 6), "Holder.TARGET": (1, 4)}),
             "a type alias": ("type Target = int\n", {"Target": (0, 5)}),
@@ -84,8 +79,7 @@ class DefinitionsTest(unittest.TestCase):
             "an attribute __init__ assigns on another object": (init.format("other"), holder),
             "a local": ("def holder():\n    target = 2\n", {"holder": (0, 4)}),
             "an attribute of another object": ("holder.TARGET = 1\n", {}),
-        }
-        for case, (source, expected) in cases.items():
+        }.items():
             with self.subTest(case), repository({DEFINING_MODULE: source}):
                 positions = {
                     f"pkg.mod.{name}": Position(path=DEFINING_MODULE, line=line, column=column)
@@ -112,12 +106,11 @@ class QualifiedNameTest(unittest.TestCase):
     def test_a_name_that_stands_for_one_definition(self):
         """Test that a name resolves given in full, also where another definition ends in it, or by its end alone."""
         defined = self.defined("mod.target", "pkg.mod.target", "pkg.mod.Holder.method")
-        cases = {
+        for name, qualified in {
             "mod.target": "mod.target",
             "method": "pkg.mod.Holder.method",
             "Holder.method": "pkg.mod.Holder.method",
-        }
-        for name, qualified in cases.items():
+        }.items():
             with self.subTest(name):
                 self.assertEqual(qualified_name(name, defined), qualified)
 

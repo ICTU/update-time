@@ -79,17 +79,15 @@ class _PackageRepository:
 
 def _get_changes(pinned: PinnedDependency) -> Changes:
     """Return the changelog for the pinned version, or empty string if it can't be fetched or found."""
-    package, version = pinned.name, pinned.version
-    metadata = _listed_version(package, version) or {}
-    package_repository = _PackageRepository.from_metadata(metadata.get("repository") or "")
-    return changes_from_release(package_repository.repository, package, version) or changes_from_changelog_file(
-        package_repository.repository, version, package_repository.directory
+    package_repository = _PackageRepository.from_metadata((_listed_version(pinned) or {}).get("repository") or "")
+    return changes_from_release(package_repository.repository, pinned) or changes_from_changelog_file(
+        package_repository.repository, pinned.version, package_repository.directory
     )
 
 
-def _listed_version(package: str, version: str) -> _VersionJSON | None:
+def _listed_version(pinned: PinnedDependency) -> _VersionJSON | None:
     """Return the version as the npm registry's package document lists it, or None if the document does not list it."""
-    return (_package_metadata(package) or {}).get("versions", {}).get(version)
+    return (_package_metadata(pinned.name) or {}).get("versions", {}).get(pinned.version)
 
 
 def _package_metadata(package: str) -> _PackageJSON | None:
@@ -112,7 +110,7 @@ def deprecation(pinned: PinnedDependency) -> Yank | None:
     Read from the registry document's per-version metadata, where a deprecated version carries a `deprecated`
     message.
     """
-    if (listed := _listed_version(pinned.name, pinned.version)) is None:
+    if (listed := _listed_version(pinned)) is None:
         return None
     return Yank.from_flag(flag=listed.get("deprecated"))
 

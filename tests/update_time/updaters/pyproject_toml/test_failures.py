@@ -4,10 +4,7 @@ from typing import Final
 from unittest.mock import call, patch
 lazy from pathlib import Path
 
-from mutation_time.mutation import (
-    Registration,
-    kills,
-)
+from mutation_time.mutation import Registration, kills
 
 from update_time.io.log import FileContent, Logger, WriteFailureConsequence
 from update_time.lock_files.uv_lock import UvLock, _dependencies, _dependency, _Lock, _package
@@ -52,12 +49,7 @@ def _kills_table_check(row: str, table: str, error: str) -> Registration:
 class FailureTest(UpdatedPyprojectTomlTestCase):
     """Unit tests for files and locks that cannot be read or written, and for uv locks that fail or cannot run."""
 
-    @kills.replace(
-        _LockUpdate._rewrite,
-        "OSError",
-        "ValueError",
-        raises="PermissionError: [Errno 13] Permission denied: '/member/pyproject.toml'",
-    )
+    @kills.replace(_LockUpdate._rewrite, "OSError", "ValueError", raises=PermissionError)
     def test_a_pyproject_toml_that_cannot_be_written_gives_the_workspace_its_files_back(self):
         """Test that a pyproject.toml the run cannot write is reported, and its workspace gets its files back."""
         files = FakeFiles(
@@ -74,18 +66,8 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(self.flag_passed_per_lock("--upgrade"), [False])
         self.assert_file_not_written_logged(MEMBER, error, WriteFailureConsequence.LOCKED_TOGETHER)
 
-    @kills.delete(
-        LockTarget.read,
-        "UnicodeDecodeError",
-        raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
-        case="a uv.lock that is not UTF-8",
-    )
-    @kills.delete(
-        LockTarget.read,
-        "OSError, ",
-        raises="PermissionError: [Errno 13] Permission denied: '/other/uv.lock'",
-        case="a uv.lock without read permission",
-    )
+    @kills.delete(LockTarget.read, "UnicodeDecodeError", raises=UnicodeDecodeError, case="a uv.lock that is not UTF-8")
+    @kills.delete(LockTarget.read, "OSError, ", raises=PermissionError, case="a uv.lock without read permission")
     def test_a_uv_lock_that_cannot_be_read_is_reported_and_its_workspace_is_left_as_it_is(self):
         """Test that an unreadable uv.lock is reported, and that only the other workspaces get uv and a cooldown."""
         other = SCAN_ROOT / "other/pyproject.toml"
@@ -145,44 +127,19 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(files_at_the_first_lock[PYPROJECT_TOML], contents + cooldown)
         self.assertEqual(left[PYPROJECT_TOML], contents + cooldown)
 
-    @kills.force_true(
-        _package,
-        "is_table(source)",
-        raises="AttributeError: 'int' object has no attribute 'values'",
-        case="a package whose source is a number",
-    )
-    @kills.force_true(
-        _Lock.read,
-        "is_table(manifest)",
-        raises="AttributeError: 'int' object has no attribute 'get'",
-        case="a manifest that is a number",
-    )
-    @kills.delete(
-        _dependencies,
-        " if is_array(array) else None",
-        raises="TypeError: 'int' object is not iterable",
-        case="a package whose dependencies are a number",
-    )
-    @kills.delete(
-        _dependencies,
-        " if is_table(table) else None",
-        raises="AttributeError: 'int' object has no attribute 'values'",
-        case="a package whose extras are a number",
-    )
-    @kills.force_false(
-        _dependency,
-        "not is_table(value)",
-        raises="AttributeError: 'int' object has no attribute 'get'",
-        case="a dependency that is a number",
-    )
+    @kills.force_true(_package, "is_table(source)", raises=AttributeError, case="a package whose source is a number")
+    @kills.force_true(_Lock.read, "is_table(manifest)", raises=AttributeError, case="a manifest that is a number")
+    @kills.delete(_dependencies, " if is_array(array) else None", raises=TypeError, case="dependencies are a number")
+    @kills.delete(_dependencies, " if is_table(table) else None", raises=AttributeError, case="extras are a number")
+    @kills.force_false(_dependency, "not is_table(value)", raises=AttributeError, case="a dependency that is a number")
     def test_a_uv_lock_of_another_shape_than_uv_writes_is_left_to_uv_to_report(self):
         """Test that a uv.lock of another shape than uv writes is locked by uv, whose failure is reported."""
         contents = pyproject("package==1.0")
         for case, uv_lock in {
             "a package whose source is a number": '[[package]]\nname = "project"\nsource = 5\n',
             "a manifest that is a number": "manifest = 5\n",
-            "a package whose dependencies are a number": '[[package]]\nname = "project"\ndependencies = 5\n',
-            "a package whose extras are a number": '[[package]]\nname = "project"\noptional-dependencies = 5\n',
+            "dependencies are a number": '[[package]]\nname = "project"\ndependencies = 5\n',
+            "extras are a number": '[[package]]\nname = "project"\noptional-dependencies = 5\n',
             "a dependency that is a number": '[[package]]\nname = "project"\ndependencies = [1]\n',
         }.items():
             with self.subTest(case):
@@ -267,7 +224,7 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
     )
     def test_skip_pyproject_toml_whose_tables_or_arrays_hold_another_value(self):
         """Test that the updater warns about and skips a pyproject.toml whose tables or arrays hold another value."""
-        cases = {
+        for case, contents in {
             "tool": 'tool = "x"\n',
             "tool.uv": '[tool]\nuv = "x"\n',
             "tool.pdm": '[tool]\npdm = "x"\n',
@@ -277,8 +234,7 @@ class FailureTest(UpdatedPyprojectTomlTestCase):
             "build-system": 'build-system = "x"\n',
             "project.dependencies": '[project]\ndependencies = "x"\n',
             "build-system.requires": '[build-system]\nrequires = "x"\n',
-        }
-        for case, contents in cases.items():
+        }.items():
             with self.subTest(case):
                 self.mock_run.reset_mock()
                 self.mock_get.reset_mock()

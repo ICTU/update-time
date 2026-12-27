@@ -72,11 +72,10 @@ class SkipPackageJsonWithoutDependenciesTest(PatchedScanTestCase, ExecutablesOnP
         """Test that npm, off the path, skips a package.json declaring nothing it installs, saying why."""
         self.leave_off_the_path("npm")
         self.mock_run.return_value = Mock(stdout="", stderr="")
-        cases = {
+        for case, contents in {
             "empty sections": '{"dependencies": {}, "devDependencies": {}}',
             "empty workspaces": '{"workspaces": []}',
-        }
-        for case, contents in cases.items():
+        }.items():
             with self.subTest(case):
                 mock_package_json = discovered_file(self.mock_glob, contents)
                 _update_package_jsons()

@@ -17,15 +17,15 @@ from update_time.primitives.location import Location
 from update_time.updaters.update_dockerfile_base_image import _update_dockerfiles
 
 from tests.http_mocks import requested_urls
-from tests.update_time import registry
 from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2
 from tests.update_time.registry import mock_docker_registry, registry_serving_one_digest
 from tests.update_time.sources.docker_hub_answers import docker_hub_version, docker_tag
 
+from . import image_updater_test_cases
 from .scanning import scanned_files
 
 
-class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
+class UpdateDockerfileTest(image_updater_test_cases.ImageUpdaterTestMixin):
     """Unit tests for the update Dockerfile function."""
 
     @override
@@ -169,7 +169,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
 
     def test_floating_reference_through_a_build_argument_is_pinned_to_its_version_without_a_digest(self):
         """Test that a floating reference through a build argument is pinned to the version it serves, sans digest."""
-        cases = {
+        for case, (dockerfile, expected, (image, floating_tag, version)) in {
             "a floating tag with a label": (
                 "ARG VERSION=slim\nFROM python:$VERSION\n",
                 "ARG VERSION=3.14.7-slim\nFROM python:$VERSION\n",
@@ -185,8 +185,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
                 "ARG IMAGE=python\nFROM $IMAGE:3.14.7\n",
                 ("python", "latest", "3.14.7"),
             ),
-        }
-        for case, (dockerfile, expected, (image, floating_tag, version)) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.requests.side_effect = registry_serving_one_digest(floating_tag, version)
                 mock_dockerfile = self.updated_file(dockerfile)
@@ -261,7 +260,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
 
         A stage that a lower-case `as` names is one too, so the `FROM` naming it is left alone.
         """
-        cases = {
+        for case, (dockerfile, expected, line) in {
             "a lower-case from": ("from python:3.14\n", f"from python:3.15@{DIGEST}\n", 1),
             "a lower-case as": (
                 "FROM python:3.14 as deps\nFROM deps\n",
@@ -269,8 +268,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
                 1,
             ),
             "a lower-case arg": ("arg V=3.14\nFROM python:$V\n", "arg V=3.15\nFROM python:$V\n", 2),
-        }
-        for case, (dockerfile, expected, line) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.requests.side_effect = registry_serving_one_digest("latest", "3.15")
                 mock_dockerfile = self.updated_file(dockerfile)
@@ -336,15 +334,11 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
 
     def test_ignore_marker_leaves_base_image_untouched(self):
         """Test that a base image a preceding `# update-time: ignore[update]` comment holds back is not updated."""
-        cases = {
-            "a reference": ("# update-time: ignore[update]\nFROM python:3.14\n", "python", 2),
-            "a reference through a build argument": (
-                "ARG V=3.14\n# update-time: ignore[update]\nFROM python:$V\n",
-                "python",
-                3,
-            ),
-        }
-        for case, (dockerfile, image, line) in cases.items():
+        marker = "# update-time: ignore[update]"
+        for case, (dockerfile, image, line) in {
+            "a reference": (f"{marker}\nFROM python:3.14\n", "python", 2),
+            "a reference through a build argument": (f"ARG V=3.14\n{marker}\nFROM python:$V\n", "python", 3),
+        }.items():
             with self.subTest(case):
                 self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
                 mock_dockerfile = self.updated_file(dockerfile)
@@ -384,7 +378,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
             "ignore[vulnerable=GHSA-2gwj-7jmv-h26r]",
             "set[vulnerability-level=high]",
         )
-        cases = {
+        for directives, (directive, reason, written) in {
             "ignore[yanked]": ("ignore[yanked]", Cause.NO_YANK_CONCEPT, updated),
             "ignore[update,yanked]": ("ignore[yanked]", Cause.NO_YANK_CONCEPT, ()),
             **{directive: (directive, Cause.NO_VULNERABILITY_REPORTS, updated) for directive in vulnerable},
@@ -392,8 +386,7 @@ class UpdateDockerfileTest(registry.ImageUpdaterTestMixin):
                 f"ignore[update] {directive}": (directive, Cause.NO_VULNERABILITY_REPORTS, ())
                 for directive in vulnerable
             },
-        }
-        for directives, (directive, reason, written) in cases.items():
+        }.items():
             with self.subTest(directives=directives):
                 self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
                 marker = self.marker_line(directives)

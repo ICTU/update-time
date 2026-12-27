@@ -107,22 +107,20 @@ class PomXml(File):
         group = element.child("groupId")
         artifact = element.child("artifactId")
         version = element.child("version")
-        if artifact is None:
-            return None
-        group_name = default_group if group is None else _interpolated(group.text, property_elements)
+        group_name = _interpolated(group.text, property_elements) if group else default_group
         artifact_name = _interpolated(artifact.text, property_elements)
         if not group_name or not artifact_name:
             return None
-        versioned_by = element if version is None else _element_holding(version, property_elements)
-        own_version = "" if version is None else _interpolated(version.text, property_elements)
+        versioned_by = _element_holding(version, property_elements) if version else element
+        own_version = _interpolated(version.text, property_elements)
         effective = effective_artefacts.get(artifact)
         pinned = (
             effective.pinned if effective else PinnedDependency(maven_artefact(group_name, artifact_name), own_version)
         )
-        managed_at = effective.version_managed_at if effective and version is None else _InputLocation()
+        managed_at = effective.version_managed_at if effective and not version else _InputLocation()
         location = Location(self.path, versioned_by.line, versioned_by.column)
-        named_property = None if version is None else _PROPERTY_REFERENCE.fullmatch(version.text)
-        holds_version = version is not None and is_resolved(version.text)
+        named_property = _PROPERTY_REFERENCE.fullmatch(version.text)
+        holds_version = bool(version) and is_resolved(version.text)
         # Maven does not update a version that holds a property in part, such as `3.${minor}.0`.
         holds_or_names_version = holds_version or named_property is not None
         return Declaration(
@@ -185,10 +183,10 @@ class Pom:
         The name is the pom's `groupId:artifactId:version` as written. The pom may leave its group and its version to
         its `<parent>` element, but never its artifact.
         """
-        if self.project.child("artifactId") is None:
+        if not self.project.child("artifactId"):
             return ""
         parent_element = self.project.child("parent")
-        parts = [_coordinate(self.project, tag) or _coordinate(parent_element, tag) for tag in _COORDINATE_TAGS]
+        parts = [self.project.child(tag).text or parent_element.child(tag).text for tag in _COORDINATE_TAGS]
         return ":".join(parts) if all(parts) else ""
 
     @property
@@ -197,14 +195,13 @@ class Pom:
 
         A profile's modules are left out, since they join the reactor only where Maven activates that profile.
         """
-        listed = self.project.child("modules")
-        return [] if listed is None else [module.text for module in listed.children]
+        return [module.text for module in self.project.child("modules").children]
 
     @property
     def parent(self) -> PinnedDependency | None:
         """Return the artefact and version the pom's `<parent>` element names in full, or None where it does not."""
         element = self.project.child("parent")
-        group_id, artifact_id, version = (_coordinate(element, tag) for tag in _COORDINATE_TAGS)
+        group_id, artifact_id, version = (element.child(tag).text for tag in _COORDINATE_TAGS)
         pinned = PinnedDependency(maven_artefact(group_id, artifact_id), version)
         return pinned if _fully_resolved(pinned) else None
 
@@ -215,9 +212,8 @@ class Pom:
         has the pom's properties and the artefact's coordinates filled in, as in
         `https://github.com/${org}/${artifactId}`.
         """
-        urls = self.scm_urls
         project_url = self.project.child("url")
-        named = urls if project_url is None else [*urls, project_url.text]
+        named = [*self.scm_urls, project_url.text] if project_url else self.scm_urls
         values = self.property_values | _coordinate_values(artefact)
         return [_substituted(url, values) for url in named]
 
@@ -228,8 +224,7 @@ class Pom:
         Each loses the `scm:<provider>:` prefix Maven writes in front of it, leaving the URL that provider reads.
         """
         scm = self.project.child("scm")
-        named = [] if scm is None else [scm.child(tag) for tag in _SCM_URL_TAGS]
-        return [_SCM_PREFIX.sub("", url.text) for url in named if url is not None]
+        return [_SCM_PREFIX.sub("", url.text) for tag in _SCM_URL_TAGS if (url := scm.child(tag))]
 
     @property
     def property_values(self) -> dict[str, str]:
@@ -245,8 +240,7 @@ class Pom:
         """
         sections = self.project.descendants("properties")
         anywhere = {element.tag: element for section in sections for element in section.children}
-        own = self.project.child("properties")
-        return anywhere | ({element.tag: element for element in own.children} if own else {})
+        return anywhere | {element.tag: element for element in self.project.child("properties").children}
 
     def effective_artefacts(self, effective_pom: XmlElement | None) -> _EffectiveArtefacts:
         """Return the coordinates and version of each artefact the pom declares, and where that version is managed.
@@ -271,12 +265,12 @@ class Pom:
         artefacts = {}
         for tag, entry, default_group in entries:
             artifact = entry.child("artifactId")
-            if _input_location(artifact).pom_name != effective_pom_name or artifact is None:
+            if _input_location(artifact).pom_name != effective_pom_name or not artifact:
                 continue  # Another pom, such as the parent, declares the entry, or the entry does not name an artifact.
             name = _entry_artefact(entry, default_group)
             artifact_at_line = _artifact_at_line(entry)
             entry_management = profile_management.get(artifact_at_line, management)
-            if (version := entry.child("version") or entry_management.get((tag, name))) is not None:
+            if version := entry.child("version") or entry_management.get((tag, name)):
                 version_location = _input_location(version)
                 artifact_at_version_line = _ArtifactAtLine(artifact=artifact.text, line=version_location.line)
                 own_element = (
@@ -292,7 +286,7 @@ class Pom:
     def resolvable_elements(self) -> dict[str, XmlElement]:
         """Return the element each `${name}` the pom resolves itself names: its properties and its own coordinates."""
         own_coordinates = {
-            f"project.{tag}": element for tag in _COORDINATE_TAGS if (element := self.project.child(tag)) is not None
+            f"project.{tag}": element for tag in _COORDINATE_TAGS if (element := self.project.child(tag))
         }
         return self.property_elements | own_coordinates
 
@@ -302,15 +296,8 @@ class Pom:
             _ArtifactAtLine(artifact=_interpolated(artifact.text, property_elements), line=version.line): version
             for tag in _ARTEFACT_ELEMENTS
             for element in self.project.descendants(tag)
-            if (artifact := element.child("artifactId")) is not None
-            and (version := element.child("version")) is not None
+            if (artifact := element.child("artifactId")) and (version := element.child("version"))
         }
-
-
-def _coordinate(element: XmlElement | None, tag: str) -> str:
-    """Return the text of the element's child with the tag, or an empty text where either is missing."""
-    child = None if element is None else element.child(tag)
-    return "" if child is None else child.text
 
 
 def _fully_resolved(pinned: PinnedDependency) -> bool:
@@ -357,17 +344,15 @@ def _management(element: XmlElement) -> _Management:
 
     A profile's entry without a version leaves the version to the effective pom's entry.
     """
-    build = element.child("build")
     sections = {
         "dependency": element.child("dependencyManagement"),
-        "plugin": build and build.child("pluginManagement"),
+        "plugin": element.child("build").child("pluginManagement"),
     }
     return {
         (tag, _entry_artefact(entry, _ARTEFACT_ELEMENTS[tag])): version
         for tag, section in sections.items()
-        if section is not None
         for entry in section.descendants(tag)
-        if (version := entry.child("version")) is not None
+        if (version := entry.child("version"))
     }
 
 
@@ -376,9 +361,8 @@ def _profile_management(effective_pom: XmlElement, management: _Management) -> d
 
     A profile's own management wins over the effective pom's.
     """
-    profiles = effective_pom.child("profiles")
     entry_management = {}
-    for profile in () if profiles is None else profiles.children:
+    for profile in effective_pom.child("profiles").children:
         own = _management(profile)
         for tag in _ARTEFACT_ELEMENTS:
             for entry in profile.descendants(tag):
@@ -386,9 +370,9 @@ def _profile_management(effective_pom: XmlElement, management: _Management) -> d
     return entry_management
 
 
-def _input_location(element: XmlElement | None) -> _InputLocation:
+def _input_location(element: XmlElement) -> _InputLocation:
     """Return the input location Maven writes after the element."""
-    input_location = _INPUT_LOCATION.fullmatch(element.comment) if element else None
+    input_location = _INPUT_LOCATION.fullmatch(element.comment)
     if input_location is None:
         return _InputLocation()
     return _InputLocation(pom_name=input_location["pom"], line=int(input_location["line"]))
@@ -396,14 +380,13 @@ def _input_location(element: XmlElement | None) -> _InputLocation:
 
 def _entry_artefact(entry: XmlElement, default_group: str) -> DependencyName:
     """Return the artefact an entry of the effective pom names, in the default group where it names none."""
-    return maven_artefact(_coordinate(entry, "groupId") or default_group, _coordinate(entry, "artifactId"))
+    return maven_artefact(entry.child("groupId").text or default_group, entry.child("artifactId").text)
 
 
 def _artifact_at_line(entry: XmlElement) -> _ArtifactAtLine:
     """Return the `<artifactId>` of an entry of the effective pom, and the line its input location names."""
-    return _ArtifactAtLine(
-        artifact=_coordinate(entry, "artifactId"), line=_input_location(entry.child("artifactId")).line
-    )
+    artifact = entry.child("artifactId")
+    return _ArtifactAtLine(artifact=artifact.text, line=_input_location(artifact).line)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -467,8 +450,7 @@ type _Management = dict[tuple[str, DependencyName], XmlElement]
 def plugin_settings(effective_pom: XmlElement, plugin: DependencyName) -> dict[str, PluginSetting]:
     """Return each setting of the configuration Maven applies to the plugin's goals run from the command line."""
     entry = _plugin_entry(effective_pom, plugin)
-    configuration = None if entry is None else _command_line_configuration(entry)
-    settings = () if configuration is None else configuration.children
+    settings = _command_line_configuration(entry).children if entry else ()
     return {
         setting.tag: PluginSetting(_first_input_location(setting), setting.text, not (setting.text or setting.children))
         for setting in settings
@@ -482,37 +464,25 @@ def _plugin_entry(effective_pom: XmlElement, plugin: DependencyName) -> XmlEleme
     entry alone.
     """
     build = effective_pom.child("build")
-    management = None if build is None else build.child("pluginManagement")
-    sections = (
-        None if build is None else build.child("plugins"),
-        None if management is None else management.child("plugins"),
-    )
+    sections = (build.child("plugins"), build.child("pluginManagement").child("plugins"))
     entries = (
         entry
         for section in sections
-        if section is not None
         for entry in section.children
         if _entry_artefact(entry, _ARTEFACT_ELEMENTS["plugin"]) == plugin
     )
     return next(entries, None)
 
 
-def _command_line_configuration(plugin: XmlElement) -> XmlElement | None:
-    """Return the configuration Maven applies to the plugin's goals run from the command line, if any.
+def _command_line_configuration(plugin: XmlElement) -> XmlElement:
+    """Return the configuration Maven applies to the goals run from the command line, or else an empty element.
 
     That is the configuration of the plugin's execution for the command line where it has one, which the effective pom
     gives what the plugin's own configuration contributes, and the plugin's own configuration otherwise.
     """
-    executions = plugin.child("executions")
-    command_line = next(
-        (
-            execution
-            for execution in (() if executions is None else executions.children)
-            if _coordinate(execution, "id") == _COMMAND_LINE_EXECUTION
-        ),
-        None,
-    )
-    return (plugin if command_line is None else command_line).child("configuration")
+    executions = plugin.child("executions").children
+    command_line = (execution for execution in executions if execution.child("id").text == _COMMAND_LINE_EXECUTION)
+    return next(command_line, plugin).child("configuration")
 
 
 @dataclass(frozen=True)

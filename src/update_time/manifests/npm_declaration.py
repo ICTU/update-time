@@ -1,4 +1,4 @@
-"""Read how npm, pnpm, yarn, and bun declare a dependency, which versions a range admits, and a workspace's catalogs."""
+"""Read how npm, pnpm, yarn, and bun declare a dependency, and a workspace's catalogs."""
 
 import re
 from dataclasses import dataclass, field, replace

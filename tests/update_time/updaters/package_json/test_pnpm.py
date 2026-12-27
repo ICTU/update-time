@@ -161,9 +161,9 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         "manager_not_on_path(file, manager)\n        return True",
         "manager_not_on_path(file, manager)\n        return False",
         case="not on the path, no member",
-        raises="StopIteration",
+        raises=StopIteration,
     )
-    @kills.replace(manager_version, "(10, 23)", "(10, 22)", case="too old, a member", raises="StopIteration")
+    @kills.replace(manager_version, "(10, 23)", "(10, 22)", case="too old, a member", raises=StopIteration)
     @kills.replace(
         update_pnpm_workspace,
         "if not workspace.can_update():\n        return None",
@@ -178,15 +178,14 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         not_on_path: Error = manager_not_on_path(workspace_file, "pnpm")
         too_old: Error = manager_too_old(workspace_file, "pnpm", "10.22.0", "10.23")
         version = [Command("pnpm", "--version")]
-        cases = {
+        # A catalog pinning one dependency, which the yank check looks up on the registry.
+        catalog = "catalog:\n  package: 1.0.0\n"
+        for case, (member, missing, commands, error) in {
             "not on the path, a member": (PACKAGE_RANGE, ("pnpm",), [], not_on_path),
             "not on the path, no member": (None, ("pnpm",), [], not_on_path),
             "too old, a member": (PACKAGE_RANGE, (), version, too_old),
             "too old, no member": (None, (), version, too_old),
-        }
-        # A catalog pinning one dependency, which the yank check looks up on the registry.
-        catalog = "catalog:\n  package: 1.0.0\n"
-        for case, (member, missing, commands, error) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.leave_off_the_path(*missing)
                 self.mock_run.reset_mock()
@@ -203,11 +202,10 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
     def test_pnpm_not_run_at_a_workspace_root_without_a_package_json(self):
         """Test that pnpm does not run at a pnpm-workspace.yaml without a lock, or beside the locks of two managers."""
         workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
-        cases = {
+        for case, locks in {
             "no lock file": {},
             "the locks of two managers": {SCAN_ROOT / "pnpm-lock.yaml": "", SCAN_ROOT / "bun.lock": ""},
-        }
-        for case, locks in cases.items():
+        }.items():
             with self.subTest(case):
                 self.files.replace_all({workspace_file: "packages:\n  - a\n", **locks})
                 find_workspace_files(self.mock_glob, workspace_file)
@@ -261,17 +259,16 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
 
     def test_pnpm_detected_above_a_workspace_member(self):
         """Test that a package.json without a signal of its own uses pnpm when a directory above signals pnpm."""
+        contents = json.dumps(GIT_DEPENDENCY)
         # No case holds a lock file at the workspace root, so the line saying why pnpm does not run names the manager:
-        cases = {
+        for case, (files, lock_root) in {
             "a pnpm-workspace.yaml": ({SCAN_ROOT / "pnpm-workspace.yaml": "packages:\n  - a\n"}, SCAN_ROOT),
             "a pnpm-lock.yaml": ({SCAN_ROOT / "pnpm-lock.yaml": "lockfileVersion: '9.0'\n"}, SCAN_ROOT / "a"),
             "a packageManager field": (
                 {PACKAGE_JSON: '{"packageManager": "pnpm@9.15.0"}'},
                 SCAN_ROOT / "a",
             ),
-        }
-        contents = json.dumps(GIT_DEPENDENCY)
-        for case, (files, lock_root) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.files.replace_all(files)
                 member = self.write_package_json(contents, SCAN_ROOT / "a")

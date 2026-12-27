@@ -6,7 +6,7 @@ from update_time.lock_files.compiled_requirements_txt import EXCLUDE_NEWER_OPTIO
 from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 lazy from update_time.primitives.command import Command
 
-from .uv import EXCLUDE_NEWER_SETTING, exclude_newer_duration, settings_hold_exclude_newer, uses_managed_cooldown
+from .cooldown import EXCLUDE_NEWER_SETTING, exclude_newer_duration, settings_hold_exclude_newer, uses_managed_cooldown
 
 
 class UvPipCompile(RequirementsCompiler):

@@ -131,12 +131,11 @@ class LevelBoundTest(unittest.TestCase):
         The two patch-level cases anchor at different versions, pinning that the bound ratchets along as the
         reference advances.
         """
-        cases = (
+        for level, current_version, kept, dropped in (
             (UpdateLevel.MINOR, "3.12.1", "3.99.0", "4.0.0"),
             (UpdateLevel.PATCH, "3.12.1", "3.12.9", "3.13.0"),
             (UpdateLevel.PATCH, "3.13.0", "3.13.1", "3.14.0"),
-        )
-        for level, current_version, kept, dropped in cases:
+        ):
             with self.subTest(level=level, current_version=current_version):
                 version_bound = level_bound(level)
                 self.assertTrue(version_bound.keeps(Version(kept), current_version))
@@ -205,11 +204,10 @@ class SpellBoundTest(unittest.TestCase):
 
     def test_a_bound_is_spelled_as_the_directive_expressing_it(self):
         """Test that a bound is spelled as the marker directive that expresses it, whichever verb it carries."""
-        cases = (
+        for version_bound, expected in (
             (VersionBound(Verb.ALLOW, SpecifierSet("<3.13"), item="update<3.13"), "allow[update<3.13]"),
             (VersionBound(Verb.IGNORE, SpecifierSet(">=3.13"), item="update>=3.13"), "ignore[update>=3.13]"),
-        )
-        for version_bound, expected in cases:
+        ):
             with self.subTest(verb=version_bound.verb):
                 self.assertEqual(version_bound.directive, expected)
 

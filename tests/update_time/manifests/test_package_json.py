@@ -118,11 +118,10 @@ class CatalogsTest(unittest.TestCase):
 
     def test_the_catalogs_of_the_workspaces_hide_the_top_level_ones(self):
         """Test that where the workspaces hold a catalog, named or not, the top-level catalogs are not read."""
-        cases = {
+        for case, (workspaces, name) in {
             "a catalog in the workspaces": ({"catalog": {"left-pad": "1.3.0"}}, ""),
             "a named catalog in the workspaces": ({"catalogs": {"testing": {"left-pad": "1.3.0"}}}, "testing"),
-        }
-        for case, (workspaces, name) in cases.items():
+        }.items():
             with self.subTest(case):
                 contents = {"workspaces": workspaces, "catalog": {"is-number": "6.0.0"}}
                 read = PackageJson.read(mock_path(json.dumps(contents)))
@@ -211,13 +210,12 @@ class DeclarationsTest(unittest.TestCase):
     def test_a_declaration_per_catalog_entry(self):
         """Test that each entry of a catalog, named or not, yields a declaration at its own line and column."""
         catalog = {"left-pad": "1.3.0"}
-        cases = {
+        for case, (contents, positions) in {
             "the catalog of the workspaces": ({"workspaces": {"catalog": catalog}}, [(4, 6)]),
             "a top-level catalog": ({"catalog": catalog}, [(3, 4)]),
             "a named catalog of the workspaces": ({"workspaces": {"catalogs": {"testing": catalog}}}, [(5, 8)]),
             "a top-level named catalog": ({"catalogs": {"testing": catalog}}, [(4, 6)]),
-        }
-        for case, (contents, positions) in cases.items():
+        }.items():
             with self.subTest(case):
                 path = mock_path(json.dumps(contents, indent=2))
                 self.assertEqual(

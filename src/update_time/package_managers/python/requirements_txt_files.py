@@ -7,7 +7,7 @@ lazy from pathlib import Path
 
 from update_time.domain.marker_policy import MarkerPolicy
 from update_time.domain.name import DependencyName, normalized_python_name
-from update_time.domain.redundancy import Cause, bound_decides_nothing
+from update_time.domain.redundancy import Cause
 from update_time.io.file import readable_text
 from update_time.io.filesystem import is_scanned
 from update_time.io.log import FileContent, Logger
@@ -185,6 +185,6 @@ def _is_updated_pin(declaration: Declaration) -> bool:
 # policy finds that the requirement's marker steers nothing.
 _UNCOMPILED_POLICY: Final[MarkerPolicy[Reference]] = MarkerPolicy(
     hold_back_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
-    bound_redundancy=lambda _reference: bound_decides_nothing(Cause.NO_VERSION_TO_UPDATE),
+    bound_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
     cooldown_redundancy=lambda _reference: Cause.NO_VERSION_TO_UPDATE,
 )

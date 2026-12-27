@@ -265,7 +265,7 @@ _IMAGE_CONFIG_MEDIA_TYPES: Final[frozenset[str]] = frozenset(
 def _descriptions(image: Image, tag: str) -> Iterator[LookedUp[Mapping[str, str]]]:
     """Yield what the image's manifests say about it in annotations, and then what its config says in labels.
 
-    Each document is requested once the caller asks for what it says. The platforms of an image are built from one
+    Each document is requested only when its description is read. The platforms of an image are built from one
     source, so the first one speaks for all.
     """
     manifest = _registry_json(image, f"manifests/{tag}", body=_ManifestJSON)
@@ -446,9 +446,8 @@ def _registry_token(host: str, repository: str, credentials: tuple[str, str] | N
     authenticate the token request. A 403, as ghcr.io answers for a repository it does not serve, is not logged,
     since the registry refuses the tag names next. Any other failure is logged.
     """
-    if (challenge := _registry_challenge(host)) is None:
+    if (params := _registry_challenge(host)) is None:
         return None  # Anonymous registry (or an unexpected response): proceed without a token.
-    params = challenge
     realm = params.pop("realm", "")
     params["scope"] = f"repository:{repository}:pull"
     found = fetch_json(

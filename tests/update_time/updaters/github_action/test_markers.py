@@ -76,12 +76,11 @@ class MarkerTest(LoggingTestCase):
     def test_a_directive_beside_an_ignore_update_is_reported(self, mock_glob: Mock):
         """Test that a reference whose update is held back is left as it is, the directive beside it reported."""
         drift = ("allow[hash-drift]", Consequence.DRIFT_NEVER_ADOPTED)
-        cases = {
+        for case, (uses, (directive, consequence)) in {
             "floating pin on a branch": ("actions/checkout@main", ("allow[floating-pin]", Consequence.NEVER_PINNED)),
             "hash drift on a pinned branch": (f"actions/checkout@{COMMIT_SHA1} # main", drift),
             "hash drift on a version tag": (f"actions/checkout@{COMMIT_SHA1} # v1.0", drift),
-        }
-        for case, (uses, (directive, consequence)) in cases.items():
+        }.items():
             with self.subTest(case), patch_github_untagged(github_commits_json(COMMIT_SHA2)):
                 workflow_yml = scanned_workflow(mock_glob, f"uses: {uses}  # update-time: ignore[update] {directive}\n")
                 workflow_yml.write_text.assert_not_called()
@@ -122,13 +121,12 @@ class MarkerTest(LoggingTestCase):
         A later run may pin a bare commit SHA to a version, so a bound beside it goes unreported.
         """
         bounded = f"{ALLOW_FLOATING_PIN} allow[update<4]"
-        commit_shas = {
+        commit, listed_commits = github_commits_json(full_commit_sha("3e8a870")), github_not_found()
+        for case, (ref, written, directives) in {
             "a full commit SHA": (COMMIT_SHA1, (), bounded),
             "a short commit SHA": ("3e8a870", (full_commit_sha("3e8a870"),), bounded),
             "a full commit SHA whose comment does not name a ref": (f"{COMMIT_SHA1} # pinned", (), ALLOW_FLOATING_PIN),
-        }
-        commit, listed_commits = github_commits_json(full_commit_sha("3e8a870")), github_not_found()
-        for case, (ref, written, directives) in commit_shas.items():
+        }.items():
             with self.subTest(case), patch_github_untagged(commit, listed_commits=listed_commits):
                 marker = f"  # update-time: {directives}"
                 workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{ref}{marker}\n")
@@ -199,12 +197,11 @@ class MarkerTest(LoggingTestCase):
 
     def test_a_live_bound_on_a_branch_pinned_to_a_version_tag_is_not_reported(self, mock_glob: Mock):
         """Test that a bound on a branch this run pins to a version tag is not reported when it bounds that version."""
-        cases = {
+        for case, (uses, directives, sha) in {
             "first pin": ("main", "allow[update<6]", COMMIT_SHA1),
             "re-pin": (f"{COMMIT_SHA1} # main", "allow[update<6]", COMMIT_SHA1),
             "adopted drift": (f"{COMMIT_SHA1} # main", "allow[update<6] allow[hash-drift]", COMMIT_SHA2),
-        }
-        for case, (uses, directives, sha) in cases.items():
+        }.items():
             tags, commit = [github_tag_json("v5.0.0", sha)], github_commits_json(sha, date=PAST_COOLDOWN_DATE)
             with self.subTest(case), patch_github(releases=[], tags=tags, commit=commit):
                 marker = f"  # update-time: {directives}"
@@ -294,15 +291,14 @@ class MarkerTest(LoggingTestCase):
         """Test that a ref whose commit or tags GitHub does not serve is not checked, its `vulnerable` scope kept."""
         tags, commit = [github_tag_json("v5.0.0", COMMIT_SHA1)], github_commits_json(COMMIT_SHA1)
         unlisted = partial(patch_github, releases=None, tags=None, commit=commit)
-        cases = {
+        for case, (ref, directives, patch_the_answers) in {
             "a held-back branch whose commit cannot be fetched": (
                 "main",
                 "ignore[update] ",
                 partial(patch_github, releases=[], tags=tags, commit=github_not_found()),
             ),
             "a held-back branch whose tags cannot be listed": ("main", "ignore[update] ", unlisted),
-        }
-        for case, (ref, directives, patch_the_answers) in cases.items():
+        }.items():
             marker = f"  # update-time: {directives}set[vulnerability-level=none]"
             with self.subTest(case), patch_the_answers(), osv(CHECKOUT_ADVISORY) as mock_post:
                 scanned_workflow(mock_glob, f"uses: actions/checkout@{ref}{marker}\n")
@@ -376,7 +372,7 @@ class MarkerTest(LoggingTestCase):
                 workflow_yml.write_text.assert_not_called()
                 self.assert_redundant_directive_logged(reason, "actions/checkout", Location(workflow_yml, 1), directive)
 
-    @kills.delete(highest_version_at, " or ()", raises="TypeError: 'NoneType' object is not iterable")
+    @kills.delete(highest_version_at, " or ()", raises=TypeError)
     @patch_github(releases=None, tags=None, commit=github_commits_json(COMMIT_SHA2))
     def test_pin_branch_as_the_branch_when_its_tags_cannot_be_listed(self, mock_glob: Mock):
         """Test that a branch is pinned to its commit as the branch when the repository's tags cannot be listed."""
@@ -384,7 +380,7 @@ class MarkerTest(LoggingTestCase):
         workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA2} # main\n")
         self.assert_pinned_logged("actions/checkout", "main", COMMIT_SHA2, Location(workflow_yml, 1))
 
-    @kills.delete(version_at_tag, " or ()", raises="TypeError: 'NoneType' object is not iterable")
+    @kills.delete(version_at_tag, " or ()", raises=TypeError)
     @patch_github(releases=None, tags=None, commit=github_commits_json(COMMIT_SHA2))
     def test_version_tag_is_left_alone_and_unchecked_when_its_repository_cannot_be_listed(self, mock_glob: Mock):
         """Test that a version tag is left as it is, and not checked, when the repository's tags cannot be listed."""

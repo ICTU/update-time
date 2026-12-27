@@ -117,18 +117,10 @@ class RewriteDeclarationsTest(unittest.TestCase):
         _rewritten_spec, "spec.replace(current, new_version)", "new_version", case="an operator, quotes, and a comment"
     )
     @kills.replace(
-        _replaceable_specs,
-        "dependency.version_keys",
-        "dependency.keys",
-        case="an inline table",
-        raises="AttributeError: 'InlineTable' object has no attribute 'replace'",
+        _replaceable_specs, "dependency.version_keys", "dependency.keys", case="an inline table", raises=AttributeError
     )
     @kills.replace(
-        _replaceable_specs,
-        "dependency.version_keys",
-        "dependency.keys",
-        case="dotted keys",
-        raises="AttributeError: 'OutOfOrderTableProxy' object has no attribute 'replace'",
+        _replaceable_specs, "dependency.version_keys", "dependency.keys", case="dotted keys", raises=AttributeError
     )
     @kills.replace(
         _replaceable_specs,
@@ -139,15 +131,14 @@ class RewriteDeclarationsTest(unittest.TestCase):
     )
     def test_rewrites_the_version_of_a_pin_in_poetrys_table_and_keeps_the_rest_of_the_entry(self):
         """Test that a pin in Poetry's own table keeps its operator, quotes, comment, and other keys."""
-        cases = {
+        poetry_table = '[tool.poetry.dependencies]\nother = { git = "https://example.org/other" }\n'
+        before = f'[project]\ndependencies = ["humanize==4.9.0"]\n{poetry_table}'
+        for case, entry in {
             "an operator, quotes, and a comment": "humanize = '== 4.9.0'  # pinned\n",
             "an inline table": 'humanize = { version = "4.9.0", optional = true }  # pinned\n',
             "a table of its own": '[tool.poetry.dependencies.humanize]\noptional = true\nversion = "4.9.0"  # pinned\n',
             "dotted keys": 'humanize.version = "4.9.0"  # pinned\nhumanize.optional = true\n',
-        }
-        poetry_table = '[tool.poetry.dependencies]\nother = { git = "https://example.org/other" }\n'
-        before = f'[project]\ndependencies = ["humanize==4.9.0"]\n{poetry_table}'
-        for case, entry in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(self.rewrite(before + entry, {3: "4.10.0"}), before + entry.replace("4.9.0", "4.10.0"))
 
@@ -255,14 +246,13 @@ class DeclarationsTest(unittest.TestCase):
     def test_reads_a_dependency_poetrys_table_gives_a_version_at_the_line_of_its_version(self):
         """Test that a dependency whose version sits below other keys is read at the version's line, with its marker."""
         marked = 'version = ">=4.0"  # update-time: ignore[archived]\n'
-        cases = {
+        for case, (entry, next_table) in {
             "a table of its own": (
                 f"[tool.poetry.dependencies.humanize]\noptional = true\n{marked}",
                 "[tool.poetry.group.dev.dependencies]\n",
             ),
             "dotted keys": (f"[tool.poetry.dependencies]\nhumanize.optional = true\nhumanize.{marked}", ""),
-        }
-        for case, (entry, next_table) in cases.items():
+        }.items():
             with self.subTest(case):
                 path = mock_path(f'{entry}{next_table}pytest = ">=8.0"\n')
                 humanize = declaration("humanize", "", path, 3, 1, poetry_table=True)
@@ -274,36 +264,30 @@ class DeclarationsTest(unittest.TestCase):
                     ],
                 )
 
-    @kills.force_false(
-        _is_table_without_header,
-        "value.is_super_table()",
-        case="one key",
-        raises="ValueError: substring not found",
-    )
+    @kills.force_false(_is_table_without_header, "value.is_super_table()", case="one key", raises=ValueError)
     @kills.force_false(
         _is_table_without_header,
         "isinstance(value, tomlkit.container.OutOfOrderTableProxy)",
         case="several keys",
-        raises="AttributeError: 'OutOfOrderTableProxy' object has no attribute 'as_string'",
+        raises=AttributeError,
     )
     @kills.replace(
         replace_nested_value,
         "tomlkit.item(value).as_string",
         "value.as_string",
         case="a boolean first",
-        raises="AttributeError: 'bool' object has no attribute 'as_string'",
+        raises=AttributeError,
     )
     def test_reads_a_dependency_poetrys_table_declares_with_dotted_keys_at_its_first_key(self):
         """Test that a dependency without a version that dotted keys declare is read at the first, with its marker.
 
         The dependencies after those keys keep their lines.
         """
-        cases = {
+        for case, (first_key, more_keys) in {
             "one key": ('extras = ["tests"]', ""),
             "several keys": ('extras = ["tests"]', "humanize.optional = true\n"),
             "a boolean first": ("optional = true", 'humanize.extras = ["tests"]\n'),
-        }
-        for case, (first_key, more_keys) in cases.items():
+        }.items():
             with self.subTest(case):
                 marked = f"humanize.{first_key}  # update-time: ignore[archived]\n"
                 path = mock_path(f'[tool.poetry.dependencies]\n{marked}{more_keys}pytest = ">=8.0"\n')
@@ -321,15 +305,14 @@ class DeclarationsTest(unittest.TestCase):
     @kills.delete(pyproject_config, '"path", ', case="path")
     @kills.delete(pyproject_config, ', "url"', case="url")
     @kills.delete(PoetryDependency.is_sourced, ', "source"', case="source")
-    @kills.replace(
+    @kills.delete(
         PoetryDependency.is_sourced,
-        "self.constraint if is_array(self.constraint) else [self.constraint]",
-        "[self.constraint]",
+        "self.constraint if is_array(self.constraint) else ",
         case="one of several constraints",
     )
     def test_a_dependency_poetrys_table_gives_a_source_of_its_own_is_read_as_sourced(self):
         """Test that a dependency Poetry's table resolves from a git, path, URL, or index of its own is sourced."""
-        cases = {
+        for case, (value, facts) in {
             "git": ('{ git = "https://github.com/org/pkg" }', {"direct_url": True}),
             "path": ('{ path = "../pkg" }', {"direct_url": True}),
             "file": ('{ file = "pkg.whl" }', {"direct_url": True}),
@@ -339,8 +322,7 @@ class DeclarationsTest(unittest.TestCase):
                 '[{ version = "^1" }, { path = "../pkg", python = ">=3.10" }]',
                 {"lacks_single_constraint": True},
             ),
-        }
-        for case, (value, facts) in cases.items():
+        }.items():
             with self.subTest(case):
                 path = mock_path(f"[tool.poetry.dependencies]\npkg = {value}\n")
                 expected = replace(declaration("pkg", "", path, 2, 1, sourced=True, poetry_table=True), **facts)

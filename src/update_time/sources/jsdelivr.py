@@ -15,7 +15,8 @@ from update_time.domain.dependency import (
     PinnedDependency,
     Unserved,
 )
-from update_time.domain.version import VersionString, is_valid, parsed_version
+from update_time.domain.release import Release
+from update_time.domain.version import is_valid, parsed_version
 from update_time.io.fetch import fetch_json
 from update_time.io.log import Logger, get_logger
 from update_time.primitives.lookup import LookedUp
@@ -90,27 +91,27 @@ def _eligible_version(
     if (yank := deprecation(candidate)) is not None and yank.yanked:
         return None
     published = get_publication_datetime(candidate)
-    if published is None or walk.holds_back(version_string, published):
+    if published is None or walk.holds_back(Release(version_string, published)):
         return None
-    if integrity := integrity_hash(pinned.name, version_string, filename):
+    if integrity := integrity_hash(candidate, filename):
         return DependencyVersion(version_string, sha=integrity, publication=LookedUp(published))
-    _LOG.no_integrity_hash(pinned.name, version_string, filename)
+    _LOG.no_integrity_hash(candidate, filename)
     return DependencyVersion(version=pinned.version)
 
 
-def integrity_hash(dependency: DependencyName, version: VersionString, filename: str) -> str:
+def integrity_hash(pinned: PinnedDependency, filename: str) -> str:
     """Return the Subresource Integrity hash of the referenced file at the version, or "" if it can't be read.
 
     The hash must match the file referenced in the URL, not the package's default entry point (which jsDelivr does
     not always list as a hashable file).
     """
-    hashes = _file_hashes(dependency, version)
+    hashes = _file_hashes(pinned)
     return f"sha256-{hashes[filename]}" if filename in hashes else ""
 
 
-def _file_hashes(dependency: DependencyName, version: VersionString) -> dict[str, str]:
+def _file_hashes(pinned: PinnedDependency) -> dict[str, str]:
     """Return the hash of each file jsDelivr lists for the version, or none if the listing can't be read."""
-    url = f"{_JSDELIVR_PACKAGE_API}/{dependency}@{version}?structure=flat"
+    url = f"{_JSDELIVR_PACKAGE_API}/{pinned.name}@{pinned.version}?structure=flat"
     if (listing := fetch_json(url, _LOG, body=_FileListingJSON, headers=_HEADERS).value) is None:
         return {}
     return {entry["name"]: entry["hash"] for entry in listing["files"]}

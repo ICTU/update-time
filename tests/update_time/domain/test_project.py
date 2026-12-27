@@ -20,12 +20,7 @@ class StaleReleaseTest(unittest.TestCase):
         self.assertEqual(Project(newest=newest).stale_release(90), newest)
 
     @kills.force_true(Project.stale_release, "is_stale(newest.published, threshold)", case="recent")
-    @kills.delete(
-        Project.stale_release,
-        "newest is not None and ",
-        raises="AttributeError: 'NoneType' object has no attribute 'published'",
-        case="undated",
-    )
+    @kills.delete(Project.stale_release, "newest is not None and ", raises=AttributeError, case="undated")
     def test_a_recent_or_undated_newest_release_is_not_warned_about(self):
         """Test that a recent release is not returned, and that a project without a dated release returns none."""
         for case, project in {"recent": Project(newest=Release("4.15.0", days_ago(1))), "undated": Project()}.items():

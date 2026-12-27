@@ -138,12 +138,11 @@ class VulnerabilityTest(RequirementsTxtTestCase):
         other_record = osv_advisory(pysec, DJANGO_VULNERABILITY.summary, aliases=[cve])
         tied_in = osv_advisory(bit, DJANGO_VULNERABILITY.summary, aliases=[far_cve])
         tying_record = osv_advisory(pysec, DJANGO_VULNERABILITY.summary, aliases=[cve, bit])
-        cases = {
+        for case, (identifier, records) in {
             "an alias of the reported record": (cve, (reported, other_record)),
             "another record's own id": (pysec, (reported, other_record)),
             "an alias tied in only through a third record": (far_cve, (reported, tied_in, tying_record)),
-        }
-        for case, (identifier, records) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 directive = f"ignore[vulnerable={identifier}]"
                 location = Location(self.django_pin(directive), 1)

@@ -10,12 +10,11 @@ from update_time.io.filesystem import glob_for
 from update_time.io.log import SILENT_LOGGER, FileContent, Logger, get_logger
 from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
-from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.manifests.pyproject_toml import PyprojectToml, declarations_of
 from update_time.manifests.requirements_txt_source import is_pyproject_toml
 from update_time.package_managers.python.lock_update import LockingManager
 from update_time.package_managers.python.manager_choice import MANAGERS, manager_choice
 from update_time.package_managers.python.requirements_txt_files import requirements_txt_files
-from update_time.package_managers.python.uv.workspace import declarations_of
 from update_time.references.marker_report import report_markers
 from update_time.updaters.python_dependency_checks import warn_about_python_dependencies
 lazy from update_time.domain.marker_policy import MarkerPolicy

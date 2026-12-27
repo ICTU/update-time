@@ -18,6 +18,12 @@ from update_time.io.log import (
 )
 from update_time.package_managers.manager_version import _admits
 from update_time.package_managers.node import yarn
+from update_time.package_managers.node.yarn import (
+    _registry_version,
+    _setting_sources,
+    _workspace_versions,
+    _yarn_cooldown_setting,
+)
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.primitives.timestamp import MINUTES_PER_DAY
@@ -73,7 +79,7 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_no_warnings_logged()
 
     @kills.replace(yarn, 're.compile(r"[@#]npm:', 're.compile(r"@npm:')
-    @kills.delete(yarn._registry_version, " or _BUILTIN_PATCH_VERSION.search(locator)")
+    @kills.delete(_registry_version, " or _BUILTIN_PATCH_VERSION.search(locator)")
     @patch_get(registry_publishing_version_1_1())
     def test_an_alias_a_dependency_with_peers_and_a_patched_one_are_updated(self):
         """Test that the update names an alias, a virtual and a built-in patch locator's package, and logs each."""
@@ -103,7 +109,7 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_new_version_logged_among_others("typescript", PUBLISHED_1_1, Location(package_json, 5))
 
     @kills.replace(
-        yarn._workspace_versions,
+        _workspace_versions,
         'if (version := _registry_version(dependency["locator"])) is not None:\n            versions[name] = version',
         'versions[name] = _registry_version(dependency["locator"])',
     )
@@ -201,7 +207,7 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
     )
     def test_an_unreadable_listing_is_warned_about_and_yarn_does_not_update(self):
         """Test that `yarn info` output of another shape than yarn prints is warned about, and stops yarn."""
-        cases = {
+        for case, (dependencies, error) in {
             "dependencies that are not an array": (
                 {},
                 'line 1 holds a value of the wrong type at ["children"]["Dependencies"]',
@@ -214,8 +220,7 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
                 [{"descriptor": "package", "locator": "package@npm:1.0.0"}],
                 'line 1 holds the descriptor "package", which lacks a range',
             ),
-        }
-        for case, (dependencies, error) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.mock_run.reset_mock()
                 self.write_package_json(PACKAGE_RANGE)
@@ -226,7 +231,7 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
                 self.assert_logged(Logger.command_output_unreadable, command=_YARN_INFO, error=error)
                 self.assert_no_new_version_logged()
 
-    @kills.delete(yarn._yarn_cooldown_setting, " if sources.get(_YARN_COOLDOWN, _UNSET) == _UNSET else _YARN_COOLDOWN")
+    @kills.delete(_yarn_cooldown_setting, " if sources.get(_YARN_COOLDOWN, _UNSET) == _UNSET else _YARN_COOLDOWN")
     def test_cooldown_the_project_sets_is_respected(self):
         """Test that the update leaves yarn's cooldown to a .yarnrc.yml that sets it, and logs that."""
         self.assertEqual(self.update_environment(yarn_config("/.yarnrc.yml")), os.environ | YARN_ENVIRONMENT)
@@ -243,18 +248,12 @@ class UpdateYarnPackageJsonTest(UpdatedPackageJsonTestCase):
         return update.kwargs["env"]
 
     @kills.force_none(
-        yarn._yarn_cooldown_setting, "UnreadableSettings(_YARN_COOLDOWN, str(error))", case="yarn reports an error"
+        _yarn_cooldown_setting, "UnreadableSettings(_YARN_COOLDOWN, str(error))", case="yarn reports an error"
     )
-    @kills.replace(
-        yarn._yarn_cooldown_setting,
-        "ValueError",
-        "KeyError",
-        raises="ValueError: Usage Error: Parse error when loading /.yarnrc.yml; please check it's proper Yaml",
-        case="yarn reports an error",
-    )
-    @kills.delete(yarn._setting_sources, "config.error or ", case="yarn reports an error")
-    @kills.delete(yarn._setting_sources, ' or "yarn failed without saying why"', case="yarn fails without saying why")
-    @kills.delete(yarn._setting_sources, ", start=1", case="a setting without a source")
+    @kills.replace(_yarn_cooldown_setting, "ValueError", "KeyError", raises=ValueError, case="yarn reports an error")
+    @kills.delete(_setting_sources, "config.error or ", case="yarn reports an error")
+    @kills.delete(_setting_sources, ' or "yarn failed without saying why"', case="yarn fails without saying why")
+    @kills.delete(_setting_sources, ", start=1", case="a setting without a source")
     def test_unreadable_settings_are_warned_about_and_the_cooldown_applied(self):
         """Test that settings Update-time cannot read are warned about, and that the update takes the run's cooldown."""
         parse_error = "Usage Error: Parse error when loading /.yarnrc.yml; please check it's proper Yaml"

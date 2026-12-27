@@ -1,6 +1,5 @@
 """A project's uv workspace: its root, its members, the dependencies it sources, and the order it is locked in."""
 
-from dataclasses import replace
 from graphlib import CycleError, TopologicalSorter
 from typing import Final
 lazy from collections.abc import Collection, Iterable, Mapping
@@ -9,7 +8,7 @@ lazy from pathlib import Path
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.io.log import Logger, get_logger
 from update_time.manifests.pyproject_config import read, uv_workspace_root
-from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.manifests.pyproject_toml import PyprojectToml, declarations_of, sourcing_files
 from update_time.primitives.path import normalized_path
 lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
@@ -60,20 +59,9 @@ def _path_sourced_by(projects: Iterable[PyprojectToml]) -> set[Path]:
 
     uv passes over a source for a dependency that no project of the workspace declares, and so does the order.
     """
-    pyproject_tomls = {*_sourcing_files(project) for project in projects}
+    pyproject_tomls = {*sourcing_files(project) for project in projects}
     declared = _declared_names(map(PyprojectToml, pyproject_tomls))
     return {path for pyproject_toml in pyproject_tomls for path in _path_sourced_projects(pyproject_toml, declared)}
-
-
-def _sourcing_files(file: PythonDependencyToml) -> set[Path]:
-    """Return the pyproject.toml whose `[tool.uv] sources` apply to the file: its own and its workspace root's.
-
-    A workspace member inherits the sources of the root. `uv lock --script` locks a script on its own, so a script
-    does not inherit the sources of a workspace root.
-    """
-    if not isinstance(file, PyprojectToml):
-        return set()
-    return {file.path, uv_workspace_root(file.path)}
 
 
 def _declared_names(files: Iterable[PythonDependencyToml]) -> set[DependencyName]:
@@ -151,14 +139,3 @@ def _workspace_members_declared_by(projects: Collection[PyprojectToml]) -> set[P
         for member in uv_workspace_pyproject_tomls(root)
         if read(member).name in declared
     }
-
-
-def declarations_of(file: PythonDependencyToml) -> list[Declaration]:
-    """Return the file's declarations, each uv-sourced where the file, or the root of its uv workspace, sources it."""
-    inherited = frozenset().union(*(read(path).uv.sources for path in _sourcing_files(file)))
-    return [
-        replace(declaration, sourced=True)
-        if normalized_python_name(declaration.dependency) in inherited
-        else declaration
-        for declaration in file.declarations()
-    ]

@@ -27,18 +27,19 @@ from update_time.manifests.yaml_image import ImagesNotPulled
 from update_time.primitives.location import Location
 from update_time.references.resolve import _warn_about_redundant_update_directives
 from update_time.updaters import update_container_images
-from update_time.updaters.update_container_images import _update_container_images
+from update_time.updaters.update_container_images import _update_container_images, _update_yaml_files
 lazy from update_time.domain.bound import NewVersionGetter
 
 from tests.file_mocks import mock_path
-from tests.update_time import registry
-from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2, IMAGE_REGEXP, STALE_DATE
+from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2, STALE_DATE
 from tests.update_time.references.getters import new_version_getter
 from tests.update_time.registry import mock_docker_registry, registry_serving_one_digest
 from tests.update_time.sources.docker_hub_answers import docker_hub_version, docker_tag
 
+from . import image_updater_test_cases
 
-class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
+
+class UpdateContainerImagesTest(image_updater_test_cases.ImageUpdaterTestMixin):
     """Unit tests for updating the images in CI configs, manifests, and devcontainers.
 
     The shared tests of the mixin run over Docker Compose files, the format that is parsed and checked for built images.
@@ -101,7 +102,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         self.requests.side_effect = registry_serving_one_digest("latest", "3.14.7")
         image_line, feature_line = "image: {}\n", '    "{}": {{}}\n'
         node_feature = "ghcr.io/devcontainers/features/node"
-        cases = {
+        for case, (file_type, line, image, tag) in {
             "a CircleCI tag that is a parameter": (CIRCLE_CI_CONFIGS, image_line, "cimg/node", "<< parameters.tag >>"),
             "a CircleCI image name ending in a parameter": (
                 CIRCLE_CI_CONFIGS,
@@ -118,8 +119,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
                 "${localEnv:NODE_FEATURE}",
             ),
             "a feature name holding a variable": (DEVCONTAINER_CONFIGS, feature_line, "ghcr.io/${ORG}/node", "1"),
-        }
-        for case, (file_type, line, image, tag) in cases.items():
+        }.items():
             with self.subTest(case):
                 mock_file = self.updated_file_of(file_type, line.format(f"{image}:{tag}"))
                 self.assert_left_alone_unqueried(mock_file, image, tag, 1, NotLookedUp.THROUGH_A_VARIABLE)
@@ -195,7 +195,7 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         built_images_not_pulled,
         '(image := service["image"].string()) is not None\n',
         '((image := service["image"].string()) or True)\n',
-        raises="AttributeError: 'NoneType' object has no attribute 'partition'",
+        raises=AttributeError,
     )
     def test_image_the_file_does_not_build_is_updated(self):
         """Test that an image a service pulls is updated beside a service that builds without tagging its build."""
@@ -203,31 +203,27 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
         self.assert_update_written("17", compose.format("16"), compose.format(f"17@{DIGEST}"), image="postgres", line=5)
 
     @kills.delete(
-        yaml.Document.__contains__,
-        "isinstance(self._value, dict) and ",
-        raises="TypeError: argument of type 'NoneType' is not a container or iterable",
-        case="a service has no body",
+        yaml.Document.__contains__, "isinstance(self._value, dict) and ", raises=TypeError, case="a service has no body"
     )
     @kills.delete(
         yaml.Document.__getitem__,
         " if isinstance(self._value, dict) else Document()",
-        raises="AttributeError: 'list' object has no attribute 'get'",
+        raises=AttributeError,
         case="the document is a list",
     )
     @kills.delete(
         yaml.Document.values,
         " if isinstance(self._value, dict) else []",
-        raises="AttributeError: 'list' object has no attribute 'values'",
+        raises=AttributeError,
         case="the services are a list",
     )
     def test_a_malformed_compose_file_is_updated(self):
         """Test that Update-time updates the images in a malformed Compose file instead of ending the run."""
-        shapes = {
+        for case, compose in {
             "the document is a list": "- image: python:3.14\n",
             "the services are a list": "services:\n  - image: python:3.14\n",
             "a service has no body": "services:\n  api:\n  db:\n    image: python:3.14\n",
-        }
-        for case, compose in shapes.items():
+        }.items():
             with self.subTest(case=case):
                 self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
                 mock_manifest = self.updated_file(compose)
@@ -329,12 +325,11 @@ class UpdateContainerImagesTest(registry.ImageUpdaterTestMixin):
     def test_reference_in_a_flow_mapping_is_updated(self):
         """Test that a reference a flow mapping or sequence closes or continues right after it is still updated."""
         self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
-        cases = {
+        for case, chart in {
             "followed by a comma": "containers: [{image: python:3.14, name: app}]\n",
             "followed by a closing brace": "containers: [{name: app, image: python:3.14}]\n",
             "followed by a closing bracket": "containers: [image: python:3.14]\n",
-        }
-        for case, chart in cases.items():
+        }.items():
             with self.subTest(case):
                 mock_chart = self.updated_file_of(HELM_CHARTS, chart)
                 mock_chart.write_text.assert_called_once_with(chart.replace("python:3.14", f"python:3.15@{DIGEST}"))
@@ -429,13 +424,11 @@ class UpdateYamlFilesTest(unittest.TestCase):
     """Unit tests for the update YAML files function."""
 
     FILE_TYPE = FileType("YAML files", ("*.yml",))
-    # A reference the regexp matches, so skipping is what leaves it alone, followed by an unclosed flow sequence.
+    # A reference to an image, so skipping is what leaves it alone, followed by an unclosed flow sequence.
     UNPARSABLE = "image: python:3.14\nbroken: [\n"
 
-    @kills.replace(update_container_images._update_yaml_files, "else:\n", "if True:\n")
-    @kills.append(
-        update_container_images._update_yaml_files, "parse_error(FORMAT), FileContent.DEPENDENCIES)", "; return"
-    )
+    @kills.replace(_update_yaml_files, "else:\n", "if True:\n")
+    @kills.append(_update_yaml_files, "parse_error(FORMAT), FileContent.DEPENDENCIES)", "; return")
     def test_file_that_does_not_parse_is_reported_and_skipped(self, mock_glob: Mock):
         """Test that a file whose YAML does not parse is reported and left as it is, and the walk goes on."""
         unparsable_file = mock_path(self.UNPARSABLE)
@@ -453,26 +446,22 @@ class UpdateYamlFilesTest(unittest.TestCase):
 
     def update(self, logger: Mock, get_new_version: NewVersionGetter) -> None:
         """Update the discovered files, each with the given getter."""
-        with patch.object(
-            update_container_images, "image_source", Mock(return_value=Source(new_version=get_new_version))
-        ):
-            update_container_images._update_yaml_files(
-                self.FILE_TYPE,
-                regexp=IMAGE_REGEXP,
-                images_not_pulled=lambda _document: ImagesNotPulled(images=set(), reason=NotLookedUp.BUILT_IMAGE),
-                logger=logger,
+        source = Mock(return_value=Source(new_version=get_new_version))
+        with patch.multiple(update_container_images, image_source=source, _LOG=logger):
+            _update_yaml_files(
+                self.FILE_TYPE, lambda _document: ImagesNotPulled(images=set(), reason=NotLookedUp.BUILT_IMAGE)
             )
 
     @kills.replace(
-        update_container_images._update_yaml_files,
+        _update_yaml_files,
         "FileContent.DEPENDENCIES)) is None:\n            continue",
         "FileContent.DEPENDENCIES)) is None:\n            return",
     )
     @kills.replace(
-        update_container_images._update_yaml_files,
-        "(text := readable_text(path, logger, FileContent.DEPENDENCIES))",
+        _update_yaml_files,
+        "(text := readable_text(path, _LOG, FileContent.DEPENDENCIES))",
         '(text := path.read_text(newline=""))',
-        raises="PermissionError: [Errno 13] Permission denied: 'docker-compose.yml'",
+        raises=PermissionError,
     )
     def test_file_that_cannot_be_read_is_reported_and_skipped(self, mock_glob: Mock):
         """Test that a file the walk cannot read is reported and left as it is, and the walk goes on."""

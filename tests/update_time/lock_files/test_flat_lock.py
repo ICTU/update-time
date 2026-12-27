@@ -25,12 +25,7 @@ class RecordedVersionsTest(unittest.TestCase):
         """Return the versions the lock records."""
         return FlatLock(mock_path(lock)).recorded_versions(None)
 
-    @kills.force_true(
-        package_tables,
-        "is_table(package)",
-        case="a package that is not a table",
-        raises="AttributeError: 'int' object has no attribute 'get'",
-    )
+    @kills.force_true(package_tables, "is_table(package)", case="a package that is not a table", raises=AttributeError)
     @kills.force_true(_package, "isinstance(name, str)", case="a package without a name")
     @kills.force_true(_package, "isinstance(version, str)", case="a package without a version")
     def test_a_lock_holding_a_package_it_cannot_read_records_no_versions(self):
@@ -46,7 +41,7 @@ class RecordedVersionsTest(unittest.TestCase):
             with self.subTest(case):
                 self.assertIsNone(self.recorded(f"package = [{packages}, {unreadable_package}]\n"))
 
-    @kills.force_true(package_tables, "is_array(packages)", raises="TypeError: 'int' object is not iterable")
+    @kills.force_true(package_tables, "is_array(packages)", raises=TypeError)
     def test_a_lock_whose_packages_are_not_an_array_records_no_versions(self):
         """Test that the lock records no versions where its packages are a number rather than an array of tables."""
         self.assertIsNone(self.recorded("package = 5\n"))

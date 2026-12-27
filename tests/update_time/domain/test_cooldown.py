@@ -65,7 +65,7 @@ class CooldownWalkTest(unittest.TestCase):
     def test_a_zero_day_cooldown_holds_back_nothing(self):
         """Test that a zero-day cooldown does not hold back a candidate dated in the future."""
         walk = CooldownWalk(0)
-        self.assertFalse(walk.holds_back("2.0", datetime.now(UTC) + timedelta(days=2)))
+        self.assertFalse(walk.holds_back(Release("2.0", datetime.now(UTC) + timedelta(days=2))))
         self.assertIsNone(walk.fresh_release)
 
 
@@ -107,7 +107,7 @@ class FirstEligibleTest(unittest.TestCase):
 
         def resolve(candidate: str, walk: CooldownWalk) -> DependencyVersion | None:
             """Hold back every candidate, all of them published a day ago."""
-            return None if walk.holds_back(candidate, published) else DependencyVersion(candidate)
+            return None if walk.holds_back(Release(candidate, published)) else DependencyVersion(candidate)
 
         latest = first_eligible(["2.0", "3.0"], resolve, lambda _: False, "1.0", COOLDOWN.default)
         self.assertEqual(DependencyVersion("1.0", fresh_release=Release("3.0", published)), latest)

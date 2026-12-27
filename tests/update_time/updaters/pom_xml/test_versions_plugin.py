@@ -19,7 +19,12 @@ from update_time.package_managers.maven import versions_plugin
 from update_time.package_managers.maven.marker_policy import _marker_policy
 from update_time.package_managers.maven.reactor import _ReactorModule
 from update_time.package_managers.maven.version_range import _Boundary, _Interval, _kept
-from update_time.package_managers.maven.versions_plugin import OverrideConsequence
+from update_time.package_managers.maven.versions_plugin import (
+    OverrideConsequence,
+    OverridingSettings,
+    _DeclaredArtefact,
+    _overrides_the_option,
+)
 from update_time.primitives.location import Location
 from update_time.updaters.update_pom_xml import _update_pom_xmls
 
@@ -104,7 +109,7 @@ class VersionsPluginTest(PomXmlTestCase):
         self.assertEqual(self.rule_sets, [_GUAVA_ON_ITS_VARIANT])
         self.assert_maven_ran(rules=RULE_SET_FILE)
 
-    @kills.delete(versions_plugin._DeclaredArtefact.rule, " if ignored else None")
+    @kills.delete(_DeclaredArtefact.rule, " if ignored else None")
     def test_a_pom_holding_nothing_back_gets_no_rule_set(self):
         """Test that a run over a pom where nothing holds a version back does not write a rule set or hand Maven one."""
         self.updated_pom(pom_declaring(guava_element("r09")))
@@ -123,11 +128,11 @@ class VersionsPluginTest(PomXmlTestCase):
         self.updated_pom(pom)
         self.assert_maven_runs(maven_command(rules=RULE_SET_FILE, properties="guava.version"))
 
-    @kills.delete(_plugin_entry, ' if management is None else management.child("plugins")', case="a managed plugin")
+    @kills.delete(_plugin_entry, ' build.child("pluginManagement").child("plugins")', case="a managed plugin")
     @kills.delete(versions_plugin, '"ruleSet": OverrideConsequence.RULES,', case="a rule set")
     @kills.delete(versions_plugin, '"ignoredVersions": OverrideConsequence.PRE_RELEASES,', case="ignored versions")
     @kills.delete(versions_plugin, '"includeProperties": OverrideConsequence.PROPERTIES,', case="included properties")
-    @kills.delete(versions_plugin._overrides_the_option, ".lower()", case="backup poms")
+    @kills.delete(_overrides_the_option, ".lower()", case="backup poms")
     @kills.delete(versions_plugin, '"allowSnapshots": OverrideConsequence.SNAPSHOTS,', case="snapshots")
     @kills.delete(versions_plugin, '"processParent": OverrideConsequence.PARENT,', case="the parent")
     @kills.delete(versions_plugin, '"processPlugins": OverrideConsequence.PLUGINS,', case="plugins switched off")
@@ -137,10 +142,10 @@ class VersionsPluginTest(PomXmlTestCase):
     @kills.delete(
         _first_input_location,
         " or not element.children",
-        raises="IndexError: tuple index out of range",
+        raises=IndexError,
         case="a setting Maven does not locate",
     )
-    @kills.delete(versions_plugin._overrides_the_option, "name in _OVERRIDING_WHEN_EMPTY or ", case="an empty rule set")
+    @kills.delete(_overrides_the_option, "name in _OVERRIDING_WHEN_EMPTY or ", case="an empty rule set")
     def test_a_pom_overriding_an_option_the_versions_plugin_takes_is_reported(self):
         """Test that a versions plugin, managed or not, whose configuration overrides an option is reported."""
         # Maven locates the leaves of a rule set alone, so the rule set is located where its first leaf is.
@@ -194,38 +199,36 @@ class VersionsPluginTest(PomXmlTestCase):
                 self.assert_logged_among_others(Logger.option_overridden_by_the_pom, location=Location(pom), **fields)
 
     @kills.force_true(
-        versions_plugin._overrides_the_option,
+        _overrides_the_option,
         "name in _OVERRIDING_WHEN_EMPTY or not setting.is_empty",
         case="an empty rules URI",
     )
-    @kills.delete(versions_plugin._overrides_the_option, '"generateBackupPoms", ', case="backup poms switched off")
-    @kills.delete(versions_plugin._overrides_the_option, '"allowSnapshots", ', case="snapshots switched off")
-    @kills.delete(versions_plugin._overrides_the_option, ', "processParent"', case="the parent switched off")
-    @kills.force_false(
-        versions_plugin._overrides_the_option, 'name == "processPlugins" and switched_on', case="plugins switched on"
-    )
+    @kills.delete(_overrides_the_option, '"generateBackupPoms", ', case="backup poms switched off")
+    @kills.delete(_overrides_the_option, '"allowSnapshots", ', case="snapshots switched off")
+    @kills.delete(_overrides_the_option, ', "processParent"', case="the parent switched off")
+    @kills.force_false(_overrides_the_option, 'name == "processPlugins" and switched_on', case="plugins switched on")
     @kills.replace(
-        versions_plugin._overrides_the_option,
+        _overrides_the_option,
         " and switched_on:\n        return False",
         ":\n        return not switched_on",
         case="an empty plugins switch",
     )
     @kills.delete(
         _command_line_configuration,
-        'if _coordinate(execution, "id") == _COMMAND_LINE_EXECUTION',
+        ' if execution.child("id").text == _COMMAND_LINE_EXECUTION',
         case="another execution",
     )
     @kills.replace(
         _command_line_configuration,
-        '(plugin if command_line is None else command_line).child("configuration")',
-        'plugin.child("configuration")',
+        "next(command_line, plugin)",
+        "plugin",
         case="a setting the execution for the command line leaves out",
     )
     @kills.swap(
         _plugin_entry,
-        'None if build is None else build.child("plugins")',
-        ",\n        ",
-        'None if management is None else management.child("plugins")',
+        'build.child("plugins")',
+        ", ",
+        'build.child("pluginManagement").child("plugins")',
         case="a managed setting the plugin's own entry leaves out",
     )
     def test_a_pom_configuring_the_versions_plugin_without_overriding_an_option_is_not_reported(self):
@@ -331,12 +334,7 @@ class VersionsPluginTest(PomXmlTestCase):
     @kills.force_false(
         _Interval.empty, "not (self.lower.included and self.upper.included)", case="ignore[update===34.1,!=34.1]"
     )
-    @kills.replace(
-        _Interval.__and__,
-        "_tighter(self.upper, other.upper, after=False)",
-        "_tighter(self.upper, other.upper, after=True)",
-        case="ignore[update!=34.1,<35]",
-    )
+    @kills.force_true(_Interval.__and__, "False", case="ignore[update!=34.1,<35]")
     @kills.replace(
         _kept,
         "kept = _intersection(kept, part_kept)",
@@ -365,7 +363,7 @@ class VersionsPluginTest(PomXmlTestCase):
     def test_a_level_holds_back_what_it_drops_from_a_property_or_every_version(self):
         """Test that a level holds back what it drops from its property's version on, or every version."""
         own_property = marked_property("guava.version", "32.1.0-jre", "set[max-update-level=patch]")
-        cases = {
+        for case, (pom, rule_sets_written) in {
             "a property of its own": (
                 pom_declaring(guava_element("${guava.version}"), properties=own_property),
                 [_guava_range_held_back("(,32.1),[32.2,)")],
@@ -378,8 +376,7 @@ class VersionsPluginTest(PomXmlTestCase):
                 pom_marking_guava("set[max-update-level=major]"),
                 [_GUAVA_ON_ITS_VARIANT],
             ),
-        }
-        for case, (pom, rule_sets_written) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.updated_pom(pom)
                 self.assertEqual(self.rule_sets, rule_sets_written)
@@ -417,18 +414,8 @@ class VersionsPluginTest(PomXmlTestCase):
                 fields = {"dependency": GUAVA, "location": Location(pom, 6), "versions": versions}
                 self.assert_logged_among_others(Logger._held_back, **fields, cause=f" ({cause})")
 
-    @kills.replace(
-        MarkerPolicy._redundant_hold_back_directives,
-        "(bound := marker.version_bound_directive)",
-        "(bound := None)",
-        case="a bound",
-    )
-    @kills.replace(
-        MarkerPolicy._redundant_hold_back_directives,
-        "(level := marker.max_update_level.directive)",
-        "(level := None)",
-        case="a level",
-    )
+    @kills.force_none(MarkerPolicy._redundant_hold_back_directives, "marker.version_bound_directive", case="a bound")
+    @kills.force_none(MarkerPolicy._redundant_hold_back_directives, "marker.max_update_level.directive", case="a level")
     def test_a_bound_or_a_level_is_redundant_where_the_pom_names_rules_of_its_own(self):
         """Test that a bound or a level on a pom whose versions plugin names rules of its own holds nothing back."""
         reason = bound_decides_nothing(Cause.RULES_OF_THE_POM)
@@ -452,7 +439,7 @@ class VersionsPluginTest(PomXmlTestCase):
         self.assert_redundant_directive_logged(Cause.RULES_OF_THE_POM, GUAVA, Location(pom, 6), "set[cooldown=30]")
 
     @kills.replace(
-        versions_plugin.OverridingSettings.switches_plugin_updates_off,
+        OverridingSettings.switches_plugin_updates_off,
         "self._has_consequence(OverrideConsequence.PLUGINS)",
         "bool(self.settings)",
     )
@@ -518,32 +505,32 @@ class VersionsPluginTest(PomXmlTestCase):
         self.assertEqual(len(self.records_of(log_method)), 2)
 
     @kills.replace(
-        versions_plugin._DeclaredArtefact.cooldown_days,
+        _DeclaredArtefact.cooldown_days,
         "max(declaration.cooldown_days for declaration in self.declarations)",
         "self.declarations[-1].cooldown_days",
         case="the second declaration setting a shorter cooldown",
     )
     @kills.replace(
-        versions_plugin._DeclaredArtefact.cooldown_days,
+        _DeclaredArtefact.cooldown_days,
         "max(declaration.cooldown_days for declaration in self.declarations)",
         "self.declarations[0].cooldown_days",
         case="the first declaration setting a shorter cooldown",
     )
     @kills.append(
-        versions_plugin._DeclaredArtefact.rule,
+        _DeclaredArtefact.rule,
         "held_back for declaration in self.declarations",
         "[-1:]",
         case="each declaration setting a bound of its own",
     )
     @kills.append(
-        versions_plugin._DeclaredArtefact.rule,
+        _DeclaredArtefact.rule,
         "held_back for declaration in self.declarations",
         "[:1]",
         case="each declaration setting a bound of its own",
     )
-    @kills.delete(versions_plugin._DeclaredArtefact.rule, "unique", case="both declarations setting one bound")
+    @kills.delete(_DeclaredArtefact.rule, "unique", case="both declarations setting one bound")
     @kills.replace(
-        versions_plugin._DeclaredArtefact._variant_versions,
+        _DeclaredArtefact._variant_versions,
         "_other_variants(*(declaration.current_version for declaration in self.declarations))",
         "_other_variants(self.declarations[0].current_version)",
         case="the declarations on two variants",
@@ -556,7 +543,7 @@ class VersionsPluginTest(PomXmlTestCase):
         from_35 = marked_at_its_version(guava, "ignore[update>=35]")
         on_34 = marked_at_its_version(guava, "ignore[update==34.*]")
         # The pom declares the managed guava first, and the other guava after it.
-        cases = {
+        for case, (managed, declared, expected_rule_sets) in {
             "the first declaration setting a shorter cooldown": (shorter, guava, [GUAVA_33_7_1_HELD_BACK]),
             "the second declaration setting a shorter cooldown": (guava, shorter, [GUAVA_33_7_1_HELD_BACK]),
             "each declaration setting a bound of its own": (
@@ -583,8 +570,7 @@ class VersionsPluginTest(PomXmlTestCase):
                     )
                 ],
             ),
-        }
-        for case, (managed, declared, expected_rule_sets) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.find_pom(pom_declaring(declared, managed=dependency_management_element(managed)))
                 with self.hold_back({GUAVA: ("33.7.1-jre",)}):

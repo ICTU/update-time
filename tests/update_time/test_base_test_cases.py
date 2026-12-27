@@ -40,7 +40,7 @@ class CacheClearingTest(unittest.TestCase):
         CacheClearingTestCase._start_new_run,
         'name in module.__dict__ and hasattr(cached := module.__dict__[name], "cache_clear")',
         "cached := module.__dict__[name]",
-        raises="AttributeError: 'function' object has no attribute 'cache_clear'",
+        raises=AttributeError,
     )
     def test_a_cached_function_a_patch_replaced_with_a_plain_one_is_passed_over(self):
         """Test that a new run starts when a patch replaced a cached function found earlier with a plain function."""

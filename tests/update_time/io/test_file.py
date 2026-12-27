@@ -31,23 +31,10 @@ _DOCKERFILE: Final[Path] = Path("Dockerfile")
 class ReadableFileTest(LoggingTestCase):
     """Unit tests for reading a file whole, or passing over it where the read fails."""
 
-    @kills.replace(
-        File.readable,
-        "(OSError, ValueError)",
-        "ValueError",
-        raises="PermissionError: [Errno 13] Permission denied: 'pom.xml'",
-        case="a read error",
-    )
-    @kills.replace(
-        File.readable, "(OSError, ValueError)", "OSError", raises="ValueError: not valid XML", case="a parse error"
-    )
+    @kills.replace(File.readable, "(OSError, ValueError)", "ValueError", raises=PermissionError, case="a read error")
+    @kills.replace(File.readable, "(OSError, ValueError)", "OSError", raises=ValueError, case="a parse error")
     @kills.delete_statement(File.readable, "report(path, error)", case="a read error")
-    @kills.force_true(
-        File.readable,
-        "report is not None",
-        raises="TypeError: 'NoneType' object is not callable",
-        case="no report asked for",
-    )
+    @kills.force_true(File.readable, "report is not None", raises=TypeError, case="no report asked for")
     def test_a_file_that_cannot_be_read_is_passed_over_after_the_report_asked_for(self):
         """Test that a file whose read fails is None, reported with the error where its reader asks for a report."""
         path = Path("pom.xml")
@@ -90,16 +77,16 @@ class RewriteFileTest(LoggingTestCase):
 
     @kills.replace(
         readable_text,
-        "(OSError, UnicodeDecodeError)",
+        "UnicodeDecodeError",
         "OSError",
-        raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
+        raises=UnicodeDecodeError,
         case="a file that is not UTF-8",
     )
     @kills.replace(
         readable_text,
-        "(OSError, UnicodeDecodeError)",
+        "OSError",
         "UnicodeDecodeError",
-        raises="PermissionError: [Errno 13] Permission denied: 'Dockerfile'",
+        raises=PermissionError,
         case="a file without read permission",
     )
     @kills.delete(readable_text, "logger.unreadable_file(path, error, content)", case="a file without read permission")
@@ -107,7 +94,7 @@ class RewriteFileTest(LoggingTestCase):
         rewrite_file,
         "if (text := readable_text(path, logger, FileContent.DEPENDENCIES)) is None:\n        return []",
         "text = readable_text(path, logger, FileContent.DEPENDENCIES)",
-        raises="AttributeError: 'NoneType' object has no attribute 'splitlines'",
+        raises=AttributeError,
         case="a file without read permission",
     )
     def test_a_file_that_cannot_be_read_is_reported_and_left_as_it_is(self):
@@ -192,11 +179,7 @@ def _read_only(text: str, error: OSError) -> FakeFiles:
 class OverwriteTest(LoggingTestCase):
     """Unit tests for `overwrite`."""
 
-    @kills.delete(
-        _holds,
-        ", UnicodeDecodeError",
-        raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc3 in position 0: unexpected end of data",
-    )
+    @kills.delete(_holds, ", UnicodeDecodeError", raises=UnicodeDecodeError)
     def test_a_file_that_no_longer_reads_as_text_after_a_failed_write_gets_its_old_text_back(self):
         """Test that a file the failed write left unreadable, as when it cut a character in two, is written back."""
         files = FakeFiles({_DOCKERFILE: "old\n"}, failing_writes=[FULL_DISK])

@@ -90,14 +90,13 @@ class GetLatestVersionTest(LoggingTestCase):
 
     def test_a_repository_offering_no_valid_version_keeps_the_current_one(self):
         """Test which repositories leave the reference on its current version, saying they do not tag a release."""
-        cases = {
+        for case, (releases, tags) in {
             "no releases and no tags": ([], []),
             "only a draft release": ([github_release_json("1.1", draft=True)], []),
             "only a prerelease": ([github_release_json("1.1", prerelease=True)], []),
             "a release tagged invalid-1.1": ([github_release_json("invalid-1.1")], []),
             "only a prerelease tag": ([], [github_tag_json("v2.0.0-alpha.8")]),
-        }
-        for case, (releases, tags) in cases.items():
+        }.items():
             with self.subTest(case=case), patch_github(releases=releases, tags=tags):
                 latest = get_latest_version(f"owner/{case}", "1.0")
                 self.assertEqual((latest.version, latest.unserved), ("1.0", Unserved.RELEASES))
@@ -196,11 +195,10 @@ class GetLatestVersionTest(LoggingTestCase):
             github_release_json("v8.3", published_at=PAST_COOLDOWN_DATE),
             github_release_json("v8", published_at=FRESH_DATE),
         ]
-        cases = {
+        for case, tag_names in {
             "the fresh release listed last": ["v8.3", "v8", "v8.3.0"],
             "the fresh release listed first": ["v8", "v8.3", "v8.3.0"],
-        }
-        for case, tag_names in cases.items():
+        }.items():
             tags = [github_tag_json(tag_name) for tag_name in tag_names]
             with self.subTest(case=case), patch_github(releases=releases, tags=tags):
                 latest = get_latest_version(f"owner/{case}", "8.2.2")
@@ -227,9 +225,7 @@ class GetLatestVersionTest(LoggingTestCase):
         """Test that a tag is skipped, and the skip logged with the reason, when its commit has no committer date."""
         self.assert_tag_skipped("owner/no date", "the commit has no committer date")
 
-    @kills.delete(
-        committer_date, "not committer or ", raises="AttributeError: 'NoneType' object has no attribute 'get'"
-    )
+    @kills.delete(committer_date, "not committer or ", raises=AttributeError)
     @patch_github(
         releases=[],
         tags=[github_tag_json("v1.1")],

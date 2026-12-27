@@ -164,12 +164,11 @@ class UpdateReferencesTest(MockLoggerTestCase):
 
         The marker comment itself does not carry a reference, so only the reference it steers is logged as ignored.
         """
-        cases = {
+        for case, (lines, line) in {
             "# above the line": (["# update-time: ignore[update]", "image: python:3.14"], 2),
             "// inline": (["image: python:3.14  // update-time: ignore[update]"], 1),
             "// above the line": (["// update-time: ignore[update]", "image: python:3.14"], 2),
-        }
-        for case, (lines, line) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(self.rewrite(lines, IMAGE_REGEXP, new_version_getter("3.15")), lines)
                 self.assert_update_held_back(line=line)
@@ -291,12 +290,11 @@ class UpdateReferencesTest(MockLoggerTestCase):
 
     def test_hash_drift_opt_in_on_a_version_tag_is_not_redundant(self):
         """Test that `allow[hash-drift]` on an image's version tag is not reported, with or without a digest yet."""
-        cases = {
+        marker = "  # update-time: allow[hash-drift]"
+        for case, (line, rewritten) in {
             "digest": (f"image: python:3.14@{DIGEST1}", f"image: python:3.14@{DIGEST1}"),
             "no digest yet": ("image: python:3.14", f"image: python:3.14@{DIGEST1}"),
-        }
-        marker = "  # update-time: allow[hash-drift]"
-        for case, (line, rewritten) in cases.items():
+        }.items():
             with self.subTest(case):
                 new_lines = self.rewrite([line + marker], _SHA_REGEXP, new_version_getter("3.14", DIGEST1))
                 self.assertEqual(new_lines, [rewritten + marker])
@@ -306,17 +304,17 @@ class UpdateReferencesTest(MockLoggerTestCase):
         """Test that `allow[hash-drift]` on a pinned image whose update is held back is reported as never adopted."""
         lines = [f"image: python:3.14@{DIGEST1}  # update-time: ignore[update] allow[hash-drift]"]
         self.assertEqual(self.rewrite(lines, _SHA_REGEXP, new_version_getter("3.14", DIGEST2)), lines)
+        marker = Marker(ignored_scopes=Scope.UPDATE, allowed_scopes=Scope.HASH_DRIFT)
         self.logger.redundant_directive.assert_called_once_with(
-            self.reference(
-                hash_pin=DIGEST1, marker=Marker(ignored_scopes=Scope.UPDATE, allowed_scopes=Scope.HASH_DRIFT)
-            ),
+            self.reference(hash_pin=DIGEST1, marker=marker),
             "allow[hash-drift]",
             CauseAndConsequence(Cause.UPDATE_HELD_BACK, Consequence.DRIFT_NEVER_ADOPTED),
         )
 
     def test_a_marker_passes_its_bound_to_the_source(self):
         """Test that a marker inline or above the line passes its bound to the source, whose version is applied."""
-        cases = {
+        placements = {"inline": ["image: python:{}  {marker}"], "above": ["{marker}", "image: python:{}"]}
+        for directive, (current, new, version_bound) in {
             "allow[update<3.13]": ("3.12", "3.12.9", bound(Verb.ALLOW, "update<3.13")),
             "ignore[update>=3.13]": ("3.12", "3.12.9", bound(Verb.IGNORE, "update>=3.13")),
             "set[max-update-level=patch]": ("3.12.1", "3.12.9", level_bound(UpdateLevel.PATCH)),
@@ -327,9 +325,7 @@ class UpdateReferencesTest(MockLoggerTestCase):
                 bound(Verb.ALLOW, "update<3.13"),
             ),
             "allow[update]": ("3.14", "3.15", NO_BOUND),
-        }
-        placements = {"inline": ["image: python:{}  {marker}"], "above": ["{marker}", "image: python:{}"]}
-        for directive, (current, new, version_bound) in cases.items():
+        }.items():
             for placement, lines in placements.items():
                 with self.subTest(directive=directive, placement=placement):
                     marker = f"# update-time: {directive}"

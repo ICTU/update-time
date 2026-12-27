@@ -79,12 +79,11 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
 
     def test_uv_not_run_for_a_file_that_declares_nothing_to_lock(self):
         """Test that uv does not run, nor get its cooldown, for a pyproject.toml that declares nothing to lock."""
-        cases = {
+        for case, contents in {
             "tool configuration alone": "[tool.ruff]\nline-length = 100\n",
             "empty dependency arrays": "[project]\ndependencies = []\n\n[dependency-groups]\ndev = []\n",
             "build requirements alone": _BUILD_REQUIREMENTS_ALONE,
-        }
-        for case, contents in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assert_uv_not_run_for({PYPROJECT_TOML: contents})
                 self.assert_debug_logged_after_path(
@@ -129,7 +128,7 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
     def test_uv_not_run_for_a_file_uv_does_not_manage(self):
         """Test that uv does not run, nor get its cooldown, for a pyproject.toml that uv does not manage."""
         marked_unmanaged = f"{pyproject('package==1.0')}[tool.uv]\nmanaged = false\n"
-        cases = {
+        for case, (files, fields) in {
             "neither a uv.lock nor a [tool.uv] table": (
                 {PYPROJECT_TOML: pyproject("package==1.0")},
                 not_run("uv", NotRunCause.NOT_A_UV_PROJECT, UV_LOCK),
@@ -142,8 +141,7 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
                 locked_project(marked_unmanaged),
                 not_run("uv", NotRunCause.MARKED_UNMANAGED, PYPROJECT_TOML),
             ),
-        }
-        for case, (files, fields) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assert_uv_not_run_for(files)
                 self.assert_debug_logged_after_path(PYPROJECT_TOML, Logger.manager_not_run, **fields)
@@ -179,7 +177,7 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
 
     def test_uv_runs_for_a_workspace_whose_member_has_the_lock_file_and_the_table_of_another_manager(self):
         """Test that the lock file and the table of a workspace member do not decide which manager manages it."""
-        cases = {
+        for case, files in {
             "a member beside a pdm.lock, the root beside a uv.lock": {
                 PYPROJECT_TOML: root_declaring("other==1.0"),
                 MEMBER: pyproject("package==1.0"),
@@ -190,8 +188,7 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
                 PYPROJECT_TOML: root_declaring("other==1.0"),
                 MEMBER: pyproject("package==1.0") + PDM_TABLE,
             },
-        }
-        for case, files in cases.items():
+        }.items():
             with self.subTest(case):
                 self.mock_run.reset_mock()
                 self.files_after_update(files, uv_lock_contents("1.0"), discovered=[PYPROJECT_TOML, MEMBER])
@@ -242,12 +239,11 @@ class PackageManagerTest(UpdatedPyprojectTomlTestCase):
     )
     def test_uv_runs_for_each_array_it_resolves(self):
         """Test that uv runs for a pyproject.toml whose only dependency sits in an array or a field uv resolves."""
-        cases = {
+        for case, contents in {
             "uv's legacy dev-dependencies": '[tool.uv]\ndev-dependencies = ["package==1.0"]\n',
             "dynamic dependencies": '[project]\nname = "a"\ndynamic = ["dependencies"]\n',
             "dynamic extras": '[project]\nname = "a"\ndynamic = ["optional-dependencies"]\n',
-        }
-        for case, contents in cases.items():
+        }.items():
             with self.subTest(case):
                 self.mock_run.reset_mock()
                 self.files_after_update(locked_project(contents), uv_lock_contents("1.0"))
@@ -304,12 +300,11 @@ class CheckedManifestsTest(PyprojectTomlTestCase):
         self.printed_uv_version = UV_BEFORE_ITS_MINIMUM
         self.printed_poetry_version = "Poetry (version 2.3.0)"
         self.printed_pdm_version = "PDM, version 2.29.0"
-        cases = {
+        for manager, (version_query, version, minimum) in {
             "uv": (UV_VERSION, "0.9.16", "0.9.17"),
             "poetry": (POETRY_VERSION, "2.3.0", "2.4"),
             "pdm": (PDM_VERSION, "2.29.0", "2.29.1"),
-        }
-        for manager, (version_query, version, minimum) in cases.items():
+        }.items():
             with self.subTest(manager):
                 self.mock_run.reset_mock()
                 left = self.assert_not_checked(files := _LOCKED_PROJECTS[manager])

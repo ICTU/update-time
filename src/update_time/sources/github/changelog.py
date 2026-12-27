@@ -12,6 +12,7 @@ from update_time.formats.markdown import is_file
 from update_time.formats.restructured_text import EXTENSION as RST_EXTENSION
 from update_time.io.fetch import look_up
 from update_time.io.log import Logger, get_logger
+lazy from update_time.domain.dependency import PinnedDependency
 
 from .api import GITHUB_API, github_json
 from .tags import (
@@ -47,9 +48,9 @@ def github_to_raw(url: str) -> str:
     return url
 
 
-def changes_from_release(repository: GitHubRepository | None, package: str, version: str) -> Changes:
-    """Return the body of the GitHub release matching the package and version."""
-    return changes_from_tagged_release(repository, release_tags(package, version))
+def changes_from_release(repository: GitHubRepository | None, pinned: PinnedDependency) -> Changes:
+    """Return the body of the GitHub release matching the pinned dependency."""
+    return changes_from_tagged_release(repository, release_tags(pinned.name, pinned.version))
 
 
 def changes_from_tagged_release(repository: GitHubRepository | None, tags: list[str]) -> Changes:
