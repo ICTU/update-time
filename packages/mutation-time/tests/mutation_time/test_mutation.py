@@ -698,7 +698,7 @@ class CheckTest(unittest.TestCase):
     )
     @kills.append(
         Mutation.check,
-        "!= self.raises",
+        "!= self.raises.strip()",
         " and self.case is None",
         case="naming a case raising an undeclared error",
     )
@@ -864,9 +864,7 @@ class CheckTest(unittest.TestCase):
         raises="ZeroDivisionError: division by zero",
         case="the mutated definition raises when executed",
     )
-    @kills.force_false(
-        Mutation.check, "(raised := errors[0][1].strip().splitlines()[-1]) != self.raises", case="the test errors"
-    )
+    @kills.force_false(Mutation.check, "(raised := errors[0][1]) != self.raises.strip()", case="the test errors")
     def test_a_mutation_that_cannot_be_judged_is_reported_as_broken(self):
         """Test that a mutation the check could not judge is reported as broken rather than as survived."""
         deletes_the_registration = _MUTATION(
@@ -898,20 +896,44 @@ class CheckTest(unittest.TestCase):
         declaring = _MUTATION(anchor=is_even, old=_EVEN, new=_UNPARSABLE, raises=reported)
         self.assertEqual(declaring.check(_SUBJECT_TEST_NAME), _MutationResult(outcome=Outcome.BROKEN, reason=reported))
 
-    @kills.delete(Mutation.check, " != self.raises")
-    def test_a_test_that_raises_the_declared_error(self):
-        """Test that a mutation whose test raises the declared error is reported as killed."""
-        mutation = _MUTATION(anchor=is_even, old=_EVEN, new=_ERRORING, raises=_NAME_ERROR)
+    @kills.append(_RecordedRun._exc_info_to_string, ".strip()", ".splitlines()[-1]")
+    def test_a_test_that_raises_an_error_declared_by_its_last_line_alone(self):
+        """Test that a mutation declaring only the last line of the error is reported as broken, naming the error."""
+        raising = f"exec({r"raise ValueError('first line\nsecond line')"!r})"
+        mutation = _MUTATION(anchor=is_even, old=_EVEN, new=raising, raises="second line")
+        expected_result = _MutationResult(outcome=Outcome.BROKEN, reason="ValueError: first line\nsecond line")
+        self.assertEqual(mutation.check(_SUBJECT_TEST_NAME), expected_result)
+
+    @kills.delete(Mutation.check, ".strip()")
+    def test_a_test_that_raises_an_error_declared_with_the_newline_its_message_ends_in(self):
+        """Test that a mutation declaring an error with the newline its message ends in is reported as killed."""
+        raising = f"exec({r"raise ValueError('the message\n')"!r})"
+        mutation = _MUTATION(anchor=is_even, old=_EVEN, new=raising, raises="ValueError: the message\n")
         self.assertEqual(mutation.check(_SUBJECT_TEST_NAME), _KILLED)
 
-    @kills.delete(Mutation.check, ", reason=raised")
-    def test_a_test_that_raises_an_undeclared_error(self):
-        """Test that a mutation whose test raises an undeclared error is reported as broken, naming the error."""
-        declared = "TypeError: an error the test does not raise"
-        self.assertEqual(
-            _MUTATION(anchor=is_even, old=_EVEN, new=_ERRORING, raises=declared).check(_SUBJECT_TEST_NAME),
-            _MutationResult(outcome=Outcome.BROKEN, reason=_NAME_ERROR),
-        )
+    @kills.delete_statement(_RecordedRun._exc_info_to_string, "error.__notes__ = None", case="a note")
+    @kills.append(
+        _RecordedRun._exc_info_to_string, "format_exception_only(", "show_group=True", case="an exception group"
+    )
+    @kills.replace(_RecordedRun._exc_info_to_string, "[-1]", "[0]", case="a syntax error")
+    @kills.replace(_RecordedRun._exc_info_to_string, ".strip()", "[:-1]", case="a message ending in a newline")
+    def test_an_error_is_named_by_its_type_and_message(self):
+        """Test that the reason of a broken mutation leaves out what Python prints around the type and message."""
+        noted = "error = ValueError('the message'); error.add_note('the note'); raise error"
+        for case, statements, reason in (
+            ("a note", noted, "ValueError: the message"),
+            (
+                "an exception group",
+                "raise ExceptionGroup('the group', [ValueError('a member')])",
+                "ExceptionGroup: the group (1 sub-exception)",
+            ),
+            ("a syntax error", _UNPARSABLE, "SyntaxError: invalid syntax"),
+            ("a message ending in a newline", r"raise ValueError('the message\n')", "ValueError: the message"),
+        ):
+            with self.subTest(case=case):
+                mutation = _MUTATION(anchor=is_even, old=_EVEN, new=f"exec({statements!r})")
+                expected_result = _MutationResult(outcome=Outcome.BROKEN, reason=reason)
+                self.assertEqual(mutation.check(_SUBJECT_TEST_NAME), expected_result)
 
     @kills.replace(Mutation.check, "_SourceError", "Exception")
     def test_a_defect_in_the_checker_itself(self):

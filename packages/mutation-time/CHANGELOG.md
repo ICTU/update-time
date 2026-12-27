@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Fixed
+
+- `raises` matches the type and the whole message of an error, instead of the last line of its traceback, so it can name an error whose message spans several lines. A registration that names only the last line of such a message, or a note of the error, is now broken and has to name the type and the whole message. Fixes [#11](https://github.com/ICTU/mutation-time/issues/11).
 
 ## 0.0.4 - 2026-12-19
 

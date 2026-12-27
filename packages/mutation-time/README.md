@@ -79,7 +79,15 @@ A regression can crash the code instead of changing its result. The test then ra
 @kills.delete(parse, " or ()", raises="TypeError: 'NoneType' object is not iterable")
 ```
 
-Any other error marks the mutation as broken rather than killed.
+`raises` names the type of the error and its whole message, as Python prints them in a traceback, however many lines the message has:
+
+```python
+@kills.force_true(check, "not flag", raises="ValueError: first line\nsecond line")
+```
+
+Leave out the notes that `add_note` adds to an error.
+
+Any other error marks the mutation as broken rather than killed. The test's failure message then gives the type and the whole message of that error.
 
 ### Tests with a table
 

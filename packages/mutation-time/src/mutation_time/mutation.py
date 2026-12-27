@@ -14,6 +14,7 @@ import itertools
 import os
 import re
 import sys
+import traceback
 import types
 import unittest
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -264,7 +265,7 @@ class Mutation:
             failures, errors = self._reports(run)
         except StaleError as error:
             return _MutationResult(outcome=Outcome.STALE, reason=str(error))
-        if errors and (raised := errors[0][1].strip().splitlines()[-1]) != self.raises:
+        if errors and (raised := errors[0][1]) != self.raises.strip():
             return _MutationResult(outcome=Outcome.BROKEN, reason=raised)
         if not failures and not errors:
             return _MutationResult(outcome=Outcome.SURVIVED)
@@ -731,15 +732,15 @@ def _loaded_test(test_name: str) -> unittest.TestSuite:
         raise _SourceError(_reason(error)) from error
 
 
-# The failures, or the errors, of a test run: pairs of a failing test or case and its traceback.
+# The failures, or the errors, of a test run: pairs of a failing test or case and the error it raised.
 type _Reports = list[tuple[unittest.TestCase, str]]
 
 
 def _reports_of(reports: _Reports, name: _CaseName) -> _Reports:
     """Return the failures or errors of the case with the name, or of the test outside its table."""
     if name is OUTSIDE:
-        return [(test, traceback) for test, traceback in reports if _case_of(test) is None]
-    return [(test, traceback) for test, traceback in reports if (case := _case_of(test)) and case.is_named(name)]
+        return [(test, error) for test, error in reports if _case_of(test) is None]
+    return [(test, error) for test, error in reports if (case := _case_of(test)) and case.is_named(name)]
 
 
 class _RecordedRun(unittest.TestResult):
@@ -761,6 +762,13 @@ class _RecordedRun(unittest.TestResult):
             self.cases.append(cast("_Case", _case_of(subtest)))
             self._groups.extend(params.maps[1:])
         super().addSubTest(test, subtest, err)
+
+    def _exc_info_to_string(self, err: OptExcInfo, _test: unittest.TestCase) -> str:
+        """Return the error's type and message, which unittest records with the test in place of the traceback."""
+        error = traceback.TracebackException.from_exception(cast("BaseException", err[1]))
+        error.__notes__ = None  # Python prints the notes after the message
+        # Python formats a syntax error as several strings: the lines of the source first, the type and message last.
+        return [*error.format_exception_only()][-1].strip()
 
     def cases_named(self, name: str) -> int:
         """Return how many of the run's cases have the name, counting a case the test ran twice once."""

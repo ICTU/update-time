@@ -148,7 +148,7 @@ class AuditTest(unittest.TestCase):
         Mutation,
         "def __getstate__",
         "def _getstate",
-        raises="when serializing concurrent.futures.process._CallItem object",
+        raises="TypeError: cannot pickle 'property' object",
     )
     def test_a_spawned_process_finds_a_registration_another_test_kills_too(self):
         """Test that a registration whose mutation another test kills is found in a spawned process of the pool."""
