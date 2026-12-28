@@ -64,14 +64,13 @@ class RegistrationTest(unittest.TestCase):
     def test_scripts_disagreeing_with_the_files_on_disk_are_reported(self):
         """Test that a script on disk nothing registers, and a registered script that is not on disk, are reported."""
         registered = dict.fromkeys(DEPENDENCY_TYPES, (_Script(name="registered"),))
-        cases = {
+        for case, (on_disk, expected) in {
             "on disk but registered for no dependency type": (
                 {"registered", "stray"},
                 ["the updater script 'stray' is on disk but registered for no dependency type"],
             ),
             "registered but not on disk": (set(), ["the updater script 'registered' is registered but not on disk"]),
-        }
-        for case, (on_disk, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.assertEqual(_registration_problems(_Scripts(scripts=registered), on_disk), expected)
 

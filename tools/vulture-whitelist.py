@@ -1,5 +1,5 @@
 _.handle_data  # unused method (src/update_time/formats/html.py:32)
-_.trail  # unused attribute (src/update_time/formats/toml.py:289)
+_.trail  # unused attribute (src/update_time/formats/toml.py:307)
 _.StartElementHandler  # unused attribute (src/update_time/formats/xml.py:53)
 _.CharacterDataHandler  # unused attribute (src/update_time/formats/xml.py:54)
 _.EndElementHandler  # unused attribute (src/update_time/formats/xml.py:55)

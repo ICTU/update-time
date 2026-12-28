@@ -13,7 +13,7 @@ class GitHubRepositoryTest(unittest.TestCase):
     def test_the_repository_a_url_names(self):
         """Test which GitHub repository a URL names, if any."""
         update_time = GitHubRepository("ICTU", "update-time")
-        cases = {
+        for url, expected in {
             "https://example.org": None,
             "git@gitlab.com:ICTU/update-time.git": None,
             "https://github.com/ICTU/quality-time": GitHubRepository("ICTU", "quality-time"),
@@ -25,8 +25,7 @@ class GitHubRepositoryTest(unittest.TestCase):
             "git@github.com:ICTU/update-time.git": update_time,
             "git@github.com:ICTU/update-time": update_time,
             "https://github.com/ICTU/update-time#readme": update_time,
-        }
-        for url, expected in cases.items():
+        }.items():
             with self.subTest(url=url):
                 self.assertEqual(GitHubRepository.from_url(url), expected)
 

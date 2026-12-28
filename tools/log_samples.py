@@ -20,7 +20,7 @@ from rich.text import Text
 
 from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.bound import BoundRedundancy
-from update_time.domain.dependency import DependencyVersion, FloatingPin
+from update_time.domain.dependency import DependencyVersion, FloatingPin, PinnedDependency
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.marker_parser import parse_directives
 from update_time.domain.redundancy import Cause
@@ -32,6 +32,7 @@ from update_time.formats.json import FORMAT
 from update_time.io.console import MESSAGE_NAME, named_message, undelimited
 from update_time.io.fetch import parse_failure
 from update_time.io.log import (
+    REQUIRES_PYTHON,
     FileContent,
     Logger,
     NotRunCause,
@@ -280,11 +281,11 @@ def _index_warning_samples(log: Logger) -> None:
     log.missing_excluded_path(Path("vendor"))
     log.malformed_cvss_vector("GHSA-1111-2222-3333", ValueError("unknown metric 'XX'"))
     log.unreadable_publication_date("com.google.guava:guava", "33.5.0-jre", "yesterday")
-    log.no_integrity_hash("clipboard", "2.0.12", "dist/clipboard.min.js")
+    log.no_integrity_hash(PinnedDependency("clipboard", "2.0.12"), "dist/clipboard.min.js")
     version_file = Location(Path(".python-version"), 1)
     requires_python = reference("python", Location(Path("pyproject.toml"), 2), ">=3.10,<3.12")
-    log.python_version_outside_requires_python(reference("python", version_file, "3.13.2"), requires_python)
-    log.invalid_requires_python(requires_python)
+    log.incompatible_runtime_version(reference("python", version_file, "3.13.2"), requires_python, REQUIRES_PYTHON)
+    log.version_range_ignored(requires_python, REQUIRES_PYTHON)
     _warning_file_samples(log)
     _warning_project_samples(log)
     _warning_fetch_samples(log)
@@ -295,7 +296,7 @@ def _warning_file_samples(log: Logger) -> None:
     unreadable = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
     log.unreadable_file(Path("tool.py"), unreadable, FileContent.INLINE_SCRIPT_METADATA)
     log.no_entry("node", Path("package.json"))
-    log.pinned_version_unreadable(Path("docs/requirements.txt"), "humanize", "4.15.0-final")
+    log.pinned_version_unreadable(Path("docs/requirements.txt"), PinnedDependency("humanize", "4.15.0-final"))
     log.effective_pom_unreadable(Path("pom.xml"))
 
 

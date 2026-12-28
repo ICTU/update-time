@@ -11,7 +11,6 @@ from update_time.formats.json import (
     _is_of,
     _location,
     _object_problem,
-    _Shape,  # simplint: ignore[private-import-path] # annotates with it
     _union_problem,
     entry_offset,
     json_lines,
@@ -24,10 +23,7 @@ class MemberObjectsTest(unittest.TestCase):
     """Unit tests for the members of an object whose members are all objects."""
 
     @kills.force_false(
-        member_objects,
-        "not is_object(value)",
-        case="a value that is not an object",
-        raises="AttributeError: 'list' object has no attribute 'items'",
+        member_objects, "not is_object(value)", case="a value that is not an object", raises=AttributeError
     )
     @kills.force_true(member_objects, "len(members) == len(value)", case="a member that is not an object")
     def test_the_members_of_an_object_of_objects(self):
@@ -41,12 +37,7 @@ class MemberObjectsTest(unittest.TestCase):
 class JsonLinesTest(unittest.TestCase):
     """Unit tests for reading the values of JSON Lines text."""
 
-    @kills.replace(
-        json_lines,
-        "index = _skip_whitespace(text, 0)",
-        "index = 0",
-        raises="json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
-    )
+    @kills.replace(json_lines, "index = _skip_whitespace(text, 0)", "index = 0", raises=json.decoder.JSONDecodeError)
     def test_the_values_the_lines_hold(self):
         """Test that each line gives its value, with the whitespace around the lines skipped."""
         self.assertEqual(json_lines(' {"a": 1}\n[2]\n'), [{"a": 1}, [2]])
@@ -129,7 +120,7 @@ class ShapeProblemTest(unittest.TestCase):
     def test_a_value_of_the_wrong_type(self):
         """Test that a value of another type than its type declares names where the value sits."""
         # Each case names the value, its type, and where the value of the wrong type sits.
-        cases: dict[str, tuple[JSON, _Shape, str]] = {
+        for case, (value, shape, location) in {
             "a number in a map a type alias names": ([{"1.0.0": 5}], list[_Map], '[0]["1.0.0"]'),
             "a number in a map at a key outside ASCII": ({"café": 5}, dict[str, str], '["café"]'),
             "a number in a nested object": (
@@ -137,8 +128,7 @@ class ShapeProblemTest(unittest.TestCase):
                 _Body,
                 '["nested"]["url"]',
             ),
-        }
-        for case, (value, shape, location) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(shape_problem(value, shape), f"holds a value of the wrong type at {location}")
 
@@ -163,12 +153,11 @@ class ShapeProblemTest(unittest.TestCase):
     def test_a_value_of_another_kind_than_an_object_map_or_list(self):
         """Test that a value where its type declares an object, a map, or a list names where it sits, if anywhere."""
         # Each case names the value, its type, and the problem.
-        cases: dict[str, tuple[JSON, _Shape, str]] = {
+        for case, (value, shape, problem) in {
             "a list for an object": (["value"], _Body, "is of the wrong type"),
             "a string for a map": (["text"], list[dict[str, str]], "holds a value of the wrong type at [0]"),
             "an object for a list": ({"key": "value"}, list[_Body], "is of the wrong type"),
-        }
-        for case, (value, shape, problem) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(shape_problem(value, shape), problem)
 

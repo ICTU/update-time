@@ -797,62 +797,58 @@ Update-time adds no hash pin to a Python dependency. The hashes live in the `uv.
 
 For an exact pin in a `requirements.txt`, or in a source of a compiled file that no package manager manages, Update-time enforces the cooldown itself, against the release's publication date on PyPI.
 
-For a compiled file Update-time recompiles, the tool that recompiles it applies the cooldown, and records it in the file's header: uv as an `exclude-newer`, pip-compile as an `uploaded-prior-to`. Update-time writes a line at the top of the first source the header names, saying that it manages that cooldown.
+For every other dependency, Update-time passes the cooldown to the package manager as the table says. The third column names the settings where Update-time looks for a cooldown of your own (see [Cooldown](#-cooldown)). The last column says what sets the cooldown of one package:
 
-For uv, the line reads:
+| Package manager | Passed as | Your setting | Cooldown per package |
+| :-------------- | :-------- | :----------- | :------------------- |
+| uv, for a project with a `uv.lock` | an `exclude-newer` under `[tool.uv]` in the `pyproject.toml` of the workspace root | an `exclude-newer` in uv's settings, such as `UV_EXCLUDE_NEWER` or your own `uv.toml`, or in that `pyproject.toml` without the `managed by Update-time` comment | uv's `exclude-newer-package` setting |
+| uv, for a script or a project without a lock | the `--exclude-newer` option | an `exclude-newer` in uv's settings, or in the `# /// script` block | uv's `exclude-newer-package` setting |
+| uv, for a compiled file | the `--exclude-newer` option, which uv records in the file's header | an `exclude-newer` in uv's settings, or in the header | a marker |
+| pip-compile | the `--uploaded-prior-to` option, which pip-compile records in the file's header | an `uploaded-prior-to` in pip's settings, or in the header | — |
+| Poetry | the `POETRY_SOLVER_MIN_RELEASE_AGE` environment variable | a `solver.min-release-age` above 0 in the project's `poetry.toml`, in Poetry's own config, or in the environment | — |
+| PDM | the `--exclude-newer` option | an `exclude-newer` in the `[tool.pdm.resolution]` table of the workspace root, or in PDM's config | a marker |
+
+##### Taking ownership of the cooldown
+
+Where Update-time writes the cooldown into a file, it says so in a comment. It then keeps that cooldown in step with `--cooldown`. Remove the comment to set the cooldown yourself.
+
+In a `pyproject.toml`, the `managed by Update-time` comment follows the `exclude-newer`. That setting applies to every uv command in the project, such as your own `uv add` and a `uv lock` in CI.
+
+For a compiled file, the comment is a line at the top of the first source the header names. For pip-compile, it names the `uploaded-prior-to` instead:
 
 ```text
 # Update-time sets the exclude-newer in the compiled file's header; remove this line to set the exclude-newer yourself
 ```
 
-For pip-compile, the line names the `uploaded-prior-to` instead. Where uv recompiles a file from a `pyproject.toml` that has a lock, Update-time does not write the line. uv reads the `exclude-newer` that Update-time writes under the `[tool.uv]` of the workspace root, so the recompile applies that cooldown.
+Where uv compiles the file from a `pyproject.toml` that has a lock, the cooldown in the `pyproject.toml` applies, so Update-time does not write that line.
 
-While a source carries that line, Update-time keeps the header's cooldown in step with `--cooldown`. Where the sources lack the line, the header keeps the cooldown it records, since that cooldown is yours. Remove the line to take ownership of the cooldown.
+A cooldown in uv's or pip's settings outside the project does not reach the header. So a recompile on another machine, such as in CI, may give a different result.
 
-A cooldown that uv's or pip's settings outside the project hold does not reach the compiled file's header. So a recompile on another machine, such as in CI, may give a different result.
+##### Setting the cooldown of one package
 
-Where uv recompiles the file, a marker in a source sets the cooldown of its package, such as `set[cooldown=30]`. On an exact pin, that cooldown holds back the update of the pin as well. Update-time drops each package cooldown the header records, so set one you want to keep with a marker. pip-compile takes one cooldown for the whole file. So in its sources, a marker's cooldown reaches only an exact pin, which Update-time updates itself.
+Where the table names a marker, a `set[cooldown=30]` sets the cooldown of its package. Where a project or the sources of a compiled file declare the package more than once, the longest cooldown applies, and a declaration whose marker does not set one has the run's cooldown. Update-time drops each package cooldown that the header of a compiled file records, so set one you want to keep with a marker.
 
-For the dependencies of a `pyproject.toml` that uv locks, Update-time applies the cooldown through uv's `exclude-newer` setting. It writes the setting into the workspace root's `pyproject.toml` under `[tool.uv]`, since uv reads the cooldown of a workspace member from the root. The value is a relative one such as `exclude-newer = "7 days"`, tagged with a `managed by Update-time` comment. The setting then applies to every uv command in the project (`uv lock`, `uv add`, CI), not just to Update-time.
-
-Update-time keeps its own tagged value in step with `--cooldown`. An `exclude-newer` without the `managed by Update-time` comment stays as it is. Remove the comment to take ownership of the line.
-
-For inline script metadata, and for a `pyproject.toml` without a lock, Update-time also applies the cooldown through uv's `exclude-newer`. It passes the cutoff to uv on the command line, so the `# /// script` block, the `pyproject.toml`, and the lock do not record it.
-
-To give a package that uv locks a cooldown of its own, set uv's `exclude-newer-package`. uv reads it from the `pyproject.toml` of the workspace root, or from the `# /// script` block of a script:
+For a package that uv locks, set uv's `exclude-newer-package`, in the `pyproject.toml` of the workspace root or in the `# /// script` block of a script:
 
 ```toml
 [tool.uv]
 exclude-newer-package = { humanize = "30 days" }
 ```
 
-uv does not read that cooldown from a marker when it locks, so Update-time reports a `set[cooldown=30]` on such a package as [redundant](#redundant-markers). The marker is not redundant on a dependency without an exact pin where uv also recompiles a requirements file from the project, since it sets the package's cooldown in that file.
+Update-time reports a marker's cooldown that holds nothing back as [redundant](#redundant-markers).
 
-For a `pyproject.toml` that Poetry manages, Update-time passes the cooldown to Poetry in the `POETRY_SOLVER_MIN_RELEASE_AGE` environment variable. The variable sets Poetry's `solver.min-release-age` for the run alone, so the project's files do not record it. A `solver.min-release-age` of 0 does not count as a cooldown of your own, so Update-time hands its cooldown over.
+##### Pinning a version younger than the cooldown
 
-For a `pyproject.toml` that PDM manages, Update-time passes the cooldown to PDM as a cutoff on the command line, such as `--exclude-newer 7d`, so the project's files do not record it. A marker sets the cooldown of its package, such as `set[cooldown=30]`, except on a build requirement or a dependency in Poetry's own tables, which PDM does not lock. Where the workspace declares a package more than once, the longest cooldown among the declarations applies, and a declaration whose marker does not set one has the run's cooldown.
-
-An exact pin can name a version younger than the cooldown, such as one you just added. A package manager that applies the cooldown does not find that version, and fails. So Update-time gives uv and PDM a cutoff for that package alone: the moment the version was published. The pin stays on its version until that version is older than the cooldown. Where uv locks a project that has a `uv.lock`, Update-time writes the cutoff into the `pyproject.toml` of the workspace root, so your own uv commands find the version too:
+An exact pin can name a version younger than the cooldown, such as one you just added. uv, Poetry, and PDM then keep the pin on its version until that version is older than the cooldown. Where uv locks a project that has a `uv.lock`, Update-time writes the moment the version was published into the `pyproject.toml` of the workspace root, so your own uv commands find the version too:
 
 ```toml
 [tool.uv.exclude-newer-package]
 humanize = "2026-11-12T12:33:35Z" # managed by Update-time
 ```
 
-Update-time removes the cutoff once the version is older than the cooldown. An entry without the `managed by Update-time` comment stays as it is.
+Update-time removes that entry once the version is older than the cooldown. An entry without the `managed by Update-time` comment stays as it is.
 
-Poetry does not take a cutoff per package. So Update-time exempts the package from the cooldown, and keeps the pin on its version until that version is older than the cooldown. Where the pin has an environment marker, and the project also declares the package without an exact pin, Poetry applies the cooldown to it, and fails. pip-compile takes one cutoff for the whole file, so it fails on such a pin as well. Each package manager fails where the pinned version needs a version of another package that is also younger than the cooldown, as `boto3==1.45.8` needs the `botocore` published the same day. Lower the `--cooldown` to have the update succeed.
-
-Where your own settings hold the cooldown, Update-time does not add a cutoff for such a pin. Only a marker that sets the package's cooldown still adds one, where uv recompiles a file or PDM locks a project.
-
-Update-time looks for a cooldown of your own in these settings (see [Cooldown](#-cooldown)):
-
-| Package manager | Your setting |
-| :-------------- | :----------- |
-| uv | an `exclude-newer` in uv's settings, such as `UV_EXCLUDE_NEWER` or your own `uv.toml`, in a `# /// script` block, or in the workspace root's `pyproject.toml` without the `managed by Update-time` comment |
-| pip-compile | an `uploaded-prior-to` in pip's settings |
-| Poetry | a `solver.min-release-age` in the project's `poetry.toml`, in Poetry's own config, or in the environment |
-| PDM | an `exclude-newer` in the `[tool.pdm.resolution]` table of the workspace root, or in PDM's config |
+The update fails where the pinned version needs a version of another package that is also younger than the cooldown, as `boto3==1.45.8` needs the `botocore` published the same day. pip-compile fails on every pin younger than the cooldown, since it takes one cooldown for the whole file. Lower the `--cooldown` to have the update succeed. Where your own settings hold the cooldown, exempt the package there.
 
 #### Stale dependencies
 

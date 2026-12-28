@@ -88,7 +88,7 @@ class DocumentTest(unittest.TestCase):
         yaml.Document.keyed_values,
         "if isinstance(self._value, _Mapping) else []",
         "if self._value is not None else []",
-        raises="AttributeError: 'list' object has no attribute 'keyed_values'",
+        raises=AttributeError,
     )
     def test_a_sequence_has_no_keyed_values(self):
         """Test that a sequence has no keyed values."""

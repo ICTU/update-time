@@ -26,7 +26,7 @@ class LockedVersionsTest(unittest.TestCase):
     @kills.delete(_version, ' or ":" in version', case="entries that do not name a registry version")
     def test_versions_per_workspace(self):
         """Test that each workspace gets the version the lock records for it, and an entry without one is left out."""
-        cases = {
+        for case, (workspaces, packages, expected) in {
             "every dependency section": (
                 {
                     "": {
@@ -56,8 +56,7 @@ class LockedVersionsTest(unittest.TestCase):
                 {"b": "b@workspace:packages/b", "git": "git@github:org/git#98e8ff1", "local": "local@file:local"},
                 {Path(): {}},
             ),
-        }
-        for case, (workspaces, packages, expected) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(BunLock.read(mock_path(bun_lock_contents(workspaces, packages))).versions(), expected)
 
@@ -65,14 +64,14 @@ class LockedVersionsTest(unittest.TestCase):
         _resolution,
         "next(iter(package.elements()), Document())",
         "package.elements()[0]",
-        raises="IndexError: list index out of range",
+        raises=IndexError,
         case="an empty entry",
     )
     @kills.replace(
         _resolution,
         "Document()).string()",
         "Document())._value",
-        raises="AttributeError: 'int' object has no attribute 'rsplit'",
+        raises=AttributeError,
         case="an entry whose first element is not a string",
     )
     def test_entry_without_a_resolution_is_left_out(self):
@@ -86,12 +85,7 @@ class LockedVersionsTest(unittest.TestCase):
                 self.assertEqual(BunLock.read(mock_path(contents)).versions(), {Path(): {}})
 
     @kills.delete(BunLock.read, ' or "lockfileVersion" not in document', case="a merge conflict")
-    @kills.delete(
-        BunLock.read,
-        "document is None or ",
-        raises="TypeError: argument of type 'NoneType' is not a container or iterable",
-        case="not JSON",
-    )
+    @kills.delete(BunLock.read, "document is None or ", raises=TypeError, case="not JSON")
     def test_lock_that_does_not_hold_the_json_bun_writes_raises(self):
         """Test that a lock that does not parse, or does not name the version of its format, raises a ValueError."""
         for case, contents in {"not JSON": "{", "a merge conflict": "<<<<<<< HEAD\n{}\n"}.items():

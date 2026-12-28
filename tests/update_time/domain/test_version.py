@@ -35,15 +35,14 @@ class SemverTest(unittest.TestCase):
     )
     def test_a_downgrade_is_a_move_to_a_version_semver_orders_lower(self):
         """Test that a move is a downgrade where semver orders the new version below the version."""
-        cases = {
+        for case, (version, new_version, downgrade) in {
             "to a higher release": ("1.2", "1.10", False),
             "from a release to its own pre-release": ("1.0.0", "1.0.0-alpha.beta", True),
             "to a pre-release with a lower number": ("1.0.0-beta.11", "1.0.0-beta.2", True),
             "to a numeric identifier from an alphanumeric one": ("1.0.0-alpha.beta", "1.0.0-alpha.1", True),
             "from a version that is not semver": ("next", "1.0.0", False),
             "to a version that is not semver": ("1.0.0", "latest", False),
-        }
-        for case, (version, new_version, downgrade) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(SEMVER.is_downgrade(version, new_version), downgrade)
 
@@ -69,12 +68,11 @@ class LowestTest(unittest.TestCase):
     )
     def test_the_lowest_is_the_version_the_scheme_orders_below_the_others(self):
         """Test that the lowest is the version the scheme orders below the others, the first where it orders none."""
-        cases = {
+        for case, (versions, lowest) in {
             "the lowest listed first": (["1.1", "1.4", "1.2"], "1.1"),
             "the lowest listed later": (["1.4", "1.2", "1.1"], "1.1"),
             "versions the scheme does not order": (["main", "1.1"], "main"),
-        }
-        for case, (versions, lowest) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(PEP_440.lowest(versions), lowest)
 

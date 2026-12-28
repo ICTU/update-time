@@ -123,8 +123,8 @@ class Marker:
         """Return the directive the marker carries for this scope, as the language spells it, or nothing for none.
 
         A scope taking more than one form is asked for the forms it takes: `vulnerable` names every one the
-        reference wrote, while `stale` names the threshold it sets.
-        It is empty exactly when the marker decides nothing for the scope, so a caller reads it as both.
+        reference wrote, while `stale` names the threshold it sets. The directive is empty exactly when the marker
+        decides nothing for the scope.
         """
         if scope is Scope.VULNERABLE:
             return self._vulnerable_directives

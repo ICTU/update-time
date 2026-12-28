@@ -4,7 +4,14 @@ from dataclasses import dataclass, replace
 lazy from collections.abc import Callable, Container, Iterator, Mapping
 
 from .marker import Scope
-from .redundancy import WARNING_DIRECTIVES, Cause, Reason, hash_drift_redundancy, opt_in_redundancy
+from .redundancy import (
+    WARNING_DIRECTIVES,
+    Cause,
+    Reason,
+    bound_decides_nothing,
+    hash_drift_redundancy,
+    opt_in_redundancy,
+)
 from .reference import Reference
 
 
@@ -14,8 +21,8 @@ class MarkerPolicy[ReferenceT: Reference]:
 
     `hold_back_redundancy` gives the reason an `ignore[update]` keeps nothing for a reference, or None where it keeps
     the reference's version where it is. `bound_redundancy` gives the reason a bound decides nothing for a reference,
-    or None where it narrows the versions the reference is updated to. `level_redundancy` does the same for a level,
-    where the policy judges a level otherwise than a bound (see `level_redundancy_of`).
+    or None where it narrows the versions the reference is updated to. A level decides nothing for the same reason, or
+    else for the one `level_redundancy` gives.
 
     `unchecked_scopes` names the warning scopes that Update-time leaves unchecked for a reference, each with the reason.
     `cooldown_redundancy` gives the reason a marker's cooldown holds nothing back for a reference, or None where it
@@ -26,14 +33,14 @@ class MarkerPolicy[ReferenceT: Reference]:
     """
 
     hold_back_redundancy: Callable[[ReferenceT], Cause | None]
-    bound_redundancy: Callable[[ReferenceT], Reason | None]
+    bound_redundancy: Callable[[ReferenceT], Cause | None]
+    level_redundancy: Callable[[ReferenceT], Cause | None] = lambda _reference: None
     unchecked_scopes: Callable[[ReferenceT], Mapping[Scope, Cause]] = lambda _reference: {}
     cooldown_redundancy: Callable[[ReferenceT], Cause | None] = lambda _reference: Cause.COOLDOWN_PER_RUN
     floating_pin_redundancy: Callable[[ReferenceT], Cause] = lambda reference: (
         Cause.PIN_NOT_FLOATING if reference.current_version else Cause.RANGE_NEVER_PINNED
     )
     versions_checked_elsewhere: Callable[[ReferenceT], bool] = lambda _reference: False
-    level_redundancy: Callable[[ReferenceT], Reason | None] | None = None
 
     def policy_leaving_unchecked(
         self, unchecked: Callable[[ReferenceT], bool], cause: Cause
@@ -87,14 +94,13 @@ class MarkerPolicy[ReferenceT: Reference]:
         if marker.ignores(Scope.UPDATE) and (hold_back_reason := self.hold_back_redundancy(reference)):
             yield marker.scope_directive(Scope.UPDATE), hold_back_reason
             return
-        if (bound := marker.version_bound_directive) and (bound_reason := self.bound_redundancy(reference)):
+        bound_reason = bound_decides_nothing(cause) if (cause := self.bound_redundancy(reference)) else None
+        if (bound := marker.version_bound_directive) and bound_reason:
             yield bound, bound_reason
-        if (level := marker.max_update_level.directive) and (level_reason := self.level_redundancy_of(reference)):
-            yield level, level_reason
-
-    def level_redundancy_of(self, reference: ReferenceT) -> Reason | None:
-        """Return the reason a level decides nothing for the reference: the policy's own, or else the bound's."""
-        return (self.level_redundancy or self.bound_redundancy)(reference)
+        if (level := marker.max_update_level.directive) and (
+            reason := bound_reason or self.level_redundancy(reference)
+        ):
+            yield level, reason
 
     def _redundant_cooldown_directive(self, reference: ReferenceT) -> Iterator[tuple[str, Reason]]:
         """Yield the cooldown the marker sets, with the reason it holds nothing back, where the policy gives one."""

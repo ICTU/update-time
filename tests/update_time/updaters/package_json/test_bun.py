@@ -204,7 +204,7 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
         own_cooldown, other_setting = "[install]\nminimumReleaseAge = 2592000\n", "[install]\nexact = true\n"
         home_set = {"HOME": "/home"}
         xdg_config_home_set = {"HOME": "/home", "XDG_CONFIG_HOME": "/xdg"}
-        cases = {
+        for case, (bunfig, contents, environment, cooldown) in {
             "the project's, setting something else": (SCAN_ROOT / "bunfig.toml", other_setting, home_set, True),
             "the one in XDG_CONFIG_HOME": (Path("/xdg/.bunfig.toml"), own_cooldown, xdg_config_home_set, False),
             "the home directory's, while XDG_CONFIG_HOME is a relative path": (
@@ -213,8 +213,7 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
                 {"HOME": "/home", "XDG_CONFIG_HOME": "config"},
                 False,
             ),
-        }
-        for case, (bunfig, contents, environment, cooldown) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.run_beside_bunfig(bunfig, contents, environment)
                 self.assert_bun_updated(cooldown=cooldown)
@@ -254,31 +253,15 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
         unclosed_error = "Expected ']' at the end of a table declaration (at line 1, column 9)"
         self.assert_unreadable_file_logged(global_bunfig, FileContent.BUN_COOLDOWN, unclosed_error)
 
-    @kills.force_false(
-        _bunfig_sets_a_cooldown,
-        "not isinstance(install, dict)",
-        raises="TypeError: argument of type 'int' is not a container or iterable",
-        case="the project's, whose install is not a table",
-    )
-    @kills.replace(
-        _bunfig_sets_a_cooldown,
-        "(OSError, ValueError)",
-        "ValueError",
-        raises="PermissionError: [Errno 13] Permission denied: '/bunfig.toml'",
-        case="the project's, unreadable",
-    )
+    @kills.force_false(_bunfig_sets_a_cooldown, "not isinstance(install, dict)", raises=TypeError, case="not a table")
+    @kills.replace(_bunfig_sets_a_cooldown, "OSError", "ValueError", raises=PermissionError, case="unreadable")
     def test_unreadable_bunfig_is_warned_about_and_the_cooldown_applied(self):
         """Test that a bunfig.toml that Update-time cannot read is warned about, and the run applies the cooldown."""
         project_bunfig = SCAN_ROOT / "bunfig.toml"
         denied = PermissionError(13, "Permission denied", str(project_bunfig))
         cases: dict[str, tuple[Path, str, dict[Path, Exception], str]] = {
-            "the project's, unreadable": (project_bunfig, "", {project_bunfig: denied}, str(denied)),
-            "the project's, whose install is not a table": (
-                project_bunfig,
-                "install = 5\n",
-                {},
-                "its install is not a table",
-            ),
+            "unreadable": (project_bunfig, "", {project_bunfig: denied}, str(denied)),
+            "not a table": (project_bunfig, "install = 5\n", {}, "its install is not a table"),
         }
         for case, (bunfig, contents, read_errors, error) in cases.items():
             with self.subTest(case):

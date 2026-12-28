@@ -15,7 +15,6 @@ from update_time.io.log import (
     _reactor_clauses,
     _unreadable_updated_pom_reason,
 )
-from update_time.manifests.pom_xml import Pom
 from update_time.package_managers.maven import reactor as reactor_module
 from update_time.primitives.location import Location
 from update_time.updaters.update_pom_xml import _update_pom_xml, _update_pom_xmls
@@ -89,12 +88,7 @@ class MavenRunTest(PomXmlTestCase):
         self.assert_no_warnings_logged()  # The pom was not skipped: Maven ran and rewrote it.
         mock_post.assert_not_called()  # There is no reading to check, so OSV is asked about nothing.
 
-    @kills.replace(
-        _update_pom_xml,
-        "!= len(after)",
-        "!= len(before)",
-        raises="ValueError: zip() argument 2 is shorter than argument 1",
-    )
+    @kills.replace(_update_pom_xml, "!= len(after)", "!= len(before)", raises=ValueError)
     @kills.append(
         _update_pom_xml,
         "_LOG.declarations_changed(pom_xml, len(before), len(after))",
@@ -122,7 +116,6 @@ class MavenRunTest(PomXmlTestCase):
             _update_pom_xmls()
         self.assert_maven_runs(maven_command("./mvnw"), maven_command("./mvnw", directory="app"))
 
-    @kills.replace(Pom.modules, 'self.project.child("modules")', 'next(self.project.descendants("modules"), None)')
     def test_a_module_a_profile_lists_runs_maven_on_its_own(self):
         """Test that a module only a profile lists runs Maven from its own directory."""
         root = "<project><profiles><profile><modules><module>app</module></modules></profile></profiles></project>"

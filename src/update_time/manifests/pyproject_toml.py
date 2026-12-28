@@ -1,8 +1,10 @@
-"""What only a pyproject.toml holds: `[tool]` tables and the `requires-python`."""
+"""What only a pyproject.toml holds: `[tool]` tables, the `requires-python`, and sources a workspace root shares."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, override
+lazy from pathlib import Path
 
+from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
 from update_time.formats.toml import (
     CommentedValue,
@@ -16,12 +18,34 @@ from update_time.formats.toml import (
 )
 from update_time.primitives.location import Location
 
-from .pyproject_config import parse
-from .python_dependency_toml import PythonDependencyToml
+from .pyproject_config import parse, read, uv_workspace_root
+from .python_dependency_toml import Declaration, PythonDependencyToml
 from .python_version import PYTHON
 
 # What a pyproject.toml is called in a message about one that is not well formed.
 FORMAT: Final[str] = "pyproject.toml"
+
+
+def declarations_of(file: PythonDependencyToml) -> list[Declaration]:
+    """Return the file's declarations, each uv-sourced where the file, or the root of its uv workspace, sources it."""
+    inherited = frozenset().union(*(read(path).uv.sources for path in sourcing_files(file)))
+    return [
+        replace(declaration, sourced=True)
+        if normalized_python_name(declaration.dependency) in inherited
+        else declaration
+        for declaration in file.declarations()
+    ]
+
+
+def sourcing_files(file: PythonDependencyToml) -> set[Path]:
+    """Return the pyproject.toml whose `[tool.uv] sources` apply to the file: its own and its workspace root's.
+
+    A workspace member inherits the sources of the root. `uv lock --script` locks a script on its own, so a script
+    does not inherit the sources of a workspace root.
+    """
+    if not isinstance(file, PyprojectToml):
+        return set()
+    return {file.path, uv_workspace_root(file.path)}
 
 
 @dataclass(frozen=True)

@@ -27,7 +27,7 @@ _MANAGER_FILES: Final[frozendict[str, str]] = frozendict(
 )
 
 
-def manager_choice(package_json: PackageJson) -> _ManagerChoice:
+def manager_choice(package_json: PackageJson) -> ManagerChoice:
     """Return the project's package manager (npm, pnpm, yarn, bun), defaulting to npm, and the files that named it.
 
     The nearest directory that names a manager decides, from the package.json's own upwards, so a workspace member
@@ -40,18 +40,18 @@ def manager_choice(package_json: PackageJson) -> _ManagerChoice:
     for ancestor in directory.parents:
         if choice := choice_in_directory(ancestor):
             return choice
-    return _ManagerChoice(name="npm")
+    return ManagerChoice(name="npm")
 
 
-def _choice_in(directory: Path, declared_manager: str) -> _ManagerChoice | None:
+def _choice_in(directory: Path, declared_manager: str) -> ManagerChoice | None:
     """Return the manager the package.json in the directory declares, or else the first its files name, if any."""
     if declared_manager:
-        return _ManagerChoice(name=declared_manager)
+        return ManagerChoice(name=declared_manager)
     files = tuple(directory / name for name in _MANAGER_FILES if (directory / name).exists())
-    return _ManagerChoice(name=_MANAGER_FILES[files[0].name], files=files) if files else None
+    return ManagerChoice(name=_MANAGER_FILES[files[0].name], files=files) if files else None
 
 
-def choice_in_directory(directory: Path) -> _ManagerChoice | None:
+def choice_in_directory(directory: Path) -> ManagerChoice | None:
     """Return the manager that the directory names, reading the package.json in it for the manager it declares."""
     return _choice_in(directory, _declared_manager_in(directory))
 
@@ -66,7 +66,7 @@ def _declared_manager_in(directory: Path) -> str:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _ManagerChoice:
+class ManagerChoice:
     """The name of a project's package manager, and the files in the directory that named it."""
 
     name: str

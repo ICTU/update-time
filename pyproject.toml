@@ -45,7 +45,7 @@ dev = [
     "coverage==7.18.0",
     "fixit==2.2.1",
     "libcst==1.9.0",
-    "mutation-time==0.0.4",
+    "mutation-time==0.0.5",
     "mypy==2.5.0",
     "nltk==3.10.4",
     "pip-audit==2.10.1",
@@ -93,7 +93,7 @@ lint.per-file-ignores."**/fixit_rules.py" = [
 ]
 lint.per-file-ignores."tests/**" = [
     "ANN201", # https://docs.astral.sh/ruff/rules/missing-return-type-undocumented-public-function/ - test methods don't declare that they return None
-    "SLF001", # https://docs.astral.sh/ruff/rules/private-member-access/ - tests assert against Logger's private message constants
+    "SLF001", # https://docs.astral.sh/ruff/rules/private-member-access/ - tests call Logger's private methods for the fields a message carries
 ]
 lint.per-file-ignores."tools/vulture-whitelist.py" = [
     "ALL",
@@ -175,11 +175,8 @@ ignore = [
 naming.keep-names = [
     "kills", # Reads as the verb of each mutation a test registers, as in `@kills.replace(...)`
 ]
-imports.filter-lazy-effects = [
-    "ignore::SMP318:requests", # The eager import of requests.exceptions beside the lazy one loads requests and its warning filters
-]
 imports.module-attributes = [
-    "tests.update_time.registry", # Its mixin is a test case, which unittest would run in a module that imports it by name
+    "tests.update_time.updaters.image_updater_test_cases", # Its mixin is a test case, which unittest would run in a module that imports it by name
 ]
 
 [tool.fixit]

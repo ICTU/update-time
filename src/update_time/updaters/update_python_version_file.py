@@ -1,42 +1,31 @@
 """Python version file updater bumps the CPython version pinned in `.python-version` files within `requires-python`."""
 
-from dataclasses import replace
 from functools import cache
 from typing import Final
 lazy from pathlib import Path
 
-from packaging.specifiers import InvalidSpecifier
-
-from update_time.domain.bound import VersionBound, joint_bound, pep_440_bound
+from update_time.domain.bound import pep_440_bound
 from update_time.domain.file_type import PYTHON_VERSION_FILE
 from update_time.io.filesystem import glob_for, nearest_path
-from update_time.io.log import FileContent, Logger, get_logger
+from update_time.io.log import REQUIRES_PYTHON, FileContent, Logger, get_logger
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_version import PYTHON, PYTHON_VERSION_REFERENCE
 from update_time.package_managers.python.uv.workspace import uv_workspace_pyproject_tomls
-from update_time.references.file import update_file
-from update_time.references.match import matched_references
-from update_time.sources.oci import SOURCE, bounded_tag_getter
 lazy from update_time.domain.reference import Reference
-lazy from update_time.primitives.line import Line
+
+from .runtime_version_files import RuntimeVersionFiles
 
 _LOG: Final[Logger] = get_logger("python version file")
+
+_PYTHON_VERSION_FILES: Final[RuntimeVersionFiles] = RuntimeVersionFiles(
+    regexp=PYTHON_VERSION_REFERENCE, runtime=PYTHON, version_range=REQUIRES_PYTHON, bound=pep_440_bound, log=_LOG
+)
 
 
 def _update_python_version_files() -> None:
     """Update the CPython version in all `.python-version` files found recursively from the start directory."""
     for version_file in glob_for(PYTHON_VERSION_FILE):
-        requires_pythons = _requires_pythons(version_file.parent)
-        bound = joint_bound(*(_python_bound(requires_python) for requires_python in requires_pythons))
-        lines = update_file(
-            version_file,
-            PYTHON_VERSION_REFERENCE,
-            source=replace(SOURCE, new_version=bounded_tag_getter(bound)),
-            logger=_LOG,
-            dependency=PYTHON,
-        )
-        for requires_python in requires_pythons:
-            _report_requires_python(lines, requires_python)
+        _PYTHON_VERSION_FILES.update(version_file, _requires_pythons(version_file.parent))
 
 
 def _requires_pythons(directory: Path) -> list[Reference]:
@@ -58,29 +47,7 @@ def _requires_python(pyproject_toml: Path) -> Reference | None:
     except (OSError, UnicodeDecodeError) as error:
         _LOG.unreadable_file(pyproject_toml, error, FileContent.REQUIRES_PYTHON)
         return None
-    if requires_python is None:
-        return None
-    try:
-        _python_bound(requires_python)
-    except InvalidSpecifier:
-        _LOG.invalid_requires_python(requires_python)
-        return None
-    return requires_python
-
-
-def _report_requires_python(lines: list[Line], requires_python: Reference) -> None:
-    """Warn about each entry the run leaves outside the `requires-python`, and log each one it holds back."""
-    bound = _python_bound(requires_python)
-    for reference in matched_references(lines, PYTHON_VERSION_REFERENCE, PYTHON):
-        if not bound.admits(reference.current_version):
-            _LOG.python_version_outside_requires_python(reference, requires_python)
-        elif reference.is_held_back_by(bound):
-            _LOG.held_back_by_requires_python(reference, requires_python)
-
-
-def _python_bound(requires_python: Reference) -> VersionBound:
-    """Return the bound the `requires-python` puts on the Python version."""
-    return pep_440_bound(requires_python.current_version)
+    return None if requires_python is None else _PYTHON_VERSION_FILES.readable(requires_python)
 
 
 if __name__ == "__main__":

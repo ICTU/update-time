@@ -286,7 +286,7 @@ class RecompileTest(UvSettingsTestCase):
         RequirementsCompiler._report_moved_versions,
         "readable(self.compiled.path, report)",
         "read(self.compiled.path)",
-        raises="PermissionError: [Errno 13] Permission denied",
+        raises=PermissionError,
     )
     def test_a_compiled_file_that_cannot_be_read_after_the_recompile_is_warned_about(self):
         """Test that a compiled file the run cannot read back after the recompile is warned about, and nothing else."""
@@ -339,11 +339,10 @@ class RecompileTest(UvSettingsTestCase):
     @kills.replace(pip_tools, r"^[^.\n]*\.uploaded", r"^:env:\.uploaded", case="a config file")
     def test_pip_compile_gets_no_cooldown_where_pips_settings_hold_an_uploaded_prior_to(self):
         """Test that pip-compile does not get the cooldown where pip's config or environment sets its cutoff."""
-        cases = {
+        for case, pip_config in {
             "a config file": "global.uploaded-prior-to='P700D'\n",
             "the environment": ":env:.uploaded-prior-to='P700D'\n",
-        }
-        for case, pip_config in cases.items():
+        }.items():
             with self.subTest(case):
                 self.pip_config = pip_config
                 files = self.recompile(compiled_from(compiled=requirements_compiled_by_pip_compile("base.in")))
@@ -407,11 +406,10 @@ class RecompileTest(UvSettingsTestCase):
     def test_no_exclude_newer_is_passed_where_the_project_configures_one(self):
         """Test that uv does not get the cooldown where its settings hold an `exclude-newer`, whatever a source says."""
         self.configured_exclude_newer = CONFIGURED_EXCLUDE_NEWER
-        cases = {
+        for case, source in {
             "without the managed-by comment": "flask==1.0\n",
             "with it": f"{_UV_MANAGED_BY_COMMENT_LINE}\nflask==1.0\n",
-        }
-        for case, source in cases.items():
+        }.items():
             with self.subTest(case):
                 files = self.recompile(compiled_from(source))
                 self.assert_recompiled("--upgrade-package", "flask")
@@ -435,30 +433,26 @@ class RecompileTest(UvSettingsTestCase):
     def test_a_package_one_of_its_declarations_holds_back_is_not_upgraded(self):
         """Test that an `ignore[update]` in either source holds back a package that both sources declare."""
         held_back, declared = "flask>=1  # update-time: ignore[update]\n", "flask>=1\n"
-        cases = {
+        for case, (base, dev) in {
             "in the source annotated first": (held_back, declared),
             "in the source annotated last": (declared, held_back),
-        }
-        for case, (base, dev) in cases.items():
+        }.items():
             with self.subTest(case):
-                self.recompile(
-                    {COMPILED_FILE: _compiled_from_dev_and_base(), SOURCE_FILE: base, _DEV: f"werkzeug==3.0\n{dev}"}
-                )
+                files = {COMPILED_FILE: _compiled_from_dev_and_base(), SOURCE_FILE: base, _DEV: f"werkzeug==3.0\n{dev}"}
+                self.recompile(files)
                 upgrades = ("--upgrade-package", "werkzeug")
                 self.assert_recompiled("--exclude-newer", "7 days", *upgrades, command=_UV_DEV_COMMAND)
 
     def test_the_bounds_of_each_declaration_of_a_package_narrow_its_upgrade_together(self):
         """Test that uv may upgrade a package that both sources declare only to the versions each bound keeps."""
         below_five = "flask>=0.1  # update-time: allow[update<5]\n"
-        cases = {
+        for case, (base, dev, upgrade) in {
             "a bound in each source": (below_five, "flask>=0.1  # update-time: ignore[update<0.5]\n", "flask<5,>=0.5"),
             "a bound in the source annotated first alone": (below_five, "flask>=0.1\n", "flask<5"),
-        }
-        for case, (base, dev, upgrade) in cases.items():
+        }.items():
             with self.subTest(case):
-                self.recompile(
-                    {COMPILED_FILE: _compiled_from_dev_and_base(), SOURCE_FILE: base, _DEV: f"werkzeug==3.0\n{dev}"}
-                )
+                files = {COMPILED_FILE: _compiled_from_dev_and_base(), SOURCE_FILE: base, _DEV: f"werkzeug==3.0\n{dev}"}
+                self.recompile(files)
                 upgrades = ("--upgrade-package", upgrade, "--upgrade-package", "werkzeug")
                 self.assert_recompiled("--exclude-newer", "7 days", *upgrades, command=_UV_DEV_COMMAND)
 
@@ -476,9 +470,8 @@ class RecompileTest(UvSettingsTestCase):
         cases = {"in the source annotated first": (patch, minor), "in the source annotated last": (minor, patch)}
         for case, (base, dev) in cases.items():
             with self.subTest(case):
-                self.recompile(
-                    {COMPILED_FILE: _compiled_from_dev_and_base(), SOURCE_FILE: base, _DEV: f"werkzeug==3.0\n{dev}"}
-                )
+                files = {COMPILED_FILE: _compiled_from_dev_and_base(), SOURCE_FILE: base, _DEV: f"werkzeug==3.0\n{dev}"}
+                self.recompile(files)
                 upgrades = ("--upgrade-package", "flask==1.0.*", "--upgrade-package", "werkzeug")
                 self.assert_recompiled("--exclude-newer", "7 days", *upgrades, command=_UV_DEV_COMMAND)
 
@@ -486,26 +479,23 @@ class RecompileTest(UvSettingsTestCase):
     def test_a_package_no_source_declares_takes_the_runs_level(self):
         """Test that uv may upgrade a package the compiled file pins for another one only as far as the run's level."""
         with max_update_level(UpdateLevel.MINOR):
-            self.recompile(
-                {COMPILED_FILE: requirements_compiled_by_uv("base.in") + _TRANSITIVE_PIN, SOURCE_FILE: "flask>=1\n"}
-            )
+            files = {COMPILED_FILE: requirements_compiled_by_uv("base.in") + _TRANSITIVE_PIN, SOURCE_FILE: "flask>=1\n"}
+            self.recompile(files)
         upgrades = ("--upgrade-package", "flask==1.*", "--upgrade-package", "werkzeug==3.*")
         self.assert_recompiled("--exclude-newer", "7 days", *upgrades)
 
     def test_a_package_the_source_holds_back_is_not_upgraded(self):
         """Test that uv does not upgrade a package whose marker in the source holds its update back."""
-        cases = {
+        for case, source in {
             "ignore[update]": "flask>=1  # update-time: ignore[update]\n",
             "ignore[update] on a name spelled otherwise": "Flask>=1  # update-time: ignore[update]\n",
             "a bound leaving out the pinned version": "flask>=1  # update-time: allow[update<1]\n",
             "a bound dropping a range from the middle": "flask>=1  # update-time: ignore[update>=2,<3]\n",
             "a bound dropping a compatible release": "flask>=1  # update-time: ignore[update~=2.0]\n",
-        }
-        for case, source in cases.items():
+        }.items():
             with self.subTest(case):
-                self.recompile(
-                    {COMPILED_FILE: requirements_compiled_by_uv("base.in") + _TRANSITIVE_PIN, SOURCE_FILE: source}
-                )
+                files = {COMPILED_FILE: requirements_compiled_by_uv("base.in") + _TRANSITIVE_PIN, SOURCE_FILE: source}
+                self.recompile(files)
                 self.assert_recompiled("--exclude-newer", "7 days", "--upgrade-package", "werkzeug")
 
     def test_a_file_compiled_from_a_pyproject_toml_is_recompiled_with_its_options_steered_by_its_markers(self):
@@ -537,7 +527,7 @@ class RecompileTest(UvSettingsTestCase):
 
     def test_a_bound_in_the_source_narrows_the_upgrade(self):
         """Test that uv may upgrade a package only to the versions its bound in the source keeps."""
-        cases = {
+        for bound, upgrade in {
             "allow[update<2]": "flask<2",
             "ignore[update>=2]": "flask<2",
             "ignore[update>2]": "flask<=2",
@@ -546,8 +536,7 @@ class RecompileTest(UvSettingsTestCase):
             "ignore[update==2.*]": "flask!=2.*",
             "ignore[update!=1.0]": "flask==1.0",
             "set[max-update-level=minor]": "flask==1.*",
-        }
-        for bound, upgrade in cases.items():
+        }.items():
             with self.subTest(bound):
                 self.recompile(compiled_from(f"flask>=0.1  # update-time: {bound}\n"))
                 self.assert_recompiled("--exclude-newer", "7 days", "--upgrade-package", upgrade)
@@ -566,12 +555,11 @@ class RecompileTest(UvSettingsTestCase):
     def test_an_exact_pin_younger_than_its_cooldown_gets_its_publication_date_as_the_cutoff(self):
         """Test that uv gets the moment a young pinned version was published as the cutoff of its package."""
         self.mock_get.side_effect = young_pypi_answer
-        cases = {
+        for case, source in {
             "without a marker": "flask==1.0\n",
             "with a marker": "flask==1.0  # update-time: set[cooldown=30]\n",
             "beside a requirement without an exact pin": "flask==1.0\nflask>=1\n",
-        }
-        for case, source in cases.items():
+        }.items():
             with self.subTest(case):
                 self.recompile(compiled_from(source))
                 cooldowns = ("--exclude-newer", "7 days", "--exclude-newer-package", f"flask={YOUNG_CUTOFF}")
@@ -731,11 +719,7 @@ class RecompileTest(UvSettingsTestCase):
         self.recompile(compiled_from(compiled=compiled) | {WORKING_DIRECTORY / "pyproject.toml": project})
         self.assert_recompiled("--upgrade-package", "flask", command=(*_UV_COMMAND, "--exclude-newer", "2024-06-01"))
 
-    @kills.replace(
-        pip_tools.PipCompile,
-        "package_cooldown_option: ClassVar[str | None] = None",
-        'package_cooldown_option: ClassVar[str | None] = "--exclude-newer-package"',
-    )
+    @kills.replace(pip_tools.PipCompile, "= None", '= "--exclude-newer-package"')
     def test_pip_compile_gets_no_cooldown_for_a_package_alone(self):
         """Test that pip-compile gets the run's cooldown alone where a requirement's marker sets one of its own."""
         source = "flask>=1  # update-time: set[cooldown=30]\n"
@@ -746,17 +730,15 @@ class RecompileTest(UvSettingsTestCase):
         """Test that a package both sources declare gets their longest cooldown, the run's for an unmarked one."""
         thirty, sixty = "flask>=1  # update-time: set[cooldown=30]\n", "flask>=1  # update-time: set[cooldown=60]\n"
         three = "flask>=1  # update-time: set[cooldown=3]\n"
-        cases = {
+        for case, (base, dev, package_cooldown) in {
             "the longer one annotated last": (thirty, sixty, "flask=60 days"),
             "the longer one annotated first": (sixty, thirty, "flask=60 days"),
             "one in the source annotated first alone": (thirty, "flask>=1\n", "flask=30 days"),
             "one shorter than the run's beside an unmarked one": (three, "flask>=1\n", "flask=7 days"),
-        }
-        for case, (base, dev, package_cooldown) in cases.items():
+        }.items():
             with self.subTest(case):
-                self.recompile(
-                    {COMPILED_FILE: _compiled_from_dev_and_base(), SOURCE_FILE: base, _DEV: f"werkzeug==3.0\n{dev}"}
-                )
+                files = {COMPILED_FILE: _compiled_from_dev_and_base(), SOURCE_FILE: base, _DEV: f"werkzeug==3.0\n{dev}"}
+                self.recompile(files)
                 cooldowns = ("--exclude-newer", "7 days", "--exclude-newer-package", package_cooldown)
                 upgrades = ("--upgrade-package", "flask", "--upgrade-package", "werkzeug")
                 self.assert_recompiled(*cooldowns, *upgrades, command=_UV_DEV_COMMAND)
@@ -764,7 +746,7 @@ class RecompileTest(UvSettingsTestCase):
     def test_a_package_cooldown_the_header_records_is_replaced_by_the_cooldowns_the_markers_set(self):
         """Test that each package cooldown the header records is dropped, and uv gets those the markers set instead."""
         cooldown = ("--exclude-newer", "7 days")
-        cases = {
+        for case, (options, source, header, cooldowns) in {
             "a package whose marker sets a cooldown": (
                 "--exclude-newer-package flask=60 days",
                 "flask>=1  # update-time: set[cooldown=30]\n",
@@ -783,12 +765,10 @@ class RecompileTest(UvSettingsTestCase):
                 (*_UV_HEADER_ARGUMENTS, "--exclude-newer", "2026-10-01"),
                 (),
             ),
-        }
-        for case, (options, source, header, cooldowns) in cases.items():
+        }.items():
             with self.subTest(case):
-                self.recompile(
-                    {COMPILED_FILE: requirements_compiled_by_uv("base.in", options=options), SOURCE_FILE: source}
-                )
+                files = {COMPILED_FILE: requirements_compiled_by_uv("base.in", options=options), SOURCE_FILE: source}
+                self.recompile(files)
                 self.assert_recompiled(*cooldowns, "--upgrade-package", "flask", command=(*_UV_TOOL, *header))
 
     @kills.replace(RequirementsCompiler.recompile, "self.tool", '"uv pip compile"', case="pip-compile")
@@ -806,14 +786,13 @@ class RecompileTest(UvSettingsTestCase):
                 raise CalledProcessError(1, command[0], "", "error: No solution found when resolving dependencies")
             return self.run_tool(command, **options)
 
-        cases = {
+        for case, (tool, compiled) in {
             "pip-compile": ("pip-compile", requirements_compiled_by_pip_compile("base.in")),
             "uv pip compile to standard output": (
                 "uv pip compile",
                 requirements_compiled_by_uv("base.in", output=None),
             ),
-        }
-        for case, (tool, compiled) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.mock_run.side_effect = fail_the_compile
                 files = self.recompile(compiled_from(compiled=compiled))
@@ -863,11 +842,10 @@ class RecompileTest(UvSettingsTestCase):
     def test_a_version_the_recompile_moves_back_is_reported_as_moved_back_at_each_line_declaring_it(self, get: Mock):
         """Test that a version the tool moves back is reported so at each line declaring it, without a changelog."""
         uv_compiled, pip_compiled = requirements_compiled_by_uv, requirements_compiled_by_pip_compile
-        cases = {
+        for case, (compiled_by, managed_by_comment_line, requirements, tool, lines) in {
             "pip-compile": (pip_compiled, _PIP_MANAGED_BY_COMMENT_LINE, "flask>=1\n", "pip-compile", (2,)),
             "declared on two lines": (uv_compiled, _UV_MANAGED_BY_COMMENT_LINE, "flask>=1\nflask<2\n", "uv", (2, 3)),
-        }
-        for case, (compiled_by, managed_by_comment_line, requirements, tool, lines) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.have_uv_compile(compiled_by("base.in"))
                 compiled = compiled_by("base.in").replace("flask==1.0", "flask==1.1")
@@ -877,11 +855,7 @@ class RecompileTest(UvSettingsTestCase):
                 )
         get.assert_not_called()
 
-    @kills.delete(
-        VersionScheme.is_downgrade,
-        "old is not None and ",
-        raises="TypeError: '<' not supported between instances of 'Version' and 'NoneType'",
-    )
+    @kills.delete(VersionScheme.is_downgrade, "old is not None and ", raises=TypeError)
     @patch_get(Mock(side_effect=pypi_answer))
     def test_a_version_the_recompile_pins_over_a_version_that_is_not_pep_440_is_reported_as_new(self):
         """Test that a pin is reported as new where the file pinned it to a non-PEP 440 version."""

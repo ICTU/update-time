@@ -2,6 +2,7 @@
 
 import re
 import string
+from dataclasses import replace
 from functools import partial
 from typing import Final, NotRequired, TypedDict
 lazy from datetime import datetime
@@ -240,7 +241,7 @@ def _eligible_release(package: str, version: Version, walk: CooldownWalk) -> Dep
     if _yank(files).yanked:
         return None
     latest = str(version)
-    if (published := _upload_time(files)) is None or walk.holds_back(latest, published):
+    if (published := _upload_time(files)) is None or walk.holds_back(Release(latest, published)):
         return None
     changes = _get_changes(PinnedDependency(package, latest))
     return DependencyVersion(latest, changes=changes, publication=LookedUp(published))
@@ -252,23 +253,25 @@ def _get_changes(pinned: PinnedDependency) -> Changes:
     Since there's no standardized way that PyPI packages refer to a changelog, apply several heuristics to find it.
     PyPI does not serve local versions, so one takes the changelog of the release it is a build of.
     """
-    package, version = pinned.name, public_version(pinned.version)
-    url = f"{_PYPI}/pypi/{package}/{version}/json"
+    pinned = replace(pinned, version=public_version(pinned.version))
+    url = f"{_PYPI}/pypi/{pinned.name}/{pinned.version}/json"
     if (metadata := fetch_json(url, _LOG, body=_ReleaseMetadata).value) is None:
         return NO_CHANGES
     info = metadata["info"]
     urls = info.get("project_urls") or {}
     for label, url in urls.items():
-        if _normalized_label(label) in _CHANGELOG_URL_LABELS and (changelog := _changelog_from_url(url, version)):
+        if _normalized_label(label) in _CHANGELOG_URL_LABELS and (
+            changelog := _changelog_from_url(url, pinned.version)
+        ):
             return changelog
     repository_urls = [url for _, url in sorted(urls.items(), key=lambda item: _repository_rank(item[0]))]
     for url in repository_urls:
-        if changelog := changes_from_release(GitHubRepository.from_url(url), package, version):
+        if changelog := changes_from_release(GitHubRepository.from_url(url), pinned):
             return changelog
-    if changelog := _changelog_from_description(info, package, version):
+    if changelog := _changelog_from_description(info, pinned):
         return changelog
     for url in repository_urls:
-        if changelog := changes_from_changelog_file(GitHubRepository.from_url(url), version):
+        if changelog := changes_from_changelog_file(GitHubRepository.from_url(url), pinned.version):
             return changelog
     return NO_CHANGES
 
@@ -313,19 +316,19 @@ def _changelog_from_url(url: str, version: str) -> Changes:
     return Changes(changes, markdown=is_content_type(content_type) or is_file(url), url=url)
 
 
-def _changelog_from_description(info: _Info, package: str, version: str) -> Changes:
+def _changelog_from_description(info: _Info, pinned: PinnedDependency) -> Changes:
     """Get the changelog from the description posted to PyPI, or from the releases of the repository it links."""
     description = info["description"]
     content_type = info.get("description_content_type") or ""
     changes = Changes(
-        get_version_changes_from_changelog(description, version),
+        get_version_changes_from_changelog(description, pinned.version),
         markdown=is_content_type(content_type),
-        url=f"{_PYPI}/project/{package}/{version}/",
+        url=f"{_PYPI}/project/{pinned.name}/{pinned.version}/",
     )
-    return changes or _changelog_from_github_url_in_description(description, package, version)
+    return changes or _changelog_from_github_url_in_description(description, pinned)
 
 
-def _changelog_from_github_url_in_description(description: str, package: str, version: str) -> Changes:
+def _changelog_from_github_url_in_description(description: str, pinned: PinnedDependency) -> Changes:
     """Get the changelog from a GitHub URL in the description whose repository carries the package's name.
 
     A description links the repositories of other projects as well as the package's own, and another project's
@@ -333,9 +336,9 @@ def _changelog_from_github_url_in_description(description: str, package: str, ve
     """
     for match in _GITHUB_URL_RE.finditer(description):
         if (repository := GitHubRepository.from_url(match.group())) is not None and _names_the_package(
-            repository, package
+            repository, pinned.name
         ):
-            return changes_from_release(repository, package, version)
+            return changes_from_release(repository, pinned)
     return NO_CHANGES
 
 

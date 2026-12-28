@@ -72,11 +72,10 @@ class ProblemsTest(unittest.TestCase):
     def test_document_without_type_sections_is_reported(self):
         """Test that a document with nothing to check is reported, naming every type that has no section."""
         expected = [f"the details chapter has no section for '{name}'" for name in _TYPE_NAMES]
-        documents = {
+        for description, markdown in {
             "no details chapter at all": "## ⚡ Usage\n\nRun it.\n",
             "a details chapter without type sections": "## 📖 Details per dependency type\n\nComing soon.\n",
-        }
-        for description, markdown in documents.items():
+        }.items():
             with self.subTest(document=description):
                 self.assertEqual(_problems(markdown), expected)
 
@@ -273,14 +272,13 @@ class RunOnTest(unittest.TestCase):
     @kills.delete(readme_structure_check, r"\s|", case="indented lines")
     def test_lines_markdown_does_not_join_into_a_paragraph_pass(self):
         """Test that lines Markdown keeps apart may sit directly above each other, and below a paragraph line."""
-        lines = {
+        for case, markdown in {
             "list items": "- One\n- Two",
             "numbered list items": "1. One\n2. Two",
             "block quote": "> [!NOTE]\n> Two",
             "HTML": "<details>\n<summary>Two</summary>",
             "indented lines": "  One\n  Two",
-        }
-        for case, markdown in lines.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(_run_on_problems(f"A paragraph:\n{markdown}\n"), [])
 
@@ -328,12 +326,11 @@ class LinkTextTest(unittest.TestCase):
     )
     def test_link_to_an_anchor_no_heading_provides_is_reported(self):
         """Test that a link to an anchor no heading of the README provides is reported, whatever its text names."""
-        texts = {
+        for case, text in {
             "naming a section and a subsection": f"{self.SECTION}{_SEPARATOR}{self.SUBSECTION}",
             "in plain words": "the versions",
             "holding brackets": "`ignore[update]`",
-        }
-        for case, text in texts.items():
+        }.items():
             with self.subTest(case):
                 document = f"See [{text}](../README.md#no-such-heading).\n"
                 expected = ["no heading in the README provides the anchor '#no-such-heading'"]

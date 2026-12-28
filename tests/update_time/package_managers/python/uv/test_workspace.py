@@ -29,7 +29,7 @@ class ByWorkspaceTest(LoggingTestCase):
 
     @kills.replace(
         _path_sourced_by,
-        "_sourcing_files(project)",
+        "sourcing_files(project)",
         "[project.path]",
         case="a member inheriting the source of its workspace root",
     )
@@ -45,8 +45,9 @@ class ByWorkspaceTest(LoggingTestCase):
     )
     def test_a_workspace_comes_after_the_workspaces_it_sources_by_path(self):
         """Test that each group comes after the groups it sources by path, and that a cycle forms one group."""
+        path_source_cycle = Logger.path_source_cycle
         workspace = '[tool.uv.workspace]\nmembers = ["member"]\n'
-        cases = {
+        for case, (files, projects, groups, cycle) in {
             "a member inheriting the source of its workspace root": (
                 {self.LIB: pyproject(), self.APP: workspace + uv_path_source("lib"), self.MEMBER: pyproject("lib")},
                 [self.MEMBER, self.LIB],
@@ -68,9 +69,7 @@ class ByWorkspaceTest(LoggingTestCase):
                 [[self.LIB], [self.APP]],
                 (),
             ),
-        }
-        path_source_cycle = Logger.path_source_cycle
-        for case, (files, projects, groups, cycle) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertEqual(self.groups(files, projects), groups)
                 logged = self.records_of(path_source_cycle, workspace_roots=tuple(Location(root) for root in cycle))

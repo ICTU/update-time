@@ -198,7 +198,7 @@ class GetChangesTest(LoggingTestCase):
     def test_which_project_url_is_read_as_the_repository(self, mock_get: Mock):
         """Test which of a release's project URLs is read as the repository whose releases hold the changes."""
         changelog = markdown_changelog("1.1")
-        cases = {
+        for case, (project_urls, repository) in {
             "a GitHub URL under another label": (
                 {"Documentation": "https://idna.readthedocs.io", "Bug Tracker": "https://github.com/kjd/idna"},
                 "kjd/idna",
@@ -214,8 +214,7 @@ class GetChangesTest(LoggingTestCase):
                 },
                 "python/typing_extensions",
             ),
-        }
-        for case, (project_urls, repository) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 mock_get.reset_mock()
                 self.create_mock_response(
@@ -296,12 +295,6 @@ class GetChangesTest(LoggingTestCase):
     @kills.replace(
         _names_the_package,
         "normalized_python_name(repository.name) == normalized_python_name(package)",
-        "normalized_python_name(package) in normalized_python_name(repository.name)",
-        case="chrisjsewell/markdown-it-pyrs",
-    )
-    @kills.replace(
-        _names_the_package,
-        "normalized_python_name(repository.name) == normalized_python_name(package)",
         'repository.name.lower().replace(".", "-") == package',
         case="Ousret/charset_normalizer",
     )
@@ -317,23 +310,32 @@ class GetChangesTest(LoggingTestCase):
         'repository.name.replace("_", "-").replace(".", "-") == package',
         case="python-pillow/Pillow",
     )
-    def test_which_repository_names_match_the_package_name(self, mock_get: Mock):
-        """Test which repository names count as the package's, compared as PyPI normalizes a distribution name."""
+    def test_a_repository_name_matches_the_package_name_once_normalized(self, mock_get: Mock):
+        """Test that a repository name counts as the package's when PyPI normalizes both to the same name."""
         changelog = "1.1\n- Fixed ...\n- Added ..."
-        cases = (
-            ("Ousret/charset_normalizer", "charset-normalizer", True),
-            ("python-pillow/Pillow", "pillow", True),
-            ("zopefoundation/zope.interface", "zope-interface", True),
-            ("chrisjsewell/markdown-it-pyrs", "markdown-it-py", False),
-        )
-        for repository, package, matches in cases:
+        for repository, package in {
+            "Ousret/charset_normalizer": "charset-normalizer",
+            "python-pillow/Pillow": "pillow",
+            "zopefoundation/zope.interface": "zope-interface",
+        }.items():
             with self.subTest(repository=repository):
                 mock_get.reset_mock()
                 description = f"Package description\nhttps://github.com/{repository}\n"
                 self.create_description_responses(mock_get, description, changelog)
-                asked = [repository] if matches else []
-                self.assertEqual(_get_changes(PinnedDependency(package, "1.1")), changelog if matches else "")
-                self.assert_releases_requested(mock_get, *asked)
+                self.assertEqual(_get_changes(PinnedDependency(package, "1.1")), changelog)
+                self.assert_releases_requested(mock_get, repository)
+
+    @kills.replace(
+        _names_the_package,
+        "normalized_python_name(repository.name) == normalized_python_name(package)",
+        "normalized_python_name(package) in normalized_python_name(repository.name)",
+    )
+    def test_a_repository_name_that_extends_the_package_name_does_not_match(self, mock_get: Mock):
+        """Test that a repository whose name only starts with the package's name is not asked for its releases."""
+        description = "Package description\nhttps://github.com/chrisjsewell/markdown-it-pyrs\n"
+        self.create_description_responses(mock_get, description, "1.1\n- Fixed ...\n- Added ...")
+        self.assertEqual(_get_changes(PinnedDependency("markdown-it-py", "1.1")), "")
+        self.assert_releases_requested(mock_get)
 
     @kills.replace(
         changes_from_changelog_file,
@@ -523,9 +525,9 @@ class GetChangesTest(LoggingTestCase):
 
     @kills.prepend(
         _get_changes,
-        "if changelog := _changelog_from_description(info, package, version):",
+        "if changelog := _changelog_from_description(info, pinned):",
         "for url in repository_urls:\n"
-        "        if changelog := changes_from_changelog_file(GitHubRepository.from_url(url), version):\n"
+        "        if changelog := changes_from_changelog_file(GitHubRepository.from_url(url), pinned.version):\n"
         "            return changelog\n"
         "    ",
     )
@@ -544,8 +546,8 @@ class GetChangesTest(LoggingTestCase):
 
     @kills.replace(
         _get_changes,
-        "if changelog := _changelog_from_description(info, package, version):",
-        "changelog = _changelog_from_description(info, package, version)\n"
+        "if changelog := _changelog_from_description(info, pinned):",
+        "changelog = _changelog_from_description(info, pinned)\n"
         '    if changelog or _GITHUB_URL_RE.search(info["description"]):',
     )
     def test_repository_root_is_read_when_the_description_names_another_project(self, mock_get: Mock):
@@ -568,27 +570,28 @@ class GetChangesTest(LoggingTestCase):
     @kills.delete(changelog_module, '"history", ', case="history.txt")
     @kills.delete(changelog_module, '"news", ', case="News")
     @kills.delete(changelog_module, ', "releases"', case="RELEASES.RST")
-    @kills.delete(_is_changelog_file, "stem in _CHANGELOG_FILE_NAMES and ", case="README.md")
-    @kills.delete(_is_changelog_file, " and dot + extension in _CHANGELOG_FILE_EXTENSIONS", case="changelog.d")
-    def test_which_root_entries_count_as_the_changelog(self, mock_get: Mock):
+    def test_root_entries_that_count_as_the_changelog(self, mock_get: Mock):
         """Test which names a root entry is read as the changelog under, compared without regard for case."""
         changelog = "1.1\n===\n\n- Fixed foo\n"
-        cases = (
-            ("CHANGES.rst", True),
-            ("history.txt", True),
-            ("News", True),
-            ("RELEASES.RST", True),
-            ("README.md", False),
-            ("changelog.d", False),
-        )
-        for index, (name, found) in enumerate(cases):
+        for index, name in enumerate(("CHANGES.rst", "history.txt", "News", "RELEASES.RST")):
             with self.subTest(name=name):
                 mock_get.reset_mock()
                 package, repository = f"package-19-{index}", f"org/repo-{index}"
                 self.create_discovery_responses(mock_get, package, files={name: changelog}, repository=repository)
-                self.assertEqual(
-                    _get_changes(PinnedDependency(package, "1.1")), "1.1\n===\n\n- Fixed foo" if found else ""
-                )
+                self.assertEqual(_get_changes(PinnedDependency(package, "1.1")), "1.1\n===\n\n- Fixed foo")
+                self.assert_root_listed(mock_get, repository)
+
+    @kills.delete(_is_changelog_file, "stem in _CHANGELOG_FILE_NAMES and ", case="README.md")
+    @kills.delete(_is_changelog_file, " and dot + extension in _CHANGELOG_FILE_EXTENSIONS", case="changelog.d")
+    def test_root_entries_that_do_not_count_as_the_changelog(self, mock_get: Mock):
+        """Test that a root entry is not read as the changelog when its name or its extension is not a changelog's."""
+        changelog = "1.1\n===\n\n- Fixed foo\n"
+        for index, name in enumerate(("README.md", "changelog.d")):
+            with self.subTest(name=name):
+                mock_get.reset_mock()
+                package, repository = f"package-19-{index}", f"org/repo-{index}"
+                self.create_discovery_responses(mock_get, package, files={name: changelog}, repository=repository)
+                self.assertEqual(_get_changes(PinnedDependency(package, "1.1")), "")
                 self.assert_root_listed(mock_get, repository)
 
     def test_root_listing_unreachable(self, mock_get: Mock):
@@ -634,9 +637,7 @@ class GetChangesTest(LoggingTestCase):
         self.assert_no_warnings_logged()
 
     @kills.delete(
-        _changelog_from_url,
-        "if changelog_response is None:\n        return NO_CHANGES\n    ",
-        raises="AttributeError: 'NoneType' object has no attribute 'ok'",
+        _changelog_from_url, "if changelog_response is None:\n        return NO_CHANGES\n    ", raises=AttributeError
     )
     def test_changelog_url_times_out(self, mock_get: Mock):
         """Test that a changelog URL that times out yields no changes, and is reported as a timeout."""
@@ -712,7 +713,7 @@ class ArchivalTest(LoggingTestCase):
         _archival,
         'project_status = metadata.get("project-status") or {}',
         'project_status = metadata.get("project-status", {})',
-        raises="AttributeError: 'NoneType' object has no attribute 'get'",
+        raises=AttributeError,
         case="project-status-served-as-null",
     )
     @kills.replace(
@@ -776,17 +777,14 @@ class GetLatestVersionTest(LoggingTestCase):
         Each case supplies the listing alone, so a case that asked for a release's metadata would run past the end of
         it.
         """
-        cases = {
+        fresh = dated_pypi_index("1.0", "1.1", upload_time=PYPI_RECENT_UPLOAD)
+        for case, (package, responses) in {
             "no newer version": ("no_newer", [pypi_index("1.0")]),
             "a prerelease": ("prerelease", [pypi_index("1.0", "2.0b1")]),
             "an unparsable version": ("invalid_release", [pypi_index("1.0", "not-a-version")]),
             "a release without files": ("no_files", [pypi_index("1.0", "1.1")]),
-            "a release inside the cooldown": (
-                "fresh",
-                [dated_pypi_index("1.0", "1.1", upload_time=PYPI_RECENT_UPLOAD)],
-            ),
-        }
-        for case, (package, responses) in cases.items():
+            "a release inside the cooldown": ("fresh", [fresh]),
+        }.items():
             with self.subTest(case=case):
                 mock_get.side_effect = responses
                 self.assertEqual(get_latest_version(package, "1.0").version, "1.0")

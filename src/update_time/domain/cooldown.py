@@ -76,19 +76,19 @@ class CooldownWalk:
         if past_cooldown(self.days, publication, stop_undated):
             return True
         if publication.value is not None:
-            self._remember(version, publication.value)
+            self._remember(Release(version, publication.value))
         return False
 
-    def _remember(self, version: VersionString, published: datetime) -> None:
-        """Remember the candidate as the newest one inside the cooldown, unless the walk passed a newer one."""
+    def _remember(self, release: Release) -> None:
+        """Remember the release as the newest one inside the cooldown, unless the walk passed a newer one."""
         if self.fresh_release is None:
-            self.fresh_release = Release(version, published)
+            self.fresh_release = release
 
-    def holds_back(self, version: VersionString, published: datetime) -> bool:
-        """Return whether the cooldown holds back a candidate the source dated."""
-        if not within_cooldown(published, self.days):
+    def holds_back(self, release: Release) -> bool:
+        """Return whether the cooldown holds back the release."""
+        if not within_cooldown(release.published, self.days):
             return False
-        self._remember(version, published)
+        self._remember(release)
         return True
 
 

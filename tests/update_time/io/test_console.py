@@ -148,15 +148,14 @@ class RecordRenderingTests(TestCase):
     def test_an_html_anchor_takes_no_line(self):
         """Test that an HTML anchor stays hidden, alone on its line, in a quote, or before text, the box closing up."""
         anchor = '<a name="release-1-2-0-fixed"></a>'
-        cases = {
+        for case, (markup, contents) in {
             "between headings": (
                 f"## 1.2.0\n\n{anchor}\n\n### Fixed\n\n- A fix\n",
                 ["1.2.0", "", "Fixed", "", "• A fix"],
             ),
             "beside text": (f"{anchor}A fix\n", ["A fix"]),
             "in a quote": (f"## 1.2.0\n\n> {anchor}\n>\n> A fix\n", ["1.2.0", "", "▌ A fix"]),
-        }
-        for case, (markup, contents) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.assert_boxed(self.rendered_changes(Changes(markup, markdown=True, url="")), contents)
 
@@ -206,12 +205,11 @@ class RecordRenderingTests(TestCase):
     @kills.replace(_ChangelogMarkdown._unindent_headings, "lstrip()", 'replace("\\xa0", "")', case="inside")
     def test_a_heading_drops_only_the_non_breaking_spaces_opening_its_text(self):
         """Test that a heading keeps its spaces, in code or out, except the non-breaking ones opening its title."""
-        cases = {
+        for case, (markup, title) in {
             "text": ("### &nbsp;&nbsp;&nbsp;🚀 Features", "🚀 Features"),
             "code": ("### `  indented()`", "  indented()"),
             "inside": ("### &nbsp;A&nbsp;B", "A\xa0B"),
-        }
-        for case, (markup, title) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.assertIn(f"{_BOX_SIDE} {title}", self.rendered_changes(Changes(markup, markdown=True, url="")))
 

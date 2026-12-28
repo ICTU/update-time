@@ -9,6 +9,7 @@ lazy from pathlib import Path
 from update_time.io.console import MESSAGE_NAME
 from update_time.io.log import (
     Logger,
+    VersionRange,
     _AdvisoryPart,  # simplint: ignore[private-import-path] # annotates with it
     _EffectivePomProblem,  # simplint: ignore[private-import-path] # annotates with it
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
@@ -20,7 +21,6 @@ from update_time.io.log import (
     _manager_not_on_path_reason,
     _manager_too_old_reason,
     _range_cause,
-    _VersionRange,  # simplint: ignore[private-import-path] # annotates with it
 )
 lazy from update_time.domain.reference import DriftedPin, Reference
 lazy from update_time.primitives.location import Location
@@ -89,13 +89,13 @@ def url_not_served(url: str, reason: str, content: str) -> tuple[_LogMethod[...]
     return Logger._url_not_served, {"url": url, "reason": reason, "content": content}
 
 
-def version_range_ignored(version_range: _VersionRange, location: Location) -> tuple[_LogMethod[...], _Fields]:
+def version_range_ignored(version_range: VersionRange, location: Location) -> tuple[_LogMethod[...], _Fields]:
     """Return the log method warning that the range declared at the location is ignored, and its fields."""
-    return Logger._version_range_ignored, Logger._ignored_range_fields(location, version_range)
+    return Logger.version_range_ignored, Logger._ignored_range_fields(location, version_range)
 
 
 def held_back_by_range(
-    version_range: _VersionRange, declared_range: str, declared_in: Location, **fields: _FieldValue
+    version_range: VersionRange, declared_range: str, declared_in: Location, **fields: _FieldValue
 ) -> tuple[_LogMethod[...], _Fields]:
     """Return the log method saying that the range the project declares holds versions back, and its fields."""
     cause = _range_cause(declared_range, declared_in, version_range)
@@ -103,10 +103,10 @@ def held_back_by_range(
 
 
 def incompatible_runtime_version(
-    reference: Reference, declaration: Reference, version_range: _VersionRange
+    reference: Reference, declaration: Reference, version_range: VersionRange
 ) -> tuple[_LogMethod[...], _Fields]:
     """Return the log method warning that a runtime version falls outside the declared range, and its fields."""
-    return Logger._incompatible_runtime_version, Logger._incompatible_version_fields(
+    return Logger.incompatible_runtime_version, Logger._incompatible_version_fields(
         reference, declaration, version_range
     )
 

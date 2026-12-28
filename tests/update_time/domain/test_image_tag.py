@@ -46,16 +46,13 @@ class ImageTagTest(unittest.TestCase):
     @kills.replace(image_tag, r'r"(?:-|$)(?P<suffix>', r'r"-?(?P<suffix>', case="digits running past a date")
     @kills.replace(image_tag, r'r"_(\d+)$"', r'r"_(\w+)$"', case="a prerelease after an underscore")
     @kills.force_false(
-        ImageTag.is_candidate_for,
-        "self.version is None",
-        raises="AttributeError: 'NoneType' object has no attribute 'is_prerelease'",
-        case="an unparsable version",
+        ImageTag.is_candidate_for, "self.version is None", raises=AttributeError, case="an unparsable version"
     )
     @kills.force_empty_string(ImageTag.suffix_label, "self._suffix_tag.prefix", case="another suffix label")
     @kills.force_none(ImageTag._is_dated_snapshot, "DASHED_SNAPSHOT", case="a timestamp for a release")
     def test_a_tag_that_would_move_the_reference_off_its_line_is_not_a_candidate(self):
         """Test which newer tags the current tag does not update to."""
-        cases = {
+        for case, (current, listed) in {
             "an unparsable version": ("1.3", "1.2.invalid"),
             "a prerelease after an underscore": ("1.3", "1.4_rc1"),
             "another suffix label": ("3.14.6-alpine3.23", "3.15.0-debian12"),
@@ -63,8 +60,7 @@ class ImageTagTest(unittest.TestCase):
             "a dashed date for an undashed one": ("bookworm-20240110", "bookworm-2024-01-11"),
             "digits running past a date": ("nightly-2026080312", "nightly-2026080412"),
             "a timestamp for a release": ("3.24.1", "2026-02-12-23-06-03"),
-        }
-        for case, (current, listed) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.assertFalse(ImageTag(name=listed).is_candidate_for(ImageTag(name=current)))
 
@@ -92,14 +88,13 @@ class ImageTagTest(unittest.TestCase):
     @kills.delete(image_tag, r"(?:-\d{{2}}-\d{{2}}-\d{{2}})?", case="a timestamp")
     def test_a_snapshot_is_a_candidate_for_a_snapshot_under_its_own_labels_alone(self):
         """Test that a newer snapshot under the current one's labels is a candidate, and one under others is not."""
-        cases = {
+        for case, (current, sibling, other_labels) in {
             "a date": ("bookworm-20240110", "bookworm-20250101", "trixie-20260803"),
             "a date with a label after it": ("trixie-20260803-slim", "trixie-20261005-slim", "trixie-20261020"),
             "a labelled dashed date": ("x86_64-2023-10-19", "x86_64-2023-10-20", "2023-10-21"),
             "a dashed date with a label after it": ("2023-10-19-slim", "2023-10-20-slim", "2023-10-21"),
             "a timestamp": ("2025-11-14-10-05-32", "2026-02-12-23-06-03", "x86_64-2026-03-01"),
-        }
-        for case, (current, sibling, other_labels) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 current_tag = ImageTag(name=current)
                 self.assertTrue(ImageTag(name=sibling).is_candidate_for(current_tag))

@@ -157,12 +157,11 @@ class InsideGitRepositoryTest(unittest.TestCase):
 
     def test_a_directory_is_inside_a_repository_where_it_or_a_parent_holds_a_git_entry(self):
         """Test that the check walks up from the directory to the filesystem root looking for a `.git` entry."""
-        cases = (
+        for case, git_dirs, directory, inside in (
             ("no .git entry up to the root", [], _PROJECT, False),
             (".git in the directory itself", [_PROJECT], _PROJECT, True),
             (".git in a parent", [_PROJECT], _PROJECT / "src" / "pkg", True),
-        )
-        for case, git_dirs, directory, inside in cases:
+        ):
             with self.subTest(case), self.patch_git_entry(*git_dirs):
                 self.assertEqual(inside_git_repository(directory), inside)
 

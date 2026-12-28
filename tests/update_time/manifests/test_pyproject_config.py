@@ -26,11 +26,7 @@ from tests.file_mocks import mock_path
 class UvTableTest(unittest.TestCase):
     """Unit tests for the `[tool.uv]` table."""
 
-    @kills.delete(
-        _UvTable.from_mapping,
-        "isinstance(source, dict) and ",
-        raises="AttributeError: 'str' object has no attribute 'get'",
-    )
+    @kills.delete(_UvTable.from_mapping, "isinstance(source, dict) and ", raises=AttributeError)
     @kills.replace(_UvTable.from_mapping, 'isinstance(source.get("path"), str)', '"path" in source')
     def test_a_source_or_a_path_of_another_type_is_passed_over(self):
         """Test that a source path comes from a table that names its path in a string, and the rest are passed over."""
@@ -42,41 +38,20 @@ class UvTableTest(unittest.TestCase):
 class PoetryTablesTest(unittest.TestCase):
     """Unit tests for the packages that Poetry's own dependency tables declare."""
 
-    @kills.force_false(
-        _poetry_dependencies,
-        "not is_table(poetry)",
-        case="Poetry's table",
-        raises="AttributeError: 'int' object has no attribute 'get'",
-    )
-    @kills.force_true(
-        _poetry_dependencies,
-        "is_table(groups)",
-        case="the table of the groups",
-        raises="AttributeError: 'int' object has no attribute 'items'",
-    )
-    @kills.delete(
-        _poetry_dependencies,
-        " if is_table(group)",
-        case="a group's table",
-        raises="TypeError: argument of type 'int' is not a container or iterable",
-    )
-    @kills.delete(
-        _poetry_dependencies,
-        "if is_table(constraints)",
-        case="the dependencies table",
-        raises="AttributeError: 'int' object has no attribute 'items'",
-    )
+    @kills.force_false(_poetry_dependencies, "not is_table(poetry)", case="Poetry's table", raises=AttributeError)
+    @kills.force_true(_poetry_dependencies, "is_table(groups)", case="the table of the groups", raises=AttributeError)
+    @kills.delete(_poetry_dependencies, " if is_table(group)", case="a group's table", raises=TypeError)
+    @kills.delete(_poetry_dependencies, "if is_table(constraints)", case="a dependencies table", raises=AttributeError)
     def test_a_poetry_table_of_another_type_declares_no_package(self):
         """Test that a Poetry table of another type than a table is passed over, and a group's table is read."""
         group_dependencies = parse('[tool.poetry.group.dev.dependencies]\npackage = "1.0"\n') or PyprojectConfig()
         self.assertTrue(group_dependencies.declares_a_poetry_dependency)
-        cases = {
+        for case, contents in {
             "Poetry's table": "[tool]\npoetry = 5\n",
             "the table of the groups": "[tool.poetry]\ngroup = 5\n",
             "a group's table": "[tool.poetry.group]\ndev = 5\n",
-            "the dependencies table": "[tool.poetry]\ndependencies = 5\n",
-        }
-        for case, contents in cases.items():
+            "a dependencies table": "[tool.poetry]\ndependencies = 5\n",
+        }.items():
             with self.subTest(case):
                 config = parse(contents)
                 self.assertIsNotNone(config)
@@ -92,7 +67,7 @@ class PoetryTablesTest(unittest.TestCase):
 class PdmTableTest(unittest.TestCase):
     """Unit tests for PDM's `[tool.pdm]` table: the keys of its resolution table, and the workspace it roots."""
 
-    @kills.force_true(_pdm_table, "is_table(resolution)", raises="TypeError: 'int' object is not iterable")
+    @kills.force_true(_pdm_table, "is_table(resolution)", raises=TypeError)
     def test_a_resolution_table_of_another_type_names_no_resolution_key(self):
         """Test that the keys of the resolution table are read, and a resolution of another type is passed over."""
         resolution = parse('[tool.pdm.resolution]\nexclude-newer = "7d"\n') or PyprojectConfig()
@@ -101,27 +76,16 @@ class PdmTableTest(unittest.TestCase):
         self.assertIsNotNone(config)
         self.assertEqual((config or PyprojectConfig()).pdm.resolution, frozenset())
 
-    @kills.force_true(
-        _pdm_table,
-        "is_table(workspace)",
-        case="the workspace table",
-        raises="AttributeError: 'int' object has no attribute 'get'",
-    )
-    @kills.force_true(
-        _pdm_workspace,
-        "is_array_of_strings(members)",
-        case="the members",
-        raises="TypeError: 'int' object is not iterable",
-    )
+    @kills.force_true(_pdm_table, "is_table(workspace)", case="the workspace table", raises=AttributeError)
+    @kills.force_true(_pdm_workspace, "is_array_of_strings(members)", case="the members", raises=TypeError)
     def test_a_pdm_workspace_of_another_type_names_no_member(self):
         """Test that the members of the workspace table are read, and a workspace or members of another type are not."""
         workspace = parse('[tool.pdm.workspace]\nmembers = ["packages/*"]\n') or PyprojectConfig()
         self.assertEqual(workspace.pdm.workspace, _WorkspaceTable(members=("packages/*",)))
-        cases = {
+        for case, (contents, expected) in {
             "the workspace table": ("[tool.pdm]\nworkspace = 5\n", None),
             "the members": ("[tool.pdm.workspace]\nmembers = 5\n", _WorkspaceTable()),
-        }
-        for case, (contents, expected) in cases.items():
+        }.items():
             with self.subTest(case):
                 config = parse(contents)
                 self.assertIsNotNone(config)
@@ -172,7 +136,7 @@ class WorkspaceTableTest(unittest.TestCase):
         pyproject_config,
         '"workspace"), is_table',
         '"workspace"), bool',
-        raises="AttributeError: 'str' object has no attribute 'get'",
+        raises=AttributeError,
         case="a workspace that is not a table",
     )
     @kills.delete(

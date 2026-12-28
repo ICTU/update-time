@@ -8,7 +8,6 @@ A `node` version another section declares — a Volta pin, a dependency of that 
 A `start` that opens no object yields nothing, so a section declared as anything but an object holds no entry.
 A backticked run holding anything else — a `path:line`, an `# update-time: ignore` marker — is skipped here, and the twin check would skip it in any case, since no name the code binds has that shape.
 A bare word parses as a name, with no call in it.
-A branch names no version to resolve an update for.
 A check about the version a reference is left on has none to run on where the reference pins none, so its scope holds nothing back there.
 A class a framework discovers is found by scanning the module rather than by importing it, and an entry point is reached by running its file, so neither has a caller to find and reporting it would buy nothing.
 A condition rather than a rule of its own because archunitpython records a dependency on the module a name comes from, not on the name, and a source may use `cooldown.within_cooldown` while reading no setting.
@@ -35,7 +34,6 @@ A reference a marker keeps floating is left as it is.
 A reference naming no repository asks GitHub nothing.
 A reference naming no tag equals `latest`, so it resolves the way a floating tag does.
 A reference that named no version gains the `:` attaching a tag to the image's name.
-A reference the regexp matches, so skipping is what leaves it alone, followed by an unclosed flow sequence.
 A request to a host name is refused at the lookup, before it reaches the resolver; one to a literal address needs no lookup and is refused at the socket.
 A rule every module has to remember is duplication too, so state it once, where nobody can forget it.
 A run that sets no DOCKER_HUB_USERNAME and DOCKER_HUB_TOKEN leaves the requests anonymous.
@@ -123,7 +121,6 @@ Return every dependency the file declares, each parsed once and located and mark
 Return every directive the marker's `vulnerable` scope carries, as the language spells them.
 Return every id this vulnerability is known by: its own advisory id and its aliases.
 Return the Authorization header for pulling from the registry, or no header for anonymous access.
-Return the first child carrying the tag, or None where this element holds no such child.
 Return the floating tag as it is, carrying why no version was pinned in its place.
 Return the level the vector's base score bands into, or no level when the vector cannot be scored.
 Return the marker an advisory bracket item expresses, or None when the item names no advisory.
@@ -189,8 +186,6 @@ Test that a registry reporting no timestamp yields None rather than raising.
 Test that a repo whose newest release is tagged with no version is reported by that tag.
 Test that a repo whose releases cover its newest version needs no commits fetch for the newest release.
 Test that a request carries no authorization header when GITHUB_TOKEN is not set.
-Test that a requirement pinning no exact version is warned about when PyPI declares its project archived.
-Test that a requirement whose package the index lists no version for is not warned about.
 Test that a root holding a changelog file naming no version is searched on for one that names it.
 Test that a root listing that can't be fetched yields no changes, and is reported as unreachable.
 Test that a run updating away from a yanked pin reports no yank, since the pin no longer sits on one.

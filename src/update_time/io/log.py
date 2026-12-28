@@ -18,7 +18,7 @@ from rich.console import Console
 
 from update_time.domain.bound import MAX_UPDATE_LEVEL, BoundRedundancy
 from update_time.domain.cooldown import COOLDOWN, cooldown_end
-from update_time.domain.dependency import DependencyVersion, FloatingPin, Unserved, tag_of
+from update_time.domain.dependency import DependencyVersion, FloatingPin, PinnedDependency, Unserved, tag_of
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.reference import DriftedPin, DriftKind, Reference, RefKind, ResolvedReference
 from update_time.primitives.environment import EnvVar
@@ -181,7 +181,7 @@ _REPOSITORY: Final[str] = "repository"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _VersionRange:
+class VersionRange:
     """How the log names a range of runtime versions a project declares, and what that range demands."""
 
     runtime: str
@@ -190,10 +190,10 @@ class _VersionRange:
     refusal: str
 
 
-_REQUIRES_PYTHON: Final[_VersionRange] = _VersionRange(
+REQUIRES_PYTHON: Final[VersionRange] = VersionRange(
     runtime="Python", setting="requires-python", form="a version specifier", refusal="uv refuses to run for the project"
 )
-_NODE_ENGINE: Final[_VersionRange] = _VersionRange(
+NODE_ENGINE: Final[VersionRange] = VersionRange(
     runtime="Node",
     setting="Node engine",
     form="a range npm can read",
@@ -732,9 +732,9 @@ class Logger:
         "Could not resolve the integrity hash for %(dependency)s %(version)s (%(filename)s), leaving it unchanged",
         "integrity-hash-not-resolved",
     )
-    def no_integrity_hash(self, dependency: str, version: str, filename: str) -> _Fields:
+    def no_integrity_hash(self, pinned: PinnedDependency, filename: str) -> _Fields:
         """Warn that a jsDelivr file's integrity hash could not be resolved."""
-        return {"dependency": dependency, "version": version, "filename": filename}
+        return {"dependency": pinned.name, "version": pinned.version, "filename": filename}
 
     @_warning(
         "Could not find where %(location)s declares %(dependency)s, leaving it unchanged", "declaration-not-found"
@@ -769,56 +769,35 @@ class Logger:
         """Log the range of the reference's versions that is held back, as the package manager reads it."""
         self._held_back(reference, f"the versions {maven_range}", _hold_back_cause(reference))
 
-    def held_back_by_requires_python(self, reference: Reference, requires_python: Reference) -> None:
-        """Log that the project's `requires-python` holds the reference back from the versions it excludes."""
-        self._held_back(
-            reference,
-            "the versions",
-            _range_cause(requires_python.current_version, requires_python.location, _REQUIRES_PYTHON),
-        )
-
-    def held_back_by_node_engine(self, reference: Reference, node_engine: Reference) -> None:
-        """Log that the project's Node engine holds the reference back from the versions it excludes."""
-        self._held_back(
-            reference, "the versions", _range_cause(node_engine.current_version, node_engine.location, _NODE_ENGINE)
-        )
-
-    def invalid_requires_python(self, requires_python: Reference) -> None:
-        """Warn that the project's `requires-python` is not a version specifier, so it does not bound the update."""
-        self._version_range_ignored(requires_python, _REQUIRES_PYTHON)
+    def held_back_by_range(self, reference: Reference, declaration: Reference, version_range: VersionRange) -> None:
+        """Log that the range the project declares holds the reference back from the versions it excludes."""
+        cause = _range_cause(declaration.current_version, declaration.location, version_range)
+        self._held_back(reference, "the versions", cause)
 
     @_warning("Ignoring the %(setting)s of %(location)s: it is not %(form)s", "version-range-ignored")
-    def _version_range_ignored(self, declaration: Reference, version_range: _VersionRange) -> _Fields:
+    def version_range_ignored(self, declaration: Reference, version_range: VersionRange) -> _Fields:
         """Warn that the project declares a range of versions that cannot be read, so it does not bound the update."""
         return self._ignored_range_fields(declaration.location, version_range)
 
     @staticmethod
-    def _ignored_range_fields(location: Location, version_range: _VersionRange) -> _Fields:
+    def _ignored_range_fields(location: Location, version_range: VersionRange) -> _Fields:
         """Return the fields of the warning that the range of versions declared at the location is ignored."""
         return {"location": location, "setting": version_range.setting, "form": version_range.form}
-
-    def invalid_node_engine(self, node_engine: Reference) -> None:
-        """Warn that the project's Node engine is not a range npm can read, so it does not bound the update."""
-        self._version_range_ignored(node_engine, _NODE_ENGINE)
-
-    def python_version_outside_requires_python(self, reference: Reference, requires_python: Reference) -> None:
-        """Warn that the reference names a Python version the project's `requires-python` excludes."""
-        self._incompatible_runtime_version(reference, requires_python, _REQUIRES_PYTHON)
 
     @_warning(
         "Incompatible %(runtime)s version %(dependency)s in %(location)s: version %(version)s falls outside the "
         "%(setting)s %(declared_range)s of %(declared_in)s, so %(refusal)s",
         "incompatible-runtime-version",
     )
-    def _incompatible_runtime_version(
-        self, reference: Reference, declaration: Reference, version_range: _VersionRange
+    def incompatible_runtime_version(
+        self, reference: Reference, declaration: Reference, version_range: VersionRange
     ) -> _Fields:
         """Warn that the reference names a runtime version that the range the project declares excludes."""
         return self._incompatible_version_fields(reference, declaration, version_range)
 
     @classmethod
     def _incompatible_version_fields(
-        cls, reference: Reference, declaration: Reference, version_range: _VersionRange
+        cls, reference: Reference, declaration: Reference, version_range: VersionRange
     ) -> _Fields:
         """Return the fields of the warning that the reference names a version the declared range excludes."""
         return cls._reference_fields(
@@ -830,10 +809,6 @@ class Logger:
             declared_in=declaration.location,
             refusal=version_range.refusal,
         )
-
-    def node_version_outside_node_engine(self, reference: Reference, node_engine: Reference) -> None:
-        """Warn that the reference names a Node version the project's Node engine range excludes."""
-        self._incompatible_runtime_version(reference, node_engine, _NODE_ENGINE)
 
     @_debug("Recognised update-time marker %(directives)s for %(dependency)s in %(location)s", "marker-recognised")
     def recognised_marker(self, reference: Reference) -> _Fields:
@@ -969,7 +944,7 @@ class Logger:
         "tool-settings-unreadable",
     )
     def settings_unreadable(self, path: Path, tool: str, setting: str, reason: str) -> _Fields:
-        """Warn that a tool does not report its settings, which say whether they set a cooldown for the file."""
+        """Warn that a tool does not report a setting about the cooldown for the file."""
         return self._file_fields(path, tool=tool, setting=setting, reason=reason)
 
     @_error("Could not %(task)s %(location)s: %(tool)s failed", "tool-failed")
@@ -1018,9 +993,9 @@ class Logger:
         "Could not read %(version)r, the version %(location)s pins %(dependency)s to; not upgrading it",
         "pinned-version-unreadable",
     )
-    def pinned_version_unreadable(self, path: Path, dependency: str, version: str) -> _Fields:
+    def pinned_version_unreadable(self, path: Path, pinned: PinnedDependency) -> _Fields:
         """Warn that a compiled requirements file pins a package to a version that is not PEP 440."""
-        return self._file_fields(path, dependency=dependency, version=version)
+        return self._file_fields(path, dependency=pinned.name, version=pinned.version)
 
     def unsupported_package_manager(self, path: Path, manager: str, supported: str) -> None:
         """Warn that a file's package manager is not supported, so its dependencies are not updated."""
@@ -1272,7 +1247,7 @@ def _hold_back_cause(reference: Reference) -> str:
     return f" ({'; '.join(causes)})"
 
 
-def _range_cause(declared_range: str, declared_in: Location, version_range: _VersionRange) -> str:
+def _range_cause(declared_range: str, declared_in: Location, version_range: VersionRange) -> str:
     """Return the clause saying that the range the project declares excludes the versions held back."""
     return f" that the {version_range.setting} {declared_range} of {delimit_location(declared_in)} excludes"
 

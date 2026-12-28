@@ -119,12 +119,11 @@ class ProjectTest(LoggingTestCase):
 
         The pom names a parent, which stays unread.
         """
-        cases = {
+        for case, (tag, scm) in {
             "url": ("url", "https://github.com/google/guava"),
             "connection": ("connection", GUAVA_SCM),
             "developerConnection": ("developerConnection", "scm:git:git@github.com:google/guava.git"),
-        }
-        for case, (tag, scm) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 served = maven_central_pom(scm, tag, parent=_GUAVA_PARENT)
                 with patch_maven_central(_DATED_LISTING, served, archived=True) as mock_get:
@@ -137,18 +136,12 @@ class ProjectTest(LoggingTestCase):
 
     def test_a_pom_naming_its_repository_through_its_coordinates(self):
         """Test that a pom naming its repository through its own coordinates is checked with them filled in."""
-        cases = {
-            "project.artifactId in scm": (
-                maven_central_pom("https://github.com/google/${project.artifactId}"),
-                "guava",
-            ),
-            "groupId in scm": (maven_central_pom("https://github.com/google/${groupId}"), "com.google.guava"),
-            "project.artifactId in url": (
-                maven_central_pom(project_url="https://github.com/google/${project.artifactId}"),
-                "guava",
-            ),
-        }
-        for case, (served, name) in cases.items():
+        url = "https://github.com/google"
+        for case, (served, name) in {
+            "project.artifactId in scm": (maven_central_pom(f"{url}/${{project.artifactId}}"), "guava"),
+            "groupId in scm": (maven_central_pom(f"{url}/${{groupId}}"), "com.google.guava"),
+            "project.artifactId in url": (maven_central_pom(project_url=f"{url}/${{project.artifactId}}"), "guava"),
+        }.items():
             with self.subTest(case=case), patch_maven_central(_DATED_LISTING, served, archived=True) as mock_get:
                 self.assert_archived(mock_get, project(_PINNED_GUAVA).archival, repository_url(f"google/{name}"))
 
@@ -162,12 +155,11 @@ class ProjectTest(LoggingTestCase):
     def test_a_url_is_passed_over_where_its_owner_or_repository_names_a_property(self):
         """Test that a URL is passed over where its owner or repository names a property, not where its path does."""
         umbrella = repository_url("google/guava-umbrella")
-        cases = {
+        for case, (scm, repository) in {
             "owner": ("https://github.com/${github.owner}/guava", umbrella),
             "repository": ("https://github.com/google/${repo.name}", umbrella),
             "path below the repository": ("https://github.com/google/guava/tree/${project.scm.tag}", _GUAVA_REPOSITORY),
-        }
-        for case, (scm, repository) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 served = maven_central_pom(scm, project_url=_GUAVA_UMBRELLA)
                 with patch_maven_central(_DATED_LISTING, served, archived=True) as mock_get:
@@ -204,15 +196,14 @@ class ProjectTest(LoggingTestCase):
 
     def test_a_pom_naming_no_repository_and_no_complete_parent_leaves_github_unasked(self):
         """Test that GitHub stays unasked for a pom lacking both a repository and a complete parent."""
-        cases = {
+        for case, parent in {
             "no parent": "",
             "no groupId": f":guava-parent:{_GUAVA_VERSION}",
             "no artifactId": f"com.google.guava::{_GUAVA_VERSION}",
             "no version": "com.google.guava:guava-parent:",
             "groupId as a property": f"${{project.groupId}}:guava-parent:{_GUAVA_VERSION}",
             "version as a property": "com.google.guava:guava-parent:${revision}",
-        }
-        for case, parent in cases.items():
+        }.items():
             with self.subTest(case=case):
                 with patch_maven_central(_DATED_LISTING, maven_central_pom(parent=parent), archived=True) as mock_get:
                     archival = project(_PINNED_GUAVA).archival
@@ -267,7 +258,7 @@ class LacksAGitHubRepositoryTest(LoggingTestCase):
     @kills.append(_pom_repository, "return LookedUp(None", ", absent=True", case="a pom that fails to fetch")
     @kills.append(
         _parent_pom,
-        "LookedUp(_pom(parent_pom.name, parent_pom.version)",
+        "LookedUp(_pom(parent_pom)",
         ", absent=True",
         case="a parent pom that fails to fetch",
     )
@@ -286,22 +277,16 @@ class LacksAGitHubRepositoryTest(LoggingTestCase):
     )
     def test_an_artefact_lacks_a_github_repository_only_where_its_poms_say_so(self):
         """Test that an artefact lacks a GitHub repository where its poms say so, not where they could not be read."""
-        outside_github = maven_central_pom(GITBOX_SCM)
+        outside_github = maven_central_pom(GITBOX_SCM).encode()
+        pom = maven_central_pom().encode()
         failed = error_response(503, text="")
-        cases = {
-            "a pom naming a repository outside GitHub": (
-                {_GUAVA_POM: mock_response(content=outside_github.encode())},
-                True,
-            ),
-            "a pom lacking both a repository and a parent": (
-                {_GUAVA_POM: mock_response(content=maven_central_pom().encode())},
-                True,
-            ),
+        for case, (responses, lacks) in {
+            "a pom naming a repository outside GitHub": ({_GUAVA_POM: mock_response(content=outside_github)}, True),
+            "a pom lacking both a repository and a parent": ({_GUAVA_POM: mock_response(content=pom)}, True),
             "a listing that fails to fetch": ({_GUAVA_LISTING: failed}, False),
             "a pom that fails to fetch": ({_GUAVA_POM: failed}, False),
             "a parent pom that fails to fetch": ({_GUAVA_PARENT_POM: failed}, False),
-        }
-        for case, (responses, lacks) in cases.items():
+        }.items():
             with self.subTest(case=case), patch_get() as mock_get:
                 _serve_guava_with_parent(mock_get, maven_central_pom(), responses)
                 self.assertEqual(lacks_a_github_repository(GUAVA), lacks)
@@ -355,15 +340,14 @@ class GetChangesTest(LoggingTestCase):
     def test_the_more_specific_of_two_tags_for_a_version_takes_precedence(self):
         """Test that the release under the more specific of two tags for the same version holds its changes."""
         netty_version = "4.1.138.Final"
-        cases = {
-            "artifact name over repository name": (f"netty-{netty_version}", f"netty-all-{netty_version}"),
-            "repository name over version alone": (f"v{netty_version}", f"netty-{netty_version}"),
-            "qualifier over no qualifier": ("v4.1.138", f"v{netty_version}"),
-        }
         # An artefact whose repository is named otherwise than its artifact.
         netty_all = "io.netty:netty-all"
         netty_scm = "scm:git:https://github.com/netty/netty.git"
-        for case, (less_specific, more_specific) in cases.items():
+        for case, (less_specific, more_specific) in {
+            "artifact name over repository name": (f"netty-{netty_version}", f"netty-all-{netty_version}"),
+            "repository name over version alone": (f"v{netty_version}", f"netty-{netty_version}"),
+            "qualifier over no qualifier": ("v4.1.138", f"v{netty_version}"),
+        }.items():
             with self.subTest(case=case):
                 releases = [
                     github_release_json(less_specific, body="Less specific"),
@@ -438,16 +422,13 @@ class GetChangesTest(LoggingTestCase):
 
     def test_the_changes_come_from_the_first_repository_on_github_the_pom_names(self):
         """Test that `<scm>` names the repository the changes come from, and the project's `<url>` where it fails to."""
-        cases = {
-            "no scm": (maven_central_pom(project_url=_GUAVA_UMBRELLA), "google/guava-umbrella"),
-            "scm on another host": (
-                maven_central_pom("scm:git:https://gitbox.example.org/guava.git", project_url=_GUAVA_UMBRELLA),
-                "google/guava-umbrella",
-            ),
-            "scm and url on github": (maven_central_pom(GUAVA_SCM, project_url=_GUAVA_UMBRELLA), "google/guava"),
-        }
         releases = [github_release_json(f"v{_GUAVA_VERSION}", body="Changes in 33.7.1")]
-        for case, (pom, repository) in cases.items():
+        scm = "scm:git:https://gitbox.example.org/guava.git"
+        for case, (pom, repository) in {
+            "no scm": (maven_central_pom(project_url=_GUAVA_UMBRELLA), "google/guava-umbrella"),
+            "scm on another host": (maven_central_pom(scm, project_url=_GUAVA_UMBRELLA), "google/guava-umbrella"),
+            "scm and url on github": (maven_central_pom(GUAVA_SCM, project_url=_GUAVA_UMBRELLA), "google/guava"),
+        }.items():
             with self.subTest(case=case):
                 with patch_maven_central(_DATED_LISTING, pom, releases=releases) as mock_get:
                     self.assertEqual(_get_changes(_PINNED_GUAVA), "Changes in 33.7.1")
@@ -456,7 +437,7 @@ class GetChangesTest(LoggingTestCase):
     @kills.replace(
         _get_changes,
         "_repository(artefact)",
-        "_named_repository(_pom(artefact, _newest_release(artefact).version), artefact)",
+        "_named_repository(_pom(PinnedDependency(artefact, _newest_release(artefact).version)), artefact)",
     )
     def test_the_changes_come_from_the_repository_the_parent_pom_names(self):
         """Test that an artefact whose own pom does not name a GitHub repository has its parent's release notes."""
@@ -517,16 +498,12 @@ class VersionsHeldBackTest(LoggingTestCase):
     @kills.delete(_held_back, '_LOG.unreadable_publication_date(artefact, row["version"], row["published"])')
     def test_a_row_dated_in_a_shape_the_format_cannot_read_is_held_back_and_logged(self):
         """Test that a version whose date does not parse is held back and logged, and the rows beside it are read."""
-        unreadable = maven_central_dated_row("33.7.2-jre/", "2026-13-45 99:99", "-")
+        date = "2026-13-45 99:99"
+        unreadable = maven_central_dated_row("33.7.2-jre/", date, "-")
         fresh = maven_central_version_row("33.7.1-jre", days_ago(1))
         with patch_get_response(text=maven_central_listing(unreadable, fresh)):
             self.assertEqual(versions_held_back(GUAVA, COOLDOWN.default), ("33.7.2-jre", "33.7.1-jre"))
-        self.assert_logged(
-            Logger.unreadable_publication_date,
-            dependency=GUAVA,
-            version="33.7.2-jre",
-            date="2026-13-45 99:99",
-        )
+        self.assert_logged(Logger.unreadable_publication_date, dependency=GUAVA, version="33.7.2-jre", date=date)
 
     @kills.prepend(maven_central, '"[^>]*>', "?")
     def test_a_metadata_file_is_not_held_back(self):
@@ -546,13 +523,10 @@ class ServesTest(LoggingTestCase):
     @kills.force_true(serves, "not _listing(artefact).absent", case="a missing listing")
     def test_an_artefact_is_unserved_only_where_the_repository_lacks_its_listing(self):
         """Test that a missing listing reads as an unserved artefact, and a failed request as a served one."""
-        missing = error_response(404, url=_GUAVA_LISTING, text="")
-        failed = error_response(503, url=_GUAVA_LISTING, text="")
-        cases = {
-            "a missing listing": (Mock(return_value=missing), False),
-            "a server error": (Mock(return_value=failed), True),
-        }
-        for case, (mock_get, served) in cases.items():
+        for case, (mock_get, served) in {
+            "a missing listing": (Mock(return_value=error_response(404, url=_GUAVA_LISTING, text="")), False),
+            "a server error": (Mock(return_value=error_response(503, url=_GUAVA_LISTING, text="")), True),
+        }.items():
             with self.subTest(case=case), patch_get(mock_get):
                 self.assertEqual(serves(GUAVA), served)
                 self.assertEqual(requested_urls(mock_get), [_GUAVA_LISTING])
@@ -562,7 +536,7 @@ class PublicationTest(LoggingTestCase):
     """Unit tests for finding a version's row in the listing to date the version by."""
 
     @kills.delete(publication, " == pinned.version")
-    @kills.delete(publication, ", None", raises="StopIteration")
+    @kills.delete(publication, ", None", raises=StopIteration)
     def test_a_version_is_dated_by_its_own_row(self):
         """Test that a version the listing lacks is undated, rather than dated by another version's row."""
         older = maven_central_version_row("33.7.0-jre", datetime(2026, 9, 1, 8, 0, tzinfo=UTC))

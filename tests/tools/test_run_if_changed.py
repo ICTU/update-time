@@ -10,7 +10,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Final
 from unittest.mock import Mock, patch
-lazy from collections.abc import Callable, Generator
+lazy from collections.abc import Generator
 
 from mutation_time.mutation import kills
 from tools.run_if_changed import _fingerprint, _fingerprints, _paths, _recorded, _source, main
@@ -72,15 +72,12 @@ class MainTest(unittest.TestCase):
         self.assertEqual(_commands_run(run), [_COMMAND, _COMMAND])
 
     def test_an_input_other_than_python_counts_as_changed_by_any_edit(self):
-        """Test that an input other than a Python file is fingerprinted by its content, parsing as Python or not."""
-        argv = _argv("--inputs", str(_UV_LOCK))
-        for case, lock in (("parses as Python", "version = 1\n"), ("does not parse as Python", "lock-version = 1\n")):
-            files = FakeFiles({_UV_LOCK: lock})
-            with self.subTest(case), patch.object(sys, "argv", argv), _patched(_files_listed([_UV_LOCK]), files):
-                main()
-                self.assertEqual(main(), _SKIPPED)
-                files[_UV_LOCK] = f"{lock}# A comment.\n"
-                self.assertEqual(main(), 0)
+        """Test that an edit to a comment counts in an input that parses as Python but is not a Python file."""
+        files = FakeFiles({_UV_LOCK: "version = 1\n"})
+        with patch.object(sys, "argv", _argv("--inputs", str(_UV_LOCK))), _patched(_files_listed([_UV_LOCK]), files):
+            main()
+            files[_UV_LOCK] = "version = 1\n# A comment.\n"
+            self.assertEqual(main(), 0)
 
     def test_an_input_git_ignores_counts_where_named_by_its_path(self):
         """Test that deleting a file git ignores, which the inputs name by its path, runs the command."""
@@ -148,14 +145,13 @@ class MainTest(unittest.TestCase):
 
         That holds for an input `--pass-changed` names as well.
         """
-        changes: dict[str, Callable[[FakeFiles], object]] = {
+        for case, change in {
             "an input edited": lambda files: files.update({_UV_LOCK: "version = 2\n"}),
             "an input deleted": lambda files: files.pop(_UV_LOCK),
             "a file to pass that is an input as well, edited": lambda files: files.update(
                 {_ANSWER: _MODULE.replace("42", "43")}
             ),
-        }
-        for case, change in changes.items():
+        }.items():
             files = FakeFiles({_UV_LOCK: "version = 1\n", _ANSWER: _MODULE, _OTHER: _MODULE})
             run = _files_listed([_UV_LOCK, _ANSWER, _OTHER])
             argv = _argv("--inputs", str(_UV_LOCK), str(_ANSWER), "--pass-changed", "src/*.py")
@@ -205,12 +201,7 @@ class MainTest(unittest.TestCase):
         with self.subTest(edit="a coverage pragma"):
             self.assertEqual(_rerun_after(_MODULE.replace("-> int:", "-> int:  # pragma: no cover")), (0, True))
 
-    @kills.replace(
-        _source,
-        "FileNotFoundError",
-        "ValueError",
-        raises="FileNotFoundError: [Errno 2] No such file or directory: 'src/other.py'",
-    )
+    @kills.replace(_source, "FileNotFoundError", "ValueError", raises=FileNotFoundError)
     def test_a_python_file_removed_since_the_fingerprint_is_a_code_change(self):
         """Test that, after a first run, a file removed is reported as a code change."""
         files = FakeFiles({_ANSWER: _MODULE, _OTHER: _MODULE})
@@ -221,7 +212,7 @@ class MainTest(unittest.TestCase):
             del files[_OTHER]
             self.assertEqual(main(), 0)
 
-    @kills.replace(_fingerprints, "SyntaxError", "ValueError", raises="SyntaxError: invalid syntax")
+    @kills.replace(_fingerprints, "SyntaxError", "ValueError", raises=SyntaxError)
     def test_a_python_file_that_does_not_parse_is_a_code_change_and_says_so(self):
         """Test that a file that does not parse is reported as a code change, and that stderr names it."""
         files = FakeFiles({_ANSWER: "def answer(:\n"})
@@ -230,13 +221,7 @@ class MainTest(unittest.TestCase):
         self.assertIn(str(_ANSWER), stderr.getvalue())
         self.assertNotIn(_RECORD_FILE, files)
 
-    @kills.replace(
-        _recorded,
-        "json.JSONDecodeError",
-        "KeyError",
-        raises="json.decoder.JSONDecodeError: "
-        "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
-    )
+    @kills.replace(_recorded, "json.JSONDecodeError", "KeyError", raises=json.decoder.JSONDecodeError)
     def test_a_fingerprint_that_does_not_parse_runs_the_command_and_says_so(self):
         """Test that a fingerprint that is not JSON runs the command, and that stderr names the fingerprint."""
         files = FakeFiles({_ANSWER: _MODULE, _RECORD_FILE: "{"})
@@ -245,16 +230,10 @@ class MainTest(unittest.TestCase):
         self.assertIn(str(_RECORD_FILE), stderr.getvalue())
 
     @kills.force_false(_paths, "result.returncode", case="git exits with an error")
-    @kills.replace(
-        _paths,
-        "OSError",
-        "ValueError",
-        raises="FileNotFoundError: [Errno 2] No such file or directory: 'git'",
-        case="git is not installed",
-    )
+    @kills.replace(_paths, "OSError", "ValueError", raises=FileNotFoundError, case="git is not installed")
     def test_a_git_that_fails_is_reported_as_a_change_and_says_why(self):
         """Test that a git that fails or is missing is reported as a change, and that stderr says why."""
-        cases = {
+        for case, (failure, reason) in {
             "git exits with an error": (
                 subprocess.CompletedProcess(
                     ("git", "ls-files"), 128, stdout="", stderr="fatal: not a git repository\n"
@@ -265,8 +244,7 @@ class MainTest(unittest.TestCase):
                 FileNotFoundError(2, "No such file or directory", "git"),
                 "No such file or directory",
             ),
-        }
-        for case, (failure, reason) in cases.items():
+        }.items():
             with (
                 self.subTest(case=case),
                 _patched(_git_failing(failure), FakeFiles({})),

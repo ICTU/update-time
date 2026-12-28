@@ -77,7 +77,7 @@ class ParseMarkerScopeTest(unittest.TestCase):
 
     def test_an_unreadable_item_is_reported_as_invalid(self):
         """Test that an item the language cannot read is reported as an invalid item, and the items beside it apply."""
-        cases = {
+        for case, (directive, expected) in {
             "a scope typo": ("ignore[updaet]", Marker(invalid_items=("updaet",))),
             "a bracket with nothing in it": ("ignore[]", Marker(invalid_items=("",))),
             "a bracket left unclosed, keeping its `[`": ("ignore[update<4", Marker(invalid_items=("[update<4",))),
@@ -90,8 +90,7 @@ class ParseMarkerScopeTest(unittest.TestCase):
                 "ignore[stlae, yankd] allow[drfit]",
                 Marker(invalid_items=("stlae", "yankd", "drfit")),
             ),
-        }
-        for case, (directive, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.assertEqual(parse_marker(_line(f"humanize==4.15.0  # update-time: {directive}")), expected)
 
@@ -135,15 +134,14 @@ class ParseMarkerSetTest(unittest.TestCase):
 
     def test_each_item_sets_its_value(self):
         """Test that each `set` item sets the value of the option it names."""
-        cases = {
+        for item, expected in {
             "stale-after=90": Marker(stale=Override(value=90)),
             "stale-after=0": Marker(stale=Override(value=0)),
             "stale-after=00": Marker(stale=Override(value=0)),
             "cooldown=30": Marker(cooldown=Override(value=30)),
             "vulnerability-level=high": Marker(vulnerable=Override(value="high")),
             "vulnerability-level=none": Marker(vulnerable=Override(value="none")),
-        }
-        for item, expected in cases.items():
+        }.items():
             with self.subTest(item=item):
                 self.assertEqual(parse_marker(_line(f"humanize==4.15.0  # update-time: set[{item}]")), expected)
 
@@ -157,7 +155,7 @@ class ParseMarkerSetTest(unittest.TestCase):
         marker_parser,
         r"{_COOLDOWN})=(?P<days>\d+)",
         r"{_COOLDOWN})=?(?P<days>\d*)",
-        raises="ValueError: invalid literal for int() with base 10: ''",
+        raises=ValueError,
         case="a key without a value",
     )
     @kills.replace(
@@ -186,7 +184,7 @@ class ParseMarkerSetTest(unittest.TestCase):
     @kills.replace(marker_parser, "{_COOLDOWN})=(?P<days>", "{_COOLDOWN}).(?P<days>", case="a comparison")
     def test_an_unreadable_item_is_rejected(self):
         """Test that a `set` item Update-time cannot read is reported as an invalid item."""
-        cases = {
+        for case, item in {
             "a key without a value": "cooldown",
             "a key naming a scope": "stale=90",
             "a negative day count": "cooldown=-5",
@@ -194,8 +192,7 @@ class ParseMarkerSetTest(unittest.TestCase):
             "a misspelled risk level": "vulnerability-level=hgih",
             "a misspelled update level": "max-update-level=mojor",
             "a comparison": "cooldown<30",
-        }
-        for case, item in cases.items():
+        }.items():
             with self.subTest(case=case):
                 marker = parse_marker(_line(f"humanize==4.15.0  # update-time: set[{item}]"))
                 self.assertEqual(marker, Marker(invalid_items=(item,)))

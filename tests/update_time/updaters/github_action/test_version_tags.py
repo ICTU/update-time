@@ -38,11 +38,10 @@ class VersionTagTest(LoggingTestCase):
         """Test that an `allow[hash-drift]` marker re-pins a moved branch or tag to its new commit, fetched once."""
         marker = f"  # update-time: {ALLOW_HASH_DRIFT}"
         commit = github_commits_json(COMMIT_SHA2, date=PAST_COOLDOWN_DATE)
-        cases = {
+        for ref, (tags, kind) in {
             "main": ([], DriftKind.BRANCH),
             "stable-2024": ([github_tag_json("stable-2024", COMMIT_SHA2)], DriftKind.TAG),
-        }
-        for ref, (tags, kind) in cases.items():
+        }.items():
             with self.subTest(ref), patch_github(releases=[], tags=tags, commit=commit):
                 workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@{COMMIT_SHA1} # {ref}{marker}\n")
                 workflow_yml.write_text.assert_called_once_with(
@@ -63,7 +62,7 @@ class VersionTagTest(LoggingTestCase):
 
     def test_a_version_tag_is_pinned_to_its_commit_as_itself(self, mock_glob: Mock):
         """Test that `@v1.0` is pinned to its commit as `v1.0`, inside the cooldown, unlisted, or undated."""
-        cases = {
+        for case, (releases, tags, commit) in {
             "inside the cooldown": (
                 [github_release_json("v1.0", published_at=FRESH_DATE)],
                 [github_tag_json("v1.0", COMMIT_SHA2)],
@@ -82,8 +81,7 @@ class VersionTagTest(LoggingTestCase):
                 [github_tag_json("v1.0", COMMIT_SHA2)],
                 github_rate_limited(),
             ),
-        }
-        for case, (releases, tags, commit) in cases.items():
+        }.items():
             with self.subTest(case), patch_github(releases=releases, tags=tags, commit=commit):
                 workflow_yml = scanned_workflow(mock_glob, "uses: actions/checkout@v1.0\n")
                 workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA2} # v1.0\n")
@@ -103,7 +101,7 @@ class VersionTagTest(LoggingTestCase):
     def test_a_moving_version_tag_is_pinned_as_the_most_precise_version_tag_at_its_commit(self, mock_glob: Mock):
         """Test that `@v4` is pinned to the commit `v4` points at, named by the most precise version tag there."""
         commit = github_commits_json(COMMIT_SHA2, date=FRESH_DATE)
-        cases = {
+        for tag, (releases, other_tags) in {
             "v4.3.0": (
                 [
                     github_release_json("v4.3.0", published_at=FRESH_DATE),
@@ -112,8 +110,7 @@ class VersionTagTest(LoggingTestCase):
                 [github_tag_json("v4.3.0", COMMIT_SHA2)],
             ),
             "v4": ([github_release_json("v4.0.0", published_at=PAST_COOLDOWN_DATE)], []),
-        }
-        for tag, (releases, other_tags) in cases.items():
+        }.items():
             tags = [github_tag_json("v4.0.0", COMMIT_SHA1), github_tag_json("v4", COMMIT_SHA2), *other_tags]
             with self.subTest(tag), patch_github(releases=releases, tags=tags, commit=commit):
                 workflow_yml = scanned_workflow(mock_glob, "uses: actions/checkout@v4\n")

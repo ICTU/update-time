@@ -379,17 +379,16 @@ class LatestVersionTest(MockLoggerTestCase):
         """Test that a repository not served drops the project, and a version not served drops its newest release."""
         archival = Archival(archived=True, subject=ArchivedSubject.REPOSITORY)
         project = Project(newest=Release("3.16", STALE_DATE), archival=archival)
-        cases = {
+        # The logger methods that warn about a project.
+        project_reports = ("stale_dependency", "archived_dependency")
+        for case, (unserved, expected) in {
             "a repository not served": (Unserved.REPOSITORY, []),
             "a version not served": (Unserved.VERSION, ["archived_dependency"]),
             "a repository that does not tag a release": (
                 Unserved.RELEASES,
                 ["stale_dependency", "archived_dependency"],
             ),
-        }
-        # The logger methods that warn about a project.
-        project_reports = ("stale_dependency", "archived_dependency")
-        for case, (unserved, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 served = DependencyVersion(version="3.15", unserved=unserved)
                 source = Source(

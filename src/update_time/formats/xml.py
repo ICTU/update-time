@@ -80,6 +80,14 @@ class _OpenElement:
         return XmlElement(self.tag, "".join(self.text).strip(), self.line, self.column, tuple(self.children))
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class XmlDocument:
+    """An XML document's root element, and its lines, numbered as its elements' lines are."""
+
+    root: XmlElement
+    lines: list[str]
+
+
 @dataclass(frozen=True)
 class XmlElement:
     """An element of an XML document, and where in the file it starts.
@@ -95,9 +103,13 @@ class XmlElement:
     children: tuple[XmlElement, ...]
     comment: str = ""
 
-    def child(self, tag: str) -> XmlElement | None:
-        """Return the first child carrying the tag, or None where this element holds no such child."""
-        return next((child for child in self.children if child.tag == tag), None)
+    def __bool__(self) -> bool:
+        """Return whether the document holds the element."""
+        return bool(self.tag)
+
+    def child(self, tag: str) -> XmlElement:
+        """Return the first child carrying the tag, or else an empty element."""
+        return next((child for child in self.children if child.tag == tag), _NO_ELEMENT)
 
     def descendants(self, tag: str) -> Iterator[XmlElement]:
         """Yield each element carrying the tag, at whatever depth below this one it sits."""
@@ -107,9 +119,5 @@ class XmlElement:
             yield from child.descendants(tag)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class XmlDocument:
-    """An XML document's root element, and its lines, numbered as its elements' lines are."""
-
-    root: XmlElement
-    lines: list[str]
+# What a lookup of a missing child returns. It is false, and its text and its children are empty.
+_NO_ELEMENT: Final[XmlElement] = XmlElement(tag="", text="", line=0, column=0, children=())

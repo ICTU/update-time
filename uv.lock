@@ -530,11 +530,11 @@ wheels = [
 
 [[package]]
 name = "mutation-time"
-version = "0.0.4"
+version = "0.0.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f2/8b/7e2ef70c350c4871a981ab82dc4f7cdfe8e6bb5f0d50139d469db6300ccb/mutation_time-0.0.4.tar.gz", hash = "sha256:a15fd0469669b630436864ddfa1971f69ef2f8c3b9a8716c5b85a68b5660f2b5", size = 35931, upload-time = "2026-12-19T14:08:20.093Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/02/4b/f7fa51bac558e99504fceddbcff32ea2c12cb8bc3490ec79808f2202a018/mutation_time-0.0.5.tar.gz", hash = "sha256:01db78ae751efb461af5f1f86dda48eae57fe10df68d21acfaf6feaf9db3b8c8", size = 37069, upload-time = "2026-12-27T18:06:04.016Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/32/9e/dc8f5d8c88e5f7119091532e95effdcc74453a1eb29dcaf66129bc3d2ac3/mutation_time-0.0.4-py3-none-any.whl", hash = "sha256:b627560f1a1f9da052d6ba225cc76d0030687733c0a783bd69b66f1be7f40c8a", size = 32613, upload-time = "2026-12-19T14:08:18.978Z" },
+    { url = "https://files.pythonhosted.org/packages/16/6a/f94cbcc0561bc5c2183a0ebb54a8edb7b7c20b592c3bfa39b43b48e54fd3/mutation_time-0.0.5-py3-none-any.whl", hash = "sha256:af5d90ae74a163b61631ba8481af5b2ff3a725aa7b1213e336ace9c78b3a5ef5", size = 33451, upload-time = "2026-12-27T18:06:03.134Z" },
 ]
 
 [[package]]
@@ -1212,7 +1212,7 @@ dev = [
     { name = "coverage", specifier = "==7.18.0" },
     { name = "fixit", specifier = "==2.2.1" },
     { name = "libcst", specifier = "==1.9.0" },
-    { name = "mutation-time", specifier = "==0.0.4" },
+    { name = "mutation-time", specifier = "==0.0.5" },
     { name = "mypy", specifier = "==2.5.0" },
     { name = "nltk", specifier = "==3.10.4" },
     { name = "pip-audit", specifier = "==2.10.1" },

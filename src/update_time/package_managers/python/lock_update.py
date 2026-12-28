@@ -647,4 +647,4 @@ def _log_new_pins(moved_pins: Mapping[Declaration, PinnedDependency], log: Logge
     for declaration, pin in moved_pins.items():
         locations.setdefault(pin, []).append(declaration.location)
     for pin, pin_locations in locations.items():
-        log_new_version(log, pin.name, pin.version, pin_locations)
+        log_new_version(log, pin, pin_locations)

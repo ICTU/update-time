@@ -22,11 +22,8 @@ class LogIndexTest(unittest.TestCase):
     @kills.replace(_stop_unless_complete, "names - placed.keys(),", "set() - placed.keys(),")
     def test_a_message_without_a_placeholder_stops_the_generator(self):
         """Test that the generator stops, naming each log message the template has no placeholder for."""
-        self.assert_stops(
-            "@@new-version@@\n",
-            ["new-version", "pinned-to-hash", "pinned-to-version"],
-            "docs/log-messages.md.in has no placeholder for these log messages: pinned-to-hash, pinned-to-version",
-        )
+        reason = "docs/log-messages.md.in has no placeholder for these log messages: pinned-to-hash, pinned-to-version"
+        self.assert_stops("@@new-version@@\n", ["new-version", "pinned-to-hash", "pinned-to-version"], reason)
 
     def assert_stops(self, template: str, names: list[str], reason: str) -> None:
         """Assert that generating the index from the template, with a sample of `new-version` alone, stops."""
@@ -37,24 +34,16 @@ class LogIndexTest(unittest.TestCase):
     @kills.replace(_stop_unless_complete, "count > 1", "count > 99")
     def test_a_placeholder_appearing_twice_stops_the_generator(self):
         """Test that the generator stops, naming each message the template has more than one placeholder for."""
-        self.assert_stops(
-            "@@new-version@@\n@@new-version@@\n",
-            ["new-version"],
-            "docs/log-messages.md.in has more than one placeholder for these log messages: new-version",
-        )
+        reason = "docs/log-messages.md.in has more than one placeholder for these log messages: new-version"
+        self.assert_stops("@@new-version@@\n@@new-version@@\n", ["new-version"], reason)
 
     def test_a_placeholder_naming_no_message_stops_the_generator(self):
         """Test that the generator stops, naming each placeholder of the template that does not name a log message."""
-        self.assert_stops(
-            "@@new-version@@\n@@pinned-to-tag@@\n@@newer-version@@\n",
-            ["new-version"],
-            "docs/log-messages.md.in has placeholders that do not name a log message: newer-version, pinned-to-tag",
-        )
+        reason = "docs/log-messages.md.in has placeholders that do not name a log message: newer-version, pinned-to-tag"
+        self.assert_stops("@@new-version@@\n@@pinned-to-tag@@\n@@newer-version@@\n", ["new-version"], reason)
 
     def test_a_message_without_a_sample_stops_the_generator(self):
         """Test that the generator stops, naming each log message that has no sample."""
-        self.assert_stops(
-            "@@new-version@@\n@@pinned-to-version@@\n@@pinned-to-hash@@\n",
-            ["new-version", "pinned-to-version", "pinned-to-hash"],
-            "tools/log_samples.py does not log a sample of these log messages: pinned-to-hash, pinned-to-version",
-        )
+        reason = "tools/log_samples.py does not log a sample of these log messages: pinned-to-hash, pinned-to-version"
+        names = ["new-version", "pinned-to-version", "pinned-to-hash"]
+        self.assert_stops("@@new-version@@\n@@pinned-to-version@@\n@@pinned-to-hash@@\n", names, reason)

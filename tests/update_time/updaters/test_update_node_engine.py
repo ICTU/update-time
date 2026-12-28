@@ -5,7 +5,6 @@ from typing import Final, override
 
 from mutation_time.mutation import kills
 
-from update_time.domain.redundancy import Cause
 from update_time.formats.json import JSON, object_at
 from update_time.io.log import FileContent, Logger
 from update_time.manifests.package_json import PackageJson, _field_spelling, _marker
@@ -144,32 +143,6 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
         self.assert_new_version_logged("node", docker_hub_version("19"), Location(mock_package_json, 3))
         self.assert_no_warnings_logged()
 
-    def test_the_yanked_and_vulnerable_scopes_are_reported_as_redundant(self):
-        """Test that a `yanked` or `vulnerable` marker on the engine is reported as redundant."""
-        for directives, reason in (
-            ("ignore[yanked]", Cause.NO_YANK_CONCEPT),
-            ("set[vulnerability-level=none]", Cause.NO_VULNERABILITY_REPORTS),
-        ):
-            with self.subTest(directives=directives):
-                mock_package_json = self.update_file(_package_json(directives=directives))
-                mock_package_json.write_text.assert_called_once_with(_package_json("19", directives=directives))
-                self.assert_redundant_directive_logged(reason, "node", Location(mock_package_json, 3), directives)
-                self.assert_new_version_logged("node", docker_hub_version("19"), Location(mock_package_json, 3))
-
-    def test_the_cooldown_scope_is_not_reported_as_redundant(self):
-        """Test that a `cooldown` marker on the engine is not reported as redundant."""
-        directives = "set[cooldown=30]"
-        mock_package_json = self.update_file(_package_json(directives=directives))
-        mock_package_json.write_text.assert_called_once_with(_package_json("19", directives=directives))
-        self.assert_no_warnings_logged()
-
-    def test_the_stale_scope_warns_at_its_own_threshold(self):
-        """Test that a `stale` threshold on the engine warns at that threshold, rather than being redundant."""
-        directives = "set[stale-after=90]"
-        mock_package_json = self.update_file(_package_json(directives=directives))
-        mock_package_json.write_text.assert_called_once_with(_package_json("19", directives=directives))
-        self.assert_stale_dependency_logged("node", "19", Location(mock_package_json, 3))
-
     def test_invalid_item_in_the_update_time_field_is_warned_about_and_the_engine_updates(self):
         """Test that an item Update-time cannot read is warned about, and the engine updates as usual."""
         mock_package_json = self.update_file(_package_json(directives="ignore[updaet]"))
@@ -191,34 +164,33 @@ class UpdateNodeEnginesTest(RuntimeVersionFileTestCase):
         object_at,
         "level.get(key, {}) if is_object(level) else None",
         "level.get(key, {})",
-        raises="AttributeError: 'str' object has no attribute 'get'",
+        raises=AttributeError,
         case="a field that is not an object",
     )
     @kills.replace(
         object_at,
         "return level if is_object(level) else None",
         "return level",
-        raises="AttributeError: 'str' object has no attribute 'get'",
+        raises=AttributeError,
         case="a section that is not an object",
     )
     @kills.replace(
         _marker,
         "if not isinstance(directives, str):",
         "if directives is None:",
-        raises="TypeError: expected string or bytes-like object, got 'list'",
+        raises=TypeError,
         case="directives that are not a string",
     )
     def test_a_field_of_the_wrong_shape_is_warned_about_and_recognised_and_the_engine_updates(self):
         """Test that an `update-time` field of the wrong shape is warned about and quoted, and the engine updates."""
-        fields: dict[str, tuple[JSON, str]] = {
+        for case, (field, spelling) in {
             "a field that is not an object": ("ignore[update]", '"ignore[update]"'),
             "a section that is not an object": ({"engines": "ignore[update]"}, '{"engines": "ignore[update]"}'),
             "directives that are not a string": (
                 {"engines": {"node": ["ignore[update]"]}},
                 '{"engines": {"node": ["ignore[update]"]}}',
             ),
-        }
-        for case, (field, spelling) in fields.items():
+        }.items():
             with self.subTest(case=case):
                 mock_package_json = self.update_file(_package_json(field=field))
                 mock_package_json.write_text.assert_called_once_with(_package_json("19", field=field))

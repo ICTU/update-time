@@ -153,10 +153,7 @@ class ResultOrFailureTests(unittest.TestCase):
     @kills.replace(result_or_failure, "outcome.error", "outcome.stderr.strip()", case="several lines printed")
     @kills.delete(result_or_failure, ' or f"{command.executable} failed without saying why"', case="nothing printed")
     @kills.force_false(
-        result_or_failure,
-        "isinstance(outcome, OSError)",
-        raises="AttributeError: 'FileNotFoundError' object has no attribute 'succeeded'",
-        case="a missing executable",
+        result_or_failure, "isinstance(outcome, OSError)", raises=AttributeError, case="a missing executable"
     )
     def test_a_failure_gives_why_it_failed(self, mock_run: Mock):
         """Test that a failure gives the first line it printed, or else that it said nothing, or the system's error."""

@@ -13,7 +13,7 @@ from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.io.file import WriteResult, overwrite
 from update_time.io.filesystem import glob_for
 from update_time.io.log import Logger, WriteFailureConsequence, get_logger
-from update_time.manifests.pyproject_toml import PyprojectToml
+from update_time.manifests.pyproject_toml import PyprojectToml, declarations_of
 from update_time.manifests.python_dependency_toml import Declaration, names_a_release
 from update_time.manifests.requirements_txt import EXACT_PIN_REFERENCE, LOOSE_REQUIREMENT_REFERENCE, names_an_archive
 from update_time.manifests.requirements_txt_source import declarations, is_pyproject_toml
@@ -63,7 +63,7 @@ def _update_pins(requirements_txt: Path, policy: MarkerPolicy[Reference]) -> Non
 def _update_pyproject_toml_pins(pyproject_toml: PyprojectToml, updates_the_pin: Callable[[Declaration], bool]) -> None:
     """Update the exact pins in a pyproject.toml source to the newest releases, and check the versions they land on."""
     text = pyproject_toml.text()
-    pins = list(filter(updates_the_pin, pyproject_toml.declarations()))
+    pins = list(filter(updates_the_pin, declarations_of(pyproject_toml)))
     versions: dict[Declaration, VersionString] = {}
     for declaration in pins:
         if (latest := latest_version(declaration, SOURCE, _LOG)) and latest.version != declaration.current_version:

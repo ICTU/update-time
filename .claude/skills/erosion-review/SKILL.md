@@ -105,7 +105,7 @@ A special case is cheap to add, and nobody removes it later. Several special cas
 Read each document from start to end, as the reader it is for.
 
 - **README**: Which sentences describe how the code works, rather than what the user sees or has to do? Which cases are too rare to mention? Which facts appear in more than one section? Does each section still answer the question in its heading?
-- **Docstrings and comments**: Which explain code that could be made clear instead? Which tell the history of a change? Which are longer than the code they describe?
+- **Docstrings and comments**: Which explain code that could be made clear instead? Which tell the history of a change? Which are longer than the code they describe? Which sentences break the docstring criteria in `.claude/CLAUDE.md`? Read each docstring of several lines sentence by sentence.
 - **`.claude/CLAUDE.md`**: Which rules contradict each other, repeat each other, or repeat what a check enforces? Which gained special cases until the rule was lost?
 - Pick some claims from each document and check them against the code.
 

@@ -73,13 +73,12 @@ class SourceTest(RequirementsTxtTestCase):
             WORKING_DIRECTORY / "docs" / "requirements.txt",
             WORKING_DIRECTORY / "docs" / "requirements.in",
         )
-        cases = {
+        for case, contents in {
             "compiled from another directory": requirements_compiled_by_uv(
                 "docs/requirements.in", output="docs/requirements.txt"
             ),
             "compiled to standard output": requirements_compiled_by_uv("requirements.in", output=None),
-        }
-        for case, contents in cases.items():
+        }.items():
             with self.subTest(case):
                 self.run_update({compiled: contents, source: "flask==1.0\n"}, discovered=[compiled])
                 self.assert_new_versions_logged(PUBLISHED, Location(source, 1), "flask")
@@ -135,9 +134,7 @@ class SourceTest(RequirementsTxtTestCase):
         log_method, fields = compiled_source_unusable(COMPILED_FILE, _missing_source_reason(missing))
         self.assert_logged_among_others(log_method, **fields)
 
-    @kills.delete(
-        _sources, "sources = list(readable)", raises="PermissionError: [Errno 13] Permission denied: 'other.in'"
-    )
+    @kills.delete(_sources, "sources = list(readable)", raises=PermissionError)
     def test_a_source_that_cannot_be_read_is_reported_and_its_compiled_file_not_recompiled(self):
         """Test that a source the run cannot read is reported, the other source bumped, and the file not recompiled."""
         other = WORKING_DIRECTORY / "other.in"
@@ -175,13 +172,12 @@ class SourceTest(RequirementsTxtTestCase):
     @patch_environ({_EXCLUDE_PATHS.name: "vendor"})
     def test_a_source_the_scan_leaves_out_is_left_alone(self):
         """Test that a source the scan leaves out is not updated, and not looked for outside the scan root."""
-        cases = {
+        for case, (source_name, source, contents) in {
             "outside the scan root": ("../base.in", WORKING_DIRECTORY.parent / "base.in", "flask==1.0\n"),
             "outside the scan root, where no file exists": ("../base.in", WORKING_DIRECTORY.parent / "base.in", None),
             "under an excluded directory": ("vendor/base.in", WORKING_DIRECTORY / "vendor" / "base.in", "flask==1.0\n"),
             "under a hidden directory": (".venv/base.in", WORKING_DIRECTORY / ".venv" / "base.in", "flask==1.0\n"),
-        }
-        for case, (source_name, source, contents) in cases.items():
+        }.items():
             with self.subTest(case):
                 files: dict[Path, str] = {COMPILED_FILE: requirements_compiled_by_uv(source_name)}
                 if contents is not None:

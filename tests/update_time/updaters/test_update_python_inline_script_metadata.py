@@ -10,11 +10,11 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.redundancy import Cause, Reason, bound_decides_nothing
 from update_time.io.log import FileContent, Logger
+from update_time.manifests.pyproject_toml import sourcing_files
 from update_time.package_managers.python.lock_update import LockNotRead, _LockUpdate, _Member
 from update_time.package_managers.python.marker_policy import _bound_redundancy, _unkept_lock_bound_redundancy
+from update_time.package_managers.python.uv.cooldown import packages_with_a_user_cutoff
 from update_time.package_managers.python.uv.lock import _with_cutoffs
-from update_time.package_managers.python.uv.uv import packages_with_a_user_cutoff
-from update_time.package_managers.python.uv.workspace import _sourcing_files
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.updaters.update_python_inline_script_metadata import _scripts, _update_python_inline_script_metadatas
@@ -153,7 +153,7 @@ class ScriptLockTest(_ScriptLockTestCase):
         self.assertEqual(self.files_after_update(files, _script_lock("1.1"))[_SCRIPT], script("package>=1.0"))
         self.assert_new_version_logged("package", NEW_VERSION, Location(_SCRIPT, 4))
 
-    @kills.force_false(_sourcing_files, "not isinstance(file, PyprojectToml)")
+    @kills.force_false(sourcing_files, "not isinstance(file, PyprojectToml)")
     def test_a_pin_the_workspace_root_beside_the_script_sources_is_reported(self):
         """Test that a pin moves and is reported, though a workspace root beside the script sources its package."""
         root = f"[tool.uv.workspace]\nmembers = []\n{uv_path_source('package')}"
@@ -296,7 +296,7 @@ class ScriptRedundantDirectiveTest(_ScriptLockTestCase):
 
     @kills.delete(
         _unkept_lock_bound_redundancy,
-        "if declaration.pins_a_version else bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION)",
+        "if declaration.pins_a_version else Cause.MANAGER_RESOLVES_THE_VERSION",
         case="specifier bound",
     )
     @kills.replace(

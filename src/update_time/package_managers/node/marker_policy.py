@@ -6,7 +6,7 @@ from typing import Final
 lazy from collections.abc import Mapping, Sequence
 
 from update_time.domain.marker_policy import MarkerPolicy
-from update_time.domain.redundancy import Cause, bound_decides_nothing, scopes_the_source_cannot_apply
+from update_time.domain.redundancy import Cause, scopes_the_source_cannot_apply
 from update_time.lock_files.node_lock import WorkspaceLinks
 from update_time.manifests.npm_declaration import Catalogs, Declaration
 from update_time.sources.npmjs import SOURCE
@@ -32,7 +32,7 @@ def _unchecked_scopes(declaration: Declaration) -> dict[Scope, Cause]:
 # npm, pnpm, yarn, and bun move a dependency within the range its package.json declares, whatever a marker says.
 MARKER_POLICY: Final[MarkerPolicy[Declaration]] = MarkerPolicy(
     hold_back_redundancy=lambda _declaration: Cause.MANAGER_RESOLVES_THE_VERSION,
-    bound_redundancy=lambda _declaration: bound_decides_nothing(Cause.MANAGER_RESOLVES_THE_VERSION),
+    bound_redundancy=lambda _declaration: Cause.MANAGER_RESOLVES_THE_VERSION,
     unchecked_scopes=_unchecked_scopes,
 )
 

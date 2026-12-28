@@ -12,8 +12,8 @@ from packaging.specifiers import SpecifierSet
 
 from update_time.io.log import Logger
 from update_time.package_managers.python.lock_update import _LockUpdate, _update_together
+from update_time.package_managers.python.uv.cooldown import configure_package_cutoffs
 from update_time.package_managers.python.uv.lock import _configure_cutoffs, _with_cutoffs
-from update_time.package_managers.python.uv.uv import configure_package_cutoffs
 from update_time.package_managers.python.uv.workspace import (
     _locked_pyproject_tomls,
     _workspace_members_declared_by,
@@ -151,11 +151,7 @@ class WorkspaceTest(UpdatedPyprojectTomlTestCase):
                 left = self.files_after_update(locked_project(contents) | files, uv_lock_contents("1.0"))
                 self.assertEqual(left[PYPROJECT_TOML], contents)
 
-    @kills.delete(
-        _locked_pyproject_tomls,
-        " if read(path).declares_a_dependency",
-        raises="UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte",
-    )
+    @kills.delete(_locked_pyproject_tomls, " if read(path).declares_a_dependency", raises=UnicodeDecodeError)
     def test_a_member_outside_the_scan_that_cannot_be_read_does_not_stop_the_run(self):
         """Test that the pins of a workspace move where one of its members, outside the scan, is not valid UTF-8."""
         workspace = '[tool.uv.workspace]\nmembers = ["member"]\n'
@@ -228,7 +224,7 @@ class WorkspaceTest(UpdatedPyprojectTomlTestCase):
     def test_each_workspace_gets_the_cooldown_and_one_upgrade_at_its_root(self):
         """Test that each workspace gets the cooldown and one upgrade at its root, however many projects it holds."""
         other = SCAN_ROOT / "other/pyproject.toml"
-        cases = {
+        for case, (files, roots) in {
             "one workspace": (
                 {
                     PYPROJECT_TOML: root_declaring("package>=1.0"),
@@ -246,8 +242,7 @@ class WorkspaceTest(UpdatedPyprojectTomlTestCase):
                 },
                 [SCAN_ROOT, other.parent],
             ),
-        }
-        for case, (files, roots) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.mock_run.reset_mock()
                 discovered = [path for path in files if path.name == "pyproject.toml"]

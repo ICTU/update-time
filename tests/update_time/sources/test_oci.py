@@ -88,7 +88,7 @@ class ImageArchivalTest(RegistryRequestsMixin, LoggingTestCase):
     @kills.replace(_labels, "config.failure()", "LookedUp({})", case="the config")
     def test_archival_may_be_declared_where_a_document_fails_to_fetch(self):
         """Test that an image whose manifest or config fails to fetch may have its archival declared."""
-        cases = {
+        for case, (url, responses) in {
             "the manifest": (_MANIFEST_URL, {_MANIFEST_URL: service_unavailable(_MANIFEST_URL)}),
             "the config": (
                 _CONFIG_URL,
@@ -97,8 +97,7 @@ class ImageArchivalTest(RegistryRequestsMixin, LoggingTestCase):
                     _CONFIG_URL: service_unavailable(_CONFIG_URL),
                 },
             ),
-        }
-        for case, (url, responses) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.assertFalse(self.source_repository(responses).absent)
                 self.assert_could_not_fetch_logged(url, status=503)
@@ -127,23 +126,16 @@ class ImageArchivalTest(RegistryRequestsMixin, LoggingTestCase):
         case="no container settings",
         raises="KeyError: 'config'",
     )
-    @kills.replace(
-        _labels,
-        '.get("Labels") or {}',
-        '.get("Labels", {})',
-        case="empty labels",
-        raises="AttributeError: 'NoneType' object has no attribute 'get'",
-    )
+    @kills.replace(_labels, '.get("Labels") or {}', '.get("Labels", {})', case="empty labels", raises=AttributeError)
     @kills.force_false(_source_repository, "repository is None", case="a source outside GitHub")
     def test_archival_is_not_declared_for_an_image_without_a_github_repository(self):
         """Test that an image has no archival declared where its manifest and config do not name a repository."""
-        cases = {
+        for case, config in {
             "no config": {},
             "no container settings": {_CONFIG_URL: mock_response({})},
             "empty labels": {_CONFIG_URL: mock_response({"config": {"Labels": None}})},
             "a source outside GitHub": {_CONFIG_URL: mock_response(image_config("https://gitlab.com/owner/python"))},
-        }
-        for case, config in cases.items():
+        }.items():
             with self.subTest(case):
                 manifest = {"config": config_descriptor(DIGEST)} if config else {}
                 self.assertTrue(self.source_repository({_MANIFEST_URL: mock_response(manifest), **config}).absent)
@@ -209,15 +201,14 @@ class ImageArchivalTest(RegistryRequestsMixin, LoggingTestCase):
         platform = {"digest": DIGEST2}
         config = {"config": config_descriptor(DIGEST)}
         annotated = {"annotations": {"org.opencontainers.image.source": "https://github.com/owner/python"}}
-        cases = {
+        for case, documents in {
             "of the index": {_MANIFEST_URL: {**annotated, "manifests": [platform]}},
             "of the platform in the index": {_MANIFEST_URL: {"manifests": [{**annotated, **platform}]}},
             "of the platform's manifest": {
                 _MANIFEST_URL: {"manifests": [platform]},
                 _PLATFORM_URL: {**annotated, **config},
             },
-        }
-        for case, documents in cases.items():
+        }.items():
             with self.subTest(case):
                 responses = {url: mock_response(document) for url, document in documents.items()}
                 self.assertEqual(self.source_repository(responses).value, GitHubRepository("owner", "python"))
@@ -374,7 +365,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
 
     def test_which_listed_tag_the_reference_moves_to(self):
         """Test which listed tag the reference moves to, and that it takes that tag's digest."""
-        cases = {
+        for case, (image, current_tag, listed_tags, expected_tag) in {
             "the newest of several newer tags": ("new-versions", "1.2", ("2.2", "2.1", "2.3"), "2.3"),
             "the precise spelling of a version listed twice": (
                 "two-spellings",
@@ -402,8 +393,7 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
                 "python3.13-bookworm-slim",
             ),
             "the spelling the registry lists": ("cimg/base", "2023.12", ("2024.01",), "2024.01"),
-        }
-        for case, (image, current_tag, listed_tags, expected_tag) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 digests = dict(zip(listed_tags, (DIGEST1, DIGEST2, DIGEST3), strict=False))
                 self.requests.side_effect = mock_docker_registry(*(docker_tag(*tag) for tag in digests.items()))
@@ -756,11 +746,10 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
 
     def test_shortest_alias_wins_when_the_tag_names_no_variant(self):
         """Test that a floating tag naming no variant lands on the alias that adds none, versioned or not."""
-        cases = (
+        for case, image, aliases, expected in (
             ("unversioned variant", "node", ("latest", "26.7.0", "26.7", "26", "26.7.0-trixie", "26-trixie"), "26.7.0"),
             ("versioned variant", "amazoncorretto", ("latest", "8u504", "8-al2023", "8-al2023-jdk", "8-jdk", "8"), "8"),
-        )
-        for case, image, aliases, expected in cases:
+        ):
             with self.subTest(case=case):
                 self.requests.side_effect = registry_serving_one_digest(*aliases)
                 self.assertEqual(_latest(image, "latest").version, expected)
@@ -800,9 +789,8 @@ class GetLatestTagForFloatingTagTest(RegistryRequestsMixin, LoggingTestCase):
 
     def test_walk_keeps_the_words_of_the_floating_tag(self):
         """Test that the walk lands on an alias carrying the floating tag's words, not on a shorter one it ties with."""
-        self.requests.side_effect = registry_serving_one_digest(
-            *("trixie", "26.7.0-trixie", "26.7-trixie", "26.7.0", "26.7", "26")
-        )
+        served = ("trixie", "26.7.0-trixie", "26.7-trixie", "26.7.0", "26.7", "26")
+        self.requests.side_effect = registry_serving_one_digest(*served)
         self.assertEqual(_latest("ghcr.io/owner/node", "trixie").version, "26.7.0-trixie")
 
     def test_walk_gives_up_before_examining_every_tag(self):

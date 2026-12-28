@@ -27,7 +27,7 @@ class LookedUp[T]:
     absent: bool = False  # Whether the source answered that what was looked up does not exist
 
     def failure[Other](self) -> LookedUp[Other]:
-        """Return why this lookup found nothing, as a lookup of whatever type the caller returns."""
+        """Return a lookup that found nothing for the same reason as this one."""
         return LookedUp(None, self.reason, absent=self.absent)
 
 

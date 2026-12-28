@@ -42,7 +42,7 @@ class GetLatestVersionTest(LoggingTestCase):
 
     def test_which_answers_keep_the_current_version(self, mock_get: Mock):
         """Test which answers keep the current version, without an integrity hash."""
-        cases = {
+        for case, answers in {
             "no newer version": [jsdelivr_versions("1.0", "0.9"), npm_registry({"1.0": _ELIGIBLE})],
             "every newer version inside the cooldown": [jsdelivr_versions("2.0", "1.0"), npm_registry({"2.0": _FRESH})],
             "a deprecated newer version": [
@@ -57,8 +57,7 @@ class GetLatestVersionTest(LoggingTestCase):
                 npm_registry({"1.1": _ELIGIBLE}),
                 mock_response(ok=False),
             ],
-        }
-        for case, answers in cases.items():
+        }.items():
             with self.subTest(case=case):
                 mock_get.side_effect = answers
                 latest_version = _get_latest_version("clipboard", "1.0", _FILENAME)

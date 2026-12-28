@@ -72,7 +72,7 @@ class BranchTest(LoggingTestCase):
 
     def test_pin_branch_reference(self, mock_glob: Mock):
         """Test that a branch is pinned to its commit, named by the most precise version tag there, else the branch."""
-        cases = {
+        for case, (releases, tags, commit, name) in {
             "the version tags pointing elsewhere": (
                 [github_release_json("v1.0", published_at=FRESH_DATE)],
                 [github_tag_json("v1.0", COMMIT_SHA1)],
@@ -96,8 +96,7 @@ class BranchTest(LoggingTestCase):
                 github_commits_json(COMMIT_SHA2, date=FRESH_DATE),
                 "v4.3.0",
             ),
-        }
-        for case, (releases, tags, commit, name) in cases.items():
+        }.items():
             with self.subTest(case), patch_github(releases=releases, tags=tags, commit=commit):
                 workflow_yml = scanned_workflow(mock_glob, "uses: actions/checkout@main\n")
                 workflow_yml.write_text.assert_called_once_with(f"uses: actions/checkout@{COMMIT_SHA2} # {name}\n")
@@ -107,15 +106,14 @@ class BranchTest(LoggingTestCase):
 
     def test_pin_branch_reference_as_the_branch_when_a_pre_release_tags_its_commit(self, mock_glob: Mock):
         """Test that a branch reference is pinned as the branch when only a pre-release tags the branch's commit."""
-        cases = {
+        commit = github_commits_json(COMMIT_SHA2)
+        for dependency, (releases, tags) in {
             "owner/pre-release-version": ([], [github_tag_json("v5.0.0-rc.1", COMMIT_SHA2)]),
             "owner/pre-release-flagged": (
                 [github_release_json("v5.0.0", prerelease=True, published_at=PAST_COOLDOWN_DATE)],
                 [github_tag_json("v5.0.0", COMMIT_SHA2)],
             ),
-        }
-        commit = github_commits_json(COMMIT_SHA2)
-        for dependency, (releases, tags) in cases.items():
+        }.items():
             with self.subTest(dependency), patch_github(releases=releases, tags=tags, commit=commit):
                 workflow_yml = scanned_workflow(mock_glob, f"uses: {dependency}@main\n")
                 workflow_yml.write_text.assert_called_once_with(f"uses: {dependency}@{COMMIT_SHA2} # main\n")
@@ -208,11 +206,10 @@ class BranchTest(LoggingTestCase):
         """Test that a moved branch is warned about the newest commit older than the cooldown on its own line."""
         commit = github_commits_json(COMMIT_SHA2, date=FRESH_DATE)
         past = github_commits_json(COMMIT_SHA3, date=PAST_COOLDOWN_DATE, parents=[COMMIT_SHA1])
-        listings = {
+        for listing, listed_commits in {
             "head older than the cooldown": [past],
             "a page of fresh commits above it": [*github_fresh_line(100, COMMIT_SHA3), past],
-        }
-        for listing, listed_commits in listings.items():
+        }.items():
             with (
                 self.subTest(listing),
                 patch_github_untagged(commit, listed_commits=listed_commits),
@@ -221,12 +218,7 @@ class BranchTest(LoggingTestCase):
                 workflow_yml.write_text.assert_not_called()
                 self.assert_drift_logged(drifted_pin(workflow_yml, new_sha=COMMIT_SHA3))
 
-    @kills.delete(
-        _newest_on_the_line,
-        " if parents else None",
-        raises="IndexError: list index out of range",
-        case="every commit fresh",
-    )
+    @kills.delete(_newest_on_the_line, " if parents else None", raises=IndexError, case="every commit fresh")
     @kills.replace(_newest_on_the_line, "parents[0]", "parents[-1]", case="merged branch older than the cooldown")
     def test_branch_moved_only_inside_the_cooldown_is_left_alone(self, mock_glob: Mock):
         """Test that a pinned branch whose own line moved only inside the cooldown is left alone, whatever it merged."""
@@ -234,12 +226,11 @@ class BranchTest(LoggingTestCase):
         pin = github_commits_json(COMMIT_SHA1, date=STALE_DATE)
         merge = github_commits_json(COMMIT_SHA2, date=FRESH_DATE, parents=[COMMIT_SHA1, COMMIT_SHA3])
         merged = github_commits_json(COMMIT_SHA3, date=PAST_COOLDOWN_DATE, parents=[COMMIT_SHA1])
-        listings = {
+        marker = f"  # update-time: {ALLOW_HASH_DRIFT}"
+        for listing, listed_commits in {
             "merged branch older than the cooldown": [merge, merged, pin],
             "every commit fresh": [commit],  # The head is the first commit of a fresh history
-        }
-        marker = f"  # update-time: {ALLOW_HASH_DRIFT}"
-        for listing, listed_commits in listings.items():
+        }.items():
             with (
                 self.subTest(listing),
                 patch_github_untagged(commit, listed_commits=listed_commits),
@@ -305,8 +296,10 @@ class BranchTest(LoggingTestCase):
         The warning names the commit the tag points at, never an earlier commit older than the cooldown.
         """
         moved = github_tag_json("stable-2024", COMMIT_SHA2)
+        commit = github_commits_json(COMMIT_SHA2)
+        listed_commits = [github_commits_json(COMMIT_SHA3, date=PAST_COOLDOWN_DATE)]
         # Tags, tag lookup, drift, and the number of warnings, since a refused tag lookup is a warning of its own:
-        cases: dict[str, tuple[list | None, Mock | Exception | None, DriftKind, int]] = {
+        for case, (tags, tag_ref, kind, warnings) in {
             "listed tag": ([moved], None, DriftKind.TAG, 1),
             "tag past the first page": ([*FULL_PAGE_OF_TAGS, moved], None, DriftKind.TAG, 1),
             "tag lookup refused": ([*FULL_PAGE_OF_TAGS, moved], github_rate_limited(), DriftKind.REF, 2),
@@ -317,10 +310,7 @@ class BranchTest(LoggingTestCase):
                 2,
             ),
             "unlisted tags": (None, None, DriftKind.REF, 2),
-        }
-        commit = github_commits_json(COMMIT_SHA2)
-        listed_commits = [github_commits_json(COMMIT_SHA3, date=PAST_COOLDOWN_DATE)]
-        for case, (tags, tag_ref, kind, warnings) in cases.items():
+        }.items():
             with (
                 self.subTest(case),
                 patch_github(releases=[], tags=tags, commit=commit, listed_commits=listed_commits, tag_ref=tag_ref),
@@ -345,12 +335,11 @@ class BranchTest(LoggingTestCase):
     def test_tag_kept_floating_is_reported_as_a_tag_or_else_as_a_ref(self, mock_glob: Mock):
         """Test that a tag kept floating is reported as a tag, or as a ref when the tags cannot be listed."""
         marker = f"  # update-time: {ALLOW_FLOATING_PIN}"
-        cases = {
+        release, directive = DependencyVersion("stable-2024", sha=COMMIT_SHA2), ALLOW_FLOATING_PIN
+        for case, (tags, kind) in {
             "listed tag": ([github_tag_json("stable-2024", COMMIT_SHA2)], RefKind.TAG),
             "unlisted tags": (None, RefKind.REF),
-        }
-        release, directive = DependencyVersion("stable-2024", sha=COMMIT_SHA2), ALLOW_FLOATING_PIN
-        for case, (tags, kind) in cases.items():
+        }.items():
             with self.subTest(case), patch_github(releases=[], tags=tags, commit=github_commits_json(COMMIT_SHA2)):
                 workflow_yml = scanned_workflow(mock_glob, f"uses: actions/checkout@stable-2024{marker}\n")
                 workflow_yml.write_text.assert_not_called()

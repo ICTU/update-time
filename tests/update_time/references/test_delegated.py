@@ -55,11 +55,7 @@ class WarnAboutProjectsTest(unittest.TestCase):
 class WarnAboutDelegatedChecksTest(unittest.TestCase):
     """Unit tests for the checks the delegating updaters run over the dependencies a source serves."""
 
-    @kills.force_true(
-        delegated.warn_about_delegated_checks,
-        "source.project is not None",
-        raises="TypeError: 'NoneType' object is not callable",
-    )
+    @kills.force_true(delegated.warn_about_delegated_checks, "source.project is not None", raises=TypeError)
     def test_a_source_without_a_project_getter_is_asked_about_the_pins_alone(self):
         """Test that a source without a project getter skips the project checks, and still checks the pins' yanks."""
         log = Mock()

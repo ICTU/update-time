@@ -117,12 +117,11 @@ class MarkerTest(UpdatedPyprojectTomlTestCase):
 
     def test_a_level_narrows_the_requirement_uv_locks(self):
         """Test that a level joins the requirement uv locks, together with a bound beside it."""
-        cases = {
+        for directives, locked_spec in {
             "set[max-update-level=minor]": "package==1.*,>=0.9",
             "set[max-update-level=minor] allow[update<1.5]": "package<1.5,==1.*,>=0.9",
             "set[max-update-level=minor] ignore[update>=1.2,<1.4]": "package==1.0,>=0.9",
-        }
-        for directives, locked_spec in cases.items():
+        }.items():
             with self.subTest(directives=directives):
                 contents = pyproject("package>=0.9", marker=directives)
                 self.files_after_update(locked_project(contents), uv_lock_contents("1.1"))
@@ -130,12 +129,11 @@ class MarkerTest(UpdatedPyprojectTomlTestCase):
 
     def test_a_bound_that_cannot_narrow_the_requirement_holds_the_declaration_on_its_current_version(self):
         """Test that uv locks the current version where a bound leaves it out or a specifier cannot carry the bound."""
-        cases = {
+        for case, (spec, bound, locked) in {
             "exact pin left out": ("package==1.0", "allow[update<1]", "package==1.0,>=1.0"),
             "version locked before left out": ("package>=0.9", "allow[update<1]", "package==1.0,>=0.9"),
             "bound without an allow form": ("package==1.0", "ignore[update>=1.1,<1.3]", "package==1.0,>=1.0"),
-        }
-        for case, (spec, bound, locked) in cases.items():
+        }.items():
             with self.subTest(case):
                 contents = pyproject(spec, marker=bound)
                 left = self.files_after_update(locked_project(contents), uv_lock_contents("1.0"))
@@ -409,15 +407,14 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         pip_compiled = requirements_compiled_by_pip_compile("pyproject.toml", output=None)
         directive = "set[cooldown=30]"
         build_system = f'[build-system]\nrequires = ["package>=1"]  # update-time: {directive}\n'
-        cases = {
+        for case, (source, line, cause) in {
             "a dependency": (pyproject("package>=1", marker=directive), 2, Cause.UV_PACKAGE_COOLDOWN_SETTING),
             "a build requirement": (
                 f"{pyproject('other>=1')}{build_system}",
                 4,
                 Cause.BUILD_REQUIREMENT_NOT_LOCKED,
             ),
-        }
-        for case, (source, line, cause) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.update_a_source(
                     source, pip_compiled.replace("flask==1.0", "package==1.0"), uv_lock=uv_lock_contents("1.0")
@@ -437,8 +434,8 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
 
     @kills.replace(
         RequirementsCompiler.steering_policy,
-        "policy.level_redundancy_of(reference) if reference.current_version else None",
-        "policy.level_redundancy_of(reference)",
+        "policy.level_redundancy(reference) if reference.current_version else None",
+        "policy.level_redundancy(reference)",
     )
     def test_a_level_in_a_source_uv_manages_is_not_redundant_where_uv_recompiles_the_file(self):
         """Test that a level on a requirement uv locks at several versions steers uv's recompile of the source."""
@@ -474,7 +471,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         pip_compiled = requirements_compiled_by_pip_compile("pyproject.toml", output=None)
         command_line = "#    uv pip compile pyproject.toml -o requirements.txt\n"
         build_requirement = '[project]\ndependencies = []\n[build-system]\nrequires = ["package==1.0"]  # update-time: '
-        cases = {
+        for case, (compiled_text, source, line, directive, reason) in {
             "a header without a command": (
                 _COMPILED_FROM_PYPROJECT.replace(command_line, ""),
                 pyproject("package>=1", marker="ignore[update]"),
@@ -503,8 +500,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 "set[cooldown=30]",
                 Cause.BUILD_REQUIREMENT_NOT_LOCKED,
             ),
-        }
-        for case, (compiled_text, source, line, directive, reason) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.update_a_source(source, compiled_text)
                 self.assert_redundant_directive_logged(reason, "package", Location(PYPROJECT_TOML, line), directive)
@@ -541,14 +537,13 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
     def test_a_cooldown_in_a_project_that_declares_nothing_pdm_locks_is_reported(self):
         """Test that a `set[cooldown=…]` on a dependency PDM does not lock is redundant where PDM has none to lock."""
         directive = "set[cooldown=30]"
-        cases = {
+        for case, (contents, cause) in {
             "build requirement": (
                 f'[build-system]\nrequires = ["package==1.0"]  # update-time: {directive}\n',
                 Cause.BUILD_REQUIREMENT_NOT_LOCKED,
             ),
             "Poetry's own table": (_poetry_table('"1.0"', directive), Cause.POETRY_TABLE),
-        }
-        for case, (contents, cause) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.files_after_update({PYPROJECT_TOML: contents, PDM_LOCK: ""}, None)
                 self.assert_redundant_directive_logged(cause, "package", Location(PYPROJECT_TOML, 2), directive)
@@ -581,26 +576,20 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
     @kills.delete(
         _other_manager_choice, " if names.lock_files else UNMANAGED_FILE_POLICY", case="the tables of Poetry and PDM"
     )
-    @kills.replace(_other_manager_choice, "(*managers)", "(PDM, POETRY)", case="the lock files of uv and PDM")
+    @kills.replace(_other_manager_choice, "(*managers)", "(PDM, POETRY)", case="the locks of uv and PDM")
     def test_an_ignore_update_that_neither_of_two_managers_obeys_is_reported(self):
         """Test that an `ignore[update]` is redundant where two managers are named, and neither would obey it."""
-        marked = pyproject("package==1.0", marker="ignore[update]")
+        marker = "ignore[update]"
+        marked = pyproject("package==1.0", marker=marker)
         locks = {UV_LOCK: uv_lock_contents("1.0"), PDM_LOCK: ""}
-        cases = {
-            "the tables of Poetry and PDM": (
-                {PYPROJECT_TOML: marked + POETRY_TABLE + PDM_TABLE},
-                Cause.UNMANAGED_FILE,
-            ),
-            "the lock files of uv and PDM": (
-                {PYPROJECT_TOML: _poetry_table('"1.0"', "ignore[update]")} | locks,
-                Cause.POETRY_TABLE,
-            ),
-        }
-        for case, (files, cause) in cases.items():
+        for case, (files, cause) in {
+            "the tables of Poetry and PDM": ({PYPROJECT_TOML: marked + POETRY_TABLE + PDM_TABLE}, Cause.UNMANAGED_FILE),
+            "the locks of uv and PDM": ({PYPROJECT_TOML: _poetry_table('"1.0"', marker)} | locks, Cause.POETRY_TABLE),
+        }.items():
             with self.subTest(case):
                 self.files_after_update(files, None)
                 self.assert_redundant_directive_logged(
-                    cause, "package", Location(PYPROJECT_TOML, 2), "ignore[update]", among_others=True
+                    cause, "package", Location(PYPROJECT_TOML, 2), marker, among_others=True
                 )
 
     @kills.force_false(
@@ -627,7 +616,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         uv_and_poetry = {PYPROJECT_TOML: _poetry_table('"^1.0"', hold_back), **lock, POETRY_LOCK: ""}
         uv_and_pdm = {PYPROJECT_TOML: marked_for_pdm, **lock, PDM_LOCK: ""}
         poetry_and_pdm = {PYPROJECT_TOML: marked_for_pdm, POETRY_LOCK: "", PDM_LOCK: ""}
-        cases = {
+        for case, (scan_root, files, path, directives) in {
             "a workspace root outside the scan": (
                 scan_from_the_member(),
                 workspace_above_the_scan(marked) | lock,
@@ -643,8 +632,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
             "the lock files of uv and Poetry": (nullcontext(), uv_and_poetry, PYPROJECT_TOML, hold_back),
             "the lock files of uv and PDM": (nullcontext(), uv_and_pdm, PYPROJECT_TOML, hold_back_for_pdm),
             "the lock files of Poetry and PDM": (nullcontext(), poetry_and_pdm, PYPROJECT_TOML, hold_back_for_pdm),
-        }
-        for case, (scan_root, files, path, directives) in cases.items():
+        }.items():
             with self.subTest(case), scan_root:
                 self.files_after_update(files, None, discovered=[path])
                 self.assert_recognised_marker_logged("package", Location(path, 2), parse_directives(directives))
@@ -669,12 +657,11 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         """Test that an invalid item warns beside an unreadable lock, and a directive a later run may obey does not."""
         marked = pyproject("package>=1", marker="ignore[update, yankd]")
         marked_for_pdm = pyproject("package>=1", marker="ignore[update, yankd] set[cooldown=30]")
-        cases = {
+        for case, (contents, lock) in {
             "uv": (marked, UV_LOCK),
             "Poetry": (_poetry_table('"^1.0"', "ignore[update, yankd]"), POETRY_LOCK),
             "PDM": (marked_for_pdm, PDM_LOCK),
-        }
-        for case, (contents, lock) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.update_beside_an_unreadable_lock(contents, lock)
                 self.assert_invalid_bracket_item_logged("package", Location(PYPROJECT_TOML, 2), "yankd")
@@ -701,7 +688,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         marked = _poetry_table('"1.0"', "ignore[update]")
         member = workspace_above_the_scan(marked + pyproject("other==1.0"))
         lock = {UV_LOCK: uv_lock_contents("1.0")}
-        cases = {
+        for case, (scan_root, files, path) in {
             "a locked workspace whose root is outside the scan": (scan_from_the_member(), member | lock, MEMBER),
             "an unlocked workspace whose root is outside the scan": (scan_from_the_member(), member, MEMBER),
             "a project that declares nothing uv locks": (
@@ -709,8 +696,7 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
                 {PYPROJECT_TOML: marked} | lock,
                 PYPROJECT_TOML,
             ),
-        }
-        for case, (scan_root, files, path) in cases.items():
+        }.items():
             with self.subTest(case), scan_root:
                 self.files_after_update(files, None, discovered=[path])
                 self.assertEqual(uv_locks(self.mock_run), [])
@@ -821,7 +807,9 @@ class RedundantDirectiveTest(PyprojectTomlTestCase):
         case="a level alone",
     )
     @kills.delete(
-        kept_lock_policy, " or _current_version_redundancy(declaration, locked_as_written)", case="a level alone"
+        kept_lock_policy,
+        "level_redundancy=lambda declaration: _current_version_redundancy(declaration, locked_as_written),",
+        case="a level alone",
     )
     @kills.prepend(
         MarkerPolicy._redundant_hold_back_directives,
@@ -866,15 +854,17 @@ def _poetry_table(constraint: str, directive: str) -> str:
 class PoetryTableInUvProjectTest(PyprojectTomlTestCase):
     """Unit tests for a dependency table of Poetry's own in a project that uv manages."""
 
-    @kills.replace(policy_leaving_poetry_tables, "if declaration.poetry_table:", "if False:", case="allow[update<9]")
-    @kills.delete(policy_leaving_poetry_tables, "bound_redundancy(declaration) or ", case="set[max-update-level=minor]")
-    def test_a_pin_in_poetrys_own_table_stays_and_a_directive_steering_it_is_reported(self):
-        """Test that a pin in Poetry's own table stays as the pin of an array moves, and its directive is redundant."""
+    @kills.replace(
+        policy_leaving_poetry_tables,
+        "if declaration.poetry_table else policy.bound_redundancy(declaration)",
+        "if False else policy.bound_redundancy(declaration)",
+    )
+    def test_a_pin_in_poetrys_own_table_stays_and_a_bound_on_it_is_reported(self):
+        """Test that a pin in Poetry's own table stays as the pin of an array moves, and its bound is redundant."""
+        bound = "allow[update<9]"
+        self.assert_table_stays_as_the_pin_of_an_array_moves(_poetry_table('"1.0"', bound))
         reason = bound_decides_nothing(Cause.POETRY_TABLE)
-        for directive in ("allow[update<9]", "set[max-update-level=minor]"):
-            with self.subTest(directive=directive):
-                self.assert_table_stays_as_the_pin_of_an_array_moves(_poetry_table('"1.0"', directive))
-                self.assert_redundant_directive_logged(reason, "package", Location(PYPROJECT_TOML, 4), directive)
+        self.assert_redundant_directive_logged(reason, "package", Location(PYPROJECT_TOML, 4), bound)
 
     def assert_table_stays_as_the_pin_of_an_array_moves(self, table: str) -> None:
         """Assert that an update that moves `package` to 1.1 in an array leaves Poetry's own table as it is."""
@@ -938,7 +928,7 @@ class PoetryTableInPoetryProjectTest(PyprojectTomlTestCase):
 
     def test_a_marker_steers_the_versions_poetry_locks_for_a_dependency_in_its_own_table(self):
         """Test that a directive narrows what Poetry locks for a pin, a range, and each alternative of a union."""
-        cases = {
+        for case, (constraint, locked, constraint_after) in {
             "ignore[update] on a pin": ('"1.0"', '"1.0"', '"1.0"'),
             "allow[update<1.5] on a pin": ('"1.0"', '">=1.0,<1.5"', '"1.1"'),
             "set[max-update-level=minor] on a pin": ('"1.0"', '">=1.0,==1.*"', '"1.1"'),
@@ -952,8 +942,7 @@ class PoetryTableInPoetryProjectTest(PyprojectTomlTestCase):
             "allow[update<1.5] on a range that ends in a comma": ('"^1.0,"', '"^1.0,<1.5"', '"^1.0,"'),
             "allow[update<3.5] on a union": ('"^1.0 || ^3.0"', '"^1.0,<3.5 || ^3.0,<3.5"', '"^1.0 || ^3.0"'),
             "allow[update<3.5] on a union with one bar": ('"^1.0|^3.0"', '"^1.0,<3.5 || ^3.0,<3.5"', '"^1.0|^3.0"'),
-        }
-        for case, (constraint, locked, constraint_after) in cases.items():
+        }.items():
             with self.subTest(case):
                 directive = case.split()[0]
                 left = self.updated_table(constraint, directive)
@@ -986,7 +975,7 @@ class PoetryTableInPoetryProjectTest(PyprojectTomlTestCase):
     )
     @kills.delete(
         _bound_redundancy,
-        "bound_decides_nothing(Cause.NO_SINGLE_CONSTRAINT) if declaration.lacks_single_constraint else ",
+        "Cause.NO_SINGLE_CONSTRAINT if declaration.lacks_single_constraint else ",
         case="allow[update<9] on several constraints",
     )
     def test_a_directive_steering_a_dependency_without_one_range_to_narrow_is_reported(self):
@@ -994,7 +983,7 @@ class PoetryTableInPoetryProjectTest(PyprojectTomlTestCase):
         git = '{ git = "https://example.org/package" }'
         versionless = "{ allow-prereleases = true }"
         several = '[{ version = "1.0", python = "<3.13" }, { version = "1.1", python = ">=3.13" }]'
-        cases = {
+        for case, (constraint, reason) in {
             "ignore[update] on a git dependency": (git, Cause.MANAGER_RESOLVES_THE_VERSION),
             "ignore[update] on an entry without a version": (versionless, Cause.NO_SINGLE_CONSTRAINT),
             "allow[update<9] on an entry without a version": (
@@ -1003,8 +992,7 @@ class PoetryTableInPoetryProjectTest(PyprojectTomlTestCase):
             ),
             "ignore[update] on several constraints": (several, Cause.NO_SINGLE_CONSTRAINT),
             "allow[update<9] on several constraints": (several, bound_decides_nothing(Cause.NO_SINGLE_CONSTRAINT)),
-        }
-        for case, (constraint, reason) in cases.items():
+        }.items():
             with self.subTest(case):
                 directive = case.split()[0]
                 left = self.updated_table(constraint, directive)

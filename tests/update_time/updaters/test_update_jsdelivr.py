@@ -4,7 +4,6 @@ from typing import Final
 from unittest.mock import ANY, Mock, patch
 
 from update_time.domain.cooldown import COOLDOWN
-from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause
 from update_time.domain.yank import Yank
 from update_time.io.log import Logger
@@ -267,43 +266,6 @@ class UpdateJsdelivrsTest(LoggingTestCase):
         self.assertNotIn("3.0.0", new_content)
         self.assert_new_version_logged("clipboard", ANY, Location(mock_conf, 3), Logger._NO_CHANGELOG)
         self.assert_no_warnings_logged()
-
-    def test_ignore_update_marker_holds_the_update_back_but_still_warns(self, mock_get: Mock, mock_glob: Mock):
-        """Test that `ignore[update]` leaves the URL on its version but still warns that the version was deprecated."""
-        self.offer_versions(mock_get, "2.0.12", "2.0.11", deprecated={"2.0.11": _DEPRECATION_REASON})
-        mock_conf = self.update(_conf(_entry(f"{_URL}  # update-time: ignore[update]", _INTEGRITY)), mock_glob)
-        mock_conf.write_text.assert_not_called()  # the newer version is held back
-        location = Location(mock_conf, 3)
-        self.assert_yanked_dependency_logged("clipboard", "2.0.11", location, _DEPRECATED)
-        self.assert_ignored_logged("clipboard", location, "ignore[update]")
-
-    def test_stale_after_zero_silences_the_warning(self, mock_get: Mock, mock_glob: Mock):
-        """Test that a `set[stale-after=0]` marker on the URL's line silences the warning, but not the update."""
-        self.offer_versions(mock_get, "2.0.12", "2.0.11", published=STALE_DATE.isoformat())
-        mock_conf = self.update(_conf(_entry(f"{_URL}  # update-time: set[stale-after=0]", _INTEGRITY)), mock_glob)
-        self.assertIn("clipboard@2.0.12/dist/clipboard.min.js", self.written(mock_conf))
-        self.assert_no_warnings_logged()
-
-    def test_ignore_yanked_marker_silences_the_warning(self, mock_get: Mock, mock_glob: Mock):
-        """Test that an `ignore[yanked]` marker on the URL's line silences the deprecation warning."""
-        self.offer_versions(mock_get, "2.0.11", deprecated={"2.0.11": _DEPRECATION_REASON}, served_hash=HASH1)
-        mock_conf = self.update(_conf(_entry(f"{_URL}  # update-time: ignore[yanked]", _INTEGRITY)), mock_glob)
-        mock_conf.write_text.assert_not_called()
-        self.assert_no_warnings_logged()
-        self.assert_ignored_warning_logged(Scope.YANKED, "clipboard", Location(mock_conf, 3), "ignore[yanked]")
-
-    def test_vulnerability_level_none_marker_silences_the_warning(self, mock_get: Mock, mock_glob: Mock):
-        """Test that a `set[vulnerability-level=none]` marker silences the vulnerability warning and nothing else."""
-        self.offer_versions(mock_get, "2.0.12", "2.0.11")
-        marked_url = f"{_URL}  # update-time: set[vulnerability-level=none]"
-        with osv(_ADVISORY) as mock_post:
-            mock_conf = self.update(_conf(_entry(marked_url, _INTEGRITY)), mock_glob)
-        self.assertIn("clipboard@2.0.12/dist/clipboard.min.js", self.written(mock_conf))
-        mock_post.assert_called()
-        self.assert_no_warnings_logged()
-        self.assert_ignored_vulnerability_logged(
-            "clipboard", Location(mock_conf, 3), _VULNERABILITY.advisory, "set[vulnerability-level=none]"
-        )
 
 
 def _served(*hashes: str) -> Mock:

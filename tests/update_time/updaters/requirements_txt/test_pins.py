@@ -137,11 +137,10 @@ class PinTest(RequirementsTxtTestCase):
         """Test that the newest version published within the cooldown is logged as held back, past a yanked one."""
         fresh = {"filename": "flask-1.1.tar.gz", "upload-time": PYPI_RECENT_UPLOAD}
         fresh_and_yanked = {"filename": "flask-1.2.tar.gz", "upload-time": PYPI_RECENT_UPLOAD, "yanked": True}
-        cases = {
+        for case, index in {
             "a release": pypi_index("1.0", "1.1", files=[fresh]),
             "a release below a yanked one": pypi_index("1.0", "1.1", "1.2", files=[fresh, fresh_and_yanked]),
-        }
-        for case, index in cases.items():
+        }.items():
             with self.subTest(case):
                 requirements_txt = self.updated("flask==1.0\n", [index])
                 requirements_txt.write_text.assert_not_called()

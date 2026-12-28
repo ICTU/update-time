@@ -130,7 +130,8 @@ def configure_package_cutoffs(
     """Write each package's cutoff to the workspace root, with the managed-by comment.
 
     uv reads the cutoffs from the root on every command, as it does the `exclude-newer`. A cutoff that Update-time
-    manages goes where the package is not among the cutoffs, unless its pin is undated, so may still need the cutoff.
+    manages is removed once its package is not among the cutoffs. The cutoff of an undated pin stays, since the pin may
+    still need it.
     """
     file = PyprojectToml(pyproject_toml)
     managed = {

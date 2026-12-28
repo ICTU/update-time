@@ -58,7 +58,7 @@ class CompiledFileTest(RequirementsTxtTestCase):
         requirements_txt_files,
         "if (is_compiled_file := _is_compiled(requirements_txt, log)) is None:\n            continue",
         "is_compiled_file = _is_compiled(requirements_txt, log)",
-        raises="PermissionError: [Errno 13] Permission denied: 'requirements-test.txt'",
+        raises=PermissionError,
     )
     def test_a_requirements_file_that_cannot_be_read_is_reported_and_skipped(self):
         """Test that a requirements file the run cannot read is reported, and that the other file is updated."""
@@ -75,7 +75,7 @@ class CompiledFileTest(RequirementsTxtTestCase):
         """Test that a compiled file whose tool is missing or too old gets the error, and its source is left alone."""
         not_on_path = manager_not_on_path(COMPILED_FILE, "uv")
         too_old = manager_too_old(COMPILED_FILE, "pip-compile", "7.5.3", "7.6")
-        cases = {
+        for case, (compiled, missing, printed, error) in {
             "uv not on the path": (requirements_compiled_by_uv("base.in"), ("uv",), {}, not_on_path),
             "pip-compile older than its minimum": (
                 requirements_compiled_by_pip_compile("base.in"),
@@ -83,8 +83,7 @@ class CompiledFileTest(RequirementsTxtTestCase):
                 {"pip-compile": "pip-compile, version 7.5.3"},
                 too_old,
             ),
-        }
-        for case, (compiled, missing, printed, error) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.leave_off_the_path(*missing)
                 self.printed_versions = PRINTED_MINIMUM_VERSIONS | printed
@@ -107,7 +106,7 @@ class CompiledFileTest(RequirementsTxtTestCase):
     def test_a_compiled_file_update_time_cannot_recompile_is_left_as_it_is_with_the_reason(self):
         """Test that the line about a compiled file Update-time does not recompile says why."""
         uv_compiled = requirements_compiled_by_uv("base.in")
-        cases = {
+        for case, (contents, reason) in {
             "compiled by uv to another file": (
                 requirements_compiled_by_uv("base.in", output="other.txt"),
                 Unrecompilable.OTHER_OUTPUT,
@@ -120,8 +119,7 @@ class CompiledFileTest(RequirementsTxtTestCase):
                 requirements_compiled_by_uv("base.in", options='"--quiet'),
                 Unrecompilable.NO_COMMAND,
             ),
-        }
-        for case, (contents, reason) in cases.items():
+        }.items():
             with self.subTest(case):
                 self.run_update(compiled_from(compiled=contents))
                 self.assert_logged_among_others(
@@ -133,11 +131,10 @@ class CompiledFileTest(RequirementsTxtTestCase):
 
     def test_a_compiled_file_whose_sources_the_run_reaches_is_recompiled(self):
         """Test that a file uv or pip-compile compiled is handed to the recompile, and not reported as left as it is."""
-        cases = {
+        for case, compiled in {
             "compiled by uv": requirements_compiled_by_uv("base.in"),
             "compiled by pip-compile": requirements_compiled_by_pip_compile("base.in"),
-        }
-        for case, compiled in cases.items():
+        }.items():
             with self.subTest(case):
                 self.run_update(compiled_from(compiled=compiled))
                 self.assert_recompiled(COMPILED_FILE)
@@ -166,7 +163,7 @@ class CompiledFileTest(RequirementsTxtTestCase):
         _update_pyproject_toml_pins,
         "if (latest := latest_version(declaration, SOURCE, _LOG)) and latest.version",
         "if (latest := latest_version(declaration, SOURCE, _LOG)).version",
-        raises="AttributeError: 'NoneType' object has no attribute 'version'",
+        raises=AttributeError,
     )
     def test_an_ignore_update_holds_an_exact_pin_in_a_pyproject_toml_source_back(self):
         """Test that an `ignore[update]` keeps an exact pin in a pyproject.toml source on its version."""
@@ -197,24 +194,30 @@ class CompiledFileTest(RequirementsTxtTestCase):
         case="an environment marker",
     )
     @kills.delete(_is_updated_pin, " and not declaration.build_requirement", case="a build requirement")
-    @kills.delete(_is_updated_pin, " and declaration.names_a_release", case="a dependency PyPI does not serve")
-    def test_an_exact_pin_in_a_pyproject_toml_source_is_updated_unless_a_build_requirement_or_served_elsewhere(self):
-        """Test that a pin with an environment marker moves, while a build requirement and one served elsewhere stay."""
+    def test_an_exact_pin_in_a_pyproject_toml_source_is_updated_unless_a_build_requirement(self):
+        """Test that a pin with an environment marker moves, while a build requirement stays."""
         build_requirement = '[project]\ndependencies = []\n[build-system]\nrequires = ["flask==1.0"]\n'
-        # A project that names a source of its own for flask, while it takes uv out of its package manager's choice.
-        sourced_elsewhere = f"{pyproject('flask==1.0')}[tool.uv]\nmanaged = false\n{uv_path_source('flask')}"
-        cases = {
+        for case, (source, expected) in {
             "an environment marker": (
                 pyproject("flask==1.0; python_version < '3.13'"),
                 pyproject("flask==1.1; python_version < '3.13'"),
             ),
             "a build requirement": (build_requirement, build_requirement),
-            "a dependency PyPI does not serve": (sourced_elsewhere, sourced_elsewhere),
-        }
-        for case, (source, expected) in cases.items():
+        }.items():
             with self.subTest(case):
                 files = {COMPILED_FILE: COMPILED_FROM_PYPROJECT, PYPROJECT_TOML_SOURCE: source}
                 self.assertEqual(self.run_update(files)[PYPROJECT_TOML_SOURCE], expected)
+
+    @kills.replace(_update_pyproject_toml_pins, "declarations_of(pyproject_toml)", "pyproject_toml.declarations()")
+    def test_an_exact_pin_the_workspace_root_sources_is_not_updated(self):
+        """Test that a member's pin stays where only the root's `[tool.uv] sources` names it, and uv manages neither."""
+        member = WORKING_DIRECTORY / "member/pyproject.toml"
+        files = uv_workspace_root_files("member")
+        files[PYPROJECT_TOML_SOURCE] += f"[tool.uv]\nmanaged = false\n{uv_path_source('flask')}"
+        files |= {member: pyproject("flask==1.0"), COMPILED_FILE: requirements_compiled_by_uv("member/pyproject.toml")}
+        self.assertEqual(self.run_update(files)[member], pyproject("flask==1.0"))
+        self.assert_recompiled(COMPILED_FILE)
+        self.mock_get.assert_not_called()
 
     @kills.delete_statement(_update_pyproject_toml_pins, "versions = {}  # The pins keep the versions they held")
     def test_a_pyproject_toml_source_whose_write_fails_keeps_its_text_and_is_reported(self):
@@ -254,13 +257,12 @@ class CompiledFileTest(RequirementsTxtTestCase):
     def test_a_compiled_file_whose_pyproject_toml_source_a_manager_locks_is_recompiled_and_its_pins_left_alone(self):
         """Test that a file compiled from a pyproject.toml that uv, Poetry, or PDM locks is recompiled, its pin kept."""
         member = WORKING_DIRECTORY / "packages" / "a"
-        cases = {
+        source = pyproject("flask==1.0")
+        for case, (directory, lock_files) in {
             "a workspace member uv locks": (member, uv_workspace_root_files("packages/*")),
             "a pyproject.toml Poetry locks": (WORKING_DIRECTORY, {WORKING_DIRECTORY / "poetry.lock": ""}),
             "a pyproject.toml PDM locks": (WORKING_DIRECTORY, {WORKING_DIRECTORY / "pdm.lock": ""}),
-        }
-        source = pyproject("flask==1.0")
-        for case, (directory, lock_files) in cases.items():
+        }.items():
             with self.subTest(case):
                 compiled_file, pyproject_toml = directory / "requirements.txt", directory / "pyproject.toml"
                 files = {compiled_file: COMPILED_FROM_PYPROJECT, pyproject_toml: source, **lock_files}
@@ -270,14 +272,13 @@ class CompiledFileTest(RequirementsTxtTestCase):
 
     def test_a_directive_steering_the_update_is_not_redundant_where_the_file_is_recompiled(self):
         """Test that a directive steering the recompile is not redundant in the source of a recompiled file."""
-        cases = {
+        for tool, (compiled, directives) in {
             "uv": (
                 requirements_compiled_by_uv("base.in"),
                 ("set[cooldown=30]", "ignore[update]", "allow[update<5]", "set[max-update-level=minor]"),
             ),
             "pip-compile": (requirements_compiled_by_pip_compile("base.in"), ("ignore[update]", "allow[update<5]")),
-        }
-        for tool, (compiled, directives) in cases.items():
+        }.items():
             for directive in directives:
                 with self.subTest(f"{tool}: {directive}"):
                     self.run_update({COMPILED_FILE: compiled, SOURCE_FILE: f"flask>=0.1  # update-time: {directive}\n"})

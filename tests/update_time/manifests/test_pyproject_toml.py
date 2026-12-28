@@ -87,7 +87,7 @@ class SetToolKeyTest(unittest.TestCase):
         _add_table,
         'cast("tomlkit.items.Table", document.body[index][1])',
         "document[super_table]",
-        raises="AttributeError: 'dict' object has no attribute 'body'",
+        raises=AttributeError,
     )
     def test_separates_a_table_inserted_between_out_of_order_tool_tables_from_the_next_table(self):
         """Test that a blank line separates a `[tool.uv]` added to the first of split tool tables from what follows."""

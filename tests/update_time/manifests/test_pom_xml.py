@@ -136,7 +136,7 @@ class PropertiesTest(unittest.TestCase):
 class VersionedDeclarationsTest(unittest.TestCase):
     """Unit tests for the declarations of the dependencies and plugins a pom declares a version for."""
 
-    @kills.force_none(_artefact_declarations, "[]", raises="TypeError: 'NoneType' object is not iterable")
+    @kills.force_none(_artefact_declarations, "[]", raises=TypeError)
     def test_a_pom_that_does_not_parse(self):
         """Test that an unparsable pom yields an empty list of declarations, rather than ending the run."""
         self.assertEqual(versioned_declarations(mock_path("<project><broken>")), [])
@@ -145,22 +145,21 @@ class VersionedDeclarationsTest(unittest.TestCase):
 class PomNameTest(unittest.TestCase):
     """Unit tests for the name Maven's input locations give a pom."""
 
-    @kills.force_false(Pom.name, 'self.project.child("artifactId") is None', case="no artifact")
+    @kills.force_false(Pom.name, 'not self.project.child("artifactId")', case="no artifact")
     @kills.delete(Pom.name, ' if all(parts) else ""', case="no version to inherit")
     @kills.replace(
         Pom.name,
-        "_coordinate(parent_element, tag)",
-        '_coordinate(parent_element, "version")',
+        "parent_element.child(tag)",
+        'parent_element.child("version")',
         case="a parent's group and version",
     )
     def test_a_pom_is_named_by_its_coordinates(self):
         """Test that a pom is named by its coordinates, taking the ones it leaves out from its parent, where it can."""
-        cases = {
+        for case, (coordinates, name) in {
             "a parent's group and version": (SCANNED_POM_COORDINATES, SCANNED_POM_ID),
             "no artifact": (pom_coordinates(None, parent=PARENT_POM_ID), ""),
             "no version to inherit": (pom_coordinates("child", "org.example"), ""),
-        }
-        for case, (coordinates, name) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 self.assertEqual(pom_name(mock_path(pom_declaring(coordinates=coordinates))), name)
 
@@ -172,11 +171,6 @@ class PomNameTest(unittest.TestCase):
 class DeclarationsTest(unittest.TestCase):
     """Unit tests for the dependencies and plugins a pom declares."""
 
-    @kills.delete(
-        PomXml._declaration,
-        "        if artifact is None:\n            return None\n",
-        raises="AttributeError: 'NoneType' object has no attribute 'text'",
-    )
     @kills.delete(PomXml._declaration, " or not artifact_name")
     def test_a_dependency_is_read_unless_it_misses_its_group_or_artifact(self):
         """Test that a dependency missing its group or artifact is left out, and one missing its version is read."""
@@ -196,13 +190,12 @@ class DeclarationsTest(unittest.TestCase):
         properties = properties_element({"note": "one\u2028two"})
         marked = marked_at_its_version(guava_element("33.0.0-jre"), "set[stale-after=0]")
         pom = pom_declaring(marked, properties=properties)
-        cases = {
+        stale = Marker(stale=Override(value=0))
+        for case, contents in {
             "a separator inside text": pom,
             "carriage return and line feed": pom.replace("\n", "\r\n"),
             "carriage return": pom.replace("\n", "\r"),
-        }
-        stale = Marker(stale=Override(value=0))
-        for case, contents in cases.items():
+        }.items():
             with self.subTest(case=case):
                 declared = PomXml.read(mock_path(contents)).declarations()
                 self.assertEqual([(reference.dependency, reference.marker) for reference in declared], [(GUAVA, stale)])
@@ -243,7 +236,7 @@ class DeclarationsTest(unittest.TestCase):
     def test_coordinates_naming_a_property_the_pom_declares_resolve(self):
         """Test that a group or artifact naming a pom property, wholly or in part, reads as that property's value."""
         properties = properties_element({"scala.binary": "2.13", "akka.prefix": "com.typesafe"})
-        cases = {
+        for case, (pom, expected) in {
             "the project's own group": (_POM_NAMING_ITS_OWN_GROUP, "com.acme:api"),
             "part of an artifact": (
                 pom_declaring(
@@ -255,8 +248,7 @@ class DeclarationsTest(unittest.TestCase):
                 pom_declaring(dependency_element("${akka.prefix}.akka", "akka-actor", "2.6.0"), properties=properties),
                 "com.typesafe.akka:akka-actor",
             ),
-        }
-        for case, (pom, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 declared = PomXml.read(mock_path(pom)).declarations()
                 self.assertEqual([reference.dependency for reference in declared], [expected])
@@ -350,11 +342,10 @@ class ResolvedDependenciesTest(unittest.TestCase):
     def test_a_version_the_pom_manages_under_a_parent_property_is_read_from_the_pom(self):
         """Test that a managed declaration whose artifact names a parent's property lends the version it holds."""
         properties = properties_element({"guava.artifact": "guava", "guava.flavour": "jre"})
-        cases = {
+        for case, (declared, artifact) in {
             "a parent's artifact": ("${guava.artifact}", "guava"),
             "a parent's property inside the artifact": ("guava-${guava.flavour}", "guava-jre"),
-        }
-        for case, (declared, artifact) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 # The effective pom holds the model from before the run, which the managed declaration has moved from.
                 artefact = f"com.google.guava:{artifact}"
@@ -381,15 +372,14 @@ class ResolvedDependenciesTest(unittest.TestCase):
         effective_surefire = effective_plugin_element(SUREFIRE, "3.2.5", line=11)
         effective_managed = effective_plugin_element(SUREFIRE, "3.2.5", line=12)
         effective_unversioned = effective_plugin_element(SUREFIRE, "3.2.5", line=20, managed_at=(SCANNED_POM_ID, 13))
-        cases = {
+        for case, (build, effective_build, expected) in {
             "its own version": (build_element(versioned), build_element(effective_surefire), [(SUREFIRE, "3.5.2", 3)]),
             "a managed version": (
                 build_element(unversioned, managed=versioned),
                 build_element(effective_unversioned, managed=effective_managed),
                 [(SUREFIRE, "3.5.2", 3), (SUREFIRE, "3.5.2", 18)],
             ),
-        }
-        for case, (build, effective_build, expected) in cases.items():
+        }.items():
             with self.subTest(case=case):
                 pom = pom_declaring(properties=properties, build=build)
                 self.assertEqual(_resolved(pom, effective_pom_declaring(build=effective_build)), expected)

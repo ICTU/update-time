@@ -256,9 +256,9 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  lock --> uv
+  lock --> cooldown
   lock --> workspace
-  requirements_compiler --> uv
+  requirements_compiler --> cooldown
 ```
 
 ## The `primitives` layer
@@ -330,18 +330,18 @@ flowchart TD
 
 ```mermaid
 flowchart TD
+  update_nvmrc --> runtime_version_files
   update_pyproject_toml --> python_dependency_checks
   update_python_inline_script_metadata --> python_dependency_checks
+  update_python_version_file --> runtime_version_files
   update
   update_container_images
   update_dockerfile_base_image
   update_github_action
   update_jsdelivr
   update_node_engine
-  update_nvmrc
   update_package_json
   update_pom_xml
   update_pre_commit_config
-  update_python_version_file
   update_requirements_txt
 ```
