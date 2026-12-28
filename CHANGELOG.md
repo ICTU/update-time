@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.73 - 2026-12-28
+
 ### Changed
 
 - Check an npm, pnpm, yarn, or bun dependency, a jsDelivr URL, and an image outside Docker Hub for archival, by looking up its repository on GitHub. Closes [#651](https://github.com/ICTU/update-time/issues/651).
