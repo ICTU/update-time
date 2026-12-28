@@ -18,9 +18,10 @@ Run `just` to list the recipes, and `just help RECIPE` to read about one of them
 - Write a test for each change in behaviour. The tests have to cover all code.
 - Run `just verify` before you commit. It formats the code, and runs the tests and the checks.
 - Add a line to `CHANGELOG.md` under `[Unreleased]` when Update-time behaves differently for its users. Link the issue in that line.
-- Leave the generated documents alone. Edit `docs/README.md.in` or `docs/log-messages.md.in` instead, and run `just readme` to regenerate `README.md` and `docs/log-messages.md`. Run `just architecture` to regenerate `docs/architecture.md`.
+- Run `just docs` to build the documentation, and open `build/docs/index.html` to read it.
+- Leave the generated pages alone. Edit the template of a page, such as `docs/usage.md.in`, instead of the page that `just docs` generates from it.
 
-The [architecture](docs/architecture.md) shows the layers of the code. The [code review criteria](.claude/CLAUDE.md#code-review) apply to every change, also when you don't use an AI agent.
+The [architecture](https://update-time.readthedocs.io/en/latest/architecture.html) shows the layers of the code. The [code review criteria](https://github.com/ICTU/update-time/blob/main/.claude/CLAUDE.md#code-review) apply to every change, also when you don't use an AI agent.
 
 ## Where can I go for help?
 

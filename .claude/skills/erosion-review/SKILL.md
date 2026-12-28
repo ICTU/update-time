@@ -36,10 +36,10 @@ Then measure, with the baseline in place of `BASE`:
 | :--- | :--- |
 | Which files grew? | `git diff --numstat BASE HEAD -- src tests tools docs .claude justfile` |
 | Which files change most often? | `git log --format= --name-only BASE..HEAD -- src \| sort \| uniq -c \| sort -rn` |
-| Which files are largest? | `git grep -c '' HEAD -- 'src/*.py' 'tests/*.py' 'tools/*.py'` |
-| How long is the prose? | `git show BASE:docs/README.md.in \| wc -w`, and `wc -w` on the file now. Do the same for `.claude/CLAUDE.md` |
+| Which files are largest? | `git grep -c '' HEAD -- 'src/*.py' 'tests/*.py' 'tools/*.py' 'docs/*.py'` |
+| How long is the prose? | `git grep -h '' BASE -- 'docs/*.md' 'docs/*.md.in' ':!docs/log-messages.md' ':!docs/architecture.md' \| wc -w`, and the same with `HEAD`. Do the same for `.claude/CLAUDE.md` |
 | Which rules were loosened? | `git diff BASE HEAD -- pyproject.toml .vale.ini tools/fixit_rules.py tests/update_time/test_architecture.py` |
-| Which suppressions are there? | `git grep -nE 'noqa\|nosec\|pragma: no cover\|: ignore\|lint-ignore\|lint-fixme' -- src tests tools` |
+| Which suppressions are there? | `git grep -nE 'noqa\|nosec\|pragma: no cover\|: ignore\|lint-ignore\|lint-fixme' -- src tests tools 'docs/*.py'` |
 
 A backslash before a `|` belongs to the table, not to the command.
 
@@ -80,7 +80,7 @@ A special case is cheap to add, and nobody removes it later. Several special cas
 - Does the reason for each suppression, whitelist entry, and ignored rule still hold?
 - Which workarounds name a bug or a version of another tool? Check whether that tool fixed it.
 - Which fallbacks handle a case that can no longer occur?
-- For which special cases in the behaviour does the README need an “except” or an “unless”? Would one rule for all cases serve the user as well?
+- For which special cases in the behaviour does the documentation need an “except” or an “unless”? Would one rule for all cases serve the user as well?
 
 ### Needless code
 
@@ -97,14 +97,14 @@ A special case is cheap to add, and nobody removes it later. Several special cas
 
 ### Vocabulary
 
-- Which concept has two names in the code, the log messages, and the README? Which name stands for two concepts?
+- Which concept has two names in the code, the log messages, and the documentation? Which name stands for two concepts?
 - Which names describe what the code did before it changed?
 
 ### Documentation
 
 Read each document from start to end, as the reader it is for.
 
-- **README**: Which sentences describe how the code works, rather than what the user sees or has to do? Which cases are too rare to mention? Which facts appear in more than one section? Does each section still answer the question in its heading?
+- **The README and the pages in `docs`**: Which sentences describe how the code works, rather than what the user sees or has to do? Which cases are too rare to mention? Which facts appear in more than one section, or on more than one page? Does each section still answer the question in its heading?
 - **Docstrings and comments**: Which explain code that could be made clear instead? Which tell the history of a change? Which are longer than the code they describe? Which sentences break the docstring criteria in `.claude/CLAUDE.md`? Read each docstring of several lines sentence by sentence.
 - **`.claude/CLAUDE.md`**: Which rules contradict each other, repeat each other, or repeat what a check enforces? Which gained special cases until the rule was lost?
 - Pick some claims from each document and check them against the code.
@@ -148,7 +148,7 @@ Then fix the trivial issues, once every subagent has reported. An issue is trivi
 - There is one obvious fix, so the user has nothing to choose.
 - The fix stays within a few lines of one module or document.
 
-Examples are an outdated docstring, a sentence the README repeats, and a suppression that can go. An issue that keeps coming back is not trivial, since its cause needs a fix. When in doubt, put the issue on the list.
+Examples are an outdated docstring, a sentence the documentation repeats, and a suppression that can go. An issue that keeps coming back is not trivial, since its cause needs a fix. When in doubt, put the issue on the list.
 
 Run `just verify` after the fixes. If a fix turns out not to be trivial, undo it by editing the file back, and put the issue on the list.
 

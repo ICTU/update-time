@@ -1,0 +1,120 @@
+# Updating
+
+Update-time scans your repository for references. A *reference* is one occurrence of a dependency in a file, such as `FROM python:3.12` in a Dockerfile or `humanize==4.15.0` in a `requirements.txt`. Each reference has a *dependency type*, such as Docker images or Python dependencies. The file the reference sits in tells Update-time its dependency type. The dependency type decides the *source* that Update-time asks for versions, such as Docker Hub or PyPI.
+
+Update-time updates each reference to the newest version that its source offers. It waits until that version is older than the cooldown, and can hold back the major or minor updates. It also adds a [hash pin](#pinning) wherever the reference can hold one.
+
+## What is updated
+
+Update-time updates the following types of dependencies, found in the listed files, and using the listed sources. Where a package manager manages the dependencies, Update-time works through that package manager. Update-time updates the other dependency types itself:
+
+| Dependency type | Files | Source | Updated by |
+| :-------------- | :---- | :----- | :--------- |
+| [Python dependencies](python-dependencies.md) | `pyproject.toml`, `requirements.txt` and the sources of a compiled one, and PEP 723 inline script metadata (`# /// script` blocks in `*.py` files) | [PyPI](https://pypi.org) | Update-time, uv, Poetry, PDM, or pip-compile |
+| [npm, pnpm, yarn, and bun dependencies](node-dependencies.md) | `package.json`, `pnpm-workspace.yaml`, `.yarnrc.yml`, and the lock files | [npm registry](https://registry.npmjs.org) | npm, pnpm, yarn, or bun, whichever manages the `package.json` |
+| [Maven dependencies](maven-dependencies.md) | `pom.xml` | the repositories the project's Maven build resolves from | Maven's [versions plugin](https://www.mojohaus.org/versions/versions-maven-plugin/) |
+| [Node engine version](node-and-python-versions.md) | `package.json` | the latest [Node](https://hub.docker.com/_/node) release on Docker Hub | Update-time |
+| [Node version](node-and-python-versions.md) | `.nvmrc` | the latest [Node](https://hub.docker.com/_/node) release on Docker Hub | Update-time |
+| [Python version](node-and-python-versions.md) | `.python-version` | the latest [Python](https://hub.docker.com/_/python) release on Docker Hub | Update-time |
+| [Docker images](docker-images.md) | Dockerfiles, CircleCI configs, `.gitlab-ci.yml`, Docker Compose files, Helm charts, and devcontainer configs | OCI registries ([Docker Hub](https://hub.docker.com), `ghcr.io`, `mcr.microsoft.com`, …) | Update-time |
+| [GitHub Actions](github-actions-and-pre-commit-hooks.md) | YAML files under `.github/` | [GitHub API](https://api.github.com) | Update-time |
+| [Pre-commit hooks](github-actions-and-pre-commit-hooks.md) | `.pre-commit-config.yaml` | [GitHub API](https://api.github.com) | Update-time |
+| [jsDelivr npm URLs](jsdelivr-npm-urls.md) | Sphinx config | [npm registry](https://registry.npmjs.org) | Update-time |
+
+Update-time skips hidden directories and files, such as `.git/` and `.venv/`, except the ones Update-time looks for, such as `.github/`, `.circleci/`, and `.nvmrc`. It also skips the directories @@ALWAYS_IGNORED_DIRECTORIES@@, and the directories `--exclude-path` names.
+
+### What applies to each dependency type
+
+The table shows for which dependency types Update-time adds a [hash pin](#pinning), honours the [cooldown](#cooldown), and gives each of the [warnings](warnings.md). A cell that names a source, such as Docker Hub, applies to the dependencies that source hosts. In the last column, GitHub applies to the dependencies whose repository GitHub hosts. The page of each dependency type explains its cells:
+
+| Dependency type | Hash pin | Cooldown | Stale | Yanked | Vulnerable | Archived |
+| :-------------- | :------: | :------: | :---: | :----: | :--------: | :------: |
+| [Python dependencies](python-dependencies.md) | — | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [npm, pnpm, yarn, and bun dependencies](node-dependencies.md) | — | ✅ | ✅ | ✅ | ✅ | GitHub |
+| [Maven dependencies](maven-dependencies.md) | — | Maven Central | Maven Central | — | ✅ | GitHub |
+| [Node engine version](node-and-python-versions.md) | — | ✅ | ✅ | — | — | ✅ |
+| [Node version](node-and-python-versions.md) | — | ✅ | ✅ | — | — | ✅ |
+| [Python version](node-and-python-versions.md) | — | ✅ | ✅ | — | — | ✅ |
+| [Docker images](docker-images.md) | ✅ | Docker Hub | Docker Hub | — | — | Docker Hub, GitHub |
+| [GitHub Actions](github-actions-and-pre-commit-hooks.md) | ✅ | ✅ | ✅ | — | ✅ | ✅ |
+| [Pre-commit hooks](github-actions-and-pre-commit-hooks.md) | ✅ | ✅ | ✅ | — | — | ✅ |
+| [jsDelivr npm URLs](jsdelivr-npm-urls.md) | ✅ | ✅ | ✅ | ✅ | ✅ | GitHub |
+
+The page of each dependency type answers the same questions: what files, dependencies, and versions Update-time updates. It also says how pinning, the cooldown, staleness, yanks, vulnerabilities, and archival are handled, and where a marker can go. GitHub Actions and pre-commit hooks behave alike, so they share a page. So do the Node engine version, the Node version, and the Python version.
+
+### Package managers
+
+Where Update-time would run a package manager, the package manager has to be on the path and reach its minimum version. Otherwise, Update-time neither runs the package manager nor checks the dependencies it manages, and reports why at `ERROR`. Maven also runs from the project's own `./mvnw`, without a `mvn` on the path.
+
+The minimum version is the first version that has every feature Update-time uses, such as the option that takes the [cooldown](#cooldown). Update-time asks the package manager for its version in the directory it runs the package manager in. Update-time reports a package manager below its minimum as:
+
+```console
+@@MANAGER_TOO_OLD_ERROR@@
+```
+
+Where Update-time cannot read the version, it runs the package manager anyway, and warns, since a version it cannot read is more likely new than old. The minimum versions are:
+
+@@MINIMUM_VERSIONS_TABLE@@
+
+pip-compile also needs pip 26.1 or later to apply the cooldown. Update-time does not check pip's version, so with an older pip the recompile fails. Update-time does not require a minimum version of Maven, since it applies the cooldown of a Maven dependency itself.
+
+Update-time does not run a package manager for every project, such as one without a lock file. It logs why, as [`manager-not-run`](log-messages.md#manager-not-run) at `DEBUG` or [`manager-cannot-run`](log-messages.md#manager-cannot-run) at `WARNING`. The index of the log messages lists the reasons.
+
+Update-time still checks the dependencies of such a project. A dependency without an exact pin gets the staleness and archival checks alone, since Update-time reads the versions the lock records only where the package manager runs. Update-time skips a `package.json` whose `packageManager` field names a package manager it does not support.
+
+## Pinning
+
+*Pinning* means specifying exactly what a reference should resolve to, rather than leaving that to whatever its source serves at the time. Two things can be pinned: the version a reference resolves to, and the artefact that the version resolves to.
+
+A **version pin** names an exact version, such as `python:3.14` or `humanize==4.15.0`. Its opposite is a **floating pin**, which leaves the version to the source: a floating image tag such as `python:latest`, a range such as `humanize>=4` or npm's `^17.0.0`, a branch such as the `main` in `actions/checkout@main`, or a tag such as `stable-2024`. Update-time updates version pins. It pins a floating image tag to the version and digest the tag serves, and a branch or a tag such as `stable-2024` to the commit it points at (see [Floating image tags](docker-images.md#floating-image-tags) and [GitHub Actions and pre-commit hooks](github-actions-and-pre-commit-hooks.md)). It does not pin a range, because the range states which versions the project accepts. Where the project has a lock file, the package manager records there which version the range resolves to.
+
+A **hash pin** adds a cryptographic hash of the artefact the version resolves to — an image digest, a commit SHA, or an integrity hash. The difference with a version pin is immutability. A version pin can be re-pointed under you, because a tag can be moved or re-pushed. A hash pin can only match the one thing it was computed from. That is what protects against a supply chain attack, and Update-time adds a hash pin wherever it can (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
+
+### Version precision
+
+When Update-time updates a version, it picks the most precise spelling of the new version that the source offers. So `python:3.12` moves to `python:3.13.0` where both `3.13` and `3.13.0` exist, and a `.python-version` entry of `3.12` becomes `3.13.2`. Where the source offers only `python:3.13`, `python:3.12` moves to that.
+
+A version that is not updated keeps its spelling, so `python:3.12` stays as it is when the newest matching tag is `3.12.0`.
+
+### Hash drift
+
+Sometimes a reference already carries a hash pin, and only what it points at changed. Update-time warns about that and leaves the pin unchanged. It never silently adopts a changed target, which would defeat the immutability a pin exists to provide. Hash drift takes five forms:
+
+```console
+@@DRIFT_WARNINGS@@
+```
+
+- *Digest drift*: an image tag was re-pushed, so the registry serves another digest under the same tag.
+- *Tag drift*: the tag of a GitHub Action or pre-commit hook now points at another commit than the one the reference pins.
+- *Branch drift*: the branch has moved on from the commit the reference pins.
+- *Ref drift*: tag drift where GitHub does not say whether the name is a tag or a branch. Update-time treats it as a tag.
+- *Integrity hash mismatch*: jsDelivr serves another hash than the one the URL declares. The browser refuses to load the script until the hash matches. Update-time never adopts this form, and leaves correcting the hash to you.
+
+Update-time warns about a moved tag or a re-pushed image right away, without waiting for the [cooldown](#cooldown), since a pin exists to catch exactly that. A branch is meant to move, so Update-time warns about it only when a new commit on it is older than the cooldown. To have Update-time adopt drift instead of warning about it, mark the reference `allow[hash-drift]` (see [Adopting hash drift](markers.md#adopting-hash-drift)).
+
+## Cooldown
+
+To avoid adopting releases that are too fresh to trust, Update-time honours a cooldown period. It holds back a version published inside that period. The cooldown defaults to **7 days**. Change it with the `--cooldown` option, for example `update-time --cooldown 14`. A marker can set the cooldown of a single reference (see [Setting a cooldown period](markers.md#setting-a-cooldown-period)).
+
+Some sources do not report when a version was published, so the cooldown does not reach every dependency (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
+
+Where a package manager applies the cooldown, Update-time hands it the value, once for the whole run. PDM, and uv when it recompiles a requirements file, also get the cooldown that a marker sets for a dependency. When uv locks a project or a script, uv takes the cooldown of a package from its own `exclude-newer-package` setting (see [Python dependencies](python-dependencies.md#cooldown)). Update-time does not hand the value over where the package manager's own settings already hold a cooldown.
+
+A lock file or a compiled requirements file can hold a version younger than the cooldown, for example on the first run that applies one. uv, pip-compile, Poetry, PDM, npm, and yarn then move that version back, and Update-time reports that at `INFO`. bun moves it back only where the declared range admits an older version. pnpm refuses to update, and names each version it rejects.
+
+> [!NOTE]
+> The cooldown holds back updates and the adoption of [hash drift](#hash-drift). Pinning does not change what the reference resolves to, so the cooldown does not hold back a [pin](#pinning).
+
+## Update level
+
+By default, Update-time takes every update, whatever its level. Pass `--max-update-level` to hold back the larger ones. `--max-update-level minor` takes the minor and patch updates and holds back the major ones. `--max-update-level patch` takes the patch updates alone. A marker can set the level of a single reference (see [Setting an update level](markers.md#setting-an-update-level)).
+
+So you can take updates in two rhythms without editing a file. Run `update-time --max-update-level minor` on a schedule for the routine updates. Run `update-time` without the option when you are ready for the major ones.
+
+The levels are positional, not semantic: they refer to a component's position in the version, not to the project's compatibility promises. So “stay on Python 3.12” is `--max-update-level patch`, although Python 3.13 shipped breaking changes.
+
+The level holds back what lies above the version the reference is on, so it moves along with the reference. Under `--max-update-level patch`, `python:3.12.1` moves to the newest `3.12` release, and from `3.13.0` on to the newest `3.13` release. A missing component counts as zero, so the level `patch` on `node:22` holds back `22.1`. A GitHub Action or pre-commit hook on a tag such as `v4` is on the release the tag points at, so the level `patch` moves `v4` on `4.3.1` to the newest `4.3` release. The level does not affect a version embedded in a suffix, such as the `3.23` in `alpine3.23`.
+
+A [bound](markers.md#bounding-an-update) applies on top of the level, so under `--max-update-level minor`, `allow[update<3.5]` on `3.2` moves to the newest `3.4` release.
+
+npm, pnpm, yarn, and bun keep a dependency within the range its `package.json` or catalog declares, so the level does not reach them. uv, Poetry, and PDM do not take the level for the dependencies of a dependency either, so a lock file can move one of them across a major version. To prevent that, give the dependency an upper bound, such as `urllib3<3` under `constraint-dependencies` in `[tool.uv]`.

@@ -1,4 +1,4 @@
-"""Unit tests for the sample log lines the README and the index of the log messages show."""
+"""Unit tests for the sample log lines the pages of the documentation show."""
 
 import ast
 import logging
@@ -34,7 +34,7 @@ def _names_a_line(location: ast.Call) -> bool:
 
 
 class CaptureTest(unittest.TestCase):
-    """Unit tests for collecting logged records as the README's blocks and the index's samples."""
+    """Unit tests for collecting logged records as the blocks of the pages and the samples of the index."""
 
     def test_delimiters_are_dropped(self):
         """Test that a record renders as `LEVEL message`, without the delimiters only the highlighter reads."""

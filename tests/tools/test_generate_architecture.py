@@ -1,7 +1,6 @@
 """Unit tests for generating the architecture document from the dependencies in the package."""
 
 import re
-import sys
 import unittest
 from typing import Final
 from unittest.mock import Mock, patch
@@ -13,7 +12,7 @@ from tools.generate_architecture import (
     _layer,
     _package_diagram,
     _packages,
-    main,
+    write_architecture,
 )
 
 _TEST_EACH_LAYER_IS_NAMED_ONCE_WITHOUT_THE_PACKAGE_PATTERN: Final[re.Pattern[str]] = re.compile(r"\b[a-z_]+\b")
@@ -78,25 +77,11 @@ def _edge(source: str, target: str, count: int = 1) -> GraphReportEdge:
 
 
 @patch("tools.generate_architecture.project_graph")
-class MainTest(unittest.TestCase):
-    """Unit tests for regenerating the architecture document from the project's dependencies."""
-
-    def test_stale_document_is_named_with_the_recipe_that_regenerates_it(self, project_graph: Mock):
-        """Test that the document is drawn from the project's dependencies, and named with `just architecture`."""
-        _serve_edges(project_graph, layers=(_edge("io", "domain"),))
-        with (
-            patch.object(sys, "argv", ["generate_architecture", "--check"]),
-            patch("pathlib.Path.is_file", Mock(return_value=False)),
-            self.assertRaises(SystemExit) as raised,
-        ):
-            main()
-        self.assertIn("docs/architecture.md out of date, run `just architecture` to regenerate", str(raised.exception))
+class WriteArchitectureTest(unittest.TestCase):
+    """Unit tests for writing the architecture document from the project's dependencies."""
 
     @kills.delete(_packages, "[0] == _PACKAGE")
-    @patch("tools.generate_architecture.write_or_check")
-    def test_the_document_draws_every_layer_and_package_below_the_layers(
-        self, write_or_check: Mock, project_graph: Mock
-    ):
+    def test_the_document_draws_every_layer_and_package_below_the_layers(self, project_graph: Mock):
         """Test that each layer and package below one gets a section, by path, whether its modules import each other."""
         _serve_edges(
             project_graph,
@@ -109,8 +94,7 @@ class MainTest(unittest.TestCase):
             ),
             files=("update_time/formats/xml.py", "mutation_time/checks/mutation.py"),
         )
-        main()
-        document = next(iter(write_or_check.call_args.args[0].values()))
+        document = self.written_document()
         self.assertEqual(
             _TEST_HEADING_PATTERN.findall(document),
             [
@@ -139,10 +123,16 @@ class MainTest(unittest.TestCase):
             ],
         )
 
-    @patch("tools.generate_architecture.write_or_check")
-    def test_a_layers_section_comes_before_its_packages_and_draws_each_as_one_node(
-        self, write_or_check: Mock, project_graph: Mock
-    ):
+    def written_document(self) -> str:
+        """Return the document, asserting that it is written to the architecture page."""
+        with patch("pathlib.Path.write_text", autospec=True) as write_text:
+            write_architecture()
+        write_text.assert_called_once()
+        path, document = write_text.call_args.args
+        self.assertEqual(path.parts[-2:], ("docs", "architecture.md"))
+        return document
+
+    def test_a_layers_section_comes_before_its_packages_and_draws_each_as_one_node(self, project_graph: Mock):
         """Test that a layer's section comes before its packages' sections, and draws each package as one node."""
         _serve_edges(
             project_graph,
@@ -154,8 +144,7 @@ class MainTest(unittest.TestCase):
                 _edge("sources/oci.py", "io/fetch.py"),
             ),
         )
-        main()
-        document = next(iter(write_or_check.call_args.args[0].values()))
+        document = self.written_document()
         self.assertEqual(
             _TEST_HEADING_PATTERN.findall(document),
             [("domain", "layer"), ("io", "layer"), ("sources", "layer"), ("sources/github", "package")],
@@ -176,7 +165,7 @@ def _serve_edges(
     project_graph: Mock,
     *,
     layers: tuple[GraphReportEdge, ...],
-    modules: tuple[GraphReportEdge, ...] = (),
+    modules: tuple[GraphReportEdge, ...],
     files: tuple[str, ...] = (),
 ) -> None:
     """Have the project graph report the edges between the layers, and the modules and their edges where it is not.

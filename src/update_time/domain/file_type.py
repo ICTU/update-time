@@ -8,7 +8,7 @@ from typing import Final
 class FileType:
     """A kind of file Update-time scans, such as Dockerfiles or a Sphinx config."""
 
-    name: str  # As the README's first table and the command-line help name it
+    name: str  # As the documentation and the command-line help name it
     patterns: tuple[str, ...]  # The glob patterns that find these files, relative to the directory walked
     start: str = ""  # The directory to walk, relative to the scan root; the scan root itself when empty
     case_sensitive: bool | None = None  # Whether the other patterns match case, or the platform's default when None

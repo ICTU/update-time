@@ -7,5 +7,14 @@ __pycache__
 .venv/
 build/
 dist/
+docs/_static/log-output.svg
+docs/architecture.md
+docs/docker-images.md
+docs/index.md
+docs/log-messages.md
+docs/markers.md
+docs/updating.md
+docs/usage.md
+docs/warnings.md
 htmlcov/
 *.egg-info

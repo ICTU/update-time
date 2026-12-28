@@ -1,9 +1,7 @@
 """Command-line interface."""
 
 import argparse
-from importlib.metadata import version
 from pathlib import Path
-from typing import Final
 
 from update_time.domain.bound import MAX_UPDATE_LEVEL, UPDATE_LEVELS
 from update_time.domain.cooldown import COOLDOWN
@@ -15,9 +13,8 @@ from update_time.primitives.path import normalized_path
 from update_time.primitives.text import comma_separated, prose_list
 
 from .filesystem import ALWAYS_IGNORED_DIRECTORIES, inside_git_repository
+from .installation import VERSION
 from .log import LOG_LEVEL, LOG_LEVELS
-
-VERSION: Final[str] = version("update-time")
 
 
 def parse_args() -> argparse.Namespace:

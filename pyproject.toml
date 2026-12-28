@@ -33,6 +33,7 @@ dependencies = [
     "tomlkit==0.15.3",
 ]
 urls.Changelog = "https://github.com/ICTU/update-time/blob/main/CHANGELOG.md"
+urls.Documentation = "https://update-time.readthedocs.io/en/latest/"
 urls.Issues = "https://github.com/ICTU/update-time/issues"
 urls.Repository = "https://github.com/ICTU/update-time"
 scripts.update-time = "update_time.updaters.update:main"
@@ -62,6 +63,13 @@ dev = [
     "yamllint==1.38.0",
     "zizmor==1.33.1",
 ]
+docs = [
+    "furo==2025.12.19",
+    "myst-parser==5.2.1",
+    "sphinx==9.2.0",
+    "sphinx-design==0.8.0",
+    "sphinxcontrib-mermaid==2.1.1",
+]
 
 [tool.uv]
 exclude-newer = "7 days"  # managed by Update-time — remove this comment to prevent Update-time from changing it
@@ -90,6 +98,10 @@ lint.per-file-ignores."**/fixit_rules.py" = [
     "ARG002",
     "N802",
     "RUF012",
+]
+lint.per-file-ignores."docs/conf.py" = [
+    "A001",   # https://docs.astral.sh/ruff/rules/builtin-variable-shadowing/ - Sphinx names a setting `copyright`
+    "INP001", # https://docs.astral.sh/ruff/rules/implicit-namespace-package/ - Sphinx runs the file, nothing imports it
 ]
 lint.per-file-ignores."tests/**" = [
     "ANN201", # https://docs.astral.sh/ruff/rules/missing-return-type-undocumented-public-function/ - test methods don't declare that they return None

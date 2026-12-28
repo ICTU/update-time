@@ -4,7 +4,10 @@ import unittest
 from typing import Final
 
 from mutation_time.mutation import kills
-from tools.log_index import _entry, _log_index, _stop_unless_complete
+from tools.log_index import _entry, _log_index, _stop_unless_complete, generate_log_index
+from tools.log_samples import sample_log_lines
+
+from update_time.io.log import Logger
 
 _SAMPLE: Final[str] = "INFO New version available for humanize in docs/requirements.txt:12: 4.15.0 (new-version)"
 
@@ -19,6 +22,14 @@ class LogIndexTest(unittest.TestCase):
         template = "@@new-version@@\n\nUpdate-time found a newer version.\n"
         self.assertEqual(_log_index(template, {"new-version": _SAMPLE}, ["new-version"]), expected)
 
+    def test_the_index_has_an_entry_for_every_log_message(self):
+        """Test that the index gives each log message a heading naming the message."""
+        index = generate_log_index(sample_log_lines().by_name)
+        headings = {line.removeprefix("### ") for line in index.splitlines() if line.startswith("### ")}
+        names = [message.name for message in Logger.messages()]
+        self.assertIn("command-run", names)
+        self.assertEqual([name for name in names if name not in headings], [])
+
     @kills.replace(_stop_unless_complete, "names - placed.keys(),", "set() - placed.keys(),")
     def test_a_message_without_a_placeholder_stops_the_generator(self):
         """Test that the generator stops, naming each log message the template has no placeholder for."""
@@ -27,7 +38,7 @@ class LogIndexTest(unittest.TestCase):
 
     def assert_stops(self, template: str, names: list[str], reason: str) -> None:
         """Assert that generating the index from the template, with a sample of `new-version` alone, stops."""
-        with self.assertRaises(SystemExit) as raised:
+        with self.assertRaises(ValueError) as raised:
             _log_index(template, {"new-version": _SAMPLE}, names)
         self.assertEqual(str(raised.exception), reason)
 

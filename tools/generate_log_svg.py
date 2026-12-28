@@ -1,7 +1,7 @@
-"""Render the log-output screenshot (docs/log-output.svg) shown in the README.
+"""Render the log-output screenshot that the README and the home page of the documentation show.
 
 A handful of representative log lines are emitted through Update-time's own `Logger` and rendered by the handler
-and theme a run uses, then exported as an SVG, so the README shows exactly how the colored output looks.
+and theme a run uses, then exported as an SVG, so the screenshot shows exactly how the colored output looks.
 """
 
 import io
@@ -27,7 +27,7 @@ from .log_fixtures import VULNERABILITY, reference, stale_publication_date
 
 
 def generate() -> _LogOutput:
-    """Return the sample log output as the SVG screenshot and as the plain text the README falls back to."""
+    """Return the sample log output as the SVG screenshot and as the plain text of the home page."""
     console = Console(
         record=True,
         width=100,
@@ -76,19 +76,19 @@ class _FixedTime(logging.Filter):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _LogOutput:
-    """The sample log output in the two forms the README embeds: the SVG screenshot and its plain-text fallback."""
+    """The sample log output in the two forms the home page shows: the SVG screenshot and its plain text."""
 
     svg: str
     text: str
 
 
 def _portable(svg: str) -> str:
-    """Make Rich's SVG render inline on GitHub, where it is embedded as an `<img>` from raw.githubusercontent.com.
+    """Make Rich's SVG render where a page embeds it as an `<img>`.
 
     Two tweaks. The first copies the `viewBox` size onto the `<svg>` element, since Rich emits none and a
-    size-less SVG shows as a broken image in Safari and renders tiny elsewhere. The second drops each
-    `@font-face`'s external CDN `url(...)` source, which the raw host's `sandbox` CSP blocks and some renderers
-    reject outright, leaving only the `local(...)` source so text falls back to a system monospace font.
+    size-less SVG shows as a broken image in Safari and renders tiny elsewhere. The second drops the
+    external CDN `url(...)` source of each `@font-face`, and leaves the `local(...)` one, so text falls back to a
+    system monospace font. A browser does not load an external source for an image, and some renderers reject one.
     """
     match = _MATCH_PATTERN.search(svg)
     if match is None:  # pragma: no cover - Rich always emits a viewBox

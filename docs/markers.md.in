@@ -1,0 +1,304 @@
+# Controlling updates and warnings per reference
+
+Markers of the form `# update-time: <directive>` let you steer what happens to an individual reference. You can hold a reference back with one, or set a value for it, such as its own cooldown. You can also bound how far it may move, or opt it into behaviour that is off by default. A marker is a comment wherever the file can hold one, and a field where it cannot (see [Where to put a marker](#where-to-put-a-marker)).
+
+## The anatomy of a marker
+
+The rest of this page names the parts of a marker, so here is one taken apart:
+
+```text
+humanize==4.15.0  # update-time: ignore[yanked, archived] set[stale-after=180] allow[update<5] (until 5.0)
+                  └───────────────────────────────── marker ─────────────────────────────────┘ └ reason ─┘
+                                 └───── directive ──────┘ └─── directive ────┘ └─ directive ─┘
+                                 └verb┘└─── bracket ────┘ └─┘└─── bracket ───┘ └───┘└bracket─┘
+```
+
+Directives that use the same verb can be combined: `ignore[yanked, archived]` is equivalent to `ignore[yanked] ignore[archived]`.
+
+Zooming in on brackets:
+
+```text
+ignore[yanked, archived]
+       └─┬──┘  └──┬───┘
+         └────────┴─ item: a scope named alone, here silencing the yank and the archival warning
+
+set[stale-after=180]
+    └────┬────┘ └┬┘
+         │       └─ value: what the item sets for this reference, here 180 days
+         └─ key: the command-line option the item overrides, here --stale-after
+```
+
+A `set` item steers a scope too: `stale-after=180` steers the `stale` scope.
+
+| Term | What it is | Example |
+| :--- | :--------- | :------ |
+| Marker | the directives steering one reference: a `# update-time:` comment, up to its last directive, or a field's value | `# update-time: ignore[yanked] allow[update<3.13]` |
+| Directive | a verb and the bracket it carries. A marker holds one or more directives | `set[stale-after=180]` |
+| Verb | `ignore` drops what its items name, `allow` keeps it, and `set` sets a value | `ignore`, `allow`, `set` |
+| Bracket | what a directive's `[…]` holds: its items, separated by commas | `[yanked, archived]` |
+| Item | one entry in a bracket: a scope, a [bound](#bounding-an-update), an [advisory](#silencing-specific-vulnerabilities), or a [key with a value](#overriding-a-command-line-option) | `stale-after=180` |
+| Key | in a `set` item, the command-line option the item overrides | `stale-after` |
+| Value | in a `set` item, what follows the `=`: what the item sets for this reference | `180` |
+| Scope | what an item steers: `update`, `cooldown`, `stale`, `yanked`, `vulnerable`, `archived`, `hash-drift`, or `floating-pin` | `ignore[yanked]` steers the yank warning |
+| Reason | free text after the last directive, which Update-time ignores | `(pinned until the 3.13 migration)` |
+
+Each scope takes the directives below. Update-time reports an item in any other directive as [invalid](#invalid-markers).
+
+| Scope | Directives |
+| :---- | :---- |
+| `update` | `ignore[update]`, `allow[update]`, a [bound](#bounding-an-update) such as `allow[update<5]`, and `set[max-update-level=LEVEL]` |
+| `cooldown` | `set[cooldown=DAYS]` |
+| `stale` | `set[stale-after=DAYS]` |
+| `yanked` | `ignore[yanked]` |
+| `vulnerable` | `set[vulnerability-level=LEVEL]` and `ignore[vulnerable=ID]` |
+| `archived` | `ignore[archived]` |
+| `hash-drift` | `allow[hash-drift]` and `ignore[hash-drift]` |
+| `floating-pin` | `allow[floating-pin]` and `ignore[floating-pin]` |
+
+Set a value or a bound once per reference. Setting one twice has an undefined result.
+
+## Holding a reference back
+
+`# update-time: ignore[update]` keeps a deliberately pinned reference on its current version: Update-time does not update it. Use it for a known incompatibility or a deferred migration, or to keep something reproducible. The reference's warnings still apply.
+
+An `ignore[update]` wins over any directive beside it that would change the reference: a [bound](#bounding-an-update), an [`allow[hash-drift]`](#adopting-hash-drift), or an [`allow[floating-pin]`](#keeping-a-pin-floating).
+
+## Silencing a warning
+
+Each warning has a directive that silences it for one reference. The reference keeps updating, and the other warnings stay:
+
+| Marker | Silences the warning about |
+| :----- | :------------------------- |
+| `# update-time: set[stale-after=0]` | a 🕸️ stale dependency you acknowledged |
+| `# update-time: ignore[yanked]` | a 🚫 yank you decided to live with |
+| `# update-time: set[vulnerability-level=none]` | the 🛡️ vulnerabilities of a dependency you assessed |
+| `# update-time: ignore[archived]` | an 🗄️ archived dependency you decided to keep using |
+
+Combine directives to silence more, or to hold the update back as well, as in `# update-time: ignore[update, yanked] set[stale-after=0]`.
+
+### Silencing specific vulnerabilities
+
+`set[vulnerability-level=none]` silences every [vulnerability](warnings.md#vulnerable-dependencies) warning a reference gets. To silence just one of them — a vulnerability you assessed and decided to live with — name the advisory after the `vulnerable` scope:
+
+```text
+django==3.2.0  # update-time: ignore[vulnerable=GHSA-2gwj-7jmv-h26r] (assessed, we don't use the affected query API)
+```
+
+A marker can name the vulnerability by any of its identifiers (see [Vulnerable dependencies](warnings.md#vulnerable-dependencies)). So a marker naming the `CVE-…` silences a warning reported under the `GHSA-…`.
+
+To silence a second advisory, add a second item: `# update-time: ignore[vulnerable=GHSA-2gwj-7jmv-h26r, vulnerable=CVE-2021-31542]`. The comma separates the bracket's items, so each identifier needs a `vulnerable=` of its own.
+
+The reference keeps updating, and Update-time still warns about every other advisory affecting the version it lands on. So a vulnerability found after you wrote the marker still reaches you. To silence an advisory wherever it appears, pass `--ignore-vulnerability` (see [Vulnerable dependencies](warnings.md#vulnerable-dependencies)).
+
+## Overriding a command-line option
+
+A `set` directive overrides a command-line option for the reference carrying it, whatever the option is set to. Its key names the option, and its value replaces the option's value. Every other reference in the run keeps the run's value:
+
+| Item | Sets | Overrides |
+| :--- | :--- | :-------- |
+| `stale-after=DAYS` | the [staleness threshold](#setting-a-staleness-threshold) | `--stale-after` |
+| `cooldown=DAYS` | the [cooldown](#setting-a-cooldown-period) | `--cooldown` |
+| `vulnerability-level=LEVEL` | the [risk level](#setting-a-risk-level) to warn from | `--vulnerability-level` |
+| `max-update-level=LEVEL` | the [update level](#setting-an-update-level) to update up to | `--max-update-level` |
+
+### Setting a staleness threshold
+
+`# update-time: set[stale-after=90]` warns as soon as the reference's newest release is more than 90 days old. Use it for a critical dependency you want to hear about early, or for a low-churn library that shouldn't be flagged for years:
+
+```text
+humanize==4.15.0  # update-time: set[stale-after=90] (critical, warn early)
+```
+
+`set[stale-after=0]` silences the staleness warning for one reference.
+
+### Setting a cooldown period
+
+The [cooldown](updating.md#cooldown) holds back releases that are too fresh to trust. `# update-time: set[cooldown=30]` drops update candidates published less than 30 days ago. Use it for a dependency that burned you before, or one you trust enough to adopt sooner than the rest:
+
+```text
+some-flaky-lib==2.1.0  # update-time: set[cooldown=30] (burned by 2.0.0)
+```
+
+To adopt new releases for one reference as soon as they ship, write `set[cooldown=0]`.
+
+The override reaches the dependencies whose cooldown Update-time enforces itself, the packages of a requirements file uv recompiles, and the dependencies of a project PDM locks (see [Python dependencies](python-dependencies.md#cooldown)). It does nothing for the dependencies that another package manager locks or pip-compile recompiles (see [Cooldown](updating.md#cooldown)). For a package that uv locks, set the cooldown in uv's `exclude-newer-package` setting instead.
+
+### Setting a risk level
+
+`# update-time: set[vulnerability-level=high]` warns about that reference's `high` and `critical` vulnerabilities, and stays quiet about its `low` and `moderate` ones. Use it for a dependency where you act on `high` and `critical` alone. The level keeps silencing mild advisories published later, so it states a policy rather than a judgement on the advisories the version has today:
+
+```text
+django==3.2.0  # update-time: set[vulnerability-level=high] (we act on high and worse for this dependency)
+```
+
+`set[vulnerability-level=none]` silences every vulnerability warning for one reference, a vulnerability of unknown severity included.
+
+### Setting an update level
+
+`# update-time: set[max-update-level=patch]` keeps the reference to patch updates (see [Update level](updating.md#update-level)). Use it for a dependency you keep on its line until you migrate:
+
+```dockerfile
+# update-time: set[max-update-level=patch]
+FROM python:3.12.1-bookworm-slim
+```
+
+## Adopting hash drift
+
+`# update-time: allow[hash-drift]` opts an already-pinned reference *into* adopting its drift, in this run and in every later one (see [Hash drift](updating.md#hash-drift)). Update-time then re-pins the reference to the new digest or commit, instead of only warning about the drift. As with an update, Update-time waits until the new digest or commit is older than the [cooldown](updating.md#cooldown), and holds the drift back without a warning until then. For a branch, it takes the newest commit older than the cooldown. On a registry other than Docker Hub, it re-pins at once.
+
+`ignore[hash-drift]` is the opposite and the default, so a reference carrying it keeps its pin.
+
+## Keeping a pin floating
+
+`# update-time: allow[floating-pin]` keeps a floating pin as it is: a [floating image tag](docker-images.md#floating-image-tags) such as `python:latest`, an image without a tag such as `python`, a branch such as `actions/checkout@main`, or a tag such as `stable-2024`. Update-time would otherwise pin the image tag to the version and digest it serves, and the branch or tag to the commit it points at (see [GitHub Actions and pre-commit hooks](github-actions-and-pre-commit-hooks.md)). Use the marker for a reference you want to follow a channel or a branch, such as an image you rebuild from `latest` on purpose.
+
+Update-time still checks a reference kept floating for [hash drift](updating.md#hash-drift). It warns about the drift when the image tag now serves another digest than the reference records, or when the branch moved on from the commit the reference records. A reference opted into drift adopts the new digest or commit, while its tag or branch stays as it is.
+
+`ignore[floating-pin]` is the opposite and the default, so Update-time pins a reference carrying it.
+
+## Bounding an update
+
+A bound lets a reference keep updating, while it blocks the jump you are not ready for. It names the versions the reference may move to. For example, `allow[update<3.13]` keeps a `python` base image on its newest `3.12` release and never crosses into `3.13`:
+
+```dockerfile
+# update-time: allow[update<3.13]
+FROM python:3.12.1-bookworm-slim
+```
+
+A bound is a [PEP 440](https://peps.python.org/pep-0440/) version specifier, written directly after `update` inside the brackets. `# update-time: allow[update<specifier>]` **keeps only** the updates whose version satisfies the specifier. `# update-time: ignore[update<specifier>]` **drops** the updates whose version satisfies it, and the plain `ignore[update]` is the drop-everything case.
+
+The same works inline, for image and action references — here `allow[update==7.*]` keeps Redis on its `7.x` line and `ignore[update>=5]` keeps `checkout` below `v5`:
+
+```yaml
+image: redis:7.2  # update-time: allow[update==7.*]
+uses: actions/checkout@v4  # update-time: ignore[update>=5]
+```
+
+A bound narrows the update alone. So a reference gets the hash pin of the version it lands on, even when the bound excludes the version the reference is on.
+
+`allow` and `ignore` are complements, which matters for ranges. For a one-sided bound the two are interchangeable — `allow[update<3.13]` and `ignore[update>=3.13]` express the same ceiling. For a *range* they are opposites. With versions `3.13` through `3.16` available, `allow[update>=3.13,<3.15]` keeps the reference *within* `[3.13, 3.15)` and picks `3.14`. `ignore[update>=3.13,<3.15]` *excludes* that range and skips to `3.16`.
+
+Choose the operator deliberately. To keep `3.12` together with its patch releases while blocking `3.13`, use `<3.13`, `==3.12.*`, or `~=3.12.0`. Don't use `<=3.12` if you want to stay on `3.12`. Since `3.12.1 > 3.12` in PEP 440, it also blocks `3.12.1`, which is rarely what “stay on 3.12” means.
+
+A specifier bound names the version it must not reach, so it goes stale. After you migrate to `3.13`, an `allow[update<3.13]` blocks every update until you rewrite the comment. An [update level](#setting-an-update-level) moves along with the reference, so `set[max-update-level=patch]` keeps working after the migration.
+
+## Writing a marker
+
+### Where to put a marker
+
+A marker is a comment: a `//` comment in a `devcontainer.json`, a `<!-- … -->` comment in a `pom.xml`, and a `#` comment everywhere else. A `package.json` cannot hold a comment, so there a marker is a field.
+
+A marker is written in one of three places, and the file's format decides which:
+
+- **Inline**, on the reference's own line (in YAML files, `requirements.txt`, `pyproject.toml`, PEP 723 `# /// script` blocks, `devcontainer.json`, `.nvmrc`, `.python-version`, `pom.xml`, and Sphinx `conf.py` files):
+
+  ```yaml
+  image: python:3.12  # update-time: ignore[update]
+  ```
+
+  ```text
+  humanize==4.15.0  # update-time: ignore[update]
+  ```
+
+  ```toml
+  dependencies = ["humanize==4.15.0"]  # update-time: ignore[update]
+  ```
+
+  ```json5
+  "ghcr.io/devcontainers/features/node:1": {}  // update-time: ignore[update]
+  ```
+
+  ```python
+  "https://cdn.jsdelivr.net/npm/clipboard@2.0.11/dist/clipboard.min.js",  # update-time: ignore[update]
+  ```
+
+  ```xml
+  <version>33.0.0-jre</version>  <!-- update-time: ignore[update] -->
+  ```
+
+- **On the line directly above** the reference, in every file that takes a comment except a `pom.xml`. Dockerfiles need this form, since they don't allow inline comments:
+
+  ```dockerfile
+  # update-time: ignore[update]
+  FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+  ```
+
+  ```toml
+  dependencies = [
+      # update-time: ignore[update]
+      "humanize==4.15.0",
+  ]
+  ```
+
+- **In an `update-time` field**, for a reference in a file that can hold no comment. A `package.json` is strict JSON. So the marker of its Node engine, of one of its dependencies, or of an entry of its catalogs names the reference it steers instead of sitting beside it, in a field mirroring the file's own structure:
+
+  ```json
+  "update-time": { "engines": { "node": "ignore[update]" }, "dependencies": { "left-pad": "set[stale-after=0]" } }
+  ```
+
+  npm, pnpm, yarn, and bun keep a field they do not know, so the marker survives an `npm update`, a `pnpm update`, a `yarn up`, and a `bun update`.
+
+Inside a `# /// script` block, every line of the TOML is already commented out, so the marker needs a `#` of its own:
+
+```python
+# /// script
+# dependencies = [
+#     "humanize==4.15.0",  # update-time: ignore[update]
+# ]
+# ///
+```
+
+A dependency array can put several declarations on one line, or each on a line of its own, so two rules decide which declaration a marker steers. An inline marker steers every dependency its line declares. On the line `dependencies = ["a==1", "b==2"]`, it steers both. It never steers a dependency on the line below it. A marker on the line above steers whatever the line below it declares, wherever in the array that declaration sits. So a marker above the `dependencies = [` line steers nothing, since that line declares no dependency.
+
+A `package.json` dependency takes its marker under the section that declares it, and a catalog entry takes its marker under the path of its catalog (see [npm, pnpm, yarn, and bun dependencies](node-dependencies.md#markers)).
+
+### Confirming a marker was understood
+
+Run with `--log-level DEBUG` to confirm a marker is recognised. Update-time reports a marker it recognised as:
+
+```console
+@@RECOGNISED_MARKER@@
+```
+
+That line says Update-time read the marker, and quotes the marker as the file writes it. Without an `invalid-marker-item` warning beside it, Update-time understood the marker as well.
+
+A typo in the `update-time:` prefix, in a verb, or in the name of a field leaves the marker unread, so the log does not show a `Recognised` line. The prefix and the verbs are case-sensitive. A typo inside the brackets gets an [invalid](#invalid-markers) warning. Either way, the reference updates as usual.
+
+## Seeing what a marker did
+
+Run with `--log-level DEBUG` to see what a marker held back or silenced. Update-time logs a line for each pin kept floating, each warning silenced, each update an `ignore[update]` holds back, and each version a `set[cooldown=…]` holds back. Each line names the directive it obeyed. A bound or a level gets such a line only on a `pom.xml` dependency or plugin.
+
+## Redundant markers
+
+A directive is redundant when it decides nothing for the reference it sits on. The directive can steer something that does not apply to the reference, such as a yank of a Docker image. Or the directive can outlive what it was written for, such as a yank that an update left behind. A directive that asks for what Update-time does by default is redundant as well, such as `ignore[hash-drift]`. Update-time reports each redundant directive at `WARNING`, and the warning says why:
+
+```console
+@@REDUNDANT_DIRECTIVE_WARNINGS@@
+```
+
+### A bound or a level
+
+A [bound](#bounding-an-update) can be redundant in two ways:
+
+- Either the bound **never has an effect**, so removing it would change nothing. An example is `allow[update>=3.12]` on a `3.12` pin.
+- Or the bound **blocks every update**, so it is an `ignore[update]` in disguise. Use `ignore[update]` instead if you mean to hold every update back. An example is `ignore[update>=3.12]` on a `3.12` pin.
+
+Update-time reports the two as:
+
+```console
+@@BOUNDS_DECIDING_NOTHING@@
+```
+
+A bound or a level is also redundant on a reference whose version Update-time cannot narrow, such as a GitHub Action whose marker keeps it on a branch.
+
+## Invalid markers
+
+Update-time logs an item it cannot read at `WARNING` as an invalid item. Such an item can be a mistyped scope, as in `ignore[yankd]`, or a value an option does not take, as in `set[cooldown=1.5]`:
+
+```console
+@@UNRECOGNISED_ITEM_WARNING@@
+```
+
+Update-time drops an item it cannot read, rather than guess what the item means. So a reference marked `ignore[yankd]` still gets the yank warning. An item meant to hold the update back lets the update through when Update-time cannot read it, as an unclosed `ignore[update<4` and a malformed `allow[update<<3.13]` do. So review the diff and the log before you merge (see [Workflow](usage.md#workflow)).
+
+Every item beside an unreadable one applies as written. So `ignore[archived, yankd]` still silences the archival warning, and `ignore[update, yankd]` still holds the update back. Each unreadable item gets a warning of its own, so `ignore[yankd, archvd]` gets two.

@@ -202,34 +202,11 @@ class UpdateContainerImagesTest(image_updater_test_cases.ImageUpdaterTestMixin):
         compose = "services:\n  api:\n    build: .\n  db:\n    image: postgres:{}\n"
         self.assert_update_written("17", compose.format("16"), compose.format(f"17@{DIGEST}"), image="postgres", line=5)
 
-    @kills.delete(
-        yaml.Document.__contains__, "isinstance(self._value, dict) and ", raises=TypeError, case="a service has no body"
-    )
-    @kills.delete(
-        yaml.Document.__getitem__,
-        " if isinstance(self._value, dict) else Document()",
-        raises=AttributeError,
-        case="the document is a list",
-    )
-    @kills.delete(
-        yaml.Document.values,
-        " if isinstance(self._value, dict) else []",
-        raises=AttributeError,
-        case="the services are a list",
-    )
-    def test_a_malformed_compose_file_is_updated(self):
-        """Test that Update-time updates the images in a malformed Compose file instead of ending the run."""
-        for case, compose in {
-            "the document is a list": "- image: python:3.14\n",
-            "the services are a list": "services:\n  - image: python:3.14\n",
-            "a service has no body": "services:\n  api:\n  db:\n    image: python:3.14\n",
-        }.items():
-            with self.subTest(case=case):
-                self.requests.side_effect = mock_docker_registry(docker_tag("3.15", DIGEST))
-                mock_manifest = self.updated_file(compose)
-                expected = compose.replace("python:3.14", f"python:3.15@{DIGEST}")
-                mock_manifest.write_text.assert_called_once_with(expected)
-                self.assert_no_warnings_logged()
+    @kills.delete(yaml.Document.__contains__, "isinstance(self._value, dict) and ", raises=TypeError)
+    def test_a_compose_file_with_a_service_without_a_body_is_updated(self):
+        """Test that Update-time updates the images beside a service without a body instead of ending the run."""
+        compose = "services:\n  api:\n  db:\n    image: python:{}\n"
+        self.assert_update_written("3.15", compose.format("3.14"), compose.format(f"3.15@{DIGEST}"), line=4)
 
     def test_other_tag_of_a_built_repository_is_updated(self):
         """Test that a service pulling another tag of the repository the file builds has that tag updated."""

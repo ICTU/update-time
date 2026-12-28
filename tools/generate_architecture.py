@@ -8,8 +8,6 @@ lazy from collections.abc import Callable, Iterable
 from archunitpython.graph import project_graph
 lazy from archunitpython.graph.graph_reporter import GraphReportEdge
 
-from tools.generated_files import write_or_check
-
 _ROOT: Final[Path] = Path(__file__).parents[1]
 _ARCHITECTURE: Final[Path] = _ROOT / "docs" / "architecture.md"
 
@@ -22,14 +20,20 @@ _INTRODUCTION: Final[str] = (
     "The package has a folder per layer. An arrow points from a layer to a layer it imports. The architecture tests in "
     "`tests/update_time/test_architecture.py` let a layer import only the layers ranked before it. Each layer, and "
     "each package below a layer, gets a diagram of its modules too. There, an arrow points from a module to another "
-    "module that it imports, and a nested package is one node. Run `just architecture` to regenerate this "
-    "document.\n"
+    "module that it imports, and a nested package is one node.\n"
 )
 
 
-def _layer(label: str) -> str:
-    """Return the layer a folder of the package is, named without the package."""
-    return label.removeprefix(f"{_PACKAGE}/")
+def write_architecture() -> None:
+    """Write the document."""
+    graph = project_graph(str(_ROOT / "src"))
+    layers = _diagram(graph.collapse_to_folder_depth(_LAYER_DEPTH).snapshot().edges, _layer)
+    snapshot = graph.snapshot()
+    modules, files = tuple(snapshot.edges), tuple(node.label for node in snapshot.nodes)
+    packages = [
+        _section(_package_heading(package), _package_diagram(modules, files, package)) for package in _packages(files)
+    ]
+    _ARCHITECTURE.write_text("\n".join([_section(_INTRODUCTION, layers), *packages]))
 
 
 def _diagram(edges: Iterable[GraphReportEdge], node: Callable[[str], str], nodes: Iterable[str] = ()) -> str:
@@ -44,16 +48,19 @@ def _diagram(edges: Iterable[GraphReportEdge], node: Callable[[str], str], nodes
     return f"{'\n'.join(['flowchart TD', *arrows, *alone])}\n"
 
 
-def _packages(files: Iterable[str]) -> list[str]:
-    """Return the layers, and the packages at any depth below a layer, that hold the files, by path."""
-    return sorted(
-        {
-            "/".join(parts[1:end])
-            for label in files
-            if (parts := PurePosixPath(label).parts)[0] == _PACKAGE
-            for end in range(2, len(parts))
-        }
-    )
+def _layer(label: str) -> str:
+    """Return the layer a folder of the package is, named without the package."""
+    return label.removeprefix(f"{_PACKAGE}/")
+
+
+def _section(text: str, diagram: str) -> str:
+    """Return the text with the diagram below it, in a Mermaid fence."""
+    return f"{text}\n```mermaid\n{diagram}```\n"
+
+
+def _package_heading(package: str) -> str:
+    """Return the heading of the package's section, which names the package by its path, and says if it is a layer."""
+    return f"## The `{package}` {'package' if '/' in package else 'layer'}\n"
 
 
 def _package_diagram(edges: Iterable[GraphReportEdge], files: Iterable[str], package: str) -> str:
@@ -75,27 +82,13 @@ def _node_in(label: str, package: str) -> str:
     return PurePosixPath(label.removeprefix(prefix)).parts[0].removesuffix(".py") if label.startswith(prefix) else ""
 
 
-def _package_heading(package: str) -> str:
-    """Return the heading of the package's section, which names the package by its path, and says if it is a layer."""
-    return f"## The `{package}` {'package' if '/' in package else 'layer'}\n"
-
-
-def _section(text: str, diagram: str) -> str:
-    """Return the text with the diagram below it, in a Mermaid fence."""
-    return f"{text}\n```mermaid\n{diagram}```\n"
-
-
-def main() -> None:
-    """Write the document, or, given `--check`, report it when it is out of date without writing it."""
-    graph = project_graph(str(_ROOT / "src"))
-    layers = _diagram(graph.collapse_to_folder_depth(_LAYER_DEPTH).snapshot().edges, _layer)
-    snapshot = graph.snapshot()
-    modules, files = tuple(snapshot.edges), tuple(node.label for node in snapshot.nodes)
-    packages = [
-        _section(_package_heading(package), _package_diagram(modules, files, package)) for package in _packages(files)
-    ]
-    write_or_check({_ARCHITECTURE: "\n".join([_section(_INTRODUCTION, layers), *packages])}, _ROOT, "just architecture")
-
-
-if __name__ == "__main__":
-    main()
+def _packages(files: Iterable[str]) -> list[str]:
+    """Return the layers, and the packages at any depth below a layer, that hold the files, by path."""
+    return sorted(
+        {
+            "/".join(parts[1:end])
+            for label in files
+            if (parts := PurePosixPath(label).parts)[0] == _PACKAGE
+            for end in range(2, len(parts))
+        }
+    )

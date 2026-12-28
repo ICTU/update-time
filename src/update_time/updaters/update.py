@@ -18,8 +18,9 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency_type import DEPENDENCY_TYPES, DependencyType
 from update_time.domain.staleness import STALE_AFTER
 from update_time.domain.vulnerability import IGNORE_VULNERABILITIES, VULNERABILITY_LEVEL
-from update_time.io.cli import VERSION, parse_args
+from update_time.io.cli import parse_args
 from update_time.io.filesystem import configure_excluded_paths, inside_git_repository
+from update_time.io.installation import VERSION
 from update_time.io.log import Logger, get_logger, set_log_level
 from update_time.io.network import report_network_settings
 from update_time.io.process import Processes
