@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Fixed
+
+- Update the Node version in `.nvmrc` files and the Python version in `.python-version` files again, instead of failing with an `ImportError`. Fixes [#675](https://github.com/ICTU/update-time/issues/675).
 
 ## 0.0.74 - 2026-12-28
 

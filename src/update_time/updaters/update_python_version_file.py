@@ -11,9 +11,8 @@ from update_time.io.log import REQUIRES_PYTHON, FileContent, Logger, get_logger
 from update_time.manifests.pyproject_toml import PyprojectToml
 from update_time.manifests.python_version import PYTHON, PYTHON_VERSION_REFERENCE
 from update_time.package_managers.python.uv.workspace import uv_workspace_pyproject_tomls
+from update_time.updaters.runtime_version_files import RuntimeVersionFiles
 lazy from update_time.domain.reference import Reference
-
-from .runtime_version_files import RuntimeVersionFiles
 
 _LOG: Final[Logger] = get_logger("python version file")
 

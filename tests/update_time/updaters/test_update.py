@@ -3,6 +3,7 @@
 import logging
 import os
 import platform
+import runpy
 import signal
 import sys
 import threading
@@ -99,6 +100,14 @@ class ScriptTest(unittest.TestCase):
         command = _Script(name="dockerfile_base_image").command
         self.assertEqual(command.executable, sys.executable)
         self.assertEqual(command[-1].split("/")[-1], "update_dockerfile_base_image.py")
+
+    def test_each_script_loads_by_its_path(self):
+        """Test that each script loads by its path, without a parent package."""
+        scripts = sorted(_SRC.glob("update*.py"))
+        self.assertNotEqual(scripts, [])  # An empty scan would pass the loop below without examining anything
+        for script in scripts:
+            with self.subTest(script=script.stem):
+                runpy.run_path(str(script), run_name=script.stem)
 
 
 @patch("subprocess.Popen")
