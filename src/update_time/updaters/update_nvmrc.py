@@ -11,9 +11,8 @@ from update_time.io.filesystem import glob_for, nearest_path
 from update_time.io.log import NODE_ENGINE, FileContent, Logger, get_logger
 from update_time.manifests.nvmrc import NODE, NVMRC_REFERENCE
 from update_time.manifests.package_json import PackageJson
+from update_time.updaters.runtime_version_files import RuntimeVersionFiles
 lazy from update_time.domain.reference import Reference
-
-from .runtime_version_files import RuntimeVersionFiles
 
 _LOG: Final[Logger] = get_logger("nvmrc")
 
