@@ -234,6 +234,6 @@ class SearchedFilesTest(unittest.TestCase):
 
     def test_the_files_git_does_not_ignore_are_searched(self):
         """Test that git lists the files, those not added yet included, and those it ignores left out."""
-        with patch("subprocess.run", Mock(return_value=Mock(stdout="src/pkg/mod.py\0docs/README.md.in\0"))) as run:
-            self.assertEqual(_searched_files(), [DEFINING_MODULE, Path("docs/README.md.in")])
+        with patch("subprocess.run", Mock(return_value=Mock(stdout="src/pkg/mod.py\0docs/usage.md.in\0"))) as run:
+            self.assertEqual(_searched_files(), [DEFINING_MODULE, Path("docs/usage.md.in")])
         self.assertLessEqual({"--cached", "--others", "--exclude-standard", "justfile"}, set(run.call_args.args[0]))

@@ -30,7 +30,7 @@ class FixedTimeTest(unittest.TestCase):
 
 
 class PortableSvgTest(unittest.TestCase):
-    """Unit tests for the tweaks that make Rich's SVG render where the README embeds it."""
+    """Unit tests for the tweaks that make Rich's SVG render where a page embeds it."""
 
     # Markup rather than prose, so it is written raw and the readability check leaves it alone.
     RICH_SVG = (
@@ -51,10 +51,10 @@ class PortableSvgTest(unittest.TestCase):
 
 
 class GenerateTest(unittest.TestCase):
-    """Unit tests for the sample log output the README embeds."""
+    """Unit tests for the sample log output the documentation shows."""
 
     def test_text_holds_every_sample(self):
-        """Test that the fallback text holds each line the README quotes, at the pinned timestamp."""
+        """Test that the text holds each line of the sample output, at the pinned timestamp."""
         text = self.generated().text
         for quoted in ("09:14:03", "humanize", "3.14.6", "actions/checkout", "512 days"):
             with self.subTest(quoted=quoted):
@@ -66,9 +66,9 @@ class GenerateTest(unittest.TestCase):
             return generate()
 
     def test_trailing_padding_is_stripped(self):
-        """Test that no line keeps the padding the render adds, which would trail spaces through the README."""
+        """Test that no line keeps the padding the render adds, which would trail spaces through the home page."""
         self.assertNotIn(" \n", self.generated().text)
 
     def test_svg_is_portable(self):
-        """Test that the screenshot is the portable form, sized so it renders where the README embeds it."""
+        """Test that the screenshot is the portable form, sized so it renders where a page embeds it."""
         self.assertIn('<svg class="rich-terminal" width="', self.generated().svg)

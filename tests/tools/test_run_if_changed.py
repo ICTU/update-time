@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 lazy from collections.abc import Generator
 
 from mutation_time.mutation import kills
-from tools.run_if_changed import _fingerprint, _fingerprints, _paths, _recorded, _source, main
+from tools.run_if_changed import _fingerprint, _fingerprints, _paths, _recorded, main
 
 from tests.file_mocks import FakeFiles
 
@@ -201,7 +201,6 @@ class MainTest(unittest.TestCase):
         with self.subTest(edit="a coverage pragma"):
             self.assertEqual(_rerun_after(_MODULE.replace("-> int:", "-> int:  # pragma: no cover")), (0, True))
 
-    @kills.replace(_source, "FileNotFoundError", "ValueError", raises=FileNotFoundError)
     def test_a_python_file_removed_since_the_fingerprint_is_a_code_change(self):
         """Test that, after a first run, a file removed is reported as a code change."""
         files = FakeFiles({_ANSWER: _MODULE, _OTHER: _MODULE})

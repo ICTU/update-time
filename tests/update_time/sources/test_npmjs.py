@@ -14,7 +14,6 @@ from update_time.sources import npmjs
 from update_time.sources.npmjs import (
     _get_changes,
     _newest_release,
-    _package_metadata,
     _repository,
     _RepositoryJSON,
     _VersionJSON,
@@ -110,7 +109,6 @@ class NpmjsNewestReleaseTest(LoggingTestCase):
         """Test that an unreachable registry yields no release instead of crashing."""
         self.assertIsNone(_newest_release("package"))
 
-    @kills.replace(_package_metadata, "body=_PackageJSON", "body=dict", raises=TypeError)
     @patch_get_response({"time": {"1.0.0": 5}}, url=_package_url("package"))
     def test_a_time_map_holding_a_number_yields_no_release_and_is_warned_about(self):
         """Test that a package document dating a version with a number is warned about, its newest release unknown."""

@@ -1,0 +1,72 @@
+# Update-time - it's time to update your dependencies
+
+[![PyPI](https://img.shields.io/pypi/v/update-time?logo=pypi&logoColor=white)](https://pypi.org/project/update-time/) [![Python versions](https://img.shields.io/pypi/pyversions/update-time?logo=python&logoColor=white)](https://pypi.org/project/update-time/) [![License](https://img.shields.io/pypi/l/update-time)](https://github.com/ICTU/update-time/blob/main/LICENSE)
+
+Keeping dependencies up-to-date is an important aspect of software maintenance. Update-time is a command line tool that scans your repository for [dependencies](updating.md#what-is-updated) and updates them to their latest versions. Where possible, it [pins](updating.md#pinning) references — no more `latest` — and adds hashes. To protect against supply chain attacks, it applies a [cooldown](updating.md#cooldown) period. And it warns you about [stale dependencies](warnings.md#stale-dependencies), [yanked versions](warnings.md#yanked-dependencies), [vulnerable dependencies](warnings.md#vulnerable-dependencies), and [archived dependencies](warnings.md#archived-dependencies).
+
+Update-time rewrites the files in place and logs what it did:
+
+![Update-time's color-coded log output](_static/log-output.svg)
+
+<details>
+<summary>The same output as text</summary>
+
+```console
+@@LOG_OUTPUT@@
+```
+
+</details>
+
+::::{grid} 2
+:gutter: 3
+:class-container: sd-mt-4
+
+:::{grid-item-card}
+```{toctree}
+:caption: User documentation
+:maxdepth: 1
+
+usage.md
+updating.md
+warnings.md
+markers.md
+```
+:::
+
+:::{grid-item-card}
+```{toctree}
+:caption: Reference documentation
+:maxdepth: 1
+
+python-dependencies.md
+node-dependencies.md
+maven-dependencies.md
+github-actions-and-pre-commit-hooks.md
+node-and-python-versions.md
+docker-images.md
+jsdelivr-npm-urls.md
+log-messages.md
+```
+:::
+
+:::{grid-item-card}
+```{toctree}
+:caption: Developer documentation
+:maxdepth: 1
+
+contributing.md
+architecture.md
+```
+:::
+
+:::{grid-item-card}
+```{toctree}
+:caption: Other resources
+:maxdepth: 1
+
+changelog.md
+Source code <https://github.com/ICTU/update-time>
+Issue tracker <https://github.com/ICTU/update-time/issues>
+```
+:::
+::::

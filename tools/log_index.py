@@ -1,7 +1,6 @@
 """Generate the index of the log messages, docs/log-messages.md, from its template and a sample of each message."""
 
 import re
-import sys
 from collections import Counter
 from pathlib import Path
 from typing import Final
@@ -54,7 +53,8 @@ def _stop_unless_complete(placed: Counter[str], samples: Mapping[str, str], name
 def _stop_on(problem: str, culprits: set[str]) -> None:
     """Stop the generator where there are culprits, naming the problem and each of them."""
     if culprits:
-        sys.exit(f"{problem}: {', '.join(sorted(culprits))}")
+        message = f"{problem}: {', '.join(sorted(culprits))}"
+        raise ValueError(message)  # Sphinx runs the generator, and shows an exception's message but not an exit's
 
 
 def _entry(name: str, sample: str) -> str:

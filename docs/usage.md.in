@@ -1,0 +1,66 @@
+# Usage
+
+## Getting started
+
+Run Update-time without installing it using [uvx](https://docs.astral.sh/uv/):
+
+```console
+uvx update-time
+```
+
+Or install it as a [uv tool](https://docs.astral.sh/uv/concepts/tools/) so it's always available on your `PATH`:
+
+```console
+uv tool install update-time
+update-time
+```
+
+<details>
+<summary>Running <code>update-time -h</code> shows the full command-line interface</summary>
+
+```console
+$ update-time -h
+@@HELP_OUTPUT@@
+```
+
+</details>
+
+> [!WARNING]
+> As long as Update-time is alpha (version `0.0.X`), its command-line options, log messages, and [markers](markers.md) are subject to change without deprecation notice or migration support.
+
+## Log levels
+
+Update-time logs at four levels. `--log-level` sets the lowest one shown, which by default is `INFO`.
+
+| | Level | What is logged |
+| :-: | :---- | :------------- |
+| 🔍 | `DEBUG` | what Update-time is doing: its version and command-line arguments, the environment it runs in, which [credentials](#increasing-rate-limits) are set, the files it checks, the commands it runs, the [markers](markers.md) it recognises, the updates it holds back, the warnings it silences, and more |
+| ℹ️ | `INFO` | what Update-time changed, such as a version updated, a [hash pinned](updating.md#pinning), or a version a package manager moved back to honour the [cooldown](updating.md#cooldown), and what it leaves for you to change, such as a pin with an environment marker |
+| ⚠️ | `WARNING` | what needs your attention: a [stale](warnings.md#stale-dependencies), [yanked](warnings.md#yanked-dependencies), [vulnerable](warnings.md#vulnerable-dependencies), or [archived](warnings.md#archived-dependencies) dependency, [hash drift](updating.md#hash-drift), a [`.python-version` or `.nvmrc` naming a version the project does not support](node-and-python-versions.md#what-versions-are-updated), something Update-time cannot reach or read, and a marker that is [invalid](markers.md#invalid-markers) or [redundant](markers.md#redundant-markers) |
+| ❌ | `ERROR` | failures that stop an update, such as a package manager that is not on the path or older than its [minimum version](updating.md#package-managers), or a [GitHub rate limit](#increasing-rate-limits) that is used up, and a signal such as Ctrl-C that stops the run |
+
+Update-time ends each message it logs in the message's name, such as `(new-version)`. A message of several lines, such as a command's output, carries the name at the end of its first line. The [index of the log messages](log-messages.md) explains each message under its name. In a terminal, the name links to the message's entry in the index of the version you run.
+
+## Workflow
+
+The recommended workflow is to run Update-time on a dedicated branch, push it, and let CI do the verification:
+
+1. Create a branch for the updates.
+2. Run `update-time` in the root of your repository to update the dependencies in place.
+3. Review the log and the changes.
+4. Commit the changes and open a pull request.
+5. Let your tests and checks run in CI to confirm nothing is broken before merging.
+
+Update-time rewrites files in place, so it expects to run inside a git repository, where you can revert its changes. By default, Update-time refuses to run when the directory to scan sits outside a git repository. It then prints an error, exits with a non-zero status, and touches no files. Pass `--force` to override.
+
+> [!NOTE]
+> Being inside a repository only guarantees revertability relative to the last commit. Update-time does not check for uncommitted edits before running.
+
+Stopping a run, for example with Ctrl-C, can leave some updates partly done. Revert the changes and run Update-time again.
+
+## Increasing rate limits
+
+To raise API rate limits, set the following environment variables before running Update-time:
+
+- `GITHUB_TOKEN` — raises the rate limit of every request Update-time makes to the GitHub API. The token only needs to read public data about a repository, its releases, and its commits, so it does not need a specific scope. A classic token with no scopes selected works. So does a fine-grained token with default read-only access to public repositories.
+- `DOCKER_HUB_USERNAME` and `DOCKER_HUB_TOKEN` — together raise the rate limit of every request Update-time makes to the Docker Hub API.

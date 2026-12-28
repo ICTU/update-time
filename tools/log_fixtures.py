@@ -1,4 +1,4 @@
-"""The sample values both README generators use, so the quoted log lines and the screenshot agree."""
+"""The sample values that the quoted log lines and the screenshot share, so the two agree."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Final

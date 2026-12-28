@@ -1,8 +1,7 @@
-"""Render the sample log lines the README and the index of the log messages quote, by logging them through `Logger`.
+"""Render the sample log lines the pages of the documentation quote, by logging them through `Logger`.
 
 Logging those samples here rather than transcribing them into the templates is what keeps them true: a reworded
-message rewrites the README and the index on the next `just readme`, instead of leaving them quoting output the tool
-no longer produces.
+message rewrites the pages on the next `just docs`, instead of leaving them quoting output the tool no longer produces.
 
 An elided value stands in where a real one would be noise: a digest, a commit, and an integrity hash say only that
 two of them differ, and their full length would wrap the line several times over.
@@ -58,13 +57,13 @@ _WORKFLOW: Final[Location] = Location(Path(".github/workflows/ci.yml"), 17)
 
 
 def sample_log_lines() -> _LogSamples:
-    """Return the README's sample log blocks, and the sample of each name the index of the log messages shows.
+    """Return the sample log blocks of the pages, and the sample of each name the index of the log messages shows.
 
     The samples log to a logger of their own, which collects them and passes them on to nobody: they are the
-    README's content, not diagnostics about generating it, and its own level keeps them independent of whatever
+    content of the pages, not diagnostics about generating them, and its own level keeps them independent of whatever
     logging the generator configured before it.
     """
-    logger = Logger("update-time.readme-samples")
+    logger = Logger("update-time.samples")
     capture = _Capture()
     logger.log.addHandler(capture)
     logger.log.setLevel(logging.DEBUG)
@@ -78,7 +77,7 @@ def sample_log_lines() -> _LogSamples:
 
 
 class _Capture(logging.Handler):
-    """Collect the records logged to it as the `LEVEL message` lines the README's console blocks show.
+    """Collect the records logged to it as the `LEVEL message` lines the console blocks of the pages show.
 
     It also keeps the first line logged for each name, which the index of the log messages shows as the name's sample.
     """
@@ -189,7 +188,7 @@ def _bounds_deciding_nothing(log: Logger, capture: _Capture) -> None:
 
 
 def _index_samples(log: Logger, capture: _Capture) -> None:
-    """Log a sample of each log message the README does not quote, for the index of the log messages alone."""
+    """Log a sample of each log message that the index of the log messages alone shows."""
     _index_debug_samples(log)
     _index_info_samples(log)
     _index_warning_samples(log)
@@ -198,7 +197,7 @@ def _index_samples(log: Logger, capture: _Capture) -> None:
 
 
 def _index_debug_samples(log: Logger) -> None:
-    """Log a sample of each debug message the README does not quote."""
+    """Log a sample of each debug message that the index alone shows."""
     log.running("0.0.61", "macOS-26.1-arm64", "3.14.2")
     log.arguments(["--cooldown", "14", "--log-level", "DEBUG"])
     log.credentials({"GITHUB_TOKEN": True, "DOCKER_HUB_USERNAME": True, "DOCKER_HUB_TOKEN": False})  # nosec B105
@@ -260,7 +259,7 @@ def _debug_project_samples(log: Logger) -> None:
 
 
 def _index_info_samples(log: Logger) -> None:
-    """Log a sample of each info message the README does not quote."""
+    """Log a sample of each info message that the index alone shows."""
     log.pinned(reference("python", Location(Path("Dockerfile"), 1)), DependencyVersion("3.14.7", sha=_ELIDED_DIGEST))
     log.cannot_pin(reference("clipboard", Location(Path("docs/conf.py"), 4)))
     log.version_moved_back("uv", reference("humanize", Location(Path("docs/requirements.in"), 2), "4.16.0"), "4.11.0")
@@ -276,7 +275,7 @@ def _index_info_samples(log: Logger) -> None:
 
 
 def _index_warning_samples(log: Logger) -> None:
-    """Log a sample of each warning the README does not quote."""
+    """Log a sample of each warning that the index alone shows."""
     log.forced_outside_git_repository(Path("/home/user/project"))
     log.missing_excluded_path(Path("vendor"))
     log.malformed_cvss_vector("GHSA-1111-2222-3333", ValueError("unknown metric 'XX'"))
@@ -323,7 +322,7 @@ def _warning_fetch_samples(log: Logger) -> None:
 
 
 def _index_error_samples(log: Logger) -> None:
-    """Log a sample of each error the README does not quote."""
+    """Log a sample of each error that the index alone shows."""
     log.stopped(Signals.SIGINT)
     log.command_not_run(Command("pnpm", "update", "-r"), "is pnpm installed?")
     output = (
@@ -368,7 +367,7 @@ def _error_source_samples(log: Logger) -> None:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _LogSamples:
-    """The sample log lines: the README's blocks, by the placeholder each one fills, and the index's line per name."""
+    """The sample log lines: the pages' blocks, by the placeholder each one fills, and the index's line per name."""
 
     blocks: dict[str, str]
     by_name: dict[str, str]

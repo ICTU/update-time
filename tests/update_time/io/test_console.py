@@ -2,6 +2,7 @@
 
 import io
 import logging
+from importlib.metadata import version
 from typing import Final
 from unittest import TestCase
 from unittest.mock import patch
@@ -110,9 +111,10 @@ class RecordRenderingTests(TestCase):
                 self.assertTrue(first_line.rstrip().endswith("requirements.txt:3: 1.2.0 (new-version)"), first_line)
 
     @kills.delete(named_message, "#{name}")
+    @kills.replace(console_module, "v{VERSION}", "latest")
     def test_the_name_of_a_message_is_a_hyperlink(self):
-        """Test that the name of a log message is a link a terminal can open, to the name's heading in the index."""
-        url = "https://github.com/ICTU/update-time/blob/main/docs/log-messages.md#pinned"
+        """Test that the name of a log message links to its heading in the documentation of the running version."""
+        url = f"https://update-time.readthedocs.io/en/v{version('update-time')}/log-messages.html#pinned"
         self.assertIn(f";{url}\x1b\\", self.rendered(self.report_pin, styles=True))
 
     @kills.force_empty_string(named_message, "_MESSAGE_NAME_STYLE")

@@ -27,7 +27,8 @@ ruff := uv_run + " ruff --quiet"
 simplint := uv_run + " simplint"
 troml := uv_run + " troml"
 ty := uv_run + ' ty check --no-progress --error-on-warning --color=${_color:-auto}'
-vulture := uv_run + " vulture --exclude .venv --min-confidence 0"
+# Sphinx reads the settings in docs/conf.py by name, so vulture would report each of them as unused.
+vulture := uv_run + " vulture --exclude .venv,docs/conf.py --min-confidence 0"
 vulture_whitelist := "tools/vulture-whitelist.py"
 prose_whitelist := "tools/prose-whitelist.txt"
 coverage := uv_run + " coverage"
@@ -352,9 +353,10 @@ codespell: (py-check "codespell" f"{{ uv_run }} codespell")
 
 # Run vale to check the prose for style. `vale sync` fetches the styles `.vale.ini` names, on every run and over the
 # network. Where the fetch fails, as on a 504 from GitHub, vale checks with the styles an earlier run fetched. A style
-# no run fetched fails the check, so a fresh checkout needs a connection, as `pip-audit` and `uv-audit` do.
+# no run fetched fails the check, so a fresh checkout needs a connection, as `pip-audit` and `uv-audit` do. The build of
+# the documentation writes some of the prose, so it runs first.
 [private]
-vale: (py-check "vale" f"{{ uv_run }} vale sync || echo 'vale sync failed, so vale checks with the styles an earlier run fetched'; {{ uv_run }} vale --no-wrap --glob '*.md*' {{ prose }}")
+vale: docs (py-check "vale" f"{{ uv_run }} vale sync || echo 'vale sync failed, so vale checks with the styles an earlier run fetched'; {{ uv_run }} vale --no-wrap --glob '*.md*' {{ prose }}")
 
 # Run yamllint to lint YAML files such as workflow definitions.
 [private]
@@ -370,22 +372,15 @@ zizmor: install-py-dependencies
 check-justfile:
     {{ start_capture() }} {{ just_fmt }} --check --color=$_color {{ end_capture("check-justfile") }}
 
-# Check that README.md, the log-output screenshot, and docs/log-messages.md are what regenerating them produces.
+# Check that each dependency type has a page, that those pages answer the same questions, and that the tables of the
+# types, the texts of the links, and the lines of every page and of the README are sound.
 [private]
-check-readme-is-up-to-date: (py-check "check-readme-is-up-to-date" f"{{ python_m }} tools.generate_readme --check")
+check-docs-structure: (py-check "check-docs-structure" f"{{ python_m }} tools.docs_structure_check docs README.md")
 
-# Check that docs/architecture.md draws the dependencies the layers have.
+# Check the readability of the prose in the code and the documentation. The build of the documentation writes some of
+# that prose, so it runs first.
 [private]
-check-architecture-is-up-to-date: (py-check "check-architecture-is-up-to-date" f"{{ python_m }} tools.generate_architecture --check")
-
-# Check that the README documents every dependency type the same way, that its internal links resolve, and that the
-# log-message index links to sections the README has, naming each section as the README titles it.
-[private]
-check-readme-structure: (py-check "check-readme-structure" f"{{ python_m }} tools.readme_structure_check docs/README.md.in docs/log-messages.md.in")
-
-# Check the readability of the prose in the code and the documentation.
-[private]
-check-readability: install-nltk-data (py-check "check-readability" f"{{ python_m }} tools.readability_check --check-whitelist {{ prose_whitelist }} {{ code }} {{ prose }}")
+check-readability: install-nltk-data docs (py-check "check-readability" f"{{ python_m }} tools.readability_check --check-whitelist {{ prose_whitelist }} {{ code }} {{ prose_outside_code_folders }}")
 
 # Run the quality checks. Run one by name for a quicker loop, e.g. `just ruff` or `just mypy`.
 [parallel]
@@ -394,7 +389,7 @@ check: fixit bandit pip-audit uv-audit zizmor unconditional-checks
 # The quality checks that run whatever changed.
 [parallel]
 [private]
-unconditional-checks: ty mypy ruff simplint pyproject-fmt troml vulture codespell check-justfile check-readme-is-up-to-date check-architecture-is-up-to-date check-readme-structure check-readability vale yamllint
+unconditional-checks: ty mypy ruff simplint pyproject-fmt troml vulture codespell docs check-justfile check-docs-structure check-readability vale yamllint
 
 # The exit status `run_if_changed` gives where it skips a command. A command it runs that exits with this status makes
 # the tool exit with 1, so the failure never reads as a skip.
@@ -413,7 +408,7 @@ lint_if_changed(name, inputs, recipe) := if_changed(name, inputs + " --pass-chan
 # Run the tests where their inputs changed since they last passed.
 [private]
 test-if-changed: install-py-dependencies install-nltk-data
-    {{ if_changed("test", "'*.py' justfile pyproject.toml uv.lock .python-version README.md docs/README.md.in docs/log-messages.md.in 'src/*.xml'", "just test-passes") }}
+    {{ if_changed("test", "'*.py' justfile pyproject.toml uv.lock .python-version 'docs/*.md.in' 'src/*.xml'", "just test-passes") }}
 
 # Audit the Python dependencies where their inputs changed since they last passed. The advisory database is not an
 # input, so `just check` and CI report a new advisory against an unchanged lock, since they audit on every run.
@@ -491,12 +486,12 @@ fix_targets(files) := if files == "" { code } else { files }
 # === Whitelists ===
 
 # Regenerate the whitelists the checks read: the dead code vulture passes over, and the sentences the prose check passes over.
-update-whitelists: install-py-dependencies
+update-whitelists: install-py-dependencies docs
     # Vulture writes out every finding, the ones this run introduced included, so read the diff. The prose whitelist
     # only drops the sentences the prose no longer holds, so a sentence that fails the check has to be rewritten.
     # Vulture returns exit code 3 when there is dead code, ignore it when writing the whitelist:
     {{ vulture }} --make-whitelist {{ code }} > {{ vulture_whitelist }} || true
-    {{ python_m }} tools.readability_check --make-whitelist {{ prose_whitelist }} {{ code }} {{ prose }}
+    {{ python_m }} tools.readability_check --make-whitelist {{ prose_whitelist }} {{ code }} {{ prose_outside_code_folders }}
 
 # === Install dependencies ===
 
@@ -535,13 +530,8 @@ alias update-deps := update-dependencies
 
 # === Documentation ===
 
-# Regenerate README.md from docs/README.md.in (fills in `update-time -h` and the log output), the screenshot, and docs/log-messages.md.
-readme: install-py-dependencies
-    {{ python_m }} tools.generate_readme
-
-# Regenerate docs/architecture.md, which draws the layers of the package and the dependencies between them.
-architecture: install-py-dependencies
-    {{ python_m }} tools.generate_architecture
+# Build the documentation in build/docs, and fail on a warning, such as one about a broken link. Sphinx warns only about the pages it reads and writes, so the build reads and writes every page.
+docs: (py-check "docs" f"{{ uv_run }} sphinx-build --quiet --fail-on-warning --fresh-env --write-all docs build/docs")
 
 # === CI ===
 
@@ -556,12 +546,14 @@ _ci: _sonarcloud check
 
 # === Folders ===
 
-# The folders holding Python code. `docs` holds the README template and the screenshot, so it is checked for
-# prose but has no Python to check.
-code := "src tests tools"
+# The folders holding Python code. The code in `docs` is the configuration of Sphinx.
+code := "src tests tools docs"
 
-# The prose outside the Python code: the documentation and its templates, the Markdown files at the root, the guidelines, and the skills.
-prose := "docs *.md .claude/CLAUDE.md .claude/skills"
+# The prose outside the folders holding code: the Markdown files at the root, the guidelines, and the skills.
+prose_outside_code_folders := "*.md .claude/CLAUDE.md .claude/skills"
+
+# The prose outside the Python code: the documentation and its templates, and the prose outside the code folders.
+prose := "docs " + prose_outside_code_folders
 
 # === Output functions ===
 

@@ -1,0 +1,87 @@
+# Docker images
+
+## What files are updated?
+
+Update-time looks for these files, each with its own globs and in its own folder, searching recursively where the table says so:
+
+@@DOCKER_IMAGE_FILES_TABLE@@
+
+## What dependencies are updated?
+
+| Files | Dependencies |
+| :---- | :-----------  |
+| Dockerfiles | Base images (`FROM` references) |
+| CircleCI configs | Docker images (machine-executor images are left unchanged) |
+| .gitlab-ci.yml | Docker images (`image:` references) |
+| Docker Compose files | Service images (`image:` references; an image the file builds is left unchanged) |
+| Helm charts | Container images (`image:` references) |
+| devcontainer configs | The base image and each feature |
+
+A Dockerfile's `FROM` can name its image or its tag through build arguments, as `FROM $IMAGE_NAME:$IMAGE_VERSION-$IMAGE_EDITION` does. Update-time substitutes the defaults that the `ARG` lines above the first `FROM` declare, as Docker does, and updates the reference that gives.
+
+Update-time leaves a `FROM` alone where it cannot tell which line the new version goes on, such as where a build argument does not have a default. It leaves every other reference through a variable or a template alone as well, such as `redis:7.2-${VARIANT}` or `{{ .Values.tag }}`.
+
+Update-time leaves a reference alone as well where the registry does not serve the image's repository. That happens for an image the project builds itself, a mistyped image name, and a private image Update-time cannot authenticate to.
+
+## What versions are updated?
+
+When updating an image tag, Update-time keeps the non-numeric parts of the tag and only advances its version numbers. A tag such as `python:3.14.6-alpine3.23` has three parts: the label prefix `python`, the main version `3.14.6`, and the suffix `alpine3.23`. Update-time preserves the label prefix and the suffix's label, so it never replaces a variant: `python` never becomes `pypy`, and `alpine` never becomes `debian`. It upgrades both the main version and a version embedded in the suffix, independently or together, for example `3.14.6-alpine3.23` → `3.15.0-alpine3.24`. A suffix without an embedded version (`bookworm-slim`, `windows`) is never updated, since it carries no version to advance. Update-time never downgrades one axis to adopt a newer value on the other.
+
+A main version can end in a build number after an underscore, as Eclipse Temurin's `26.0.2_10-jre` does. Update-time reads that tag as version 26.0.2 with build 10, so it moves both `26.0.2_9-jre` and `25-jre` to `26.0.2_10-jre`.
+
+A floating tag such as `latest` or `trixie`, or a reference without a tag, is pinned rather than updated (see [Floating image tags](#floating-image-tags)).
+
+Update-time writes a new version where the Dockerfile writes the old one. That is the `ARG` line whose default holds it, quotes kept, or the `FROM` line itself. So `ARG IMAGE_VERSION=2026.3.1` becomes `ARG IMAGE_VERSION=2026.4.1`, and `FROM $IMAGE_NAME:$IMAGE_VERSION-$IMAGE_EDITION` stays as it is.
+
+A dated snapshot, such as `debian:bookworm-20260803` or Alpine's `20260805`, names the day its image was built. Update-time updates a snapshot to the newest snapshot under its labels. So `trixie-20260803-slim` moves to `trixie-20261005-slim` rather than to a snapshot without the `slim` label. A reference on a release keeps following releases, and a reference on a snapshot keeps following snapshots.
+
+## Pinning
+
+Update-time appends the `@sha256:digest` of the tag the reference lands on to an image referenced by tag only, so the image is reproducible. Update-time takes the image's registry from the reference, so it resolves images on Docker Hub and on other OCI registries (`ghcr.io`, `mcr.microsoft.com`, …) alike.
+
+Update-time does not add a digest to a `FROM` that names build arguments. A build can override such a reference with `--build-arg`. Docker pulls a reference that carries a digest by that digest and ignores its tag, so a digest would overrule the override. A floating default, such as `ARG VERSION=latest`, is pinned to the version it serves alone.
+
+### Floating image tags
+
+A floating image tag does not pin a version: what the project pulls is whatever the registry serves under that tag at that moment. Update-time replaces the tag with the version and digest the tag serves at the time of the run.
+
+A reference without a tag floats the same way: `FROM python` and `image: redis` ask for whatever their registry serves under `latest`. Update-time pins such a reference to the version and digest that `latest` resolves to, writing the tag after the image's name, so `FROM python` becomes `FROM python:3.14.7@sha256:4fad23465a06cc5149a541fbec6f87e234a64dc0550f6bfdd2d290d8f03240df`.
+
+Registries may name one image under several tags, so a floating tag shares its digest with the version tags naming the same image. For example, `python:latest` names the same image as `python:3.14.7`, `python:3.14`, and `python:3`. Update-time picks the most precise version tag that keeps the floating tag's own labels, and drops a label naming a channel, such as `latest` or `lts`. So `node:trixie` lands on `26.7.0-trixie`, `node:lts-alpine` on `24.19.0-alpine3.24`, and `node:latest` on `26.7.0`.
+
+A [bound](markers.md#bounding-an-update) does not prevent pinning, so `allow[update<3.13]` on `python:latest` still pins to `3.14.7`, the version that tag serves. From the next run on, the reference is a version pin like any other, and Update-time updates, bounds, and checks it as one.
+
+> [!IMPORTANT]
+> Once pinned, a reference no longer follows a channel. Later runs move `node:lts` pinned to `24.19.0` to whatever version is newest, LTS or not. To keep the channel, mark the reference `# update-time: allow[floating-pin]` (see [Keeping a pin floating](markers.md#keeping-a-pin-floating)). To keep the pin under 25, set a level or add a bound: `set[max-update-level=minor]` or `allow[update<25]` holds it there (see [Setting an update level](markers.md#setting-an-update-level) and [Bounding an update](markers.md#bounding-an-update)).
+
+Update-time leaves a floating tag as it is where it does not find a version tag serving the same image, or cannot read the digest the tag serves.
+
+## Cooldown
+
+Update-time adopts a newer tag, or a re-pushed digest, only when it is older than the cooldown, provided Docker Hub hosts the image. Other registries (`ghcr.io`, `mcr.microsoft.com`, …) do not expose a publication date, so Update-time updates images there, and adopts a re-pushed digest, without a cooldown.
+
+## Stale dependencies
+
+Staleness is measured against the image's newest release, on Docker Hub only.
+
+Update-time does not check a reference for staleness where the registry does not serve its repository.
+
+## Yanked dependencies
+
+An OCI registry does not record a yank, so Update-time does not check an image for one.
+
+## Vulnerable dependencies
+
+Update-time does not check an image, because OSV has no ecosystem for container images. Reporting the vulnerabilities of the packages inside an image is what an image scanner is for.
+
+## Archived dependencies
+
+Update-time checks an image on Docker Hub against the status Docker Hub publishes for the image's repository. Archival is a fact about the repository rather than about one of its tags, so Update-time reads the status whatever tag the reference names.
+
+Other registries do not publish an archival signal. So Update-time looks up the repository an image is built from on GitHub, and warns when GitHub reports that repository as archived. Update-time finds the repository in the `org.opencontainers.image.source` label or annotation of the tag the file names. Where the image does not name a repository on GitHub, Update-time does not check archival.
+
+Neither Docker Hub nor GitHub publishes a reason beside the status, so the warning does not give one.
+
+## Markers
+
+In a Dockerfile the marker goes on the line above the `FROM`. In the YAML formats — CircleCI, GitLab CI, Docker Compose, and Helm — it can go inline on the image's own line. In a `devcontainer.json` it goes in a `//` comment.

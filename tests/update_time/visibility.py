@@ -60,7 +60,7 @@ def imported_module_file(importer: pathlib.Path, module: str, level: int) -> str
 
 def python_files() -> list[pathlib.Path]:
     """Return the Python files the visibility check reads names and references from."""
-    roots = ("src", "tests", "tools")
+    roots = ("src", "tests", "tools", "docs")
     files = (*pathlib.Path(root).rglob("*.py") for root in roots)
     return sorted(path for path in files if path.as_posix() not in _GENERATED_FILES)
 

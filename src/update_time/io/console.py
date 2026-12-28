@@ -24,6 +24,8 @@ from update_time.formats.restructured_text import text as rst_to_text
 from update_time.primitives.digest import SHA256_DIGEST
 lazy from update_time.primitives.location import Location
 
+from .installation import VERSION
+
 # A Private Use Area code point, which never occurs in real content and which Rich does not strip, so it survives
 # message formatting. A dependency name is bracketed in it, because a name has no fixed shape a pattern could
 # match; `_LogHighlighter` styles the bracketed run and strips the delimiters.
@@ -67,8 +69,8 @@ NOTE: Final[str] = "note"
 # The name of the record attribute that carries the name of the record's log message, which ends its first line.
 MESSAGE_NAME: Final[str] = "message_name"
 
-# The index that gives the name of each log message a heading of its own, which a name links to.
-_LOG_MESSAGES_URL: Final[str] = "https://github.com/ICTU/update-time/blob/main/docs/log-messages.md"
+# The index of the running version, which gives the name of each log message a heading of its own to link to.
+_LOG_MESSAGES_URL: Final[str] = f"https://update-time.readthedocs.io/en/v{VERSION}/log-messages.html"
 
 # The style of the name of a log message and its parentheses, so the message itself stands out.
 _MESSAGE_NAME_STYLE: Final[str] = "dim"

@@ -1,0 +1,65 @@
+# Warnings
+
+Update-time reports what an update cannot fix: a stale, yanked, vulnerable, or archived dependency. These warnings are informational, so they change no file and do not affect the exit status.
+
+## Stale dependencies
+
+Update-time warns when a dependency's newest release is older than a threshold. That may mean the project was abandoned or superseded. The threshold defaults to **365 days**, and `--stale-after DAYS` sets it. Pass `--stale-after 0` to disable the check. A marker can set the threshold of a single reference, or leave the check out (see [Setting a staleness threshold](markers.md#setting-a-staleness-threshold)). For example, Update-time reports a pin whose newest release is well over a year old as:
+
+```console
+@@STALE_WARNING@@
+```
+
+The date compared against the threshold is the publication date of the dependency's *newest* release. So Update-time never reports a project that just published a release as stale, not even when that release is still within the [cooldown](updating.md#cooldown).
+
+Update-time checks the dependencies whose source reports a publication date (see [What applies to each dependency type](updating.md#what-applies-to-each-dependency-type)).
+
+## Yanked dependencies
+
+A yank means “stop using this”: a release the maintainer withdrew because it was broken, botched, or insecure. A pin or a lock keeps installing one anyway, so Update-time warns when the version a dependency resolves to was yanked. Update-time includes the maintainer's reason when they gave one:
+
+```console
+@@YANKED_WARNING@@
+```
+
+When no reason was given, the message reports `(reason not specified)` instead.
+
+Where Update-time picks the new version itself, it skips a withdrawn one.
+
+To silence the warning, mark the reference `# update-time: ignore[yanked]` (see [Controlling updates and warnings per reference](markers.md)).
+
+Which dependencies are checked follows from where a yank can be observed. PyPI reports one as [PEP 592](https://peps.python.org/pep-0592/) yank metadata. On npm there is no yank, but a per-version *deprecation* is the same signal, and Update-time reports it in the same wording as a yank. The other sources do not report a yank (see [What applies to each dependency type](updating.md#what-applies-to-each-dependency-type)).
+
+## Vulnerable dependencies
+
+Update-time queries the [OSV](https://osv.dev) database about the resolved version of each dependency. OSV aggregates GitHub's advisory database, PyPI's advisory database, and others. Update-time warns when an advisory names that version as affected. The warning names the risk level, what the advisory says, and where to read the advisory in full:
+
+```console
+@@VULNERABILITY_WARNING@@
+```
+
+A vulnerability can have an advisory in several databases, each under an identifier of its own. Update-time warns about the vulnerability once, at the most severe risk level among those advisories, and names that advisory.
+
+The risk level is the one the advisory's reviewers gave it: `low`, `moderate`, `high`, or `critical`. Where they gave none, Update-time derives the level from the advisory's CVSS score. It reports an advisory whose risk level it cannot read as `a vulnerability of unknown severity`, at every `--vulnerability-level`.
+
+Update-time does not check transitive dependencies. Auditing the transitive dependencies in a lock file is what `uv audit`, `pip-audit`, `npm audit`, and `pnpm audit` are for.
+
+A reference that takes a marker can set a risk level of its own, silence one advisory, or leave the check out altogether (see [Controlling updates and warnings per reference](markers.md)).
+
+To silence an advisory across the whole run, pass it to `--ignore-vulnerability`. To hear only about the more severe vulnerabilities, raise the threshold with `--vulnerability-level`, for example `--vulnerability-level high`.
+
+OSV does not hold advisories for every dependency type (see [What applies to each dependency type](updating.md#what-applies-to-each-dependency-type)).
+
+## Archived dependencies
+
+An archived dependency is one its maintainer declared finished: expect no further release. Update-time uses the archival status that the dependency's source publishes. Where the source does not publish one, Update-time looks for the dependency's repository and uses the status GitHub reports for that repository. For example, Update-time reports an archived project and an archived repository as:
+
+```console
+@@ARCHIVED_WARNING@@
+```
+
+The warning quotes a reason if PyPI publishes one.
+
+An archived dependency is still updated to its newest release, if one is available. To silence the warning for a dependency you decided to keep using, mark it `# update-time: ignore[archived]` (see [Silencing a warning](markers.md#silencing-a-warning)).
+
+Update-time does not check a dependency for archival where the source does not publish a status and Update-time does not find a repository on GitHub (see [What applies to each dependency type](updating.md#what-applies-to-each-dependency-type)).

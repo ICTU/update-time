@@ -31,13 +31,13 @@ from .file_type import (
 class DependencyType:
     """A kind of dependency Update-time updates, such as Docker images or Python dependencies."""
 
-    name: str  # As the README's dependency type tables label it
+    name: str  # As the documentation's dependency type tables label it
     file_types: tuple[FileType, ...]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _DependencyTypes:
-    """Every dependency type Update-time updates, in the order the README's tables list them in."""
+    """Every dependency type Update-time updates, in the order the documentation's tables list them in."""
 
     python_dependencies: DependencyType
     npm_dependencies: DependencyType

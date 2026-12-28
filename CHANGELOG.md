@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Changed
+
+- Link the name of each log message to its entry in the [documentation](https://update-time.readthedocs.io/en/latest/) of the running version, instead of to `docs/log-messages.md` on GitHub. Closes [#658](https://github.com/ICTU/update-time/issues/658).
 
 ## 0.0.73 - 2026-12-28
 

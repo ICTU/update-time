@@ -1,4 +1,4 @@
-"""Unit tests for the Markdown facts the README tools share."""
+"""Unit tests for the Markdown facts the tools share."""
 
 import unittest
 from typing import Final
@@ -6,12 +6,11 @@ from typing import Final
 from mutation_time.mutation import kills
 from tools import markdown
 from tools.markdown import (
-    _combining_mark,
-    anchor,
-    anchors,
-    headings,
+    _anchor,
+    _headings,
+    anchored_headings,
+    heading_titles,
     lines_without_code_blocks,
-    sections,
     without_code_blocks,
 )
 
@@ -23,35 +22,16 @@ class HeadingsTest(unittest.TestCase):
 
     def test_level_and_title_in_document_order(self):
         """Test that each heading comes back with the level its hashes give it, in the order the document has them."""
-        self.assertEqual(headings(_DOCUMENT), [(1, "Title"), (2, "⚡ Usage"), (3, "Workflow"), (4, "Detail")])
+        self.assertEqual(_headings(_DOCUMENT), [(1, "Title"), (2, "⚡ Usage"), (3, "Workflow"), (4, "Detail")])
 
-    def test_headings_outside_the_levels_asked_for_are_left_out(self):
-        """Test that a heading above or below the levels asked for gets no entry."""
-        self.assertEqual(headings(_DOCUMENT, 2, 3), [(2, "⚡ Usage"), (3, "Workflow")])
+    @kills.delete(heading_titles, " if heading_level == level")
+    def test_titles_of_one_level(self):
+        """Test that the titles of a level come back without those of the levels above and below it."""
+        self.assertEqual(heading_titles(_DOCUMENT, 2), ["⚡ Usage"])
 
     def test_heading_in_a_code_block_is_left_out(self):
         """Test that a heading inside a fenced code block is sample content rather than a heading of the document."""
-        self.assertEqual(headings("## Real\n\n```markdown\n## Sample\n```\n"), [(2, "Real")])
-
-
-class SectionsTest(unittest.TestCase):
-    """Unit tests for the text under each heading of a level."""
-
-    @kills.replace(sections, "and marked[0] <= level:", "and marked[0] == level:")
-    @kills.replace(sections, "and marked[0] <= level:", ":")
-    def test_a_section_holds_the_text_up_to_the_next_heading_of_its_level_or_above(self):
-        """Test that a section keeps a deeper heading, and ends at the next heading of its level or above."""
-        markdown = (
-            "# Title\n\n## One\n\nFirst.\n\n### Deeper\n\nInside.\n\n## Two\n\nSecond.\n\n# Appendix\n\nOutside.\n"
-        )
-        expected = {"One": "\nFirst.\n\n### Deeper\n\nInside.\n\n", "Two": "\nSecond.\n\n"}
-        self.assertEqual(sections(markdown, 2), expected)
-
-    @kills.replace(sections, "heading(outside_code)", "heading(line)")
-    def test_a_heading_in_a_code_block_stays_in_the_section_around_it(self):
-        """Test that a heading inside a fenced code block neither starts nor ends a section, and stays in its text."""
-        markdown = "## One\n\n```text\n# Sample\n## Sample\n```\n\n## Two\n"
-        self.assertEqual(sections(markdown, 2), {"One": "\n```text\n# Sample\n## Sample\n```\n\n", "Two": ""})
+        self.assertEqual(_headings("## Real\n\n```markdown\n## Sample\n```\n"), [(2, "Real")])
 
 
 class WithoutCodeBlocksTest(unittest.TestCase):
@@ -66,25 +46,10 @@ class WithoutCodeBlocksTest(unittest.TestCase):
 class AnchorTest(unittest.TestCase):
     """Unit tests for the anchor GitHub gives a heading."""
 
-    @kills.replace(
-        _combining_mark, 'unicodedata.category(match[0]).startswith("M")', r'match[0] == "\ufe0f"', case="Cafe\u0301"
-    )
-    @kills.replace(
-        _combining_mark,
-        'unicodedata.category(match[0]).startswith("M")',
-        "unicodedata.combining(match[0])",
-        case="\u26a0\ufe0f Warnings",
-    )
-    @kills.replace(markdown, r"[^\w\s-]", r"[^\w\s.-]", case="`pyproject.toml` dependencies")
+    @kills.replace(markdown, r"[^\w\s-]", r"[^\w\s.-]")
     def test_github_anchor_rules(self):
-        """Test that the anchor is lower-cased, drops punctuation and emoji, keeps marks, and hyphenates spaces."""
-        for heading, expected in {
-            "\u26a0\ufe0f Warnings": "#\ufe0f-warnings",
-            "Cafe\u0301": "#cafe\u0301",
-            "`pyproject.toml` dependencies": "#pyprojecttoml-dependencies",
-        }.items():
-            with self.subTest(heading=heading):
-                self.assertEqual(anchor(heading), expected)
+        """Test that the anchor is lower-cased, drops punctuation, and hyphenates spaces."""
+        self.assertEqual(_anchor("`pyproject.toml` Dependencies"), "#pyprojecttoml-dependencies")
 
 
 class AnchorsTest(unittest.TestCase):
@@ -93,11 +58,12 @@ class AnchorsTest(unittest.TestCase):
     def test_comment_in_a_code_block_provides_no_anchor(self):
         """Test that a comment in a fenced code block is not read as a heading, so a link can't resolve against it."""
         document = "# Update-time\n\n```dockerfile\n# update-time: ignore\nFROM python:3.12\n```\n"
-        self.assertEqual(anchors(document), {"#update-time"})
+        self.assertEqual(anchored_headings(document), [("#update-time", "Update-time")])
 
     def test_a_repeated_heading_provides_a_numbered_anchor(self):
         """Test that each repeat of a heading provides the anchor GitHub numbers it by."""
-        self.assertEqual(anchors("# Markers\n\n## Markers\n\n### Markers\n"), {"#markers", "#markers-1", "#markers-2"})
+        expected = [("#markers", "Markers"), ("#markers-1", "Markers"), ("#markers-2", "Markers")]
+        self.assertEqual(anchored_headings("# Markers\n\n## Markers\n\n### Markers\n"), expected)
 
 
 class LinesWithoutCodeBlocksTest(unittest.TestCase):

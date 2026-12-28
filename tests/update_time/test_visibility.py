@@ -77,14 +77,14 @@ class VisibilityTest(unittest.TestCase):
     def test_constants_have_a_caller_outside_the_tests(self):
         """Test that no constant is public only so that a test can reach it.
 
-        The `tools` scripts count as callers, so what they import stays public.
+        The `tools` scripts and `docs/conf.py` count as callers, so what they import stays public.
         """
         self.assertEqual(module_local_constants([f for f in python_files() if f.parts[0] != "tests"]), [])
 
     def test_definitions_have_a_caller_outside_the_tests(self):
         """Test that no function, class, or type alias is public only so that a test can reach it.
 
-        The `tools` scripts count as callers, so what they import stays public.
+        The `tools` scripts and `docs/conf.py` count as callers, so what they import stays public.
         """
         self.assertEqual(module_local_definitions([f for f in python_files() if f.parts[0] != "tests"]), [])
 

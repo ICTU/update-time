@@ -28,7 +28,6 @@ A moderate vulnerability the advisory item does not name.
 A path the user named on the command line stays a plain `Path` instead (see `_render_field`).
 A printf-style interpolation, such as a log message's ``: a value rather than prose.
 A problem you hit and fixed yourself needs no narration, at whatever step it happens: a probe that misfired, a rewrite that overreached, a formatter that undid an edit.
-A question left out of one type's section is invisible in prose review, so it is checked here, and so is each internal link, since an anchor that no heading provides fails no other check and shows up only when a reader clicks it.
 A raw file host labels every file it serves `text/plain`, so the URL's own extension answers where the content type does not.
 A reference a marker keeps floating is left as it is.
 A reference naming no repository asks GitHub nothing.
@@ -81,7 +80,6 @@ Find requirements files, bump the exact pins in them, and check the requirements
 Fixed bug A Fixed bug B - and a dash that is no bullet.
 GitHub publishes no reason beside the flag, so the warning gives none.
 GitHub serves its sponsorship pages under this path, which it reserves, so no owner can go by this name.
-Given no titles, the chapter documents every declared dependency type, so `_problems` reports nothing.
 Inside a block, a run of fence characters closes it, since code holds no headings to underline.
 It is no risk level, so it sits outside `RISK_LEVELS`.
 It then prints an error, exits with a non-zero status, and touches no files.
@@ -115,8 +113,6 @@ Report the changes for a release its changelog heads one component shorter, such
 Report the staleness and the archival of a project a source has already answered for.
 Reproducible builds commonly zero that annotation (`SOURCE_DATE_EPOCH`), so it is no substitute.
 Return a GitHub contents listing entry for the name, one with no file to fetch when it is a directory.
-Return a message for each dependency type with no section of its own, and each section documenting none.
-Return a message for each internal link that points at an anchor no heading in the document provides.
 Return every dependency the file declares, each parsed once and located and marked at the line declaring it.
 Return every directive the marker's `vulnerable` scope carries, as the language spells them.
 Return every id this vulnerability is known by: its own advisory id and its aliases.
@@ -147,7 +143,6 @@ Test that a JSON key naming no version is left alone, a feature reference always
 Test that a Link header without a `next` relation (e.g. only `last`) yields no next page.
 Test that a Markdown link's URL reaches an output that can hold no clickable link, such as a CI log.
 Test that a URL whose attribute dictionary carries no integrity hash gains one, logged as a pin.
-Test that a `##` line in a fenced code block gets no entry, since it is sample content, not a chapter.
 Test that a `FROM` naming one of the file's own build stages is left alone, no registry serving it.
 Test that a `FROM` that does not open its line introduces no base image, so prose is left as it is.
 Test that a `uses:` naming no owner and repository is left alone rather than ending the run.
@@ -170,7 +165,6 @@ Test that a floating tag pinned to no version is reported with the reason it was
 Test that a floating tag the registry does not list is left as it is, and dated by no release.
 Test that a floating tag the registry serves no manifest for is left as it is, its digest unknown.
 Test that a floating tag whose digest no concrete tag serves is left as it is.
-Test that a heading above or below the levels asked for gets no entry.
 Test that a machine-executor image naming no tag is left unchanged and looked up nowhere.
 Test that a marker-wrapped dependency name is styled as `repr.dependency` and the markers leave no trace.
 Test that a network error probing the registry yields no token (anonymous) instead of crashing.
@@ -191,7 +185,6 @@ Test that a root listing that can't be fetched yields no changes, and is reporte
 Test that a run updating away from a yanked pin reports no yank, since the pin no longer sits on one.
 Test that a scope GitHub can never apply is reported for a branch reference, which resolves no update.
 Test that a second identifier behind a comma is reported as an invalid item, naming no advisory.
-Test that a section in the details chapter naming no declared dependency type is reported.
 Test that a snapshot tag the registry serves no manifest for keeps its tag, with no digest to pin it.
 Test that a tag such as `dev-2024` the registry serves no manifest for is dated by no release.
 Test that a timed-out request yields no release, and is reported as a timeout.
@@ -285,16 +278,13 @@ The risk levels an advisory can report, least severe first.
 The runs of characters a fenced code block is opened and closed with.
 The same for a file location, in a code point of its own so the two runs never collide.
 The same the other way on: made public, and the docstring kept the private one.
-The sample values both README generators use, so the quoted log lines and the screenshot agree.
 The scopes a comparison item sets, such as `cooldown`, have a row without being ignorable.
 The second advisory of each pair carries what no other does — an alias of its own, and the only risk level — so a merge that keeps just the advisory a vulnerability was opened with is reported at another id, and at no level.
-The second drops each `@font-face`'s external CDN `url(...)` source, which the raw host's `sandbox` CSP blocks and some renderers reject outright, leaving only the `local(...)` source so text falls back to a system monospace font.
 The section a package.json declares the Node engine in, and the name it declares it under.
 The shapes of the hashes a reference is pinned to, each stated once so that everything matching one agrees.
 The tag Docker resolves a reference naming no tag to, which floats like any other channel.
 The tag names no channel, so no pin of its floats.
 The tagged commit's SHA, when the version came from the tags endpoint (which lists it).
-The title documents the type when it holds the type's name.
 The token endpoint the credentials are exchanged at; note that it lives on the user-facing hub.docker.com host, not on the _REGISTRY host above.
 The two ways a version bound can be redundant for the current version (see `VersionBound.redundancy`).
 The upload after it names no version, and the file without an upload time names no date.
@@ -326,7 +316,8 @@ Warn when the version a Python dependency or a jsDelivr URL is left on has a kno
 Warn when the version a dependency is pinned to has been yanked from PyPI, or deprecated on npm, and hold the warning back with an `# update-time: ignore[yanked]` marker.
 What a name in a repository's root listing maps to: a file's text, a directory with no tree to list, or a directory's recursive tree listing as an entry per path below it.
 What orders the aliases of one digest: the version, how precisely it is spelled, the version of each variant label the floating tag asked for, and the shorter name last.
-Where possible, it [pins](#-pinning) references — no more `latest` — and adds hashes.
+Where possible, it [pins](https://update-time.readthedocs.io/en/latest/updating.html#pinning) references — no more `latest` — and adds hashes.
+Where possible, it [pins](updating.md#pinning) references — no more `latest` — and adds hashes.
 Where the file declares no such entry, it is located at the file rather than at a line guessed from elsewhere.
 Which those are is read off the pom before and after the run, rather than from Maven's own report, which names no line to report a change at.
 Yield each dependency type, in the order this class declares them.
