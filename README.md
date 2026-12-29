@@ -25,7 +25,7 @@ uv tool install update-time
 update-time
 ```
 
-The page on [usage](https://update-time.readthedocs.io/en/latest/usage.html) lists the command-line options.
+The page on [getting started](https://update-time.readthedocs.io/en/latest/usage.html) lists the command-line options.
 
 > [!WARNING]
 > As long as Update-time is alpha (version `0.0.X`), its command-line options, log messages, and [markers](https://update-time.readthedocs.io/en/latest/markers.html) are subject to change without deprecation notice or migration support.

@@ -155,7 +155,7 @@ class PackageJson(File):
 
     def declares_member(self, directory: Path) -> bool:
         """Return whether the workspace this package.json declares has the directory as a member."""
-        return is_workspace_member(directory.relative_to(self.path.parent), self.workspace_patterns())
+        return _is_workspace_member(directory.relative_to(self.path.parent), self.workspace_patterns())
 
     def declarations(self) -> Iterator[Declaration]:
         """Yield a declaration for each entry of the dependency sections and the catalogs.
@@ -281,7 +281,7 @@ def _field_spelling(contents: JSONObject) -> str:
     return json.dumps(contents[_MARKER_FIELD], ensure_ascii=False)
 
 
-def is_workspace_member(member: Path, workspace_patterns: list[str]) -> bool:
+def _is_workspace_member(member: Path, workspace_patterns: list[str]) -> bool:
     """Return whether the workspace's patterns name the folder, relative to the workspace root, as a member.
 
     A pattern that starts with `!` takes out the directories it matches, wherever it sits among the patterns. A pattern
@@ -303,3 +303,10 @@ def _without_braces(pattern: str) -> list[str]:
 def _section_markers(contents: JSONObject, section: _KeyPath) -> JSONObject | None:
     """Return what the `update-time` field holds for the section, or None where a level on its path is not an object."""
     return object_at(contents, _MARKER_FIELD, *section)
+
+
+def workspace_members(root: Path, workspace_patterns: list[str]) -> list[Path]:
+    """Return the folders below the workspace root that the workspace's patterns name as members."""
+    patterns = [*_without_braces(pattern) for pattern in workspace_patterns]
+    folders = {*root.glob(pattern) for pattern in patterns if not pattern.startswith("!")}
+    return [folder for folder in folders if _is_workspace_member(folder.relative_to(root), workspace_patterns)]

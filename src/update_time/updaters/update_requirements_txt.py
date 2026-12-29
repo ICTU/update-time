@@ -13,10 +13,9 @@ from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.io.file import WriteResult, overwrite
 from update_time.io.filesystem import glob_for
 from update_time.io.log import Logger, WriteFailureConsequence, get_logger
-from update_time.manifests.pyproject_toml import PyprojectToml, declarations_of
+from update_time.manifests.pyproject_toml import PyprojectToml, declarations_of, is_pyproject_toml
 from update_time.manifests.python_dependency_toml import Declaration, names_a_release
 from update_time.manifests.requirements_txt import EXACT_PIN_REFERENCE, LOOSE_REQUIREMENT_REFERENCE, names_an_archive
-from update_time.manifests.requirements_txt_source import declarations, is_pyproject_toml
 from update_time.package_managers.python.requirements_txt_files import requirements_txt_files
 from update_time.references.delegated import warn_about_pinned_versions
 from update_time.references.file import update_file
@@ -86,7 +85,7 @@ def _update_requirements_txts() -> None:
         else:
             _update_pins(declaring_file, files.loose_requirement_policy(declaring_file))
     # The requirements are read before the recompile, since the recompile can write a line above them
-    declared = {declaring_file: declarations(declaring_file) for declaring_file in files.declaring_files}
+    declared = files.requirements_by_file()
     for compiler in files.compilers:
         compiler.recompile()
     _check_pinned_versions(declared, files.pins_by_source(), files.pins_from_missing_sources)

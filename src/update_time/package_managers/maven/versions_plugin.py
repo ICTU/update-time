@@ -20,7 +20,7 @@ from update_time.manifests.pom_xml import (
     is_resolved,
     plugin_settings,
 )
-from update_time.primitives.iterables import unique
+from update_time.primitives.iterables import by_key, unique
 from update_time.sources import maven_central
 lazy from update_time.domain.version import VersionString
 lazy from update_time.formats.xml import XmlElement
@@ -119,9 +119,7 @@ def _rules(declarations: list[Declaration]) -> list[_Rule]:
     An artefact several declarations name gets one rule. The rule holds back what each of their markers holds back, and
     keeps the artefact on any of their variants.
     """
-    declarations_by_artefact: dict[DependencyName, list[Declaration]] = {}
-    for declaration in declarations:
-        declarations_by_artefact.setdefault(declaration.dependency, []).append(declaration)
+    declarations_by_artefact = by_key(declarations, lambda declaration: declaration.dependency)
     declared = (
         _DeclaredArtefact(artefact=artefact, declarations=tuple(declarations_of_artefact))
         for artefact, declarations_of_artefact in declarations_by_artefact.items()

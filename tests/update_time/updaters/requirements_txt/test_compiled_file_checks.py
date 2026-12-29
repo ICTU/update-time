@@ -7,12 +7,12 @@ from mutation_time.mutation import kills
 from update_time.domain.marker import Scope
 from update_time.domain.redundancy import Cause, NothingToSilence
 from update_time.io.log import Logger
-from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
-from update_time.manifests.requirements_txt_source import declarations
+from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt, source_declarations
 from update_time.package_managers.python.requirements_txt_files import _RequirementsTxtFiles, requirements_txt_files
 from update_time.primitives.location import Location
 from update_time.updaters.update_requirements_txt import (
     _check_pinned_versions,
+    _update_requirements_txts,
 )
 
 from tests.update_time.lock_files.lock_file_contents import (
@@ -130,9 +130,9 @@ class CompiledFileCheckTest(RequirementsTxtTestCase):
         self.assert_vulnerable_dependency_logged("django", "4.0.0", DJANGO_VULNERABILITY, Location(SOURCE_FILE, 1))
 
     @kills.replace(
-        _check_pinned_versions,
-        "for declaration in declarations_of_file:",
-        "for declaration in declarations(declaring_file):",
+        _update_requirements_txts,
+        "_check_pinned_versions(declared,",
+        "_check_pinned_versions(files.requirements_by_file(),",
     )
     def test_a_requirement_in_a_source_is_checked_at_its_line_before_the_recompile(self):
         """Test that a requirement is reported at its line before a recompile that writes a line above it."""
@@ -162,7 +162,7 @@ class CompiledFileCheckTest(RequirementsTxtTestCase):
                 self.update_a_source("flask==1.0", requirement, [pypi_index("4.15.0")])
                 self.assertNotEqual(self.records_of(redundant, reason=lacking_a_version), [])
 
-    @kills.force_false(declarations, "is_pyproject_toml(source)")
+    @kills.force_false(source_declarations, "is_pyproject_toml(source)")
     @kills.force_true(_check_pinned_versions, "not is_pyproject_toml(declaring_file)")
     def test_a_requirement_in_a_pyproject_toml_source_is_checked_where_the_compiled_file_pins_its_package(self):
         """Test that a yank directive in an extra is judged at the pinned version, and skipped where none is pinned."""
@@ -187,7 +187,9 @@ class CompiledFileCheckTest(RequirementsTxtTestCase):
         self.assert_none_logged(Logger.vulnerable_dependency, "vulnerable dependency")
         self.mock_get.assert_not_called()
 
-    @kills.replace(declarations, "declarations_of(PyprojectToml(source))", "PyprojectToml(source).declarations()")
+    @kills.replace(
+        source_declarations, "declarations_of(PyprojectToml(source))", "PyprojectToml(source).declarations()"
+    )
     def test_a_requirement_the_workspace_root_sources_is_not_checked_at_the_version_the_compiled_file_pins(self):
         """Test that a member's requirement that only the root's `[tool.uv] sources` names is not checked."""
         files = uv_workspace_root_files("member")

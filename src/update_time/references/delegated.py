@@ -40,9 +40,9 @@ def warn_about_pinned_versions(pinned: Sequence[Reference], log: Logger, source:
     """
     if (get_yank := source.yank) is not None:
         resolved_pins = [_resolved_pin(pin, get_yank) for pin in pinned]
-        declarations_with_a_yank = {pin.declaration for pin in resolved_pins if _is_yanked(pin)}
+        declarations_with_a_yank = {pin.declaration for pin in resolved_pins if pin.version.is_yanked}
         for pin in resolved_pins:
-            if _is_yanked(pin) or pin.declaration not in declarations_with_a_yank:
+            if pin.version.is_yanked or pin.declaration not in declarations_with_a_yank:
                 report_yank(pin, log)
     warn_about_vulnerable_dependencies(pinned, source, log)
 
@@ -55,8 +55,3 @@ def _resolved_pin(pin: Reference, get_yank: YankGetter) -> ResolvedReference:
     """
     yank = get_yank(pin.pinned)
     return ResolvedReference.from_reference(pin, version=DependencyVersion(pin.current_version, yank=yank))
-
-
-def _is_yanked(pin: ResolvedReference) -> bool:
-    """Return whether the source reports the pin's version as yanked."""
-    return pin.version.yank is not None and pin.version.yank.yanked

@@ -10,9 +10,8 @@ from update_time.domain.dependency import PinnedDependency
 from update_time.domain.marker_parser import parse_marker
 from update_time.domain.name import DependencyName, maven_artefact, maven_coordinates
 from update_time.domain.reference import Reference
-from update_time.formats.parse_error import parse_error
 from update_time.formats.xml import FORMAT, XmlDocument, XmlElement, parse_document
-from update_time.io.file import File, read_bytes
+from update_time.io.file import File, parse_error, read_bytes
 from update_time.primitives.line import Line
 from update_time.primitives.location import Location
 from update_time.primitives.path import normalized_path

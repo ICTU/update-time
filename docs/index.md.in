@@ -41,9 +41,9 @@ markers.md
 python-dependencies.md
 node-dependencies.md
 maven-dependencies.md
-github-actions-and-pre-commit-hooks.md
 node-and-python-versions.md
 docker-images.md
+github-actions-and-pre-commit-hooks.md
 jsdelivr-npm-urls.md
 log-messages.md
 ```

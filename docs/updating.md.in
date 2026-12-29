@@ -62,6 +62,12 @@ Update-time does not run a package manager for every project, such as one withou
 
 Update-time still checks the dependencies of such a project. A dependency without an exact pin gets the staleness and archival checks alone, since Update-time reads the versions the lock records only where the package manager runs. Update-time skips a `package.json` whose `packageManager` field names a package manager it does not support.
 
+## Version precision
+
+When Update-time updates a version, it picks the most precise spelling of the new version that the source offers. So `python:3.12` moves to `python:3.13.0` where both `3.13` and `3.13.0` exist, and a `.python-version` entry of `3.12` becomes `3.13.2`. Where the source offers only `python:3.13`, `python:3.12` moves to that.
+
+A version that is not updated keeps its spelling, so `python:3.12` stays as it is when the newest matching tag is `3.12.0`.
+
 ## Pinning
 
 *Pinning* means specifying exactly what a reference should resolve to, rather than leaving that to whatever its source serves at the time. Two things can be pinned: the version a reference resolves to, and the artefact that the version resolves to.
@@ -69,12 +75,6 @@ Update-time still checks the dependencies of such a project. A dependency withou
 A **version pin** names an exact version, such as `python:3.14` or `humanize==4.15.0`. Its opposite is a **floating pin**, which leaves the version to the source: a floating image tag such as `python:latest`, a range such as `humanize>=4` or npm's `^17.0.0`, a branch such as the `main` in `actions/checkout@main`, or a tag such as `stable-2024`. Update-time updates version pins. It pins a floating image tag to the version and digest the tag serves, and a branch or a tag such as `stable-2024` to the commit it points at (see [Floating image tags](docker-images.md#floating-image-tags) and [GitHub Actions and pre-commit hooks](github-actions-and-pre-commit-hooks.md)). It does not pin a range, because the range states which versions the project accepts. Where the project has a lock file, the package manager records there which version the range resolves to.
 
 A **hash pin** adds a cryptographic hash of the artefact the version resolves to — an image digest, a commit SHA, or an integrity hash. The difference with a version pin is immutability. A version pin can be re-pointed under you, because a tag can be moved or re-pushed. A hash pin can only match the one thing it was computed from. That is what protects against a supply chain attack, and Update-time adds a hash pin wherever it can (see [What applies to each dependency type](#what-applies-to-each-dependency-type)).
-
-### Version precision
-
-When Update-time updates a version, it picks the most precise spelling of the new version that the source offers. So `python:3.12` moves to `python:3.13.0` where both `3.13` and `3.13.0` exist, and a `.python-version` entry of `3.12` becomes `3.13.2`. Where the source offers only `python:3.13`, `python:3.12` moves to that.
-
-A version that is not updated keeps its spelling, so `python:3.12` stays as it is when the newest matching tag is `3.12.0`.
 
 ### Hash drift
 

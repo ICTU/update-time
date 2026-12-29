@@ -1,9 +1,15 @@
-"""Images as references name them, and the registries they are on."""
+"""Images as references name them, the variables in such a name, and the registries the images are on."""
 
 from dataclasses import dataclass
-from typing import Self
+from typing import Final, Self
 
 lazy from .name import DependencyName
+
+# A variable or a template standing in for part of a reference, whose value Update-time does not know: a `$VAR` or
+# `${VAR}`, a Helm `{{ .Values.tag }}`, or a CircleCI `<< parameters.tag >>`. A `$VAR` takes every word character
+# after its `$` and gives none back. Otherwise the regex tries every split between a variable and the characters
+# around it, which takes seconds on a line that holds several variables and does not match.
+VARIABLE: Final[str] = r"\$\w++|\$\{[^}]*\}|\{\{[^}]*\}\}|<<[^>]*>>"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

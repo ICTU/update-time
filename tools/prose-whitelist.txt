@@ -12,7 +12,6 @@ A check about the version a reference is left on has none to run on where the re
 A class a framework discovers is found by scanning the module rather than by importing it, and an entry point is reached by running its file, so neither has a caller to find and reporting it would buy nothing.
 A condition rather than a rule of its own because archunitpython records a dependency on the module a name comes from, not on the name, and a source may use `cooldown.within_cooldown` while reading no setting.
 A constraint on the versions a reference may update to: keep the candidates it matches, or drop them.
-A declaration pinning no exact version has none to replace, so its spec comes back as it was.
 A dependency a file declares, and where the file says its release comes from.
 A dependency and the version a file pins it to, which is what a source is asked about.
 A file location needs no entry: it reuses Rich's built-in `repr.filename`.

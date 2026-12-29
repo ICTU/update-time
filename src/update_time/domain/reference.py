@@ -7,9 +7,10 @@ from typing import Self
 lazy from collections.abc import Iterable, Sequence
 
 from update_time.primitives.digest import COMMIT_SHA
+from update_time.primitives.iterables import by_key
 lazy from update_time.primitives.location import Location
 
-from .bound import MAX_UPDATE_LEVEL, UpdateLevel, VersionBound
+from .bound import MAX_UPDATE_LEVEL, UpdateLevel, VersionBound, level_bound
 from .cooldown import COOLDOWN
 from .dependency import DependencyVersion, PinnedDependency
 from .marker import NO_MARKER, Marker, Override, Scope
@@ -104,6 +105,14 @@ class Reference:
         """Return whether the reference records a hash pin that differs from the resolved hash."""
         return bool(resolved) and bool(self.current_sha) and resolved != self.current_sha
 
+    def excludes_by_bound(self, version: VersionString) -> bool:
+        """Return whether the bound the reference's marker sets excludes the version."""
+        return self.marker.version_bound.excludes(version, self.current_version)
+
+    def excludes_by_level(self, version: VersionString) -> bool:
+        """Return whether the highest level of update the reference takes excludes the version."""
+        return level_bound(self.max_update_level).excludes(version, self.current_version)
+
     def is_held_back_by(self, bound: VersionBound) -> bool:
         """Return whether the bound holds the reference back, where its marker does not hold the update back already."""
         return bound.redundancy(self.current_version) is None and not self.marker.ignores(Scope.UPDATE)
@@ -160,10 +169,7 @@ def by_python_package[ReferenceT: Reference](
     declarations: Iterable[ReferenceT],
 ) -> dict[DependencyName, list[ReferenceT]]:
     """Return the declarations grouped by the normalized name of their Python package, however each one spells it."""
-    grouped: dict[DependencyName, list[ReferenceT]] = {}
-    for declaration in declarations:
-        grouped.setdefault(normalized_python_name(declaration.dependency), []).append(declaration)
-    return grouped
+    return by_key(declarations, lambda declaration: normalized_python_name(declaration.dependency))
 
 
 class RefKind(StrEnum):

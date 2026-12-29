@@ -36,13 +36,13 @@ def _npm_projects(listed: JSON) -> LockedVersions:
     root's `node_modules`, or `node_modules/@scope` for a member named `@scope/b`. Raise a `ValueError` where the
     output does not list the dependencies as objects.
     """
-    dependencies = listed_dependencies(object_at(listed, "dependencies"))
+    dependencies = object_at(listed, "dependencies")
     projects = {ROOT_PROJECT: listed_versions(dependencies)}
-    for name, info in dependencies.items():
+    for name, info in listed_dependencies(dependencies).items():
         if isinstance(resolved := info.get("resolved"), str) and resolved.startswith("file:"):
             link_folder = posixpath.dirname(f"node_modules/{name}")
             member = posixpath.normpath(posixpath.join(link_folder, resolved.removeprefix("file:")))
-            projects[Path(member)] = listed_versions(listed_dependencies(info.get("dependencies", {})))
+            projects[Path(member)] = listed_versions(info.get("dependencies", {}))
     return projects
 
 

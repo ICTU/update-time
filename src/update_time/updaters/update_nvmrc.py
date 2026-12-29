@@ -1,4 +1,4 @@
-"""Nvmrc updater script updates the Node version in `.nvmrc` files to the latest Node release."""
+"""Find `.nvmrc` files and update their Node version, within the Node engine range of the nearest package.json."""
 
 from dataclasses import replace
 from functools import cache, partial

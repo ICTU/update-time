@@ -25,9 +25,8 @@ class PackageLock(File):
     @classmethod
     def read(cls, path: Path) -> Self:
         """Return the lock at the path, raising a `ValueError` where it does not hold the JSON npm writes."""
-        # Why a lock holding an object of another shape, such as `{"packages": []}`, cannot be read as one.
-        packages_not_objects: str = "its packages are not objects"
         if (packages := member_objects(json_object(read_text(path)).get("packages", {}))) is None:
+            packages_not_objects = "its packages are not objects"
             raise ValueError(packages_not_objects)
         return cls(path=path, packages=packages)
 

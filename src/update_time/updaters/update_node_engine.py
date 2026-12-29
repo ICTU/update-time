@@ -1,4 +1,4 @@
-"""Node engine updater script updates the Node engine in package.json files to the latest Node release."""
+"""Find package.json files and update their Node engine to the latest Node release."""
 
 from functools import partial
 from typing import Final

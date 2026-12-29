@@ -16,6 +16,7 @@ from update_time.lock_files.node_lock import yaml_lock
 from update_time.lock_files.package_lock_json import PackageLock
 from update_time.lock_files.pnpm_lock_yaml import PnpmLock
 from update_time.lock_files.yarn_lock import _YarnLock
+from update_time.manifests.package_json import workspace_members
 from update_time.package_managers.node.package_manager import ManagerLock, _linking_lock, _Workspace
 from update_time.primitives.location import Location
 from update_time.updaters.update_package_json import _update_package_jsons
@@ -45,6 +46,7 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
     """Unit tests for a dependency on a member of its own workspace, which the package manager links."""
 
     lock_file_name = "package-lock.json"
+    workspace_pattern = "packages/*"  # What the workspace root names its members with
 
     def test_a_dependency_on_a_member_is_not_checked_against_the_registry(self):
         """Test that a pin the lock links to a member is looked up neither on the registry nor on OSV."""
@@ -82,7 +84,7 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         registry dates the newest release of every package as stale. Return the path of the first dependent.
         """
         self.files.replace_all(_npm_package_lock({}) if locks is None else locks)
-        self.write_package_json(WORKSPACE_ROOT_WITHOUT_DEPENDENCIES)
+        self.write_package_json(WORKSPACE_ROOT_WITHOUT_DEPENDENCIES.replace("packages/*", self.workspace_pattern))
         self.write_package_json(json.dumps({"name": member, "version": "0.1.0"}), SCAN_ROOT / "packages/a")
         package_json, *_others = [
             self.write_package_json(dependent, SCAN_ROOT / "packages" / folder) for folder in dependents
@@ -122,6 +124,15 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         self.mock_glob.side_effect = lambda pattern, **options: [
             found for found in walk(pattern, **options) if found != package_json
         ]
+
+    @kills.replace(
+        workspace_members, "[*_without_braces(pattern) for pattern in workspace_patterns]", "workspace_patterns"
+    )
+    @staleness_disabled()
+    def test_a_dependency_on_a_member_a_brace_pattern_names_is_not_checked_against_the_registry(self):
+        """Test that a folder that the braces of a workspace pattern name counts as a member."""
+        self.workspace_pattern = "packages/{a,b}"
+        assert_osv_asked_about(self.run_checked_by_osv(), ("clipboard", "2.0.11"), ecosystem="npm")
 
     @kills.uncache(_linking_lock)
     @staleness_disabled()
@@ -257,24 +268,28 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         self.assert_redundant_directive_logged(Cause.WORKSPACE_MEMBER, "a", Location(package_json, 3), "ignore[yanked]")
 
     @kills.delete(_Workspace.links, " & members")
-    def test_a_warning_scope_on_a_link_outside_the_workspace_is_reported_as_not_a_registry_release(self):
-        """Test that a dependency pnpm's lock links to a folder outside the workspace is not reported as a member."""
+    @kills.delete(workspace_members, " if _is_workspace_member(folder.relative_to(root), workspace_patterns)")
+    def test_a_warning_scope_on_a_link_to_a_folder_that_is_not_a_member_is_reported_as_not_a_registry_release(self):
+        """Test that a link to a folder outside the workspace, or to one a pattern excludes, does not name a member."""
         dependent = {
-            "dependencies": {"a": "*", "outside": "link:../../outside"},
-            "update-time": {"dependencies": {"outside": "ignore[yanked]"}},
+            "dependencies": {"a": "*", "outside": "link:../../outside", "excluded": "link:../c"},
+            "update-time": {"dependencies": {"outside": "ignore[yanked]", "excluded": "ignore[yanked]"}},
         }
         importer = (
             "  packages/b:\n    dependencies:\n"
             "      a:\n        specifier: '*'\n        version: link:../a\n"
             "      outside:\n        specifier: link:../../outside\n        version: link:../../outside\n"
+            "      excluded:\n        specifier: link:../c\n        version: link:../c\n"
         )
         locks = {
-            SCAN_ROOT / "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+            SCAN_ROOT / "pnpm-workspace.yaml": "packages:\n  - packages/*\n  - '!packages/c'\n",
+            SCAN_ROOT / "packages/c/package.json": '{"name": "excluded"}',
             SCAN_ROOT / "pnpm-lock.yaml": f"lockfileVersion: '9.0'\nimporters:\n{importer}",
         }
         package_json = self.run_in_workspace(json.dumps(dependent, indent=2), locks, pnpm_unmoved(Mock(stdout="[]")))
-        location = Location(package_json, 4)
-        self.assert_redundant_directive_logged(Cause.NO_NPM_RELEASE, "outside", location, "ignore[yanked]")
+        outside, excluded = Location(package_json, 4), Location(package_json, 5)
+        self.assert_redundant_directive_logged(Cause.NO_NPM_RELEASE, "outside", outside, among_others=True)
+        self.assert_redundant_directive_logged(Cause.NO_NPM_RELEASE, "excluded", excluded, among_others=True)
 
 
 def _npm_package_lock(registry_copies: dict[str, JSON], name: str = "package-lock.json") -> dict[Path, str]:

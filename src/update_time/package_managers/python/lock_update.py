@@ -19,13 +19,14 @@ from update_time.manifests.python_dependency_toml import (
     declarations_naming_a_release,
 )
 from update_time.package_managers.manager_cooldown import NO_COOLDOWN, CooldownArguments
+from update_time.package_managers.moved_versions import log_new_version
 from update_time.primitives.command import Command
 from update_time.references.marker_report import report_markers, warn_if_the_bound_is_redundant
+from update_time.sources.pypi import SOURCE
 lazy from update_time.domain.marker_policy import MarkerPolicy
 lazy from update_time.lock_files.python_lock import PythonLock, RecordedVersions, lowest_versions, recorded_versions_of
 lazy from update_time.manifests.pyproject_config import PyprojectConfig
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
-lazy from update_time.primitives.location import Location
 
 from .marker_policy import (
     UNKEPT_LOCK_POLICY,
@@ -34,7 +35,7 @@ from .marker_policy import (
     kept_lock_policy,
     policy_leaving_poetry_tables,
 )
-from .moved_versions import log_moved_versions, log_new_version
+from .moved_versions import log_moved_versions
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -643,8 +644,9 @@ def _locked_pin(declaration: Declaration, recorded: RecordedVersions) -> PinnedD
 
 def _log_new_pins(moved_pins: Mapping[Declaration, PinnedDependency], log: Logger) -> None:
     """Log each new version of the moved pins, at the declarations that pin it."""
-    locations: dict[PinnedDependency, list[Location]] = {}
+    references: dict[PinnedDependency, list[Reference]] = {}
     for declaration, pin in moved_pins.items():
-        locations.setdefault(pin, []).append(declaration.location)
-    for pin, pin_locations in locations.items():
-        log_new_version(log, pin, pin_locations)
+        # This message renders no version the reference is pinned to, so the reference names none.
+        references.setdefault(pin, []).append(Reference(pin.name, "", declaration.location))
+    for pin, pin_references in references.items():
+        log_new_version(log, pin_references, pin.version, SOURCE)

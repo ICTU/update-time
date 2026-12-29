@@ -10,7 +10,7 @@ from mutation_time.mutation import kills
 from update_time.domain.yank import Yank
 from update_time.io.log import FileContent, Logger
 from update_time.manifests import package_json as package_json_manifest
-from update_time.manifests.package_json import is_workspace_member
+from update_time.manifests.package_json import _is_workspace_member
 from update_time.package_managers.node.bun import (
     _bun_locked_versions,
     _bunfig_sets_a_cooldown,
@@ -75,7 +75,7 @@ class UpdateBunPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(member, 3), changes="Changelog")
         self.assert_updated_by_the_workspace_root_logged(member, "bun", root)
 
-    @kills.replace(is_workspace_member, "_without_braces(pattern)", "[pattern]", case="braces")
+    @kills.replace(_is_workspace_member, "_without_braces(pattern)", "[pattern]", case="braces")
     @kills.replace(package_json_manifest, "(?P<choices>[^{}]*)", "(?P<choices>[^}]*)", case="nested braces")
     @patch_get(package_lookup_responses())
     def test_a_member_a_brace_pattern_names_is_updated_by_the_root(self):

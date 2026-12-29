@@ -123,6 +123,11 @@ class WriteResult(Enum):
     NOT_RESTORED = auto()  # Neither
 
 
+def parse_error(file_format: str) -> ValueError:
+    """Return the error saying that a file's text is not valid in the format."""
+    return ValueError(f"it is not valid {file_format}")
+
+
 def read_bytes(path: Path) -> bytes:
     """Return the bytes the file holds."""
     return path.read_bytes()

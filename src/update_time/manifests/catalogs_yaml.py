@@ -7,9 +7,8 @@ lazy from pathlib import Path
 
 from update_time.domain.marker_parser import parse_marker
 from update_time.domain.reference import Reference
-from update_time.formats.parse_error import parse_error
 from update_time.formats.yaml import FORMAT, Document, KeyedValue, parse
-from update_time.io.file import File, read_text
+from update_time.io.file import File, parse_error, read_text
 from update_time.primitives.line import Line, located_lines
 from update_time.primitives.location import Location
 

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 from typing import Final
-lazy from collections.abc import Callable, Iterable
+lazy from collections.abc import Callable, Iterable, Sequence
 lazy from pathlib import Path
 
 from update_time.domain.marker_policy import MarkerPolicy
@@ -11,8 +11,13 @@ from update_time.domain.redundancy import Cause
 from update_time.io.file import readable_text
 from update_time.io.filesystem import is_scanned
 from update_time.io.log import FileContent, Logger
-from update_time.lock_files.compiled_requirements_txt import CompiledBy, CompiledRequirementsTxt, is_compiled
-from update_time.manifests.requirements_txt_source import is_pyproject_toml
+from update_time.lock_files.compiled_requirements_txt import (
+    CompiledBy,
+    CompiledRequirementsTxt,
+    is_compiled,
+    source_declarations,
+)
+from update_time.manifests.pyproject_toml import is_pyproject_toml
 from update_time.package_managers.manager_version import rules_out_the_update
 lazy from update_time.domain.reference import Reference
 lazy from update_time.domain.version import VersionString
@@ -156,6 +161,10 @@ class _RequirementsTxtFiles:
         """Return whether a compiled file the run checks names the file of a declaration without an exact pin."""
         sources = {*compiled.sources for compiled in self.compiled_files}
         return declaration.location.path in sources and not declaration.current_version
+
+    def requirements_by_file(self) -> dict[Path, Sequence[Reference]]:
+        """Return the requirements that the declaring files declare, read anew, by file."""
+        return {path: source_declarations(path) for path in self.declaring_files}
 
     def pins_by_source(self) -> dict[Path, dict[DependencyName, set[VersionString]]]:
         """Return the versions the compiled files pin, read anew, by the sources they name and by package."""

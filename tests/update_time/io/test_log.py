@@ -940,17 +940,17 @@ class LoggerTests(LoggingTestCase):
 
     @kills.force_true(
         _hold_back_cause,
-        "not version or marker.version_bound.excludes(version, current_version)",
+        "not version or reference.excludes_by_bound(version)",
         case="the bound keeps the version",
     )
     @kills.force_true(
         _hold_back_cause,
-        "not version or level.excludes(version, current_version)",
+        "not version or reference.excludes_by_level(version)",
         case="the run's level keeps the version",
     )
     @kills.force_true(
         _hold_back_cause,
-        "not version or level.excludes(version, current_version)",
+        "not version or reference.excludes_by_level(version)",
         case="the marker's level keeps the version",
     )
     def test_only_what_excludes_the_version_is_named_as_holding_it_back(self):

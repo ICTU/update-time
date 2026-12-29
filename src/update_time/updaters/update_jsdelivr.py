@@ -1,4 +1,4 @@
-"""jsDelivr updater bumps the version in a Sphinx config's jsDelivr URLs, and their integrity hash along with it.
+"""Find Sphinx configs, and update the version in their jsDelivr URLs along with the integrity hash.
 
 A reference spans two lines: the URL, and below it the attribute dictionary declaring the Subresource Integrity hash
 that has to stay in step with the version.

@@ -9,7 +9,7 @@ from update_time.primitives.lookup import LookedUp
 
 from .changelog import NO_CHANGES, Changes
 from .dependency import DependencyVersion, PinnedDependency
-lazy from .bound import NewVersionGetter
+lazy from .bound import VersionBound
 lazy from .project import ProjectGetter
 lazy from .vulnerability import Ecosystem
 lazy from .yank import Yank
@@ -20,6 +20,9 @@ type _ChangesGetter = Callable[[PinnedDependency], Changes]
 type _PublicationDateGetter = Callable[[PinnedDependency], datetime | None]
 # What a source answers the yank checks about the version: whether the source withdrew it, or None where it is unknown.
 type YankGetter = Callable[[PinnedDependency], Yank | None]
+# A getter of the version to update a pinned dependency to. The bound limits the candidates by version, and the
+# cooldown in days limits them by age.
+type NewVersionGetter = Callable[[PinnedDependency, VersionBound, int], DependencyVersion]
 
 
 def every_dependency(_pinned: PinnedDependency) -> bool:

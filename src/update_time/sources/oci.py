@@ -15,7 +15,7 @@ from typing import Final, NotRequired, TypedDict, cast
 lazy from collections.abc import Callable, Iterator, Mapping
 lazy from datetime import datetime
 
-from update_time.domain.bound import BLOCK_ALL_UPDATES, NO_BOUND, NewVersionGetter, VersionBound
+from update_time.domain.bound import BLOCK_ALL_UPDATES, NO_BOUND, VersionBound
 from update_time.domain.dependency import (
     UNDATED,
     DependencyVersion,
@@ -25,13 +25,12 @@ from update_time.domain.dependency import (
 )
 from update_time.domain.eligibility import CooldownWalk, first_eligible
 from update_time.domain.github_repository import GitHubRepository
-from update_time.domain.image import Image
+from update_time.domain.image import VARIABLE, Image
 from update_time.domain.image_tag import DEFAULT_TAG, ImageTag, newest_image_release
 from update_time.domain.project import Project, ProjectGetter
-from update_time.domain.source import NotLookedUp, Source, every_dependency_looked_up
+from update_time.domain.source import NewVersionGetter, NotLookedUp, Source, every_dependency_looked_up
 from update_time.io.fetch import Response, failure_reason, fetch, fetch_json, json_body, look_up, next_page_url
 from update_time.io.log import Logger, get_logger
-from update_time.manifests.image_reference import VARIABLE
 from update_time.primitives.lookup import DeferredLookup, LookedUp, Lookup
 lazy from update_time.domain.version import VersionString
 

@@ -7,7 +7,7 @@ lazy from collections.abc import Iterable
 lazy from pathlib import Path
 
 from update_time.io.process import result_or_failure
-from update_time.lock_files.poetry_lock import PoetryLock
+from update_time.lock_files.flat_lock import PoetryLock
 from update_time.manifests.python_dependency_toml import PythonDependencyToml
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_settings import ConfigKeys

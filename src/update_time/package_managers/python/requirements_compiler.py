@@ -14,16 +14,14 @@ from update_time.domain.version import is_valid
 from update_time.io.file import WriteResult, overwrite, read_text
 from update_time.io.log import FileContent, Logger, ToolTask, WriteFailureConsequence, get_logger
 from update_time.io.process import run
-from update_time.lock_files import compiled_requirements_txt
+from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt, source_declarations
 from update_time.manifests.python_dependency_toml import Declaration
-from update_time.manifests.requirements_txt_source import declarations
 from update_time.primitives.command import Command
 from update_time.primitives.text import line_ending
 from update_time.references.marker_report import warn_if_the_bound_is_redundant
 lazy from update_time.domain.dependency import PinnedDependency
 lazy from update_time.domain.marker import Marker
 lazy from update_time.domain.marker_policy import MarkerPolicy
-lazy from update_time.lock_files.compiled_requirements_txt import CompiledRequirementsTxt
 
 from .moved_versions import log_moved_versions
 from .pin_cutoff import package_cutoffs
@@ -60,7 +58,7 @@ class RequirementsCompiler(ABC):
         line = self._managed_by_comment_line
         texts = {source: read_text(source) for source in compiled.sources}
         commented = any(line in text.splitlines() for text in texts.values())
-        references = [*declarations(source) for source in compiled.sources]
+        references = [*source_declarations(source) for source in compiled.sources]
         if option := self.package_cooldown_option:
             command = command.without_option(option)
         command, cooldown = self._managed_cutoff(command, commented=commented)
@@ -180,7 +178,7 @@ class RequirementsCompiler(ABC):
         there. Where the compiled file cannot be read back, the report is a warning about that instead.
         """
         report = partial(self.log.unreadable_file, content=FileContent.LOCKED_VERSIONS)
-        if after := compiled_requirements_txt.CompiledRequirementsTxt.readable(self.compiled.path, report):
+        if after := CompiledRequirementsTxt.readable(self.compiled.path, report):
             log_moved_versions(self.log, executable, self.compiled.pins, after.pins, declarations)
 
     def steering_policy[ReferenceT: Reference](self, policy: MarkerPolicy[ReferenceT]) -> MarkerPolicy[ReferenceT]:

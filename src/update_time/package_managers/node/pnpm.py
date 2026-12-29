@@ -19,7 +19,7 @@ from update_time.primitives.timestamp import MINUTES_PER_DAY
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.version import VersionString
 
-from .list_output import listed_dependencies, listed_versions
+from .list_output import listed_versions
 from .package_manager import (
     ManagerLock,
     PackageManager,
@@ -56,7 +56,7 @@ def _pnpm_projects(directory: Path, listed: JSON) -> LockedVersions:
         listed_path = Path(os.path.relpath(path, directory.resolve())) if isinstance(path, str) else ROOT_PROJECT
         versions: dict[DependencyName, VersionString] = {}
         for section in DEPENDENCY_SECTIONS:
-            versions |= listed_versions(listed_dependencies(project.get(section, {})))
+            versions |= listed_versions(project.get(section, {}))
         projects[listed_path] = versions
     return projects
 

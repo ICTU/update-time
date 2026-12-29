@@ -6,7 +6,8 @@ from functools import cached_property
 from typing import Final
 
 from update_time.domain.dependency import PinnedDependency, tag_of
-lazy from update_time.domain.source import NotLookedUp
+from update_time.domain.source import NotLookedUp
+lazy from update_time.formats.yaml import Document
 
 from .image_reference import OPTIONALLY_TAGGED_IMAGE_REFERENCE
 
@@ -15,8 +16,16 @@ from .image_reference import OPTIONALLY_TAGGED_IMAGE_REFERENCE
 YAML_IMAGE_REFERENCE: Final[re.Pattern[str]] = re.compile(rf"image: {OPTIONALLY_TAGGED_IMAGE_REFERENCE}")
 
 
+def machine_images_not_pulled(document: Document) -> _ImagesNotPulled:
+    """Return the machine-executor images of the CircleCI config, as not pulled: each `image:` under a `machine:`."""
+    return _ImagesNotPulled(
+        images={image for node in document.nodes() if (image := node["machine"]["image"].string()) is not None},
+        reason=NotLookedUp.MACHINE_EXECUTOR_IMAGE,
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
-class ImagesNotPulled:
+class _ImagesNotPulled:
     """Which images a file does not pull, and why."""
 
     images: set[str]
@@ -30,3 +39,15 @@ class ImagesNotPulled:
     def _without_digests(self) -> frozenset[str]:
         """Return the images without their digests, since a reference is matched by name and tag."""
         return frozenset(image.partition("@")[0] for image in self.images)
+
+
+def built_images_not_pulled(document: Document) -> _ImagesNotPulled:
+    """Return the images the Compose file builds, as not pulled: the `image:` of each service declaring a `build:`."""
+    return _ImagesNotPulled(
+        images={
+            image
+            for service in document["services"].values()
+            if "build" in service and (image := service["image"].string()) is not None
+        },
+        reason=NotLookedUp.BUILT_IMAGE,
+    )

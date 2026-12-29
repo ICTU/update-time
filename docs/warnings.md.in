@@ -26,7 +26,7 @@ When no reason was given, the message reports `(reason not specified)` instead.
 
 Where Update-time picks the new version itself, it skips a withdrawn one.
 
-To silence the warning, mark the reference `# update-time: ignore[yanked]` (see [Controlling updates and warnings per reference](markers.md)).
+To silence the warning, mark the reference `# update-time: ignore[yanked]` (see [Markers](markers.md)).
 
 Which dependencies are checked follows from where a yank can be observed. PyPI reports one as [PEP 592](https://peps.python.org/pep-0592/) yank metadata. On npm there is no yank, but a per-version *deprecation* is the same signal, and Update-time reports it in the same wording as a yank. The other sources do not report a yank (see [What applies to each dependency type](updating.md#what-applies-to-each-dependency-type)).
 
@@ -44,7 +44,7 @@ The risk level is the one the advisory's reviewers gave it: `low`, `moderate`, `
 
 Update-time does not check transitive dependencies. Auditing the transitive dependencies in a lock file is what `uv audit`, `pip-audit`, `npm audit`, and `pnpm audit` are for.
 
-A reference that takes a marker can set a risk level of its own, silence one advisory, or leave the check out altogether (see [Controlling updates and warnings per reference](markers.md)).
+A reference that takes a marker can set a risk level of its own, silence one advisory, or leave the check out altogether (see [Markers](markers.md)).
 
 To silence an advisory across the whole run, pass it to `--ignore-vulnerability`. To hear only about the more severe vulnerabilities, raise the threshold with `--vulnerability-level`, for example `--vulnerability-level high`.
 

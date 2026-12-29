@@ -8,9 +8,11 @@ from unittest.mock import Mock, patch
 from archunitpython.graph.graph_reporter import GraphReportEdge, GraphReportNode
 from mutation_time.mutation import kills
 from tools.generate_architecture import (
+    _blocks,
     _diagram,
     _layer,
     _package_diagram,
+    _package_heading,
     _packages,
     write_architecture,
 )
@@ -18,10 +20,12 @@ from tools.generate_architecture import (
 _TEST_EACH_LAYER_IS_NAMED_ONCE_WITHOUT_THE_PACKAGE_PATTERN: Final[re.Pattern[str]] = re.compile(r"\b[a-z_]+\b")
 # A Mermaid diagram in the document, its fences left out.
 _TEST_DIAGRAM_PATTERN: Final[re.Pattern[str]] = re.compile(r"```mermaid\n(.*?)```", re.DOTALL)
+# The marks that open a section: a horizontal line where it has one, and the number signs of its heading.
+_TEST_SECTION_OPENING_PATTERN: Final[re.Pattern[str]] = re.compile(r"^(?:---\n\n)?#{2,}", re.MULTILINE)
 # The heading of a section, naming a layer or a package by its path below the package of the layers.
 _TEST_HEADING_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"""
-    ^\#\#\ The\ `       # the heading, and the quote opening the path
+    ^\#{2,}\ The\ `     # the heading, and the quote opening the path
     ([^`]+)             # the path of the layer or the package
     `\ (layer|package)$ # the quote closing the path, and what the path names
     """,
@@ -98,8 +102,8 @@ class WriteArchitectureTest(unittest.TestCase):
         self.assertEqual(
             _TEST_HEADING_PATTERN.findall(document),
             [
-                ("formats", "layer"),
                 ("io", "layer"),
+                ("formats", "layer"),
                 ("package_managers", "layer"),
                 ("package_managers/maven", "package"),
                 ("package_managers/python", "package"),
@@ -111,9 +115,10 @@ class WriteArchitectureTest(unittest.TestCase):
         self.assertEqual(
             _TEST_DIAGRAM_PATTERN.findall(document),
             [
+                "block-beta\n  columns 1\n  io:1\n  domain:1\n",
                 "flowchart TD\n  io --> domain\n",
-                "flowchart TD\n  xml\n",
                 "flowchart TD\n  process\n",
+                "flowchart TD\n  xml\n",
                 "flowchart TD\n  maven\n  python\n",
                 "flowchart TD\n  reactor\n",
                 "flowchart TD\n  uv\n",
@@ -132,6 +137,54 @@ class WriteArchitectureTest(unittest.TestCase):
         self.assertEqual(path.parts[-2:], ("docs", "architecture.md"))
         return document
 
+    def test_the_sections_run_from_the_outermost_layer_to_the_innermost(self, project_graph: Mock):
+        """Test that a layer comes before those it imports, its packages follow it, and siblings are alphabetical."""
+        _serve_edges(
+            project_graph,
+            layers=(_edge("lock_files", "io"), _edge("references", "sources"), _edge("sources", "io")),
+            modules=(
+                _edge("lock_files/uv_lock.py", "io/file.py"),
+                _edge("references/resolve.py", "sources/oci.py"),
+                _edge("sources/github/api.py", "io/fetch.py"),
+            ),
+        )
+        self.assertEqual(
+            _TEST_HEADING_PATTERN.findall(self.written_document()),
+            [
+                ("references", "layer"),
+                ("lock_files", "layer"),
+                ("sources", "layer"),
+                ("sources/github", "package"),
+                ("io", "layer"),
+            ],
+        )
+
+    @kills.replace(_package_heading, "'#' * (depth + 2)", "'##'")
+    def test_a_line_sets_a_layer_apart_and_a_package_has_a_lower_heading(self, project_graph: Mock):
+        """Test that a layer opens with a line, and a package's heading is a level below that of what holds it."""
+        _serve_edges(
+            project_graph,
+            layers=(_edge("package_managers", "io"),),
+            modules=(_edge("package_managers/python/uv/lock.py", "io/process.py"),),
+        )
+        self.assertEqual(
+            _TEST_SECTION_OPENING_PATTERN.findall(self.written_document()),
+            ["---\n\n##", "###", "####", "---\n\n##"],
+        )
+
+    @kills.replace(_blocks, "columns // row_lengths[heights[layer]]", "columns")
+    def test_the_blocks_stack_the_layers_with_siblings_in_one_row(self, project_graph: Mock):
+        """Test that each layer fills a row above the layers it imports, and siblings divide a row between them."""
+        _serve_edges(
+            project_graph,
+            layers=(_edge("lock_files", "io"), _edge("references", "sources"), _edge("sources", "io")),
+            modules=(),
+        )
+        self.assertEqual(
+            _TEST_DIAGRAM_PATTERN.findall(self.written_document())[0],
+            "block-beta\n  columns 2\n  references:2\n  lock_files:1\n  sources:1\n  io:2\n",
+        )
+
     def test_a_layers_section_comes_before_its_packages_and_draws_each_as_one_node(self, project_graph: Mock):
         """Test that a layer's section comes before its packages' sections, and draws each package as one node."""
         _serve_edges(
@@ -147,14 +200,15 @@ class WriteArchitectureTest(unittest.TestCase):
         document = self.written_document()
         self.assertEqual(
             _TEST_HEADING_PATTERN.findall(document),
-            [("domain", "layer"), ("io", "layer"), ("sources", "layer"), ("sources/github", "package")],
+            [("io", "layer"), ("domain", "layer"), ("sources", "layer"), ("sources/github", "package")],
         )
         self.assertEqual(
             _TEST_DIAGRAM_PATTERN.findall(document),
             [
+                "block-beta\n  columns 1\n  io:1\n  domain:1\n",
                 "flowchart TD\n  io --> domain\n",
-                "flowchart TD\n  marker --> name\n",
                 "flowchart TD\n  fetch\n",
+                "flowchart TD\n  marker --> name\n",
                 "flowchart TD\n  oci --> github\n",
                 "flowchart TD\n  refs --> api\n",
             ],
