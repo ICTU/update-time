@@ -40,12 +40,12 @@ scripts.update-time = "update_time.updaters.update:main"
 
 [dependency-groups]
 dev = [
-    "archunitpython==1.8.1",
+    "archunitpython==1.9.0",
     "bandit==1.9.4",
     "codespell==2.4.3",
     "coverage==7.18.0",
     "fixit==2.2.1",
-    "libcst==1.9.0",
+    "libcst==1.10.0",
     "mutation-time==0.0.5",
     "mypy==2.5.0",
     "nltk==3.10.4",
@@ -55,7 +55,7 @@ dev = [
     "simplint==0.15.1",
     "troml==0.4.1",
     "ty==1.5.0",
-    "types-pyyaml==6.0.12.20261217",
+    "types-pyyaml==6.0.12.20261220",
     "types-requests==2.33.0.20261030",
     "unittest-xml-reporting==4.0.0",
     "vale==3.31.0.0",
