@@ -266,7 +266,7 @@ A typo in the `update-time:` prefix, in a verb, or in the name of a field leaves
 
 ## Seeing what a marker did
 
-Run with `--log-level DEBUG` to see what a marker held back or silenced. Update-time logs a line for each pin kept floating, each warning silenced, each update an `ignore[update]` holds back, and each version a `set[cooldown=…]` holds back. Each line names the directive it obeyed. A bound or a level gets such a line only on a `pom.xml` dependency or plugin.
+Run with `--log-level DEBUG` to see what a marker held back or silenced. Update-time logs a line for each pin kept floating, each warning silenced, each update an `ignore[update]` holds back, and each version a `set[cooldown=…]` holds back. A bound or a level gets a line naming the newest version it holds back, or the range of versions on a `pom.xml` dependency or plugin. It does not get a line where uv, Poetry, PDM, or pip-compile picks the version. Each line names the directive it obeyed.
 
 ## Redundant markers
 

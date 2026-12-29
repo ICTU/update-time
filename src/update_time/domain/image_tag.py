@@ -86,6 +86,10 @@ class ImageTag:
     digest: str = ""
     pushed: Lookup[datetime] = UNDATED  # When Docker Hub says the tag was pushed, or why it could not say
 
+    def __str__(self) -> str:
+        """Return the tag as the registry spells it."""
+        return self.name
+
     def __lt__(self, other: ImageTag) -> bool:
         """Order tags by version axes (main version, then embedded suffix version), so candidates sort newest-first.
 

@@ -7,8 +7,8 @@ lazy from collections.abc import Iterable, Mapping
 from packaging.version import Version
 
 from update_time.domain.changelog import NO_CHANGES, Changes
-from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
+from update_time.domain.eligibility import CooldownWalk, first_eligible
 from update_time.domain.github_repository import GitHubRepository
 from update_time.io.log import Logger, get_logger
 lazy from update_time.domain.bound import VersionBound
@@ -68,18 +68,17 @@ def get_latest_version(pinned: PinnedDependency, version_bound: VersionBound, co
     candidates = [
         version
         for version in valid_versions
-        if version.version >= current
-        and (version.version == current or version_bound.keeps(version.version, anchor))
-        and not _tags_another_commit(version, own_tag)
+        if version.version >= current and not _tags_another_commit(version, own_tag)
     ]
     changes_by_version = {version.version: version.body for version in valid_versions if version.body}
 
     return first_eligible(
         candidates,
         lambda version, walk: _eligible_version(version, walk, changes_by_version, current_version),
-        lambda version: version.version == current,
         current_version,
         cooldown_days,
+        keeps=lambda version: version_bound.keeps(version.version, anchor),
+        is_current=lambda version: version.version == current,
     )
 
 

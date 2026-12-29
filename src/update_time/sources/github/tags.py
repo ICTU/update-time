@@ -137,14 +137,9 @@ class TaggedVersion:
             published_at=published_at,
         )
 
-    def __lt__(self, other: TaggedVersion) -> bool:
-        """Order by version, and equal versions by how precisely they are spelled."""
-        return (self.version, len(self.version.release)) < (other.version, len(other.version.release))
-
-    @property
-    def version(self) -> Version:
-        """Return the tag's version. Version accepts (and normalizes away) the common `v` prefix."""
-        return Version(self.tag_name)
+    def __str__(self) -> str:
+        """Return the version as Update-time reports it."""
+        return self.version_string
 
     @property
     def version_string(self) -> VersionString:
@@ -152,9 +147,18 @@ class TaggedVersion:
         return str(self.version) if self.has_valid_version else self.tag_name
 
     @property
+    def version(self) -> Version:
+        """Return the tag's version. Version accepts (and normalizes away) the common `v` prefix."""
+        return Version(self.tag_name)
+
+    @property
     def has_valid_version(self) -> bool:
         """Return whether the tag is a valid version."""
         return is_valid(self.tag_name)
+
+    def __lt__(self, other: TaggedVersion) -> bool:
+        """Order by version, and equal versions by how precisely they are spelled."""
+        return (self.version, len(self.version.release)) < (other.version, len(other.version.release))
 
     @property
     def is_candidate(self) -> bool:

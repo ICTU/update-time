@@ -9,7 +9,7 @@ lazy from datetime import datetime
 import requests
 from mutation_time.mutation import kills
 
-from update_time.domain.bound import NO_BOUND, UpdateLevel, Verb, VersionBound, level_bound
+from update_time.domain.bound import BLOCK_ALL_UPDATES, NO_BOUND, UpdateLevel, Verb, VersionBound, level_bound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
     DependencyVersion,
@@ -423,11 +423,27 @@ class GetLatestTagTest(RegistryRequestsMixin, LoggingTestCase):
         self.assertEqual(_latest("level-bounded", "3.12.1", level_bound(UpdateLevel.PATCH)).version, "3.12.9")
 
     def test_bound_narrows_candidates(self):
-        """Test that a version bound drops out-of-bound tags so a bounded tag wins over a higher one."""
+        """Test that a version bound drops out-of-bound tags so a bounded tag wins over a higher one, which it names."""
         self.requests.side_effect = mock_docker_registry(
-            docker_tag("2.2", DIGEST2), docker_tag("2.1", DIGEST1), docker_tag("2.3", DIGEST3)
+            docker_tag("2.2-slim", DIGEST2), docker_tag("2.1-slim", DIGEST1), docker_tag("2.3-slim", DIGEST3)
         )
-        self.assertEqual(_latest("bounded", "1.2", bound(Verb.ALLOW, "update<2.3")).version, "2.2")
+        latest = _latest("bounded", "1.2-slim", bound(Verb.ALLOW, "update<2.3"))
+        self.assertEqual((latest.version, latest.excluded_version), ("2.2-slim", "2.3-slim"))
+
+    def test_bound_excluding_the_current_tag_leaves_the_tag_its_digest(self):
+        """Test that a tag its own bound excludes stays, and still gets the digest it serves."""
+        self.requests.side_effect = mock_docker_registry(docker_tag("1.2", DIGEST1), docker_tag("1.3", DIGEST2))
+        latest = _latest("bound_excluding_current", "1.2", bound(Verb.ALLOW, "update<1.1"))
+        self.assertEqual((latest.version, latest.sha), ("1.2", DIGEST1))
+
+    @kills.force_false(_resolved_tag, "version_bound == BLOCK_ALL_UPDATES")
+    def test_tag_whose_update_is_ignored_costs_no_request_for_its_digest(self):
+        """Test that a tag with an `ignore[update]` has its image's tag names listed, but its manifest not requested."""
+        self.requests.side_effect = mock_docker_registry(docker_tag("1.2", DIGEST1), docker_tag("1.3", DIGEST2))
+        self.assertEqual(_latest("ignored", "1.2", BLOCK_ALL_UPDATES).version, "1.2")
+        requested = requested_urls(self.requests)
+        self.assertIn("https://registry-1.docker.io/v2/library/ignored/tags/list?n=1000", requested)
+        self.assertFalse([url for url in requested if "/manifests/" in url])
 
     def test_tag_names_paginated(self):
         """Test that the newest tag is returned even if the tag names listing is paginated."""

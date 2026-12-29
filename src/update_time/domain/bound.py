@@ -201,18 +201,13 @@ class VersionBound:
             probes.add(Version(f"{current.public}+{_SENTINEL_VERSION}"))
         return {version for version in probes if version > current}
 
+    def excludes(self, version: VersionString, current_version: VersionString) -> bool:
+        """Return whether the bound drops the version, or cannot read it, for a reference at `current_version`."""
+        return (parsed := _parse_version(version)) is None or not self.keeps(parsed, current_version)
+
     def admits(self, version: VersionString) -> bool:
         """Return whether the bound keeps the version a reference is on, so leaving the reference there obeys it."""
         return self.keeps(Version(version), version)
-
-    def candidates(self, versions: Iterable[Version], current_version: VersionString) -> list[Version]:
-        """Return the releases among the versions that are newer than the current version and that the bound keeps."""
-        current = Version(current_version)
-        return [
-            version
-            for version in versions
-            if version > current and not version.is_prerelease and self.keeps(version, current_version)
-        ]
 
 
 # The absence of a bound, as a keep-all bound (an empty specifier matches every version), so `version_bound` is

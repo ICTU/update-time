@@ -3,7 +3,7 @@
 import re
 import string
 from dataclasses import replace
-from functools import partial
+from functools import cache, partial
 from typing import Final, NotRequired, TypedDict
 lazy from datetime import datetime
 
@@ -12,17 +12,17 @@ lazy from packaging.version import Version
 
 from update_time.domain.archival import Archival
 from update_time.domain.changelog import NO_CHANGES, Changes
-from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import (
     DependencyVersion,
     PinnedDependency,
 )
+from update_time.domain.eligibility import CooldownWalk, first_eligible
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.project import Project, ProjectGetter, every_project
 from update_time.domain.release import Release
 from update_time.domain.source import Source, every_dependency
-from update_time.domain.version import is_another_build, is_valid, parsed_version, public_version
+from update_time.domain.version import is_another_build, is_valid, newer_releases, parsed_version, public_version
 from update_time.domain.vulnerability import Ecosystem
 from update_time.domain.yank import Yank
 from update_time.formats.changelog import get_version_changes_from_changelog
@@ -186,13 +186,14 @@ def _get_latest_version(pinned: PinnedDependency, version_bound: VersionBound, c
     package, current_version = pinned.name, pinned.version
     if not is_valid(current_version):
         return DependencyVersion(version=current_version)
-    candidates = version_bound.candidates(_versions(package), current_version)
+    candidates = newer_releases(_versions(package), current_version)
     latest = first_eligible(
         [version for version in candidates if not is_another_build(current_version, str(version))],
         lambda version, walk: _eligible_release(package, version, walk),
-        lambda _: False,
         current_version,
         cooldown_days,
+        keeps=lambda version: version_bound.keeps(version, current_version),
+        is_offered=lambda version: _is_offered(package, version),
     )
     return latest.with_yank_state(pinned, _yank_state)
 
@@ -223,6 +224,7 @@ def _release_files(package: str, version: Version) -> list[_IndexFileJSON]:
     return [file for file in files if _distribution_version(file.get("filename", "")) == version]
 
 
+@cache
 def _distribution_version(filename: str) -> Version | None:
     """Return the version encoded in a distribution filename, or None when it can't be parsed."""
     parse = parse_wheel_filename if filename.endswith(".whl") else parse_sdist_filename
@@ -232,16 +234,17 @@ def _distribution_version(filename: str) -> Version | None:
         return None
 
 
-def _eligible_release(package: str, version: Version, walk: CooldownWalk) -> DependencyVersion | None:
-    """Return the release as a DependencyVersion when it's eligible, or None when it's yanked or held back.
-
-    A release whose distribution files the Index API does not list is skipped, since pip cannot install it.
-    """
+def _is_offered(package: str, version: Version) -> bool:
+    """Return whether the index lists distribution files for the release, and does not mark it yanked."""
     files = _release_files(package, version)
-    if _yank(files).yanked:
-        return None
+    return bool(files) and not _yank(files).yanked
+
+
+def _eligible_release(package: str, version: Version, walk: CooldownWalk) -> DependencyVersion | None:
+    """Return the release as a DependencyVersion when it's eligible, or None when it's undated or held back."""
     latest = str(version)
-    if (published := _upload_time(files)) is None or walk.holds_back(Release(latest, published)):
+    published = _upload_time(_release_files(package, version))
+    if published is None or walk.holds_back(Release(latest, published)):
         return None
     changes = _get_changes(PinnedDependency(package, latest))
     return DependencyVersion(latest, changes=changes, publication=LookedUp(published))

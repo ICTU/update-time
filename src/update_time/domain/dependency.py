@@ -78,6 +78,7 @@ class DependencyVersion:
     unserved: Unserved | None = None  # What the source does not serve, if anything
     tag_name: str = ""  # The version's tag as the repository spells it (`v6.0.0`), where the source reads tags
     fresh_release: Release | None = None  # The newest release inside the cooldown, if any
+    excluded_version: VersionString = ""  # The newest version outside the bound, unless this version is newer
 
     def __str__(self) -> str:
         """Render the version as its version string, followed by its publication date in UTC when that is known."""

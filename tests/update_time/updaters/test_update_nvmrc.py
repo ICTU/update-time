@@ -11,7 +11,7 @@ from update_time.io.log import NODE_ENGINE, FileContent, Logger
 from update_time.manifests import nvmrc
 from update_time.manifests.package_json import PackageJson
 from update_time.primitives.location import Location
-from update_time.sources.oci import _latest_tag, bounded_tag_getter
+from update_time.sources.oci import _latest_tag
 from update_time.updaters.runtime_version_files import RuntimeVersionFiles
 from update_time.updaters.update_nvmrc import _package_json_node_engine, _update_nvmrcs
 
@@ -55,7 +55,7 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
                 self.assert_new_version_logged("node", docker_hub_version("26.7.0"), Location(version_file, 1))
                 self.assert_no_warnings_logged()
 
-    @kills.replace(_latest_tag, "cooldown_days)", "0)")
+    @kills.replace(_latest_tag, "cooldown_days, project", "0, project")
     def test_a_release_inside_the_cooldown_is_held_back(self):
         """Test that the version stays where it is while the newer `node` release is younger than the cooldown."""
         version_file = self.update_file("24.22.1\n", pushed=FRESH_DATE)
@@ -177,13 +177,17 @@ class UpdateNvmrcsTest(RuntimeVersionFileTestCase):
         log_method, fields = incompatible_runtime_version(nvmrc_version, node_engine, NODE_ENGINE)
         self.assert_logged(log_method, **fields)
 
-    @kills.replace(bounded_tag_getter, "joint_bound(version_bound, bound)", "bound")
+    @kills.replace(_latest_tag, "version_bound, cooldown_days", "NO_BOUND, cooldown_days")
     def test_the_node_engine_range_and_the_marker_bound_both_bound_the_update(self):
-        """Test that a marker bound tighter than the Node engine range holds the `.nvmrc` below the marker's bound."""
+        """Test that a marker bound tighter than the Node engine range holds the `.nvmrc` below the marker's bound.
+
+        The marker is logged as holding back the newest version inside the range, not the newer one outside it.
+        """
         self.files[PACKAGE_JSON] = '{"engines": {"node": ">=20 <26"}}'
         contents = "24.22.1  # update-time: allow[update<25]\n"
         version_file = self.update_file(contents, latest=("24.22.3", "25.1.0", "26.7.0"))
         version_file.write_text.assert_called_once_with("24.22.3  # update-time: allow[update<25]\n")
+        self.assert_held_back_by_bound_logged("node", "25.1.0", Location(version_file, 1), "allow[update<25]")
 
     @kills.uncache(_package_json_node_engine)
     def test_a_node_engine_npm_cannot_read_is_ignored_and_warned_about_once(self):

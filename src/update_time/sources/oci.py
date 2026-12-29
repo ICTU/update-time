@@ -15,10 +15,7 @@ from typing import Final, NotRequired, TypedDict, cast
 lazy from collections.abc import Callable, Iterator, Mapping
 lazy from datetime import datetime
 
-lazy from packaging.version import Version
-
-from update_time.domain.bound import NewVersionGetter, VersionBound, joint_bound
-from update_time.domain.cooldown import CooldownWalk, first_eligible
+from update_time.domain.bound import BLOCK_ALL_UPDATES, NO_BOUND, NewVersionGetter, VersionBound
 from update_time.domain.dependency import (
     UNDATED,
     DependencyVersion,
@@ -26,6 +23,7 @@ from update_time.domain.dependency import (
     PinnedDependency,
     Unserved,
 )
+from update_time.domain.eligibility import CooldownWalk, first_eligible
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.image import Image
 from update_time.domain.image_tag import DEFAULT_TAG, ImageTag, newest_image_release
@@ -71,37 +69,39 @@ def _on_docker_hub(pinned: PinnedDependency) -> bool:
     return Image.of(pinned.name).on_docker_hub
 
 
-def _latest_tag(pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int) -> DependencyVersion:
+def _latest_tag(
+    pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int, project_bound: VersionBound = NO_BOUND
+) -> DependencyVersion:
     """Return the tag to pin the reference to.
 
     The digest comes back even when the current version is already the latest, so an unpinned reference can be
     pinned without bumping its version.
     """
-    return _resolved_tag(Image.of(pinned.name), pinned.version, version_bound, cooldown_days)
+    return _resolved_tag(Image.of(pinned.name), pinned.version, version_bound, cooldown_days, project_bound)
 
 
-def bounded_tag_getter(bound: VersionBound) -> NewVersionGetter:
-    """Return a getter of the latest tag that both the bound and the reference's bound in force keep."""
-
-    def get_new_version(
-        pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int, /
-    ) -> DependencyVersion:
-        return _latest_tag(pinned, joint_bound(version_bound, bound), cooldown_days)
-
-    return get_new_version
+def bounded_tag_getter(project_bound: VersionBound) -> NewVersionGetter:
+    """Return a getter of the latest tag that both the project's bound and the reference's bound in force keep."""
+    return partial(_latest_tag, project_bound=project_bound)
 
 
 def _resolved_tag(
-    image: Image, current_tag: VersionString, version_bound: VersionBound, cooldown_days: int
+    image: Image,
+    current_tag: VersionString,
+    version_bound: VersionBound,
+    cooldown_days: int,
+    project_bound: VersionBound,
 ) -> DependencyVersion:
     """Return the tag the run leaves the reference on, with the digest that pins it.
 
     Keeps the tag's non-numerical parts while upgrading its version. A tag naming a channel rather than a version
     is floating, and resolves to the concrete tag that channel currently serves instead of to a newer one. A
-    reference naming no tag equals `latest`, so it resolves the way a floating tag does. One request lists the tag
-    names, and each candidate examined costs one more, for its digest. On Docker Hub, the cooldown costs another for
-    the candidate's push date. A bound narrows the candidates by their main version alone, leaving the labels to
-    match as they otherwise would.
+    reference naming no tag equals `latest`, so it resolves the way a floating tag does. A bound narrows the candidates
+    by their main version alone, leaving the labels to match as they otherwise would. The reference's bound does not
+    drop the current tag, since the reference uses that one already.
+
+    One request lists the tag names, and each candidate examined costs one more, for its digest. On Docker Hub, the
+    cooldown costs another for the candidate's push date.
     """
     current = ImageTag(name=current_tag or DEFAULT_TAG)
     if current.is_floating:
@@ -115,19 +115,22 @@ def _resolved_tag(
         if (tag := _get_tag(image, current.name)) is None:
             return DependencyVersion(version=current.name, unserved=Unserved.VERSION)
         return DependencyVersion(version=current.name, sha=tag.digest, publication=tag.pushed)
+    # An `ignore[update]` leaves the digest unused, so the current tag is not asked for it.
+    kept_tag = None if version_bound == BLOCK_ALL_UPDATES else current.name
     candidates = [
         tag
         for tag in (ImageTag(name=name) for name in names.value or [])
         if tag.is_candidate_for(current)
-        and version_bound.keeps(cast("Version", tag.version), current_tag)
+        and project_bound.keeps(tag.sortable_version, current_tag)
         and not tag.is_another_spelling_of(current)
     ]
     return first_eligible(
         candidates,
         lambda candidate, walk: _eligible_tag(image, current, candidate, walk),
-        lambda candidate: candidate.name == current.name,
         current_tag,
         cooldown_days,
+        keeps=lambda candidate: version_bound.keeps(candidate.sortable_version, current_tag),
+        is_current=lambda candidate: candidate.name == kept_tag,
     )
 
 
