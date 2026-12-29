@@ -1463,7 +1463,7 @@ wheels = [
 
 [[package]]
 name = "update-time"
-version = "0.0.75"
+version = "0.0.76"
 source = { editable = "." }
 dependencies = [
     { name = "cvss" },

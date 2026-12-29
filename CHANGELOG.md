@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.76 - 2026-12-29
+
 ### Changed
 
 - Log at `DEBUG` what a bound, a level, or `--max-update-level` holds back wherever Update-time picks the version itself, and not only for Maven dependencies and plugins. Closes [#653](https://github.com/ICTU/update-time/issues/653).
