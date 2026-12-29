@@ -13,7 +13,14 @@ lazy from collections.abc import Callable
 from mutation_time.mutation import kills
 
 from update_time.domain.archival import Archival, ArchivedSubject
-from update_time.domain.bound import BLOCK_ALL_UPDATES, NO_BOUND, BoundRedundancy, NewVersionGetter, Verb, VersionBound
+from update_time.domain.bound import (
+    BLOCK_ALL_UPDATES,
+    NO_BOUND,
+    BoundRedundancy,
+    NewVersionGetter,
+    Verb,
+    VersionBound,
+)
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import (
     DependencyVersion,
@@ -34,6 +41,7 @@ from update_time.references import resolve
 from update_time.references.resolve import (
     _project_is_checked,
     _report_archival,
+    _report_versions_held_back,
     _reported_project,
     _warn_if_stale,
     latest_version,
@@ -246,6 +254,21 @@ class LatestVersionTest(MockLoggerTestCase):
         get_new_version = mock_new_version_getter(DependencyVersion(version="3.15"))
         self.latest_version(COOLDOWN_30, get_new_version)
         self.assert_resolved(get_new_version, cooldown=30)
+
+    @kills.delete(_report_versions_held_back, "latest.excluded_version and ")
+    def test_logs_the_version_a_bound_or_a_level_holds_back(self):
+        """Test that the version the source reports as excluded is logged as held back, also without a marker."""
+        self.latest_version(get_new_version=mock_new_version_getter(DependencyVersion("3.15")))
+        self.logger.held_back_by_bound.assert_not_called()
+        self.latest_version(get_new_version=mock_new_version_getter(DependencyVersion("3.15", excluded_version="4.0")))
+        self.logger.held_back_by_bound.assert_called_once_with(self.reference(), "4.0")
+
+    @kills.delete(_report_versions_held_back, " and not marker.ignores(Scope.UPDATE)")
+    def test_ignore_update_beside_a_bound_logs_no_version_the_bound_holds_back(self):
+        """Test that a version is not logged as held back by the bound where the marker holds back every version."""
+        marker = Marker(ignored_scopes=Scope.UPDATE, version_bound=bound(Verb.ALLOW, "update<3.16"))
+        self.latest_version(marker, mock_new_version_getter(DependencyVersion("3.14", excluded_version="3.16")))
+        self.logger.held_back_by_bound.assert_not_called()
 
     def test_warns_about_a_redundant_bound(self):
         """Test that the reference's bound is checked for redundancy against its current version."""

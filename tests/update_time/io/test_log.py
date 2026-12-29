@@ -16,7 +16,7 @@ from mutation_time.mutation import kills
 from rich.logging import RichHandler
 
 from update_time.domain.archival import Archival, ArchivedSubject
-from update_time.domain.bound import BoundRedundancy, Verb
+from update_time.domain.bound import BoundRedundancy, UpdateLevel, Verb
 from update_time.domain.changelog import NO_CHANGES, Changes
 from update_time.domain.dependency import (
     DependencyVersion,
@@ -76,6 +76,7 @@ from tests.environment import patch_environ
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import bound, reference, resolved_reference, vulnerability
 from tests.update_time.fixtures import COMMIT_SHA1, COMMIT_SHA2, DIGEST1, DIGEST2
+from tests.update_time.run_settings import max_update_level
 
 from .log_fields import at, create_location, dependency, published_version
 from .log_messages import logged_extra, message_of
@@ -936,6 +937,44 @@ class LoggerTests(LoggingTestCase):
             with self.subTest(case):
                 hold_back(_new_logger())
                 self.assert_message(Logger._held_back, logging.DEBUG, message)
+
+    @kills.force_true(
+        _hold_back_cause,
+        "not version or marker.version_bound.excludes(version, current_version)",
+        case="the bound keeps the version",
+    )
+    @kills.force_true(
+        _hold_back_cause,
+        "not version or level.excludes(version, current_version)",
+        case="the run's level keeps the version",
+    )
+    @kills.force_true(
+        _hold_back_cause,
+        "not version or level.excludes(version, current_version)",
+        case="the marker's level keeps the version",
+    )
+    def test_only_what_excludes_the_version_is_named_as_holding_it_back(self):
+        """Test that a held-back version is logged with the bound or the level excluding it, without one keeping it."""
+        for case, (directives, version, cause) in {
+            "the bound keeps the version": ("allow[update<5]", "3.1", "--max-update-level minor"),
+            "the run's level keeps the version": ("allow[update<1.5]", "1.5", "update-time: allow[update<1.5]"),
+            "the marker's level keeps the version": (
+                "allow[update<1.5] set[max-update-level=minor]",
+                "1.5",
+                "update-time: allow[update<1.5]",
+            ),
+        }.items():
+            with self.subTest(case), max_update_level(UpdateLevel.MINOR):
+                pin = Reference(
+                    "humanize", "1.0", create_location("requirements.txt", 9), marker=parse_directives(directives)
+                )
+                _new_logger().held_back_by_bound(pin, version)
+                self.assert_message(
+                    Logger._held_back,
+                    logging.DEBUG,
+                    f"Holding back version {version} of {dependency('humanize')} in {at('requirements.txt:9')} "
+                    f"({cause})",
+                )
 
     def test_redundant_ignore(self):
         """Test that an `ignore` silencing nothing reads with what it judged: the version, or the archived subject."""

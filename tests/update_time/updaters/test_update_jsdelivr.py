@@ -258,13 +258,14 @@ class UpdateJsdelivrsTest(LoggingTestCase):
         self.assert_no_warnings_logged()
 
     def test_bound_limits_the_update(self, mock_get: Mock, mock_glob: Mock):
-        """Test that a version bound on the URL is honoured, so the URL advances only as far as the bound allows."""
+        """Test that the URL advances only as far as its bound allows, and the version held back is logged."""
         self.offer_versions(mock_get, "3.0.0", "2.0.12", "2.0.11")
         mock_conf = self.update(_conf(_entry(f"{_URL}  # update-time: allow[update<3]", _INTEGRITY)), mock_glob)
         new_content = self.written(mock_conf)
         self.assertIn("clipboard@2.0.12/dist/clipboard.min.js", new_content)
         self.assertNotIn("3.0.0", new_content)
         self.assert_new_version_logged("clipboard", ANY, Location(mock_conf, 3), Logger._NO_CHANGELOG)
+        self.assert_held_back_by_bound_logged("clipboard", "3.0.0", Location(mock_conf, 3), "allow[update<3]")
         self.assert_no_warnings_logged()
 
 

@@ -13,6 +13,7 @@ from update_time.io.log import (
     Logger,
     _Fields,  # simplint: ignore[private-import-path] # annotates with it
     _hold_back_cause,
+    _run_level_option,
 )
 from update_time.manifests.pom_xml import PomXml, _command_line_configuration, _first_input_location, _plugin_entry
 from update_time.package_managers.maven import versions_plugin
@@ -388,11 +389,11 @@ class VersionsPluginTest(PomXmlTestCase):
         self.updated_pom(pom_declaring(marked_at_its_version(guava_element("RELEASE"), marker)))
         self.assertEqual(self.rule_sets, [_GUAVA_HELD_BACK])
 
-    @kills.delete(_hold_back_cause, "marker.max_update_level.value is None and ", case="a level of its own")
-    @kills.delete_statement(
-        _hold_back_cause, 'causes.append(f"--max-update-level {run_level}")', case="the run's level"
+    @kills.delete(_run_level_option, "marker.max_update_level.value is None and ", case="a level of its own")
+    @kills.force_empty_string(_run_level_option, 'f"--max-update-level {run_level}"', case="the run's level")
+    @kills.replace(
+        _hold_back_cause, "'; '.join(filter(None, causes))", "causes[0]", case="a bound under the run's level"
     )
-    @kills.replace(_hold_back_cause, "'; '.join(causes)", "causes[0]", case="a bound under the run's level")
     def test_what_a_level_holds_back_is_reported_naming_the_level(self):
         """Test that the versions a level holds back are reported, naming the marker, the option, or both."""
         level = "set[max-update-level=minor]"

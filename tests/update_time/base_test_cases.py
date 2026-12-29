@@ -603,13 +603,20 @@ class LoggingTestCase(CacheClearingTestCase):
         self, dependency: str, version: str, location: Location, *, days: int = COOLDOWN.default, directive: str = ""
     ) -> None:
         """Assert that the version published at `FRESH_DATE` was logged as held back, among the other records."""
-        fields: _Fields = {
-            "dependency": dependency,
-            "location": location,
-            "versions": f"version {version}",
-            "cause": _cooldown_cause(Release(version, FRESH_DATE), days, directive),
-        }
-        self.assert_logged_among_others(Logger._held_back, **fields)
+        cause = _cooldown_cause(Release(version, FRESH_DATE), days, directive)
+        self._assert_version_held_back_logged(dependency, version, location, cause)
+
+    def _assert_version_held_back_logged(self, dependency: str, version: str, location: Location, cause: str) -> None:
+        """Assert that the version was logged as held back for the cause, among the other records."""
+        self.assert_logged_among_others(
+            Logger._held_back, dependency=dependency, location=location, versions=f"version {version}", cause=cause
+        )
+
+    def assert_held_back_by_bound_logged(
+        self, dependency: str, version: str, location: Location, directive: str
+    ) -> None:
+        """Assert that the version was logged as held back by the marker's directive, among the other records."""
+        self._assert_version_held_back_logged(dependency, version, location, f" ({_marker(directive)})")
 
     def assert_no_staleness_warning_logged(self, dependency: str, location: Location) -> None:
         """Assert that the dependency at the location was not warned about as stale."""

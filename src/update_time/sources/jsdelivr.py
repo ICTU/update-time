@@ -9,14 +9,14 @@ from typing import Final, NotRequired, TypedDict
 
 lazy from packaging.version import Version
 
-from update_time.domain.cooldown import CooldownWalk, first_eligible
 from update_time.domain.dependency import (
     DependencyVersion,
     PinnedDependency,
     Unserved,
 )
+from update_time.domain.eligibility import CooldownWalk, first_eligible
 from update_time.domain.release import Release
-from update_time.domain.version import is_valid, parsed_version
+from update_time.domain.version import is_valid, newer_releases, parsed_version
 from update_time.io.fetch import fetch_json
 from update_time.io.log import Logger, get_logger
 from update_time.primitives.lookup import LookedUp
@@ -49,13 +49,13 @@ def version_getter(filename: str) -> NewVersionGetter:
         """
         if not is_valid(pinned.version):
             return DependencyVersion(version=pinned.version, unserved=Unserved.VERSION)
-        candidates = version_bound.candidates(_listed_versions(pinned.name), pinned.version)
         latest = first_eligible(
-            candidates,
+            newer_releases(_listed_versions(pinned.name), pinned.version),
             lambda version, walk: _eligible_version(pinned, version, filename, walk),
-            lambda _: False,
             pinned.version,
             cooldown_days,
+            keeps=lambda version: version_bound.keeps(version, pinned.version),
+            is_offered=lambda version: not _is_deprecated(PinnedDependency(pinned.name, str(version))),
         )
         return latest.with_yank_state(pinned, deprecation)
 
@@ -79,7 +79,7 @@ class _PackageListingJSON(TypedDict):
 def _eligible_version(
     pinned: PinnedDependency, version: Version, filename: str, walk: CooldownWalk
 ) -> DependencyVersion | None:
-    """Return the version with its integrity hash when it's eligible, or None when it's too fresh or deprecated.
+    """Return the version with its integrity hash when it's eligible, or None when it's too fresh.
 
     A version that is eligible but whose referenced file has no integrity hash ends the walk: it returns the current
     version unchanged rather than skipping to an older one, since bumping without a matching hash would break the
@@ -88,8 +88,6 @@ def _eligible_version(
     """
     version_string = str(version)
     candidate = PinnedDependency(pinned.name, version_string)
-    if (yank := deprecation(candidate)) is not None and yank.yanked:
-        return None
     published = get_publication_datetime(candidate)
     if published is None or walk.holds_back(Release(version_string, published)):
         return None
@@ -121,6 +119,11 @@ class _FileListingJSON(TypedDict):
     """jsDelivr's flat listing of the files in a version of an npm package."""
 
     files: list[_ListedFileJSON]
+
+
+def _is_deprecated(pinned: PinnedDependency) -> bool:
+    """Return whether the npm registry marks the version deprecated."""
+    return (yank := deprecation(pinned)) is not None and yank.yanked
 
 
 class _ListedVersionJSON(TypedDict):

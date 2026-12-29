@@ -16,7 +16,7 @@ lazy from pathlib import Path
 
 from rich.console import Console
 
-from update_time.domain.bound import MAX_UPDATE_LEVEL, BoundRedundancy
+from update_time.domain.bound import MAX_UPDATE_LEVEL, BoundRedundancy, level_bound
 from update_time.domain.cooldown import COOLDOWN, cooldown_end
 from update_time.domain.dependency import DependencyVersion, FloatingPin, PinnedDependency, Unserved, tag_of
 from update_time.domain.marker import Marker, Scope
@@ -765,6 +765,10 @@ class Logger:
         reason = RedundantBound(redundancy, reference.current_version)
         self.redundant_directive(reference, reference.marker.version_bound_directive, reason)
 
+    def held_back_by_bound(self, reference: Reference, version: VersionString) -> None:
+        """Log that a bound or a level holds a version back, naming the marker's directives, the option, or both."""
+        self._held_back(reference, f"version {version}", _hold_back_cause(reference, version))
+
     def holding_back_range(self, reference: Reference, maven_range: str) -> None:
         """Log the range of the reference's versions that is held back, as the package manager reads it."""
         self._held_back(reference, f"the versions {maven_range}", _hold_back_cause(reference))
@@ -1236,15 +1240,31 @@ def _undated_drift_inquiry(drifted: DriftedPin) -> _Inquiry:
     return _Inquiry(question=question, consequence="not adopting the drift")
 
 
-def _hold_back_cause(reference: Reference) -> str:
-    """Return the clause naming what holds the update back: the marker's directives, the run's level, or both."""
+def _hold_back_cause(reference: Reference, version: VersionString = "") -> str:
+    """Return the clause naming what holds the update back: the marker's directives, the run's level, or both.
+
+    Where a version is given, the clause names only the bound or the level that excludes it.
+    """
     marker = reference.marker
     if marker.ignores(Scope.UPDATE):
         return f" ({_marker(marker.scope_directive(Scope.UPDATE))})"
-    causes = [_marker(" ".join(directives))] if (directives := marker.narrowing_directives) else []
+    current_version = reference.current_version
+    level = level_bound(reference.max_update_level)
+    by_bound = not version or marker.version_bound.excludes(version, current_version)
+    by_level = not version or level.excludes(version, current_version)
+    directives = [marker.version_bound_directive] if by_bound else []
+    if by_level:
+        directives.append(marker.max_update_level.directive)
+    written = " ".join(filter(None, directives))
+    causes = (_marker(written) if written else "", _run_level_option(marker) if by_level else "")
+    return f" ({'; '.join(filter(None, causes))})"
+
+
+def _run_level_option(marker: Marker) -> str:
+    """Return the option setting the level of a marker without one, or nothing where the option is not passed."""
     if marker.max_update_level.value is None and (run_level := MAX_UPDATE_LEVEL.get()) != MAX_UPDATE_LEVEL.default:
-        causes.append(f"--max-update-level {run_level}")
-    return f" ({'; '.join(causes)})"
+        return f"--max-update-level {run_level}"
+    return ""
 
 
 def _range_cause(declared_range: str, declared_in: Location, version_range: VersionRange) -> str:

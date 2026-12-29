@@ -6,8 +6,9 @@ import requests
 from mutation_time.mutation import kills
 
 from update_time.domain.bound import NO_BOUND, UpdateLevel, Verb, VersionBound, level_bound
-from update_time.domain.cooldown import COOLDOWN, CooldownWalk
+from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
+from update_time.domain.eligibility import CooldownWalk
 from update_time.io.log import _UNDATED_COMMIT, _release_commit_inquiry, _undated_candidate_inquiry
 from update_time.sources.github import versions
 from update_time.sources.github.commits import committer_date
@@ -57,6 +58,7 @@ class GetLatestVersionTest(LoggingTestCase):
         """Test that a version bound drops out-of-bound releases so a bounded release wins over a higher one."""
         latest = get_latest_version("owner/bounded", "1.0", bound(Verb.ALLOW, "update<2"))
         self.assert_version(latest, "1.1", "", COMMIT_SHA)
+        self.assertEqual(latest.excluded_version, "2.0")
 
     @patch_github(
         releases=[],

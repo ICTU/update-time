@@ -38,6 +38,14 @@ class VersionBoundTest(unittest.TestCase):
         self.assertFalse(version_bound.keeps(Version("3.13"), "3.12"))
         self.assertTrue(version_bound.keeps(Version("3.12.9"), "3.12"))
 
+    @kills.replace(VersionBound.excludes, "is None or", "is not None and")
+    def test_a_bound_excludes_the_versions_it_drops_and_those_it_cannot_read(self):
+        """Test that a bound excludes a version it drops and one it cannot read, and not one it keeps."""
+        version_bound = VersionBound(Verb.ALLOW, SpecifierSet("<3.13"))
+        self.assertTrue(version_bound.excludes("3.13-slim", "3.12-slim"))
+        self.assertTrue(version_bound.excludes("latest", "3.12"))
+        self.assertFalse(version_bound.excludes("3.12.9", "3.12"))
+
     def test_an_alternative_bound_keeps_what_any_of_its_bounds_keeps(self):
         """Test that an alternative bound keeps a version one of its bounds keeps, and drops one none of them keeps."""
         version_bound = _alternative_bound(

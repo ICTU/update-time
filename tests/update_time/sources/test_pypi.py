@@ -29,9 +29,9 @@ from update_time.sources.pypi import (
     _changelog_from_description,
     _changelog_from_github_url_in_description,
     _changelog_from_url,
-    _eligible_release,
     _get_changes,
     _get_latest_version,
+    _is_offered,
     _names_the_package,
     _newest_release,
     _yank_state,
@@ -780,7 +780,7 @@ class GetLatestVersionTest(LoggingTestCase):
         fresh = dated_pypi_index("1.0", "1.1", upload_time=PYPI_RECENT_UPLOAD)
         for case, (package, responses) in {
             "no newer version": ("no_newer", [pypi_index("1.0")]),
-            "a prerelease": ("prerelease", [pypi_index("1.0", "2.0b1")]),
+            "a prerelease": ("prerelease", [dated_pypi_index("1.0", "2.0b1")]),
             "an unparsable version": ("invalid_release", [pypi_index("1.0", "not-a-version")]),
             "a release without files": ("no_files", [pypi_index("1.0", "1.1")]),
             "a release inside the cooldown": ("fresh", [fresh]),
@@ -788,13 +788,6 @@ class GetLatestVersionTest(LoggingTestCase):
             with self.subTest(case=case):
                 mock_get.side_effect = responses
                 self.assertEqual(get_latest_version(package, "1.0").version, "1.0")
-
-    @kills.force_false(_eligible_release, "_yank(files).yanked")
-    def test_a_release_the_index_marks_yanked_is_skipped(self, mock_get: Mock):
-        """Test that a release the Index API marks yanked is skipped."""
-        yanked = {**yanked_file("package-1.1.tar.gz"), "upload-time": PYPI_OLD_UPLOAD}
-        mock_get.side_effect = [pypi_index("1.0", "1.1", files=[yanked]), pypi_release()]
-        self.assertEqual(get_latest_version("yanked", "1.0").version, "1.0")
 
     def test_new_version(self, mock_get: Mock):
         """Test that the latest version is returned, with its publication date."""
@@ -841,6 +834,20 @@ class GetLatestVersionTest(LoggingTestCase):
         ]
         mock_get.side_effect = [pypi_index("1.0", "1.9", "2.0", files=files), pypi_release()]
         self.assertEqual(get_latest_version("bounded", "1.0", bound(Verb.ALLOW, "update<2")).version, "1.9")
+
+    @kills.delete(_is_offered, " and not _yank(files).yanked", case="a yanked release")
+    @kills.delete(_is_offered, "bool(files) and ", case="a release without distribution files")
+    def test_a_release_the_index_does_not_offer_is_skipped(self, mock_get: Mock):
+        """Test that of the releases the bound excludes, the version carries the newest one the index offers."""
+        offered: dict[str, str | bool] = {"filename": "package-2.0.tar.gz"}
+        for case, files in {
+            "a yanked release": [offered, yanked_file("package-3.0.tar.gz")],
+            "a release without distribution files": [offered],
+        }.items():
+            with self.subTest(case=case):
+                mock_get.return_value = pypi_index("1.0", "2.0", "3.0", files=files)
+                latest = get_latest_version(case, "1.0", bound(Verb.ALLOW, "update<2"))
+                self.assertEqual((latest.version, latest.excluded_version), ("1.0", "2.0"))
 
     def test_yanked_current_version_attached(self, mock_get: Mock):
         """Test that when the pin stays put on a yanked version, its yank reason is attached from the Index API."""

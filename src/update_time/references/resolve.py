@@ -25,16 +25,13 @@ def latest_version(reference: Reference, source: Source, log: Logger) -> Depende
     never_updated = source.why_never_updated(reference.pinned)
     _warn_about_redundant_update_directives(reference, never_updated, log)
     report_directives_the_source_cannot_apply(reference, source, log)
-    version_bound = reference.bound_in_force
-    days = reference.cooldown_days
     not_looked_up = source.why_not_looked_up(reference.pinned)
     if new_version is None or not_looked_up is not None:
         latest, project = DependencyVersion(version=reference.current_version), NO_PROJECT
     else:
-        latest = new_version(reference.pinned, version_bound, days)
+        latest = new_version(reference.pinned, reference.bound_in_force, reference.cooldown_days)
         project = _reported_project(latest, reference, source)
-    if (fresh := latest.fresh_release) is not None:
-        log.held_back_by_cooldown(reference, fresh, days, marker.cooldown_directive)
+    _report_versions_held_back(reference, latest, log)
     resolved = ResolvedReference.from_reference(reference, version=latest, project=project)
     _report_project(resolved, log)
     report_yank(resolved, log)
@@ -88,6 +85,18 @@ def _project_is_checked(get_project: ProjectGetter, reference: Reference) -> boo
     if staleness_is_checked(reference.stale_after) or staleness_is_checked(STALE_AFTER.get()):
         return True
     return get_project.may_report_archival(reference.pinned)
+
+
+def _report_versions_held_back(reference: Reference, latest: DependencyVersion, log: Logger) -> None:
+    """Log the newest version held back by the cooldown, and the newest one held back by a bound or a level.
+
+    An `ignore[update]` holds back every version, whatever the bound beside it excludes.
+    """
+    marker = reference.marker
+    if (fresh := latest.fresh_release) is not None:
+        log.held_back_by_cooldown(reference, fresh, reference.cooldown_days, marker.cooldown_directive)
+    if latest.excluded_version and not marker.ignores(Scope.UPDATE):
+        log.held_back_by_bound(reference, latest.excluded_version)
 
 
 def _report_project(resolved: ResolvedReference, log: Logger) -> None:

@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 from typing import Final
-lazy from collections.abc import Callable, Sequence
+lazy from collections.abc import Callable, Iterable, Sequence
 
 from packaging.version import InvalidVersion, Version
 
@@ -72,6 +72,12 @@ def parsed_version(version: VersionString) -> Version | None:
         return Version(version)
     except InvalidVersion:
         return None
+
+
+def newer_releases(versions: Iterable[Version], current_version: VersionString) -> list[Version]:
+    """Return the versions that are newer than the current version, leaving out the pre-releases."""
+    current = Version(current_version)
+    return [version for version in versions if version > current and not version.is_prerelease]
 
 
 def public_version(version: VersionString) -> VersionString:
