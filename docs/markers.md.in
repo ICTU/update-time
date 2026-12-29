@@ -1,4 +1,4 @@
-# Controlling updates and warnings per reference
+# Markers
 
 Markers of the form `# update-time: <directive>` let you steer what happens to an individual reference. You can hold a reference back with one, or set a value for it, such as its own cooldown. You can also bound how far it may move, or opt it into behaviour that is off by default. A marker is a comment wherever the file can hold one, and a field where it cannot (see [Where to put a marker](#where-to-put-a-marker)).
 

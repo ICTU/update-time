@@ -1,4 +1,4 @@
-"""Python version file updater bumps the CPython version pinned in `.python-version` files within `requires-python`."""
+"""Find `.python-version` files and update their CPython versions, within the `requires-python` of the project."""
 
 from functools import cache
 from typing import Final

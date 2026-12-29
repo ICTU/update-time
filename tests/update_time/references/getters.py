@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 from update_time.domain.dependency import DependencyVersion
 from update_time.domain.project import NO_PROJECT, Project
-lazy from update_time.domain.bound import NewVersionGetter
+lazy from update_time.domain.source import NewVersionGetter
 lazy from update_time.domain.version import VersionString
 
 

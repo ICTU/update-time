@@ -7,6 +7,7 @@ lazy from pathlib import Path
 
 from update_time.formats.yaml import Document
 from update_time.io.file import File, read_text
+from update_time.primitives.text import comma_separated
 lazy from update_time.manifests.package_json import PackageJson
 
 from .node_lock import WorkspaceLinks, project_folder, yaml_lock
@@ -62,5 +63,5 @@ class _YarnLock(File):
 
     def _resolution(self, descriptor: str) -> str:
         """Return what the lock resolves the descriptor to, or an empty string where it does not record it."""
-        keys = (key for key in self.entries if descriptor in (each.strip() for each in key.split(",")))
+        keys = (key for key in self.entries if descriptor in comma_separated(key))
         return next((self._entry_resolution(key) for key in keys), "")

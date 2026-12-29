@@ -20,8 +20,9 @@ from update_time.domain.version import is_valid, newer_releases, parsed_version
 from update_time.io.fetch import fetch_json
 from update_time.io.log import Logger, get_logger
 from update_time.primitives.lookup import LookedUp
-lazy from update_time.domain.bound import NewVersionGetter, VersionBound
+lazy from update_time.domain.bound import VersionBound
 lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.source import NewVersionGetter
 
 from .npmjs import deprecation, get_publication_datetime
 

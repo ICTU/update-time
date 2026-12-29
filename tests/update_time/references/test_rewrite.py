@@ -4,13 +4,13 @@ from dataclasses import replace
 from typing import Final
 lazy from unittest.mock import Mock
 
-from update_time.domain.bound import NO_BOUND, NewVersionGetter, UpdateLevel, Verb, VersionBound, level_bound
+from update_time.domain.bound import NO_BOUND, UpdateLevel, Verb, VersionBound, level_bound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, FloatingPin, PinnedDependency
 from update_time.domain.marker import NO_MARKER, Marker, Override, Scope
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind, Reference
-from update_time.domain.source import Source
+from update_time.domain.source import NewVersionGetter, Source
 from update_time.domain.yank import Yank
 from update_time.primitives.line import located_lines
 from update_time.primitives.location import Location

@@ -4,7 +4,7 @@ import unittest
 
 from mutation_time.mutation import kills
 
-from update_time.lock_files.flat_lock import FlatLock, _package
+from update_time.lock_files.flat_lock import PoetryLock, _package
 from update_time.lock_files.python_lock import package_tables
 
 from tests.file_mocks import mock_path
@@ -23,7 +23,7 @@ class RecordedVersionsTest(unittest.TestCase):
     @staticmethod
     def recorded(lock: str) -> dict[str, list[str]] | None:
         """Return the versions the lock records."""
-        return FlatLock(mock_path(lock)).recorded_versions(None)
+        return PoetryLock(mock_path(lock)).recorded_versions(None)
 
     @kills.force_true(package_tables, "is_table(package)", case="a package that is not a table", raises=AttributeError)
     @kills.force_true(_package, "isinstance(name, str)", case="a package without a name")

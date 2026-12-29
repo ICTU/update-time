@@ -30,8 +30,7 @@ def log_moved_version(  # noqa: PLR0913 — the version order and the source are
 ) -> None:
     """Report a version that moved down as moved back at each reference, and any other move as a new version.
 
-    Each reference names the version it was on before the move. A new version's changelog is fetched once per
-    dependency.
+    Each reference names the version it was on before the move.
     """
     if not references:
         return
@@ -39,6 +38,11 @@ def log_moved_version(  # noqa: PLR0913 — the version order and the source are
         for reference in references:
             log.version_moved_back(manager, reference, new_version)
         return
+    log_new_version(log, references, new_version, source)
+
+
+def log_new_version(log: Logger, references: Sequence[Reference], new_version: VersionString, source: Source) -> None:
+    """Log that a new version is available at each reference, fetching its changelog once per dependency."""
     names = {each.dependency for each in references}
     versions = {name: source.dependency_version(PinnedDependency(name, new_version)) for name in names}
     for reference in references:

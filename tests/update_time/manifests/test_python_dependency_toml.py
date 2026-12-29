@@ -10,10 +10,11 @@ from mutation_time.mutation import kills
 from update_time.domain.marker import Marker, Scope
 from update_time.formats.toml import _is_table_without_header, replace_nested_value
 from update_time.manifests import pyproject_config
+from update_time.manifests.dependency_spec import _ArraySpec, _PoetrySpec, poetry_specs
 from update_time.manifests.inline_script import InlineScript
 from update_time.manifests.pyproject_config import (
-    DependencyArray,
     PoetryDependency,
+    _DependencyArray,
     _exact_version,
     _poetry_dependencies,
     _UvTable,
@@ -23,9 +24,6 @@ from update_time.manifests.python_dependency_toml import (
     Declaration,
     PythonDependencyToml,
     _pinned_version,
-    _replace_by_placeholders,
-    _replaceable_specs,
-    _rewritten_spec,
     declarations_naming_a_release,
 )
 
@@ -58,9 +56,9 @@ class RewriteDeclarationsTest(unittest.TestCase):
         return file.with_pinned_versions(contents, pins)
 
     @kills.replace(
-        _rewritten_spec,
-        'return re.sub(rf"(==\\s*){re.escape(current)}", lambda match: match[1] + new_version, spec, count=1)',
-        'return f"{declaration.dependency}=={new_version}"',
+        _ArraySpec.with_version,
+        'return re.sub(rf"(==\\s*){re.escape(current)}", lambda match: match[1] + new_version, self.text, count=1)',
+        'return f"{Requirement(self.text).name}=={new_version}"',
     )
     def test_bumps_the_version_and_keeps_the_extra_marker_and_spaces(self):
         """Test that only the version is rewritten, so the extra, environment marker, and spaces are kept."""
@@ -108,26 +106,47 @@ class RewriteDeclarationsTest(unittest.TestCase):
         """Test that a declaration is left alone where the mapping does not hold a version for it."""
         self.assertEqual(self.rewrite('dependencies = ["pkg==1.0"]\n', {}), 'dependencies = ["pkg==1.0"]\n')
 
+    @kills.delete(PythonDependencyToml.with_pinned_versions, "declaration.pins_a_version and ")
+    def test_leaves_a_range_in_poetrys_table(self):
+        """Test that a range in Poetry's own table is left as it is."""
+        contents = '[tool.poetry.dependencies]\nhumanize = ">=4"\n'
+        self.assertEqual(self.rewrite(contents, {1: "5.0"}), contents)
+
+    @kills.delete(
+        PythonDependencyToml.with_pinned_versions, " and versions[declaration] != declaration.current_version"
+    )
+    def test_keeps_the_spelling_of_a_pin_that_stays_on_its_version(self):
+        """Test that a pin spelled with an escape keeps that escape where its version stays the same."""
+        contents = 'dependencies = ["pkg\\u003d=1.0"]\n'
+        self.assertEqual(self.rewrite(contents, {1: "1.0"}), contents)
+
+    @kills.delete(PythonDependencyToml._with_replaced_specs, " and spec.string is not None", raises=AttributeError)
+    def test_a_bound_leaves_an_entry_without_a_version_in_poetrys_table(self):
+        """Test that an entry without a version in Poetry's own table is left as it is by a bound."""
+        contents = '[tool.poetry.dependencies]\nhumanize = { git = "https://example.org/humanize" }\n'
+        file = PyprojectToml(mock_path(contents))
+        [humanize] = file.declarations()
+        self.assertEqual(file.with_locked_requirements(contents, {humanize: "<5"}), contents)
+
     @kills.replace(PythonDependencyToml._with_replaced_specs, "return contents", 'return ""')
     def test_leaves_contents_that_are_not_valid_toml(self):
         """Test that contents that are not valid TOML come back as they are."""
         self.assertEqual(self.rewrite('dependencies = ["pkg==1.0"\n', {}), 'dependencies = ["pkg==1.0"\n')
 
     @kills.replace(
-        _rewritten_spec, "spec.replace(current, new_version)", "new_version", case="an operator, quotes, and a comment"
+        _PoetrySpec.with_version,
+        "self.dependency.version_constraint.replace(current, new_version)",
+        "new_version",
+        case="an operator, quotes, and a comment",
     )
     @kills.replace(
-        _replaceable_specs, "dependency.version_keys", "dependency.keys", case="an inline table", raises=AttributeError
+        poetry_specs, "dependency.version_keys", "dependency.keys", case="an inline table", raises=AttributeError
     )
     @kills.replace(
-        _replaceable_specs, "dependency.version_keys", "dependency.keys", case="dotted keys", raises=AttributeError
+        poetry_specs, "dependency.version_keys", "dependency.keys", case="dotted keys", raises=AttributeError
     )
     @kills.replace(
-        _replaceable_specs,
-        "if dependency.version_constraint",
-        "if True",
-        case="a table of its own",
-        raises="tomlkit.exceptions.NonExistentKey: 'Key \"version\" does not exist.'",
+        poetry_specs, "dependency.version_keys", "dependency.keys", case="a table of its own", raises=AttributeError
     )
     def test_rewrites_the_version_of_a_pin_in_poetrys_table_and_keeps_the_rest_of_the_entry(self):
         """Test that a pin in Poetry's own table keeps its operator, quotes, comment, and other keys."""
@@ -146,7 +165,7 @@ class RewriteDeclarationsTest(unittest.TestCase):
 class DeclarationsTest(unittest.TestCase):
     """Unit tests for reading every dependency a file declares: the exact pins, and the declarations without one."""
 
-    @kills.force_false(DependencyArray.group, 'self.keys == ("tool", "uv", "dev-dependencies")')
+    @kills.force_false(_DependencyArray.group, 'self.keys == ("tool", "uv", "dev-dependencies")')
     def test_reads_declarations_across_arrays(self):
         """Test that a declaration without an exact pin is read from every array, each with the line it sits on."""
         contents = (
@@ -232,15 +251,15 @@ class DeclarationsTest(unittest.TestCase):
                 self.assertEqual(self.references(path), [declaration("humanize", "", path, 2, 1, poetry_table=True)])
 
     @kills.replace(
-        _replace_by_placeholders,
-        "dependency.version_keys if dependency.version_constraint else dependency.keys",
-        "dependency.keys",
+        _PoetrySpec.put_placeholder,
+        "self.dependency.version_keys if self.dependency.version_constraint else self.dependency.keys",
+        "self.dependency.keys",
         case="a table of its own",
     )
     @kills.replace(
-        _replace_by_placeholders,
-        "dependency.version_keys if dependency.version_constraint else dependency.keys",
-        "dependency.keys",
+        _PoetrySpec.put_placeholder,
+        "self.dependency.version_keys if self.dependency.version_constraint else self.dependency.keys",
+        "self.dependency.keys",
         case="dotted keys",
     )
     def test_reads_a_dependency_poetrys_table_gives_a_version_at_the_line_of_its_version(self):
@@ -360,7 +379,6 @@ class DeclarationsTest(unittest.TestCase):
             [declaration("pkg", "1.0", path, 4, 1), declaration("other", "", path, 5, 2)],
         )
 
-    @kills.replace(InlineScript.config, "replace(config, poetry_dependencies=())", "config")
     def test_reads_no_poetry_table_in_an_inline_script_metadata_block(self):
         """Test that a Poetry table in a `# /// script` block declares nothing, since uv reads none there."""
         path = mock_path(script("pkg==1.0", toml='[tool.poetry.dependencies]\nflask = { git = "https://x/flask" }'))
@@ -555,7 +573,7 @@ class PinnedDeclarationsTest(unittest.TestCase):
         )
 
     @kills.replace(
-        _pinned_version, "is_valid(specifiers[0].version):", 're.fullmatch("[0-9.]+", specifiers[0].version):'
+        _pinned_version, "is_valid(specifiers[0].version):", 'specifiers[0].version.replace(".", "").isdecimal():'
     )
     def test_reads_a_pin_only_when_it_names_one_version(self):
         """Test that a local version and an epoch are read as pins, where a wildcard and arbitrary equality are not."""

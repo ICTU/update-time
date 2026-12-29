@@ -1,6 +1,6 @@
-"""Log each version of a PyPI package that a Python package manager resolves or moves."""
+"""Log each version of a PyPI package that a Python package manager moves."""
 
-lazy from collections.abc import Iterable, Sequence
+lazy from collections.abc import Iterable
 
 from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference, by_python_package
@@ -9,7 +9,6 @@ from update_time.package_managers.moved_versions import log_moved_version, moved
 from update_time.sources.pypi import SOURCE
 lazy from update_time.domain.dependency import PinnedDependency
 lazy from update_time.io.log import Logger
-lazy from update_time.primitives.location import Location
 
 
 def log_moved_versions(
@@ -31,15 +30,3 @@ def log_moved_versions(
         spelling = pins_after[name].name
         references = [Reference(spelling, versions_before[name], location) for location in locations[name]]
         log_moved_version(log, manager, references, new_version, scheme=PEP_440, source=SOURCE)
-
-
-def log_new_version(log: Logger, pinned: PinnedDependency, locations: Sequence[Location]) -> None:
-    """Log that a new version is available for the PyPI package, at each of the locations declaring it.
-
-    The package is named as the package manager reports it, so one package is named one way however each line spells it.
-    The changelog and publication date are fetched once, whichever locations the version is reported at.
-    """
-    dependency_version = SOURCE.dependency_version(pinned)
-    for location in locations:
-        # This message renders no version the reference is pinned to, so the reference names none.
-        log.new_version(Reference(pinned.name, "", location), dependency_version)

@@ -10,8 +10,8 @@ from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.io.log import Logger, NotRunCause
 from update_time.manifests import pyproject_config
+from update_time.manifests.dependency_spec import _PoetrySpec
 from update_time.manifests.pyproject_config import PoetryDependency, _poetry_dependencies
-from update_time.manifests.python_dependency_toml import PythonDependencyToml, _narrowed_constraint
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_cooldown import ManagerCooldown
 from update_time.package_managers.python import poetry
@@ -250,8 +250,8 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
         self.assertEqual(self.text_locked_with_upgrade(), pyproject("package>=1.0"))
 
     @kills.force_false(managers_policy, "any(manager.locks_poetry_tables for manager in managers)")
-    @kills.replace(PythonDependencyToml.with_locked_requirements, "minimum or spec", "spec")
-    @kills.force_false(_narrowed_constraint, "not bound")
+    @kills.replace(_PoetrySpec.with_bound, "minimum or self", "self")
+    @kills.force_false(_PoetrySpec.with_bound, "not bound")
     def test_an_exact_pin_in_poetrys_own_table_moves_to_the_version_poetry_locks(self):
         """Test that Poetry locks an exact pin in its own table as a minimum, and that the pin moves and is reported."""
         contents = '[tool.poetry.dependencies]\npackage = "1.0"\n'

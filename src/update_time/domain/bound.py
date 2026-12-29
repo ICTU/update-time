@@ -1,11 +1,11 @@
-"""A reference's bound on its updates, the getter resolving a new version within one, and a directive's spelling."""
+"""A reference's bound on its updates, and a directive's spelling."""
 
 import enum
 import itertools
 import re
 from dataclasses import dataclass, field
 from typing import Final
-lazy from collections.abc import Callable, Iterable
+lazy from collections.abc import Iterable
 
 from nodesemver import Comparator, make_range
 from packaging.specifiers import SpecifierSet
@@ -13,14 +13,8 @@ from packaging.version import Version
 
 from update_time.primitives.environment import EnvVar
 
-from .dependency import DependencyVersion, PinnedDependency
 from .image_tag import DASHED_SNAPSHOT, ImageTag
 from .version import VERSION_NUMBERS, VersionString, parsed_version
-
-# A getter of the version to update a pinned dependency to. The bound limits the candidates by version, and the
-# cooldown in days limits them by age.
-type NewVersionGetter = Callable[[PinnedDependency, VersionBound, int], DependencyVersion]
-
 
 # A version higher than any real one, used to probe whether a bound caps anything above the current version.
 _SENTINEL_VERSION: Final[Version] = Version("9" * 18)

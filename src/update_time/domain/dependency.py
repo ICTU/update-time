@@ -86,6 +86,11 @@ class DependencyVersion:
             return self.version
         return f"{self.version}, published: {utc_date_and_time(published)}"
 
+    @property
+    def is_yanked(self) -> bool:
+        """Return whether the source reports the version as yanked."""
+        return self.yank is not None and self.yank.yanked
+
     def with_yank_state(
         self, pinned: PinnedDependency, yank_state: Callable[[PinnedDependency], Yank | None]
     ) -> DependencyVersion:

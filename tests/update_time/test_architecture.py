@@ -41,7 +41,7 @@ _MODULE_RANKS: Final[frozendict[str, tuple[tuple[str, ...], ...]]] = frozendict(
         "sources/github": (("api",), ("commits",), ("tags",), ("changelog", "project", "refs", "versions")),
         "package_managers": (("manager_settings", "manager_version", "moved_versions"), ("manager_cooldown",)),
         "package_managers/node": (
-            ("list_output", "marker_policy", "project_update", "workspace"),
+            ("list_output", "marker_policy", "project_update"),
             ("package_manager",),
             ("bun", "npm", "pnpm", "yarn"),
             ("manager_choice",),
@@ -336,6 +336,15 @@ class LayeringTest(unittest.TestCase):
     def test_package_managers_use_the_marker_report_alone_of_the_references(self):
         """Test that the package managers use `references/marker_report.py` alone of references."""
         self.assert_uses_one_module("package_managers", "references", "marker_report.py")
+
+    def test_updaters_leave_the_lock_files_to_the_package_managers(self):
+        """Test that no updater reads a lock file itself, since a package manager is what locks or compiles one."""
+        updaters = project_files("src/").in_path(_in_layer("updaters"))
+        assert_passes(updaters.should_not().depend_on_files().in_path(_in_layer("lock_files")))
+
+    def test_sources_use_the_pom_alone_of_the_manifests(self):
+        """Test that the sources use `manifests/pom_xml.py` alone of manifests, since Maven Central serves poms."""
+        self.assert_uses_one_module("sources", "manifests", "pom_xml.py")
 
     def test_manifest_parsing_goes_through_the_format_layers(self):
         """Test that the manifest parsers are confined to the formats layer, so every other layer reads through it."""

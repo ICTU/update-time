@@ -9,6 +9,7 @@ from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.io.log import Logger, get_logger
 from update_time.manifests.pyproject_config import read, uv_workspace_root
 from update_time.manifests.pyproject_toml import PyprojectToml, declarations_of, sourcing_files
+from update_time.primitives.iterables import by_key
 from update_time.primitives.path import normalized_path
 lazy from update_time.manifests.python_dependency_toml import Declaration, PythonDependencyToml
 
@@ -21,10 +22,7 @@ def by_workspace(pyproject_tomls: Iterable[PyprojectToml]) -> list[dict[Path, li
     A group holds the workspaces whose projects source each other by path in a cycle, or else one workspace. Each
     group comes after the groups whose projects its projects source by path.
     """
-    workspaces: dict[Path, list[PyprojectToml]] = {}
-    for pyproject_toml in pyproject_tomls:
-        workspaces.setdefault(uv_workspace_root(pyproject_toml.path), []).append(pyproject_toml)
-    return _ordered_workspaces(workspaces)
+    return _ordered_workspaces(by_key(pyproject_tomls, lambda pyproject_toml: uv_workspace_root(pyproject_toml.path)))
 
 
 def _ordered_workspaces(workspaces: Mapping[Path, list[PyprojectToml]]) -> list[dict[Path, list[PyprojectToml]]]:

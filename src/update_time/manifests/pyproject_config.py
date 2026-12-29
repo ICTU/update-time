@@ -135,22 +135,17 @@ def _declared(table: Mapping, keys: _Keys) -> list[tuple[_Keys, TOML]]:
     return [(keys, table[key])] if key in table else []
 
 
-def _dependency_arrays(declared: list[tuple[_Keys, TOML]]) -> tuple[DependencyArray, ...]:
+def _dependency_arrays(declared: list[tuple[_Keys, TOML]]) -> tuple[_DependencyArray, ...]:
     """Return the declared arrays of dependency specs, which `_is_well_formed` checks to be arrays."""
-    return tuple(DependencyArray(keys=keys, items=tuple(cast("list[TOML]", array))) for keys, array in declared)
+    return tuple(_DependencyArray(keys=keys, items=tuple(cast("list[TOML]", array))) for keys, array in declared)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class DependencyArray:
+class _DependencyArray:
     """An array of dependency specs, and the keys that lead to it. An item that is not a string is not a spec."""
 
     keys: _Keys
     items: tuple[TOML, ...]
-
-    @property
-    def specs(self) -> list[str]:
-        """Return the specs in the array."""
-        return [item for item in self.items if isinstance(item, str)]
 
     @property
     def extra(self) -> DependencyName | None:
@@ -407,8 +402,8 @@ class PyprojectConfig:
     `poetry_dependencies` are the dependencies that Poetry's own tables declare.
     """
 
-    resolved_dependency_arrays: tuple[DependencyArray, ...] = ()
-    build_requirements: tuple[DependencyArray, ...] = ()
+    resolved_dependency_arrays: tuple[_DependencyArray, ...] = ()
+    build_requirements: tuple[_DependencyArray, ...] = ()
     name: DependencyName | None = None
     requires_python: str | None = None
     dynamic: tuple[str, ...] = ()
@@ -424,14 +419,7 @@ class PyprojectConfig:
         return bool(self.poetry_dependencies)
 
     @property
-    def poetry_sourced(self) -> frozenset[DependencyName]:
-        """Return the normalised name of each package Poetry's own tables give a source of its own."""
-        return frozenset(
-            normalized_python_name(dependency.name) for dependency in self.poetry_dependencies if dependency.is_sourced
-        )
-
-    @property
-    def dependency_arrays(self) -> tuple[DependencyArray, ...]:
+    def dependency_arrays(self) -> tuple[_DependencyArray, ...]:
         """Return every array of dependency specs: the ones a package manager resolves, then the build requirements."""
         return (*self.resolved_dependency_arrays, *self.build_requirements)
 

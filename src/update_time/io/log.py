@@ -16,7 +16,7 @@ lazy from pathlib import Path
 
 from rich.console import Console
 
-from update_time.domain.bound import MAX_UPDATE_LEVEL, BoundRedundancy, level_bound
+from update_time.domain.bound import MAX_UPDATE_LEVEL, BoundRedundancy
 from update_time.domain.cooldown import COOLDOWN, cooldown_end
 from update_time.domain.dependency import DependencyVersion, FloatingPin, PinnedDependency, Unserved, tag_of
 from update_time.domain.marker import Marker, Scope
@@ -1248,10 +1248,8 @@ def _hold_back_cause(reference: Reference, version: VersionString = "") -> str:
     marker = reference.marker
     if marker.ignores(Scope.UPDATE):
         return f" ({_marker(marker.scope_directive(Scope.UPDATE))})"
-    current_version = reference.current_version
-    level = level_bound(reference.max_update_level)
-    by_bound = not version or marker.version_bound.excludes(version, current_version)
-    by_level = not version or level.excludes(version, current_version)
+    by_bound = not version or reference.excludes_by_bound(version)
+    by_level = not version or reference.excludes_by_level(version)
     directives = [marker.version_bound_directive] if by_bound else []
     if by_level:
         directives.append(marker.max_update_level.directive)

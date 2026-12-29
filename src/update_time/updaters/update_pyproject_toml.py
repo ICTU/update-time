@@ -3,15 +3,13 @@
 from typing import Final
 
 from update_time.domain.file_type import PYPROJECT_TOML, REQUIREMENTS_TXT
-from update_time.formats.parse_error import parse_error
 from update_time.formats.toml import FORMAT, parse
-from update_time.io.file import readable_text
+from update_time.io.file import parse_error, readable_text
 from update_time.io.filesystem import glob_for
 from update_time.io.log import SILENT_LOGGER, FileContent, Logger, get_logger
 from update_time.manifests import pyproject_toml as pyproject_toml_manifest
 from update_time.manifests.pyproject_config import from_table
-from update_time.manifests.pyproject_toml import PyprojectToml, declarations_of
-from update_time.manifests.requirements_txt_source import is_pyproject_toml
+from update_time.manifests.pyproject_toml import PyprojectToml, declarations_of, is_pyproject_toml
 from update_time.package_managers.python.lock_update import LockingManager
 from update_time.package_managers.python.manager_choice import MANAGERS, manager_choice
 from update_time.package_managers.python.requirements_txt_files import requirements_txt_files

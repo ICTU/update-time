@@ -12,7 +12,7 @@ from update_time.io.process import run
 from update_time.lock_files.node_lock import ROOT_PROJECT, LinkingLock, LockedVersions, WorkspaceLinks
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.npm_declaration import Catalogs
-from update_time.manifests.package_json import PackageJson
+from update_time.manifests.package_json import PackageJson, workspace_members
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.primitives.command import Command, Result
 lazy from update_time.domain.name import DependencyName
@@ -20,7 +20,6 @@ lazy from update_time.domain.version import VersionString
 lazy from update_time.package_managers.manager_cooldown import ManagerCooldown
 
 from .project_update import ProjectBeforeUpdate, ProjectUpdate, log_updates
-from .workspace import member_names
 lazy from .marker_policy import CheckedFile
 
 _LOG: Final[Logger] = get_logger("package.json")
@@ -226,8 +225,10 @@ def _can_update(workspace: _Workspace) -> bool:
 
 @cache
 def _member_names(workspace: _Workspace) -> frozenset[DependencyName]:
-    """Return the names of the packages that the workspace's members declare, read once per workspace."""
-    return member_names(workspace.root, workspace.member_patterns())
+    """Return the package names that the workspace's members declare, whether or not the scan reaches them."""
+    folders = workspace_members(workspace.root, workspace.member_patterns())
+    members = (PackageJson.readable(folder / "package.json") for folder in folders)
+    return frozenset(name for member in members if member is not None and (name := member.package_name()) is not None)
 
 
 @cache

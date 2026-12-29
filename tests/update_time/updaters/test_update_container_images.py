@@ -17,18 +17,15 @@ from update_time.domain.file_type import (
     FileType,
 )
 from update_time.domain.redundancy import CauseAndConsequence, Consequence, floating_redundancy
-from update_time.domain.source import NotLookedUp, Source
+from update_time.domain.source import NewVersionGetter, NotLookedUp, Source
 from update_time.formats import yaml
 from update_time.io.log import FileContent, Logger
 from update_time.manifests import devcontainer_json
-from update_time.manifests.circle_ci_config import machine_images_not_pulled
-from update_time.manifests.docker_compose import built_images_not_pulled
-from update_time.manifests.yaml_image import ImagesNotPulled
+from update_time.manifests.yaml_image import _ImagesNotPulled, built_images_not_pulled, machine_images_not_pulled
 from update_time.primitives.location import Location
 from update_time.references.resolve import _warn_about_redundant_update_directives
 from update_time.updaters import update_container_images
 from update_time.updaters.update_container_images import _update_container_images, _update_yaml_files
-lazy from update_time.domain.bound import NewVersionGetter
 
 from tests.file_mocks import mock_path
 from tests.update_time.fixtures import DIGEST, DIGEST1, DIGEST2, STALE_DATE
@@ -426,7 +423,7 @@ class UpdateYamlFilesTest(unittest.TestCase):
         source = Mock(return_value=Source(new_version=get_new_version))
         with patch.multiple(update_container_images, image_source=source, _LOG=logger):
             _update_yaml_files(
-                self.FILE_TYPE, lambda _document: ImagesNotPulled(images=set(), reason=NotLookedUp.BUILT_IMAGE)
+                self.FILE_TYPE, lambda _document: _ImagesNotPulled(images=set(), reason=NotLookedUp.BUILT_IMAGE)
             )
 
     @kills.replace(

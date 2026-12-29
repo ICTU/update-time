@@ -1,7 +1,7 @@
-"""Locks that list the packages they lock without the projects that depend on them."""
+"""The locks of Poetry and PDM, which list the packages they lock without the projects that depend on them."""
 
 from dataclasses import dataclass
-from typing import Self, override
+from typing import ClassVar, Self, override
 lazy from pathlib import Path
 
 from update_time.domain.dependency import PinnedDependency
@@ -12,8 +12,8 @@ from update_time.primitives.iterables import all_or_none
 from .python_lock import UNREADABLE_VALUE, PythonLock, RecordedVersions, grouped, package_tables
 
 
-@dataclass(frozen=True)
-class FlatLock(PythonLock):
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _FlatLock(PythonLock):
     """A lock that records the same versions for every project it locks."""
 
     @override
@@ -48,3 +48,17 @@ def _package(table: TOMLTable) -> PinnedDependency | None:
     """Return the package a `[[package]]` table locks, at its version, or None where the table cannot be read."""
     name, version = table.get("name"), table.get("version")
     return PinnedDependency(name, version) if isinstance(name, str) and isinstance(version, str) else None
+
+
+@dataclass(frozen=True)
+class PoetryLock(_FlatLock):
+    """A lock Poetry writes for a project."""
+
+    file_name: ClassVar[str] = "poetry.lock"
+
+
+@dataclass(frozen=True)
+class PdmLock(_FlatLock):
+    """A lock PDM writes for a project or a workspace."""
+
+    file_name: ClassVar[str] = "pdm.lock"

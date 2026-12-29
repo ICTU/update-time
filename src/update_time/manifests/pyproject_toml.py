@@ -1,4 +1,8 @@
-"""What only a pyproject.toml holds: `[tool]` tables, the `requires-python`, and sources a workspace root shares."""
+"""What only a pyproject.toml holds.
+
+That is the `[tool]` tables, with Poetry's own dependencies among them, the `requires-python`, and the sources a
+workspace root shares.
+"""
 
 from dataclasses import dataclass, replace
 from typing import Final, override
@@ -8,6 +12,7 @@ from update_time.domain.name import normalized_python_name
 from update_time.domain.reference import Reference
 from update_time.formats.toml import (
     CommentedValue,
+    Document,
     dumps,
     line_of,
     load_document,
@@ -18,12 +23,18 @@ from update_time.formats.toml import (
 )
 from update_time.primitives.location import Location
 
-from .pyproject_config import parse, read, uv_workspace_root
+from .dependency_spec import DependencySpec, poetry_specs
+from .pyproject_config import PyprojectConfig, parse, read, uv_workspace_root
 from .python_dependency_toml import Declaration, PythonDependencyToml
 from .python_version import PYTHON
 
 # What a pyproject.toml is called in a message about one that is not well formed.
 FORMAT: Final[str] = "pyproject.toml"
+
+
+def is_pyproject_toml(path: Path) -> bool:
+    """Return whether the file at the path is a pyproject.toml, going by its name."""
+    return path.name == "pyproject.toml"
 
 
 def declarations_of(file: PythonDependencyToml) -> list[Declaration]:
@@ -61,6 +72,11 @@ class PyprojectToml(PythonDependencyToml):
     def with_toml(self, _contents: str, /, toml_text: str) -> str:
         """Return the TOML, which is the whole file."""
         return toml_text
+
+    @override
+    def specs(self, document: Document, config: PyprojectConfig) -> list[DependencySpec]:
+        """Return the specs in the dependency arrays, and then those in Poetry's own tables."""
+        return [*super().specs(document, config), *poetry_specs(document, config)]
 
     def tool_key(self, table: str, key: str) -> CommentedValue | None:
         """Return the value of `[tool.<table>] <key>` and the comment trailing it, or None when it isn't set."""

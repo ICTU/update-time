@@ -17,7 +17,6 @@ from update_time.domain.bound import (
     BLOCK_ALL_UPDATES,
     NO_BOUND,
     BoundRedundancy,
-    NewVersionGetter,
     Verb,
     VersionBound,
 )
@@ -33,7 +32,7 @@ from update_time.domain.project import NO_PROJECT, Project, ProjectGetter, every
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.release import Release
-from update_time.domain.source import Source, every_dependency
+from update_time.domain.source import NewVersionGetter, Source, every_dependency
 from update_time.domain.staleness import STALE_AFTER
 from update_time.domain.vulnerability import Ecosystem
 from update_time.domain.yank import Yank

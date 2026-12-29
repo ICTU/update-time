@@ -18,6 +18,7 @@ from update_time.manifests.pom_xml import (
     versioned_declarations,
 )
 from update_time.primitives.command import Command, Result
+from update_time.primitives.iterables import by_key
 lazy from update_time.formats.xml import XmlElement
 
 from .plugins import HELP_PLUGIN
@@ -46,9 +47,7 @@ def reactors(pom_xmls: list[Path]) -> dict[Path, Reactor]:
     """Return the reactor each pom is part of, which holds its poms in the scan's order."""
     # The directory of the pom listing each module, keyed by the module's directory.
     aggregators = {module: pom_xml.parent for pom_xml in pom_xmls for module in module_directories(pom_xml)}
-    pom_xmls_by_root: dict[Path, list[Path]] = {}
-    for pom_xml in pom_xmls:
-        pom_xmls_by_root.setdefault(_reactor_root(pom_xml.parent, aggregators), []).append(pom_xml)
+    pom_xmls_by_root = by_key(pom_xmls, lambda pom_xml: _reactor_root(pom_xml.parent, aggregators))
     reactors_by_pom: dict[Path, Reactor] = {}
     for root, reactor_pom_xmls in pom_xmls_by_root.items():
         reactors_by_pom |= dict.fromkeys(reactor_pom_xmls, Reactor(root, reactor_pom_xmls))

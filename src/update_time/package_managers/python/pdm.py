@@ -6,12 +6,13 @@ from typing import Final
 lazy from collections.abc import Iterable
 lazy from pathlib import Path
 
-from update_time.lock_files.pdm_lock import PdmLock
+from update_time.lock_files.flat_lock import PdmLock
 from update_time.manifests.pyproject_config import pdm_workspace_root, read
 from update_time.manifests.python_dependency_toml import PythonDependencyToml, declarations_naming_a_release
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
 from update_time.package_managers.manager_settings import ConfigKeys, UnreadableSettings
 from update_time.primitives.command import Command
+from update_time.primitives.iterables import by_key
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
 
@@ -36,9 +37,7 @@ def _update_pdm_projects(
     A project outside a workspace is its own root. A workspace with an unreadable lock is left as it is. A
     `.pdm-python` that PDM writes is removed afterwards.
     """
-    workspaces: dict[Path, list[PyprojectToml]] = {}
-    for pyproject_toml in pyproject_tomls:
-        workspaces.setdefault(pdm_workspace_root(pyproject_toml.path), []).append(pyproject_toml)
+    workspaces = by_key(pyproject_tomls, lambda pyproject_toml: pdm_workspace_root(pyproject_toml.path))
     # PDM writes the Python it chose into a `.pdm-python` when it does not take the Python it was given.
     python_choices = [root.with_name(".pdm-python") for root in workspaces]
     absent_before = [python_choice for python_choice in python_choices if not python_choice.exists()]

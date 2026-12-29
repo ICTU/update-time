@@ -1,4 +1,4 @@
-"""Container image updater script finds the images in CI configs, manifests, and devcontainers and updates them."""
+"""Find CI configs, Compose files, Helm charts, and devcontainer configs, and update the images they name."""
 
 from itertools import chain
 from typing import Final
@@ -12,15 +12,12 @@ from update_time.domain.file_type import (
     HELM_CHARTS,
     FileType,
 )
-from update_time.formats.parse_error import parse_error
 from update_time.formats.yaml import FORMAT, Document, parse
-from update_time.io.file import readable_text
+from update_time.io.file import parse_error, readable_text
 from update_time.io.filesystem import glob_for
 from update_time.io.log import FileContent, Logger, get_logger
-from update_time.manifests.circle_ci_config import machine_images_not_pulled
 from update_time.manifests.devcontainer_json import BASE_IMAGE_REFERENCE, FEATURE_REFERENCE
-from update_time.manifests.docker_compose import built_images_not_pulled
-from update_time.manifests.yaml_image import YAML_IMAGE_REFERENCE
+from update_time.manifests.yaml_image import YAML_IMAGE_REFERENCE, built_images_not_pulled, machine_images_not_pulled
 from update_time.references.file import update_file
 from update_time.sources.oci import image_source
 lazy from update_time.domain.dependency import PinnedDependency

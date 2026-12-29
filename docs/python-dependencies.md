@@ -133,7 +133,7 @@ PyPI publishes a project status. Update-time reads it for each dependency a Pyth
 
 ## Markers
 
-A Python dependency takes a marker on its own line or on the line above. An entry of Poetry's own tables that spans several lines takes its marker at its `version`. Where it lists several constraints or does not hold a `version`, it takes the marker at its first line. Write the marker of a compiled file's pin in its source, such as `requirements.in`, since recompiling drops every comment in the compiled file. See [Controlling updates and warnings per reference](markers.md) for the directives and where they go.
+A Python dependency takes a marker on its own line or on the line above. An entry of Poetry's own tables that spans several lines takes its marker at its `version`. Where it lists several constraints or does not hold a `version`, it takes the marker at its first line. Write the marker of a compiled file's pin in its source, such as `requirements.in`, since recompiling drops every comment in the compiled file. See [Markers](markers.md) for the directives and where they go.
 
 On a dependency without an exact pin, in a `pyproject.toml` that uv, Poetry, or PDM manages, and in inline script metadata, an `ignore[update]` keeps the version the package manager locks for the file as written. In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, it keeps nothing, since uv resolves the dependency afresh on every run.
 
