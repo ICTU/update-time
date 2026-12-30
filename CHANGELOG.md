@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.77 - 2026-12-30
+
 ### Changed
 
 - Require npm 11.17 or later, the first npm that can exempt a package from the cooldown, and pnpm 11.23 or later, the first pnpm that takes a single exemption as an option. Part of [#679](https://github.com/ICTU/update-time/issues/679).
