@@ -8,6 +8,7 @@ exclude-newer-span = "P7D"
 
 [options.exclude-newer-package]
 mutation-time = false
+refactor-time = false
 
 [[package]]
 name = "accessible-pygments"
@@ -990,6 +991,15 @@ wheels = [
 ]
 
 [[package]]
+name = "refactor-time"
+version = "0.0.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/7d/ad/c4736684f6625b5db5138419e106b140d52f9c5192e3db3ddcb337b364c1/refactor_time-0.0.1.tar.gz", hash = "sha256:d71fb693222a41015670993be61963d8a5dbb5eeba8dd6a9994f6d9f2cb6f7fc", size = 17190, upload-time = "2026-12-30T18:14:56.396Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/70/9b/efabc92ee8dab96fac8875038281adc16a0b2c3fd9fe5ffbba89c30c27fb/refactor_time-0.0.1-py3-none-any.whl", hash = "sha256:68e78c4a34cba76ec98760ed2235063da1e3c703706da971feabf108a090ce86", size = 18176, upload-time = "2026-12-30T18:14:55.5Z" },
+]
+
+[[package]]
 name = "regex"
 version = "2026.12.19"
 source = { registry = "https://pypi.org/simple" }
@@ -1488,6 +1498,7 @@ dev = [
     { name = "nltk" },
     { name = "pip-audit" },
     { name = "pyproject-fmt" },
+    { name = "refactor-time" },
     { name = "ruff" },
     { name = "simplint" },
     { name = "troml" },
@@ -1532,6 +1543,7 @@ dev = [
     { name = "nltk", specifier = "==3.10.4" },
     { name = "pip-audit", specifier = "==2.10.1" },
     { name = "pyproject-fmt", specifier = "==2.31.6" },
+    { name = "refactor-time", specifier = "==0.0.1" },
     { name = "ruff", specifier = "==0.17.8" },
     { name = "simplint", specifier = "==0.15.1" },
     { name = "troml", specifier = "==0.4.1" },

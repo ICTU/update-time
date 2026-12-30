@@ -249,11 +249,11 @@ audit-mutations-help:
 
 # Report where a name is used, and how many usages it has. See `just help usages`.
 usages name: install-py-dependencies
-    {{ python_m }} tools.refactor_time usages "$@"
+    {{ uv_run }} refactor-time usages "$@"
 
 [private]
 usages-help: install-py-dependencies
-    {{ python_m }} tools.refactor_time usages --help
+    {{ uv_run }} refactor-time usages --help
 
 # === Run checks ===
 
@@ -429,11 +429,11 @@ verify: format test-and-check
 
 # Rename a name everywhere the repository uses it. See `just help rename`.
 rename old new: install-py-dependencies
-    {{ python_m }} tools.refactor_time rename "$@"
+    {{ uv_run }} refactor-time rename "$@"
 
 [private]
 rename-help: install-py-dependencies
-    {{ python_m }} tools.refactor_time rename --help
+    {{ uv_run }} refactor-time rename --help
 
 # Format and lint-fix Python code, the part of `just fix` a quicker loop needs after an edit.
 format: install-py-dependencies
