@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.1 - 2026-12-30
+
 ### Added
 
 - Report the usages of a name in a Python repository, and rename a name everywhere the repository uses it. Refactor-time started in the development tools of [Update-time](https://github.com/ICTU/update-time).
