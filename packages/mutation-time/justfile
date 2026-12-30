@@ -240,6 +240,14 @@ audit-mutations-help:
     @echo "the same verdict in every zone. The tests of the checks themselves, in tests/mutation_time/test_mutation.py,"
     @echo "are left out: they all run the checker, so they kill each other's mutations by design."
 
+# Report where a name is used, and how many usages it has. See `just help usages`.
+usages name: install-py-dependencies
+    {{ uv_run }} refactor-time usages "$@"
+
+[private]
+usages-help: install-py-dependencies
+    {{ uv_run }} refactor-time usages --help
+
 # === Run checks ===
 
 # Run a Python check.
@@ -394,6 +402,14 @@ test-and-check: test-if-changed fixit-if-changed bandit-if-changed pip-audit-if-
 verify: format test-and-check
 
 # === Fix issues ===
+
+# Rename a name everywhere the repository uses it. See `just help rename`.
+rename old new: install-py-dependencies
+    {{ uv_run }} refactor-time rename "$@"
+
+[private]
+rename-help: install-py-dependencies
+    {{ uv_run }} refactor-time rename --help
 
 # Format and lint-fix Python code, the part of `just fix` a quicker loop needs after an edit.
 format: install-py-dependencies

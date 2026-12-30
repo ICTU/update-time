@@ -20,7 +20,9 @@ Read the branch and working tree that the hook reports at the start of every tur
 
 Run every script with `just py`, which syncs the environment only where it changed. Run another tool through its recipe, or else with `uv run`. Never call a Python interpreter yourself, neither the system one nor the one in `.venv/bin`. `just help py` says how to run it in another directory.
 
-A bulk rewrite can destroy uncommitted work, whether you write a script or a `sed` one-liner. Follow these rules:
+Rename a Python name with `just rename`, never by substitution. Then read the lines the tool lists, and change those that still mean the old name. `just help rename` says how to spell the name.
+
+Any other bulk rewrite can destroy uncommitted work, whether you write a script or a `sed` one-liner. Follow these rules:
 
 - Name the files to rewrite. Don't glob the tree.
 - Make the substitution idempotent, so you can re-run it after a crash halfway through.
@@ -103,7 +105,7 @@ A few rules that keep the cycle honest:
    - Compare the test count whenever imports move or test methods are renamed. A module that fails to import, or a method whose new name collides with an existing one, drops tests without a word.
    - A step `just verify` skips because its inputs did not change ran what you meant; don't run it again.
 7. Settle a “could we do X?” question by trying X, not by reasoning about it. Settle a “there is no X” the same way: a search you stopped is not a proof.
-   - Report the errors the tools name, and what the alternative costs. Bring me numbers, whether the question is one you mean to put to me or one about your own first draft. Count the usages before you put the size of a change to me; a guess at what it touches is not a number. Rewriting lines costs little, since you do it in minutes. Count instead the lines it adds and removes, and the risk it brings. An option whose cost you have not measured is not ready to put to me.
+   - Report the errors the tools name, and what the alternative costs. Bring me numbers, whether the question is one you mean to put to me or one about your own first draft. Count the usages with `just usages` before you put the size of a change to me; a guess at what it touches is not a number. Rewriting lines costs little, since you do it in minutes. Count instead the lines it adds and removes, and the risk it brings. An option whose cost you have not measured is not ready to put to me. `just help usages` says how to spell the name.
    - Try a library the project already depends on before you hand-roll one. Before you design or price a change, find where the code already solves the same shape of problem and follow it.
    - Try the simplest option that could work before you measure an elaborate one. Where both work, put the simpler one to me first.
    - When something blocks the change you meant to make, price removing it before you design around it. An idiom, a helper, or a signature in the way is a candidate to change, not a constraint to obey.

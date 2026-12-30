@@ -43,6 +43,7 @@ dev = [
     "mypy==2.5.0",
     "pip-audit==2.10.1",
     "pyproject-fmt==2.31.6",
+    "refactor-time==0.0.1",
     "ruff==0.17.7",
     "simplint==0.15.1",
     "troml==0.4.1",
@@ -54,6 +55,7 @@ dev = [
 
 [tool.uv]
 exclude-newer = "7 days"  # managed by Update-time — remove this comment to prevent Update-time from changing it
+exclude-newer-package = { refactor-time = false }
 
 [tool.ruff]
 line-length = 120
