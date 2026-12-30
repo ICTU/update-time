@@ -1,5 +1,5 @@
 ---
-publiccodeYmlVersion: 0.5.0
+publiccodeYmlVersion: 0.8.0
 name: Refactor-time
 url: https://github.com/ICTU/refactor-time.git
 landingURL: https://github.com/ICTU/refactor-time
@@ -17,8 +17,6 @@ organisation:
 fundedBy:
   - name: ICTU
     uri: https://www.ictu.nl
-usedBy:
-  - ICTU
 developmentStatus: development
 softwareType: standalone/desktop
 description:
