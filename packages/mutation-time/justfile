@@ -77,8 +77,8 @@ publish version *flags: (check-version version) check-repo test check
     dry_run=false
     case " $* " in *" -c "* | *" --check "*) dry_run=true ;; esac
     # On a dry run, restore the files we are about to touch whenever the recipe exits:
-    [ "$dry_run" = true ] && trap 'git checkout --quiet -- pyproject.toml CHANGELOG.md uv.lock' EXIT
-    # Bump pyproject.toml and roll over the changelog's [Unreleased] section (the version was validated above):
+    [ "$dry_run" = true ] && trap 'git checkout --quiet -- pyproject.toml CHANGELOG.md publiccode.yml uv.lock' EXIT
+    # Bump pyproject.toml and publiccode.yml, and roll over the changelog's [Unreleased] section (the version was validated above):
     uv run --quiet python -c '
     import datetime, pathlib, re, sys
     new = sys.argv[1]
@@ -87,6 +87,9 @@ publish version *flags: (check-version version) check-repo test check
     changelog = pathlib.Path("CHANGELOG.md")
     today = datetime.date.today().isoformat()
     changelog.write_text(changelog.read_text().replace("## [Unreleased]", f"## [Unreleased]\n\nNo changes yet.\n\n## {new} - {today}", 1))
+    publiccode = pathlib.Path("publiccode.yml")
+    release = f"softwareVersion: {new}\nreleaseDate: {today}\n"
+    publiccode.write_text(re.sub(r"(?m)^softwareVersion: .*\nreleaseDate: .*\n", release, publiccode.read_text(), count=1))
     ' "$new_version"
     uv lock --quiet  # Resync the lock file to the new version
     rm -rf build dist
@@ -97,7 +100,7 @@ publish version *flags: (check-version version) check-repo test check
         uv publish --dry-run --token "$pypi_token"
         echo "Dry run for v$new_version: build and upload validated; nothing committed, tagged, or pushed; working tree restored."
     else
-        git commit pyproject.toml CHANGELOG.md uv.lock --message "Release v$new_version"
+        git commit pyproject.toml CHANGELOG.md publiccode.yml uv.lock --message "Release v$new_version"
         uv publish --token "$pypi_token"
         git tag --annotate "v$new_version" --message "Release v$new_version"
         git push --follow-tags
