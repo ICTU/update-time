@@ -15,6 +15,7 @@ from update_time.io.file import File, read_text
 from update_time.primitives.location import Location
 from update_time.primitives.text import column, line_number
 lazy from update_time.domain.name import DependencyName
+lazy from update_time.domain.version import VersionString
 
 from .npm_declaration import (
     CATALOG,
@@ -36,9 +37,11 @@ type _KeyPath = tuple[str, ...]
 # The paths of the dependency sections.
 _DEPENDENCY_SECTION_PATHS: Final[tuple[_KeyPath, ...]] = tuple((section,) for section in DEPENDENCY_SECTIONS)
 
-# The dependency sections npm, pnpm, yarn, and bun install from. A peer dependency states a range its consumer has to
-# satisfy, so Update-time does not check it, but the package managers install it all the same.
-_INSTALLED_SECTIONS: Final[tuple[str, ...]] = (*DEPENDENCY_SECTIONS, "peerDependencies")
+# A peer dependency states a range its consumer has to satisfy, so Update-time does not check it.
+_PEER_SECTION: Final[str] = "peerDependencies"
+
+# The dependency sections npm, pnpm, yarn, and bun install from.
+_INSTALLED_SECTIONS: Final[tuple[str, ...]] = (*DEPENDENCY_SECTIONS, _PEER_SECTION)
 
 # The field a package.json names its markers in. JSON has no comments, so a marker cannot sit beside the reference
 # it steers, and npm keeps a field it does not know, so the file can carry one.
@@ -134,6 +137,11 @@ class PackageJson(File):
         name = self.contents.get("name")
         return name if isinstance(name, str) else None
 
+    def package_version(self) -> VersionString | None:
+        """Return the version of the package the package.json declares, or None where it declares none."""
+        version = self.contents.get("version")
+        return version if isinstance(version, str) else None
+
     def declared_manager(self) -> str:
         """Return the name of the manager the corepack `packageManager` field names, or an empty string if none."""
         declared = self.contents.get("packageManager")
@@ -200,6 +208,10 @@ class PackageJson(File):
         workspace_keys: _KeyPath = ("workspaces",)
         workspaces = object_at(self.contents, *workspace_keys) or {}
         return workspace_keys if CATALOG in workspaces or NAMED_CATALOGS in workspaces else ()
+
+    def peer_pins(self) -> list[Declaration]:
+        """Return a declaration for each peer dependency with an exact pin."""
+        return [each for each in self._declarations([(_PEER_SECTION,)]) if each.current_version]
 
     def undeclared_references(self) -> Iterator[Reference]:
         """Yield a reference to each name the `update-time` field gives under a section that does not declare it.
@@ -285,8 +297,11 @@ def _is_workspace_member(member: Path, workspace_patterns: list[str]) -> bool:
     """Return whether the workspace's patterns name the folder, relative to the workspace root, as a member.
 
     A pattern that starts with `!` takes out the directories it matches, wherever it sits among the patterns. A pattern
-    with braces, such as `packages/{a,b}`, stands for each of the choices between them.
+    with braces, such as `packages/{a,b}`, stands for each of the choices between them. A pattern such as `packages/**`
+    does not name the packages installed in a `node_modules`.
     """
+    if "node_modules" in member.parts:
+        return False
     patterns = [*_without_braces(pattern) for pattern in workspace_patterns]
     excluded = any(member.full_match(pattern.removeprefix("!")) for pattern in patterns if pattern.startswith("!"))
     return not excluded and any(member.full_match(pattern) for pattern in patterns if not pattern.startswith("!"))

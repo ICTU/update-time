@@ -116,7 +116,7 @@ class MinimumVersionsTableTest(unittest.TestCase):
         rows = _minimum_versions_table().splitlines()
         header = ["| Package manager | Minimum version | The first version that |", "| :--- | :--- | :--- |"]
         self.assertEqual(rows[:2], header)
-        self.assertIn("| `pnpm` | 10.23 | takes `--lockfile-only` for `pnpm list` |", rows)
+        self.assertIn("| `pnpm` | 11.23 | takes a single `minimumReleaseAgeExclude` as an option |", rows)
         self.assertIn("| `uv` | 0.9.17 | reads a relative `exclude-newer`, such as `7 days` |", rows)
 
 

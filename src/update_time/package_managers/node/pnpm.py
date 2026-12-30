@@ -13,7 +13,7 @@ from update_time.lock_files.pnpm_lock_yaml import PNPM_LOCK, PnpmLock
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.package_json import DEPENDENCY_SECTIONS
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
-from update_time.package_managers.manager_settings import ConfigKeys
+from update_time.package_managers.manager_settings import ConfigKeys, ExemptionsKey
 from update_time.primitives.command import Command
 from update_time.primitives.timestamp import MINUTES_PER_DAY
 lazy from update_time.domain.name import DependencyName
@@ -25,6 +25,7 @@ from .package_manager import (
     PackageManager,
     catalogs_of,
 )
+from .young_pins import Exemption
 
 _PNPM_LIST: Final[Command] = Command("pnpm", "list", "--json", "--depth=0", "--lockfile-only")
 
@@ -91,4 +92,9 @@ PNPM: Final[PackageManager] = PackageManager(
         arguments=lambda days: CooldownArguments((f"--config.minimumReleaseAge={days * MINUTES_PER_DAY}",)),
     ),
     catalogs=lambda root: catalogs_of(CatalogsYaml.readable(root / _PNPM_WORKSPACE_FILE)),
+    exemption=Exemption(
+        option="--config.minimumReleaseAgeExclude",
+        takes_a_version=True,
+        configured=ExemptionsKey(Command("pnpm", "config", "get", "--json"), "minimumReleaseAgeExclude"),
+    ),
 )

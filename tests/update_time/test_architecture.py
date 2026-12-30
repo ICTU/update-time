@@ -41,7 +41,7 @@ _MODULE_RANKS: Final[frozendict[str, tuple[tuple[str, ...], ...]]] = frozendict(
         "sources/github": (("api",), ("commits",), ("tags",), ("changelog", "project", "refs", "versions")),
         "package_managers": (("manager_settings", "manager_version", "moved_versions"), ("manager_cooldown",)),
         "package_managers/node": (
-            ("list_output", "marker_policy", "project_update"),
+            ("list_output", "marker_policy", "project_update", "young_pins"),
             ("package_manager",),
             ("bun", "npm", "pnpm", "yarn"),
             ("manager_choice",),

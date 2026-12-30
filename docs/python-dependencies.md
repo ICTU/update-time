@@ -104,16 +104,14 @@ Update-time reports a marker's cooldown that holds nothing back as [redundant](m
 
 ### Pinning a version younger than the cooldown
 
-An exact pin can name a version younger than the cooldown, such as one you just added. uv, Poetry, and PDM then keep the pin on its version until that version is older than the cooldown. Where uv locks a project that has a `uv.lock`, Update-time writes the moment the version was published into the `pyproject.toml` of the workspace root, so your own uv commands find the version too:
+An exact pin can name a version younger than the cooldown, such as one you just added. uv, Poetry, and PDM then keep the pin on its version until that version is older than the cooldown. For a project with a `uv.lock`, Update-time adds an entry to the `pyproject.toml` of the workspace root, and removes it once the version is older than the cooldown:
 
 ```toml
 [tool.uv.exclude-newer-package]
 humanize = "2026-11-12T12:33:35Z" # managed by Update-time
 ```
 
-Update-time removes that entry once the version is older than the cooldown. An entry without the `managed by Update-time` comment stays as it is.
-
-The update fails where the pinned version needs a version of another package that is also younger than the cooldown, as `boto3==1.45.8` needs the `botocore` published the same day. pip-compile fails on every pin younger than the cooldown, since it takes one cooldown for the whole file. Lower the `--cooldown` to have the update succeed. Where your own settings hold the cooldown, exempt the package there.
+The update fails where the pinned version needs a version of another package that is also younger than the cooldown. pip-compile fails on every pin younger than the cooldown. Lower the `--cooldown` to have the update succeed. Where your own settings hold the cooldown, exempt the package there.
 
 ## Stale dependencies
 
