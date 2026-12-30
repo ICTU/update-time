@@ -9,14 +9,15 @@ from typing import IO, cast
 from urllib.parse import unquote, urlparse
 lazy from collections.abc import Generator
 
-lazy from update_time.formats.json import JSON
+# What the server answers a request with: an object, a list of objects, or null.
+type _Answer = dict | list[dict] | None
 
 
 @contextmanager
 def language_server() -> Generator[_LanguageServer]:
     """Run the language server over the repository in the working directory, and stop it afterwards."""
     root = Path.cwd()
-    command = ("uv", "run", "--quiet", "--no-sync", "ty", "server")
+    command = ("ty", "server")
     try:
         with subprocess.Popen(  # noqa: S603 # nosec
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
@@ -42,7 +43,7 @@ class _Client:
         """Talk to the server through its input and output."""
         self._input, self._output, self._last_id = server_input, server_output, 0
 
-    def request(self, method: str, params: dict | None = None) -> JSON:
+    def request(self, method: str, params: dict | None = None) -> _Answer:
         """Send the request and return the result the server answers it with."""
         self._last_id += 1
         self._send({"id": self._last_id, "method": method}, params)
@@ -87,14 +88,16 @@ class _LanguageServer:
 
     def usages(self, definition: Position) -> list[Position]:
         """Return the usages of the name defined at the position."""
-        return self._positions("textDocument/references", definition, {"context": {"includeDeclaration": False}})
+        # To the server, an import is a declaration, as the definition is:
+        references = self._positions("textDocument/references", definition, {"context": {"includeDeclaration": True}})
+        return [reference for reference in references if reference != definition]
 
     def _positions(self, method: str, definition: Position, params: dict) -> list[Position]:
         """Return the positions the server answers with about the name defined at the position."""
         found = cast("list[dict] | None", self._ask(method, definition, params))
         return [self._position(location) for location in found or []]
 
-    def _ask(self, method: str, position: Position, params: dict) -> JSON:
+    def _ask(self, method: str, position: Position, params: dict) -> _Answer:
         """Return the server's answer about the name at the position."""
         document = {"uri": (self._root / position.path).as_uri()}
         if position.path not in self._opened:

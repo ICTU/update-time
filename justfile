@@ -249,21 +249,11 @@ audit-mutations-help:
 
 # Report where a name is used, and how many usages it has. See `just help usages`.
 usages name: install-py-dependencies
-    {{ python_m }} tools.usages "$@"
+    {{ python_m }} tools.refactor_time usages "$@"
 
 [private]
-usages-help:
-    @echo "\nReport every usage this repository makes of NAME, one per line, and the number of them, so the size of"
-    @echo "a change to the name is counted rather than guessed:"
-    @echo "\n    just usages update_time.package_managers.node.project_update.ProjectUpdate.log_moved_versions"
-    @echo "\nThe usages come from ty's language server. So a method called on self or on an instance counts, and"
-    @echo "so do an import, an alias, and a name passed as a value."
-    @echo "\nNAME can be a function, a class, a method, a constant, or a type alias. It can also be an attribute"
-    @echo "of a class, or one that the class's __init__ assigns on self, named through the class."
-    @echo "\nGive NAME qualified, or give the end of one, such as log_moved_versions or ProjectUpdate.log_moved_versions."
-    @echo "A name that ends several definitions fails the run and lists them. A name nothing defines fails the run"
-    @echo "too, so a report of no usages says the name exists and nothing uses it. A definition inside an if, a try, or"
-    @echo "a with statement counts as nothing."
+usages-help: install-py-dependencies
+    {{ python_m }} tools.refactor_time usages --help
 
 # === Run checks ===
 
@@ -439,22 +429,11 @@ verify: format test-and-check
 
 # Rename a name everywhere the repository uses it. See `just help rename`.
 rename old new: install-py-dependencies
-    {{ python_m }} tools.rename "$@"
+    {{ python_m }} tools.refactor_time rename "$@"
 
 [private]
-rename-help:
-    @echo "\nRename OLD to NEW at its definition and at every usage, as ty's language server finds them. Give NEW without"
-    @echo "a module or class. OLD is spelled as for just usages, in full or as the end of a qualified name:"
-    @echo "\n    just rename LoggingTestCase.old_name new_name"
-    @echo "\nThe overrides of a method are renamed with it. To rename an override together with the method it overrides,"
-    @echo "name the method of the base class."
-    @echo "\nThe run then lists the lines that may still mean OLD, for you to read and change where they do. Those are"
-    @echo "strings, docstrings, comments, the documentation, the attributes of an object whose type ty does not know, a"
-    @echo "field named in a call such as dataclasses.replace, and other definitions called OLD."
-    @echo "\nThe run fails and changes nothing where OLD does not name one definition, where NEW is not a valid name, or"
-    @echo "where a module or class that the rename edits defines NEW already. An import or a local called NEW does not"
-    @echo "stop the run. Where OLD is not a member of a class, the run lists the lines of the edited files that held"
-    @echo "NEW before the rename, for you to check that the names do not clash."
+rename-help: install-py-dependencies
+    {{ python_m }} tools.refactor_time rename --help
 
 # Format and lint-fix Python code, the part of `just fix` a quicker loop needs after an edit.
 format: install-py-dependencies

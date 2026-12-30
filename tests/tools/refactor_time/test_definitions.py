@@ -2,21 +2,21 @@
 
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, call, patch
 
 from mutation_time.mutation import kills
-from tools.definitions import (
-    _ROOTS,
+from tools.refactor_time.definitions import (
     UnresolvedNameError,
     _instance_attributes,
     _named,
+    _position,
     _python_files,
     _targets,
     definitions,
     module_name,
     qualified_name,
 )
-from tools.language_server import Position
+from tools.refactor_time.files import text_lines
+from tools.refactor_time.language_server import Position
 
 from .fake_repository import DEFINING_MODULE, repository
 
@@ -24,13 +24,11 @@ from .fake_repository import DEFINING_MODULE, repository
 class PythonFilesTest(unittest.TestCase):
     """Unit tests for the files searched for definitions."""
 
-    def test_every_root_is_searched(self):
-        """Test that every root holding Python is searched, for the Python files under it."""
-        root = Mock(rglob=Mock(return_value=[Mock()]))
-        with patch("tools.definitions.Path", Mock(return_value=root)):
-            found = _python_files()
-        self.assertEqual(len(found), len(_ROOTS))
-        self.assertEqual(root.rglob.call_args_list, [call("*.py")] * len(_ROOTS))
+    def test_the_python_files_git_lists_are_searched(self):
+        """Test that only the Python files are searched, whichever folder holds them."""
+        settings = Path("docs/conf.py")
+        with repository(dict.fromkeys([DEFINING_MODULE, settings, Path("docs/usage.md")], "")):
+            self.assertEqual(_python_files(), [DEFINING_MODULE, settings])
 
 
 class DefinitionsTest(unittest.TestCase):
@@ -38,9 +36,27 @@ class DefinitionsTest(unittest.TestCase):
 
     @kills.replace(
         _named,
-        'index(f"{keyword}{node.name}", node.col_offset) + len(keyword)',
-        "index(node.name, node.col_offset)",
+        r"(?:class|def)\s+({node.name})",
+        "({node.name})",
         case="a function",
+    )
+    @kills.delete(_named, "ast.AsyncFunctionDef, ", case="an async function")
+    @kills.replace(
+        _named,
+        r"\s+",
+        " ",
+        raises="AttributeError: 'NoneType' object has no attribute 'start'",
+        case="a function after two spaces",
+    )
+    @kills.replace(
+        text_lines,
+        'split("\\n")',
+        "splitlines()",
+        raises="AttributeError: 'NoneType' object has no attribute 'start'",
+        case="a function after a form feed",
+    )
+    @kills.replace(
+        _position, "len(lines[line].encode()[:offset].decode())", "offset", case="a constant after a non-ASCII one"
     )
     @kills.replace(_named, 'f"{prefix}{node.name}."', "prefix", case="a method")
     @kills.replace(
@@ -54,12 +70,12 @@ class DefinitionsTest(unittest.TestCase):
     @kills.replace(_named, 'f"{prefix}{target.id}"', "target.id", case="a class attribute")
     @kills.delete(_targets, "target.elts if isinstance(target, ast.Tuple) else ", case="a tuple of constants")
     @kills.delete_statement(
-        _named, "yield from _instance_attributes(node, prefix, path)", case="an attribute __init__ assigns"
+        _named, "yield from _instance_attributes(node, prefix, path, lines)", case="an attribute __init__ assigns"
     )
     @kills.delete(
         _instance_attributes, ' and target.value.id == "self"', case="an attribute __init__ assigns on another object"
     )
-    @kills.delete(_instance_attributes, " - len(target.attr)", case="an attribute __init__ assigns")
+    @kills.delete(_instance_attributes, " - len(target.attr.encode())", case="an attribute __init__ assigns")
     @kills.force_true(
         _named, "isinstance(target, ast.Name)", raises=AttributeError, case="an attribute of another object"
     )
@@ -70,6 +86,10 @@ class DefinitionsTest(unittest.TestCase):
         method = "class Holder:\n    def target(self):\n        pass\n"
         for case, (source, expected) in {
             "a function": ("def f():\n    pass\n", {"f": (0, 4)}),
+            "an async function": ("async def f():\n    pass\n", {"f": (0, 10)}),
+            "a function after two spaces": ("def  f():\n    pass\n", {"f": (0, 5)}),
+            "a function after a form feed": ("\x0c\ndef f():\n    pass\n", {"f": (1, 4)}),
+            "a constant after a non-ASCII one": ("é, target = 1, 2\n", {"é": (0, 0), "target": (0, 3)}),
             "a method": (method, {"Holder": (0, 6), "Holder.target": (1, 8)}),
             "an annotated constant": ("TARGET: int = 1\n", {"TARGET": (0, 0)}),
             "a class attribute": ("class Holder:\n    TARGET = 1\n", {"Holder": (0, 6), "Holder.TARGET": (1, 4)}),
@@ -87,11 +107,32 @@ class DefinitionsTest(unittest.TestCase):
                 }
                 self.assertEqual(definitions(), positions)
 
-    @kills.delete_statement(module_name, 'parts = parts[:-1] if parts[-1] == "__init__" else parts')
-    def test_a_function_the_init_of_a_package_defines_is_named_by_the_package(self):
-        """Test that a function the `__init__.py` of a package defines is qualified by the package's name."""
-        with repository({Path("src/pkg/__init__.py"): "def target():\n    pass\n"}):
-            self.assertEqual(list(definitions()), ["pkg.target"])
+    @kills.delete_statement(module_name, 'parts = parts[:-1] if parts[-1] == "__init__" else parts', case="a package")
+    @kills.replace(
+        module_name,
+        'parts[:1] == ("src",)',
+        'parts[0] == "src"',
+        raises="IndexError: tuple index out of range",
+        case="a package in the root",
+    )
+    def test_a_definition_is_qualified_by_its_module(self):
+        """Test that a definition is qualified by the import path of its module, which the file's path decides."""
+        for case, (path, qualified) in {
+            "a package": ("src/pkg/__init__.py", "pkg.target"),
+            "a package in the root": ("__init__.py", ".target"),
+        }.items():
+            with self.subTest(case), repository({Path(path): "def target():\n    pass\n"}):
+                self.assertEqual(list(definitions()), [qualified])
+
+    def test_two_files_that_share_a_qualified_name(self):
+        """Test that a name that two files define under the same qualified name raises, naming both files."""
+        source = "def target():\n    pass\n"
+        reason = "mod.py and src/mod.py both define mod.target"
+        with (
+            repository({Path("mod.py"): source, Path("src/mod.py"): source}),
+            self.assertRaisesRegex(UnresolvedNameError, reason),
+        ):
+            definitions()
 
     def test_a_file_that_does_not_parse(self):
         """Test that a file that does not parse raises, naming the file and the line."""
@@ -105,7 +146,7 @@ class QualifiedNameTest(unittest.TestCase):
 
     def test_a_name_that_stands_for_one_definition(self):
         """Test that a name resolves given in full, also where another definition ends in it, or by its end alone."""
-        defined = self.defined("mod.target", "pkg.mod.target", "pkg.mod.Holder.method")
+        defined = self.defined("mod.target", "pkg.mod.target", "pkg.mod.Holder.method", "pkg.mod.my_method")
         for name, qualified in {
             "mod.target": "mod.target",
             "method": "pkg.mod.Holder.method",
