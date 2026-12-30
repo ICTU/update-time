@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from functools import cache, partial
 from typing import Final
-lazy from collections.abc import Callable, Mapping
+lazy from collections.abc import Callable, Iterable, Mapping
 lazy from pathlib import Path
 
 from update_time.io.filesystem import is_scanned
@@ -11,7 +11,7 @@ from update_time.io.log import FileContent, Logger, NotRunCause, ToolTask, get_l
 from update_time.io.process import run
 from update_time.lock_files.node_lock import ROOT_PROJECT, LinkingLock, LockedVersions, WorkspaceLinks
 from update_time.manifests.catalogs_yaml import CatalogsYaml
-from update_time.manifests.npm_declaration import Catalogs
+from update_time.manifests.npm_declaration import Catalogs, Declaration
 from update_time.manifests.package_json import PackageJson, workspace_members
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.primitives.command import Command, Result
@@ -21,6 +21,7 @@ lazy from update_time.package_managers.manager_cooldown import ManagerCooldown
 
 from .project_update import ProjectBeforeUpdate, ProjectUpdate, log_updates
 lazy from .marker_policy import CheckedFile
+lazy from .young_pins import Exemption
 
 _LOG: Final[Logger] = get_logger("package.json")
 # The warning that the lock recording links to members cannot be read, naming what was looked for.
@@ -54,6 +55,7 @@ class PackageManager:
     workspace_file: str | None
     cooldown: ManagerCooldown
     catalogs: Callable[[Path], Catalogs] | None  # Read the catalogs that the file at the workspace root holds
+    exemption: Exemption | None = None  # None where the manager keeps a pin younger than the cooldown by itself
     # Name the packages to update, or return None where there are none. An update that names none updates them all.
     updated_packages: Callable[[LockedVersions], tuple[DependencyName, ...] | None] = lambda _locked: ()
     # Run a command of the manager in a directory, with the variables added to its environment.
@@ -191,7 +193,8 @@ class _Workspace:
                 projects.append(ProjectBeforeUpdate(member, member_path, PackageJson.readable(member_path), locked))
         if (packages := manager.updated_packages(listed_before)) is None:
             return ManagedPackageJson(package_json)
-        update_command = Command(*manager.update, *cooldown.options, *packages)
+        exemptions = self._exemption_options(package_json, catalogs_before, path) if cooldown.options else []
+        update_command = Command(*manager.update, *cooldown.options, *exemptions, *packages)
         if not manager.run_command(update_command, directory, cooldown.environment).succeeded:
             _LOG.tool_failed(path, ToolTask.UPDATE, manager.name)
             return ManagedPackageJson(package_json, {project.path: project.locked for project in projects})
@@ -204,6 +207,29 @@ class _Workspace:
         """Return the catalogs the file at the root holds, or none where the manager has no catalogs."""
         read = self.manager.catalogs
         return Catalogs() if read is None else read(self.root)
+
+    def _exemption_options(self, root: PackageJson | None, catalogs: Catalogs, path: Path) -> list[str]:
+        """Return the options that exempt the young pins in the root's package.json, the members', and the catalogs.
+
+        A pin that the lock links to a member of the workspace is left out, since the registry may not serve the member.
+        """
+        manager = self.manager
+        if manager.exemption is None:
+            return []
+        members = _members(self)
+        package_jsons = members if root is None else (root, *members)
+        declarations = [each for each in catalogs.declarations() if not self._links_a_member(each, package_jsons)]
+        for package_json in package_jsons:
+            declared = [*package_json.declarations(), *package_json.peer_pins()]
+            declarations += [each for each in declared if not self._links_a_member(each, [package_json])]
+        return manager.exemption.options(declarations, path, manager.name, _LOG)
+
+    def _links_a_member(self, pin: Declaration, package_jsons: Iterable[PackageJson]) -> bool:
+        """Return whether the pin names a member's version, and the lock links it to the member in a package.json."""
+        versions = {member.package_name(): member.package_version() for member in _members(self)}
+        if versions.get(pin.declared_name) != pin.current_version or (lock := _lock_before_update(self)) is None:
+            return False
+        return any(lock.links(package_json).holds(pin) for package_json in package_jsons)
 
 
 # Functions rather than methods of `_Workspace`, so one cache serves the equal workspace that each member builds.
@@ -226,15 +252,28 @@ def _can_update(workspace: _Workspace) -> bool:
 @cache
 def _member_names(workspace: _Workspace) -> frozenset[DependencyName]:
     """Return the package names that the workspace's members declare, whether or not the scan reaches them."""
-    folders = workspace_members(workspace.root, workspace.member_patterns())
-    members = (PackageJson.readable(folder / "package.json") for folder in folders)
-    return frozenset(name for member in members if member is not None and (name := member.package_name()) is not None)
+    return frozenset(name for member in _members(workspace) if (name := member.package_name()) is not None)
 
 
 @cache
 def _linking_lock(workspace: _Workspace, path: Path) -> LinkingLock | None:
     """Return the workspace's lock at the path, which records links to members, warning once where it cannot be read."""
     return workspace.manager.lock.read_lock(path, _UNREADABLE_LOCK)
+
+
+@cache
+def _members(workspace: _Workspace) -> tuple[PackageJson, ...]:
+    """Return the package.json of each member of the workspace, where it can be read."""
+    folders = workspace_members(workspace.root, workspace.member_patterns())
+    members = (PackageJson.readable(folder / "package.json") for folder in folders)
+    return tuple(member for member in members if member is not None)
+
+
+@cache
+def _lock_before_update(workspace: _Workspace) -> LinkingLock | None:
+    """Return the workspace's lock as the update finds it, or None where it cannot be read, which the checks report."""
+    path = workspace.manager.lock.path(workspace.root)
+    return None if path is None else workspace.manager.lock.read_lock(path, lambda _path, _error: None)
 
 
 @dataclass(frozen=True)

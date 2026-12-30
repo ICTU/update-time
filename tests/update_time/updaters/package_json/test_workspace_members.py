@@ -48,9 +48,11 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
     lock_file_name = "package-lock.json"
     workspace_pattern = "packages/*"  # What the workspace root names its members with
 
+    @kills.delete(_Workspace._exemption_options, " if not self._links_a_member(each, [package_json])")
     def test_a_dependency_on_a_member_is_not_checked_against_the_registry(self):
         """Test that a pin the lock links to a member is looked up neither on the registry nor on OSV."""
-        mock_post = self.run_checked_by_osv()
+        listing = Mock(stdout=json.dumps({"dependencies": {"b": {"resolved": "file:../packages/b"}}}))
+        mock_post = self.run_checked_by_osv(runs=npm_unmoved(listing))
         self.assert_stale_dependency_logged("clipboard", "2.0.11", Location(SCAN_ROOT / "packages/b/package.json", 4))
         urls = requested_urls(self.get)
         self.assertIn("https://registry.npmjs.org/clipboard", urls)

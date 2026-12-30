@@ -1,6 +1,7 @@
 """Unit tests for the package.json updater running pnpm."""
 
 import json
+import subprocess  # nosec
 from typing import Final
 from unittest.mock import Mock
 lazy from pathlib import Path
@@ -18,8 +19,9 @@ from update_time.io.log import (
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_version import rules_out_the_update
+from update_time.package_managers.node import pnpm
 from update_time.package_managers.node.marker_policy import CheckedFile
-from update_time.package_managers.node.package_manager import _can_update
+from update_time.package_managers.node.package_manager import _can_update, _Workspace
 from update_time.package_managers.node.pnpm import _pnpm_projects
 from update_time.package_managers.node.pnpm_workspace import update_pnpm_workspace
 from update_time.package_managers.node.project_update import log_updates
@@ -42,13 +44,17 @@ from .package_json_test_cases import (
     PACKAGE_RANGE,
     PACKAGE_REWRITE,
     PUBLISHED_1_1,
+    YOUNG_PIN,
     UpdatedPackageJsonTestCase,
     assert_manager_called,
+    declared_twice,
+    exempting_update,
     find_workspace_files,
     listed_update,
     package_lookup_responses,
     pnpm_runs,
     pnpm_unmoved,
+    registry_publishing_a_young_version,
 )
 
 # The cooldown option Update-time passes pnpm by default.
@@ -60,6 +66,7 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
     """Unit tests for updating a pnpm-managed package.json (detected via the corepack `packageManager` field)."""
 
     lock_file_name = "pnpm-lock.yaml"
+    exemption_option = "--config.minimumReleaseAgeExclude="
 
     @patch_get(package_lookup_responses())
     def test_update(self):
@@ -163,7 +170,7 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         case="not on the path, no member",
         raises=StopIteration,
     )
-    @kills.replace(manager_version, "(10, 23)", "(10, 22)", case="too old, a member", raises=StopIteration)
+    @kills.replace(manager_version, "(11, 23)", "(11, 22)", case="too old, a member", raises=StopIteration)
     @kills.replace(
         update_pnpm_workspace,
         "if not workspace.can_update():\n        return None",
@@ -176,7 +183,7 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         workspace_file = SCAN_ROOT / "pnpm-workspace.yaml"
         type Error = tuple[_LogMethod[...], _Fields]
         not_on_path: Error = manager_not_on_path(workspace_file, "pnpm")
-        too_old: Error = manager_too_old(workspace_file, "pnpm", "10.22.0", "10.23")
+        too_old: Error = manager_too_old(workspace_file, "pnpm", "11.22.0", "11.23")
         version = [Command("pnpm", "--version")]
         # A catalog pinning one dependency, which the yank check looks up on the registry.
         catalog = "catalog:\n  package: 1.0.0\n"
@@ -189,7 +196,7 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
             with self.subTest(case):
                 self.leave_off_the_path(*missing)
                 self.mock_run.reset_mock()
-                self.mock_run.side_effect = [Mock(stdout="10.22.0\n")]
+                self.mock_run.side_effect = [Mock(stdout="11.22.0\n")]
                 self.write_pnpm_workspace(member, catalog, root=None)
                 _update_package_jsons()
                 self.assertEqual(executed_commands(self.mock_run), commands)
@@ -317,6 +324,86 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.mock_run.side_effect = self.update_stub(workspace_file, original.replace("^1.0.0", "^1.1.0"), locked)
         _update_package_jsons()
         self.assert_range_rewrite_logged(manager="pnpm", location=Location(workspace_file, 4), **PACKAGE_REWRITE)
+
+    @kills.replace(pnpm, '"get", "--json")', '"get")')
+    @kills.replace(pnpm, "takes_a_version=True", "takes_a_version=False")
+    @patch_get(registry_publishing_a_young_version())
+    def test_the_versions_pnpms_settings_exempt_stay_exempt_beside_a_young_exact_pin(self):
+        """Test that pnpm keeps the exemptions its settings hold, and exempts the pinned version beside a range."""
+        self.create_package_json(declared_twice("young", "1.1.0", "^1.0.0"))
+        self.mock_run.side_effect = pnpm_runs(
+            *exempting_update(Mock(stdout='[\n  "foo",\n  "@bar/*",\n  "baz@1.0.0 || 2.0.0"\n]\n'))
+        )
+        _update_package_jsons()
+        self.assertEqual(self.exemptions(), ["foo", "@bar/*", "baz@1.0.0 || 2.0.0", "young@1.1.0"])
+        self.assertIn(
+            Command("pnpm", "config", "get", "--json", "minimumReleaseAgeExclude"), executed_commands(self.mock_run)
+        )
+
+    @kills.force_true(_Workspace._links_a_member, "lock.links(package_json).holds(pin)", case="a release")
+    @kills.force_true(
+        _Workspace._links_a_member, "lock.links(package_json).holds(pin)", case="a release from a catalog"
+    )
+    @kills.delete(_Workspace._exemption_options, " if not self._links_a_member(each, [package_json])", case="a link")
+    @kills.delete(
+        _Workspace._exemption_options, " if not self._links_a_member(each, package_jsons)", case="a link from a catalog"
+    )
+    @patch_get(registry_publishing_a_young_version())
+    def test_a_young_pin_on_a_members_own_version_is_exempt_where_the_lock_holds_a_release(self):
+        """Test that pnpm exempts a pin on a member's version that its lock fetches, and not one that it links."""
+        for case, (spec, locked, exemptions) in {
+            "a release": ("1.1.0", "1.1.0", ["young@1.1.0"]),
+            "a release from a catalog": ("catalog:", "1.1.0", ["young@1.1.0"]),
+            "a link": ("1.1.0", "link:../a", []),
+            "a link from a catalog": ("catalog:", "link:../a", []),
+        }.items():
+            with self.subTest(case):
+                self.mock_run.reset_mock()
+                catalog = "catalog:\n  young: 1.1.0\n" if spec == "catalog:" else ""
+                self.write_pnpm_workspace('{"name": "young", "version": "1.1.0"}', f"  - b\n{catalog}")
+                self.files[SCAN_ROOT / "b/package.json"] = json.dumps({"dependencies": {"young": spec}})
+                dependency = f"{{specifier: '{spec}', version: '{locked}'}}"
+                self.files[SCAN_ROOT / "pnpm-lock.yaml"] = (
+                    f"importers:\n  b:\n    dependencies:\n      young: {dependency}\n"
+                )
+                self.mock_run.side_effect = pnpm_runs(*exempting_update(Mock(stdout="null\n")))
+                _update_package_jsons()
+                self.assertEqual(self.exemptions(), exemptions)
+
+    @kills.replace(_Workspace._exemption_options, "manager.name", '"npm"')
+    @patch_get(registry_publishing_a_young_version())
+    def test_unreadable_exemptions_are_warned_about_and_a_young_exact_pin_is_exempt(self):
+        """Test that exemptions `pnpm config get` does not report are warned about, and that a young pin is exempt."""
+        self.create_package_json(YOUNG_PIN)
+        failed = subprocess.CalledProcessError(cmd="", returncode=1, output="", stderr="EACCES\n")
+        self.mock_run.side_effect = pnpm_runs(*exempting_update(failed))
+        _update_package_jsons()
+        self.assertEqual(self.exemptions(), ["young@1.1.0"])
+        self.assert_logged_among_others(
+            Logger.settings_unreadable,
+            location=Location(PACKAGE_JSON),
+            tool="pnpm",
+            setting="minimumReleaseAgeExclude",
+            reason="EACCES",
+        )
+
+    @patch_get(registry_publishing_a_young_version())
+    def test_a_version_that_a_catalog_pins_young_is_exempt_from_the_cooldown(self):
+        """Test that pnpm exempts a young exact pin in a catalog, whether or not the root holds a package.json."""
+        for case, (root, entry) in {
+            "a root with a package.json": ('{"name": "root"}', "young: 1.1.0"),
+            "a root without a package.json": (None, "young: 1.1.0"),
+            "an alias": (None, "alias: npm:young@1.1.0"),
+        }.items():
+            with self.subTest(case):
+                self.mock_run.reset_mock()
+                name = entry.partition(":")[0]
+                self.write_pnpm_workspace(
+                    f'{{"dependencies": {{"{name}": "catalog:"}}}}', f"catalog:\n  {entry}\n", root
+                )
+                self.mock_run.side_effect = pnpm_runs(*exempting_update(Mock(stdout="null\n")))
+                _update_package_jsons()
+                self.assertEqual(self.exemptions(), ["young@1.1.0"])
 
     def test_cooldown_already_set_respected_and_named(self):
         """Test that no cooldown option is added where pnpm's config sets one, and the setting is named."""

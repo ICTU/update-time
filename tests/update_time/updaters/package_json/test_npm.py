@@ -14,20 +14,23 @@ from update_time.domain.marker import Scope
 from update_time.domain.yank import Yank
 from update_time.io.log import FileContent, Logger, NotRunCause
 from update_time.io.process import parsed_output
-from update_time.package_managers.manager_settings import ConfigKeys
+from update_time.manifests.package_json import PackageJson, _is_workspace_member
+from update_time.package_managers.manager_settings import ConfigKeys, ExemptionsKey
 from update_time.package_managers.moved_versions import log_moved_version
 from update_time.package_managers.node import npm
 from update_time.package_managers.node.list_output import listed_dependencies
 from update_time.package_managers.node.marker_policy import CheckedFile
 from update_time.package_managers.node.package_manager import _Workspace
 from update_time.package_managers.node.project_update import _log_range_rewrites
+from update_time.package_managers.node.young_pins import Exemption, _young_pins
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.updaters.update_package_json import _update_package_jsons, _versions_to_check
 
+from tests.environment import patch_environ
 from tests.http_mocks import patch_get, requested_urls
 from tests.process_mocks import executed_commands
-from tests.update_time.fixtures import SCAN_ROOT
+from tests.update_time.fixtures import FRESH_DATE, PAST_COOLDOWN_DATE, SCAN_ROOT
 from tests.update_time.io.log_fields import not_run
 from tests.update_time.sources.npm_answers import npm_registry
 from tests.update_time.updaters.scanning import PACKAGE_JSON
@@ -41,14 +44,17 @@ from .package_json_test_cases import (
     UNREADABLE,
     UNREADABLE_ERROR,
     WORKSPACE_ROOT_WITHOUT_DEPENDENCIES,
+    YOUNG_PIN,
     UpdatedPackageJsonTestCase,
     assert_manager_called,
     declared_twice,
+    exempting_update,
     listed_update,
     npm_runs,
     npm_unmoved,
     package_lookup_responses,
     range_rewrite_fields,
+    registry_publishing_a_young_version,
     registry_publishing_version_1_1,
 )
 
@@ -80,6 +86,7 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
     """Unit tests for updating an npm-managed package.json."""
 
     lock_file_name = "package-lock.json"
+    exemption_option = "--min-release-age-exclude="
 
     def test_npm_runs_for_peer_dependencies_alone(self):
         """Test that npm runs for a package.json that declares peer dependencies alone."""
@@ -437,9 +444,11 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         )
 
     @kills.replace(ConfigKeys.setting, "return key", "return self.keys[0]")
+    @kills.delete(_Workspace.update, " if cooldown.options else []", raises=StopIteration)
+    @patch_get(registry_publishing_a_young_version())
     def test_cooldown_already_set_respected_and_named(self):
-        """Test that no cooldown option is added where npm's config sets `before`, and that it is named."""
-        package_json = self.create_package_json()
+        """Test that npm runs without a cooldown or an exemption where its config sets `before`, which is named."""
+        package_json = self.create_package_json(YOUNG_PIN)
         probes = (Mock(stdout="null\n"), Mock(stdout="2026-11-01\n"))  # min-release-age is unset, before is set
         self.mock_run.side_effect = npm_runs(*listed_update(Mock(stdout="{}")), probes=probes)
         _update_package_jsons()
@@ -447,6 +456,115 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_cooldown_already_set_logged(package_json, "npm before")
         self.assert_no_new_version_logged()
         self.assert_no_warnings_logged()
+
+    @kills.delete(_young_pins, " if declaration.current_version")
+    @kills.force_true(_young_pins, "within_cooldown(get_publication_datetime(pin), days)")
+    def test_a_package_with_an_exact_pin_younger_than_the_cooldown_is_exempt_from_it(self):
+        """Test that npm exempts a package with a young exact pin, and not one with an older pin or with a range.
+
+        The registry is not asked about a dependency that comes from elsewhere.
+        """
+        published = {"1.0.0": PAST_COOLDOWN_DATE.isoformat(), "1.1.0": FRESH_DATE.isoformat()}
+        dependencies = {"young": "1.1.0", "older": "1.0.0", "ranged": "^1.1.0", **GIT_DEPENDENCY["devDependencies"]}
+        self.create_package_json(json.dumps({"dependencies": dependencies}))
+        self.mock_run.side_effect = npm_runs(*exempting_update(Mock(stdout="\n")))
+        with patch_get(Mock(return_value=npm_registry(published))) as mock_get:
+            _update_package_jsons()
+        self.assertEqual(self.exemptions(), ["young"])
+        self.assertIn("https://registry.npmjs.org/young", requested_urls(mock_get))
+        self.assertNotIn("https://registry.npmjs.org/bats", requested_urls(mock_get))
+
+    @kills.delete(Exemption._exempt_pins, " if pin.name not in ranged", case="a range")
+    @kills.delete(Exemption._exempt_pins, "each.names_a_release and ", case="a git URL")
+    @patch_get(registry_publishing_a_young_version())
+    def test_a_package_pinned_young_is_not_exempt_from_the_cooldown_where_another_declaration_gives_a_range(self):
+        """Test that npm does not exempt a package with a range beside its young pin, but does beside a git URL."""
+        for case, (spec, exemptions) in {
+            "a range": ("^1.0.0", []),
+            "a git URL": ("git+https://github.com/org/young.git", ["young"]),
+        }.items():
+            with self.subTest(case):
+                self.mock_run.reset_mock()
+                self.create_package_json(declared_twice("young", "1.1.0", spec))
+                self.mock_run.side_effect = npm_runs(*exempting_update(Mock(stdout="\n")))
+                _update_package_jsons()
+                self.assertEqual(self.exemptions(), exemptions)
+
+    @kills.delete(_Workspace._exemption_options, ", *package_json.peer_pins()", case="an exact peer pin")
+    @kills.delete(PackageJson.peer_pins, " if each.current_version", case="a peer range beside a pin")
+    @patch_get(registry_publishing_a_young_version())
+    def test_a_young_exact_peer_pin_is_exempt_from_the_cooldown_and_a_peer_range_does_not_prevent_an_exemption(self):
+        """Test that npm exempts a package with a young exact peer pin, or with a peer range beside a young pin."""
+        for case, contents in {
+            "an exact peer pin": {"peerDependencies": {"young": "1.1.0"}},
+            "a peer range beside a pin": {
+                "devDependencies": {"young": "1.1.0"},
+                "peerDependencies": {"young": "^1.0.0"},
+            },
+        }.items():
+            with self.subTest(case):
+                self.mock_run.reset_mock()
+                self.create_package_json(json.dumps(contents))
+                self.mock_run.side_effect = npm_runs(*exempting_update(Mock(stdout="\n")))
+                _update_package_jsons()
+                self.assertEqual(self.exemptions(), ["young"])
+
+    @kills.replace(ExemptionsKey.exemptions, "dict.fromkeys", "list")
+    @patch_get(registry_publishing_a_young_version())
+    def test_a_package_that_members_missing_from_the_lock_pin_young_is_exempt_from_the_cooldown_once(self):
+        """Test that npm exempts a package once where two members missing from the lock pin it young."""
+        self.write_package_json(WORKSPACE_ROOT_WITHOUT_DEPENDENCIES)
+        for _name, directory in _MEMBERS.values():
+            self.write_package_json(YOUNG_PIN, SCAN_ROOT / directory)
+        listing = _npm_workspace_lock({name: {"missing": True} for name, _directory in _MEMBERS.values()})
+        self.mock_run.side_effect = npm_runs(*exempting_update(Mock(stdout="\n"), listing))
+        _update_package_jsons()
+        self.assertEqual(self.exemptions(), ["young"])
+
+    @kills.delete_statement(_is_workspace_member, 'if "node_modules" in member.parts:\n        return False')
+    @patch_get(registry_publishing_a_young_version())
+    def test_a_package_installed_under_a_member_is_not_a_member(self):
+        """Test that npm exempts what a member pins young, and not what a package in its `node_modules` pins young."""
+        self.write_package_json(WORKSPACE_ROOT_WITHOUT_DEPENDENCIES.replace("packages/*", "packages/**"))
+        self.write_package_json(YOUNG_PIN, SCAN_ROOT / "packages/a")
+        self.files[SCAN_ROOT / "packages/a/node_modules/b/package.json"] = YOUNG_PIN.replace("young", "nested")
+        self.mock_run.side_effect = npm_runs(*exempting_update(Mock(stdout="\n")))
+        _update_package_jsons()
+        self.assertEqual(self.exemptions(), ["young"])
+
+    @kills.delete(_Workspace._links_a_member, "versions.get(pin.declared_name) != pin.current_version or ")
+    @patch_get(registry_publishing_a_young_version())
+    def test_a_young_pin_on_another_version_of_a_member_is_exempt_from_the_cooldown(self):
+        """Test that npm exempts a package that a member pins young, though the lock links its name to a member."""
+        packages = {"node_modules/young": {"resolved": "packages/a", "link": True}}
+        self.files[SCAN_ROOT / self.lock_file_name] = json.dumps({"packages": packages})
+        self.write_package_json(WORKSPACE_ROOT_WITHOUT_DEPENDENCIES)
+        self.write_package_json('{"name": "young", "version": "2.0.0"}', SCAN_ROOT / "packages/a")
+        self.write_package_json(YOUNG_PIN, SCAN_ROOT / "packages/b")
+        self.mock_run.side_effect = npm_runs(*exempting_update(Mock(stdout="\n")))
+        _update_package_jsons()
+        self.assertEqual(self.exemptions(), ["young"])
+
+    @kills.replace(npm, '"min-release-age-exclude", ', '"min-release-age", ')
+    @patch_get(registry_publishing_a_young_version())
+    def test_the_packages_npms_settings_exempt_stay_exempt_beside_a_young_exact_pin(self):
+        """Test that npm keeps the exemptions its settings hold, of a package and of a scope."""
+        self.create_package_json(YOUNG_PIN)
+        self.mock_run.side_effect = npm_runs(*exempting_update(Mock(stdout="foo,@bar/*\n")))
+        _update_package_jsons()
+        self.assertEqual(self.exemptions(), ["foo", "@bar/*", "young"])
+        self.assertIn(Command("npm", "config", "get", "min-release-age-exclude"), executed_commands(self.mock_run))
+
+    @kills.delete(_young_pins, "days and ")
+    @patch_environ({COOLDOWN.name: "0"})
+    def test_a_pin_is_not_dated_without_a_cooldown(self):
+        """Test that npm updates a project with a peer pin, whose date the registry is not asked for."""
+        self.create_package_json('{"peerDependencies": {"young": "1.1.0"}}')
+        self.mock_run.side_effect = npm_unmoved(Mock(stdout="{}"))
+        with patch_get(registry_publishing_a_young_version()) as mock_get:
+            _update_package_jsons()
+        self.assertEqual(self.exemptions(), [])
+        self.assertNotIn("https://registry.npmjs.org/young", requested_urls(mock_get))
 
     @kills.force_none(ConfigKeys.setting, "UnreadableSettings(key, result)")
     def test_unreadable_settings_are_warned_about_and_the_cooldown_applied(self):
@@ -582,14 +700,14 @@ def _npm_lock(**versions: str) -> Mock:
     return Mock(stdout=json.dumps({"dependencies": {name: {"version": version} for name, version in versions.items()}}))
 
 
-def _member_contents(name: str) -> str:
-    """Return a member's package.json, named after its package, declaring the dependency `package` on line 4."""
-    return f'{{\n  "name": "{name}",\n  "dependencies": {{\n    "package": "^1.0.0"\n  }}\n}}\n'
-
-
 def _npm_workspace_lock(*members: dict) -> Mock:
     """Return what `npm list` prints in a workspace for a lock file holding the members' entries."""
     return Mock(stdout=json.dumps({"name": "root", "dependencies": {**member for member in members}}))
+
+
+def _member_contents(name: str) -> str:
+    """Return a member's package.json, named after its package, declaring the dependency `package` on line 4."""
+    return f'{{\n  "name": "{name}",\n  "dependencies": {{\n    "package": "^1.0.0"\n  }}\n}}\n'
 
 
 def _npm_member(name: str, directory: str, **versions: str) -> dict:

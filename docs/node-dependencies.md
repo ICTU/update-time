@@ -45,6 +45,19 @@ Update-time passes the cooldown to each package manager as the table says. The p
 | yarn | the `npmMinimalAgeGate` setting, in the `YARN_NPM_MINIMAL_AGE_GATE` environment variable | `npmMinimalAgeGate` in a `.yarnrc.yml` of the project or of your home directory, or in the environment |
 | bun | the `--minimum-release-age` option | `minimumReleaseAge` under `[install]` in the `bunfig.toml` of the workspace root, or in your global `.bunfig.toml` |
 
+### Pinning a version younger than the cooldown
+
+An exact pin can name a version younger than the cooldown, such as one you just added. The package manager then keeps the pin on its version, and updates the other dependencies. npm may also pick a young version of the pinned package where another dependency needs a range of it.
+
+The update fails in these cases:
+
+- With npm and pnpm, where the pinned version needs a version of another package that is also younger than the cooldown.
+- With npm and pnpm, where `overrides` names a version younger than the cooldown.
+- With npm, where the workspace declares the pinned package with a range as well, other than in `peerDependencies`.
+- With yarn and bun, where the lock file does not hold the pin yet. Run `yarn install` or `bun install` first.
+
+Lower the `--cooldown` to have the update succeed. Where your own settings hold the cooldown, exempt the package there.
+
 ## Stale dependencies
 
 Update-time checks each dependency and each entry of a catalog against its newest release on the npm registry, and reports the stale ones. It checks a `catalog:` dependency at the catalog's entry. It skips a dependency that doesn't resolve to a registry release: one given as a git, file, link, workspace, or GitHub-shorthand reference, and one the lock file links to a member of the workspace.

@@ -14,6 +14,7 @@ from update_time.manifests.dependency_spec import _PoetrySpec
 from update_time.manifests.pyproject_config import PoetryDependency, _poetry_dependencies
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_cooldown import ManagerCooldown
+from update_time.package_managers.manager_settings import ExemptionsKey
 from update_time.package_managers.python import poetry
 from update_time.package_managers.python.lock_update import _LockUpdate, managers_policy
 from update_time.package_managers.python.manager_choice import _locking_choice
@@ -213,10 +214,8 @@ class PoetryTest(UpdatedPyprojectTomlTestCase):
                 self.assertEqual(self.upgrade_environments(), [cooldown | exemption])
                 self.assertEqual(self.text_locked_with_upgrade(), pyproject(*locked))
 
-    @kills.delete(poetry._with_cooldown, "*_configured_exclusions(path, log), ")
-    @kills.delete_statement(
-        poetry._configured_exclusions, "log.settings_unreadable(path, POETRY.name, setting, result)"
-    )
+    @kills.replace(poetry._with_cooldown, "_EXEMPTIONS.exemptions(exempt, path, POETRY.name, log)", "exempt")
+    @kills.delete_statement(ExemptionsKey.exemptions, "log.settings_unreadable(path, manager, self.key, result)")
     def test_the_packages_poetrys_settings_exempt_stay_exempt_beside_a_young_exact_pin(self):
         """Test that Poetry keeps the exemptions its settings hold, and that unreadable settings are warned about."""
         self.mock_get.side_effect = young_pypi_answer

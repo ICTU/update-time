@@ -90,6 +90,15 @@ def registry_publishing_version_1_1() -> Mock:
     return Mock(return_value=npm_registry({"1.1": _PUBLICATION_TIME}))
 
 
+# A package.json with an exact pin on the version that `registry_publishing_a_young_version` publishes.
+YOUNG_PIN: Final[str] = '{"dependencies": {"young": "1.1.0"}}'
+
+
+def registry_publishing_a_young_version() -> Mock:
+    """Return a `Session.get` mock answering every request with a document that dates 1.1.0 within the cooldown."""
+    return Mock(return_value=npm_registry({"1.1.0": FRESH_DATE.isoformat()}))
+
+
 # A package.json section declaring a git dependency: the package manager runs for it, and the checks pass it over.
 GIT_DEPENDENCY: Final[frozendict[str, dict[str, str]]] = frozendict(
     {"devDependencies": {"bats": "git+https://github.com/calj/bats.git"}}
@@ -223,6 +232,8 @@ def range_rewrite_fields(**fields: _FieldValue) -> _Fields:
 class UpdatedPackageJsonTestCase(PatchedScanTestCase, PackageJsonFilesTestCase):
     """Base for the tests of a package manager updating the package.json files that the walk of the scan finds."""
 
+    exemption_option: ClassVar[str]  # The option that exempts a package from the cooldown, up to the package
+
     @override
     def setUp(self) -> None:
         """Start each test with the staleness check switched off, and a registry that deprecates nothing.
@@ -233,6 +244,12 @@ class UpdatedPackageJsonTestCase(PatchedScanTestCase, PackageJsonFilesTestCase):
         super().setUp()
         self.enterContext(staleness_disabled())
         self.enterContext(patch_get(Mock(return_value=npm_registry({}))))
+
+    def exemptions(self) -> list[str]:
+        """Return what the only update command exempts from the cooldown."""
+        [update] = [command for command in executed_commands(self.mock_run) if command[1] == "update"]
+        option = self.exemption_option
+        return [argument.removeprefix(option) for argument in update if argument.startswith(option)]
 
     def assert_updated_by_the_workspace_root_logged(self, member: Path, manager: str, root: Path) -> None:
         """Assert that the member was logged as left to the manager's run at the root of its workspace."""
@@ -253,6 +270,15 @@ def listed_update(before: RunAnswer, after: RunAnswer | None = None) -> list[Run
     return [before, Mock(stdout=""), before if after is None else after]
 
 
+# What a listing prints for a lock without dependencies.
+_EMPTY_LISTING: Final[Mock] = Mock(stdout="{}")
+
+
+def exempting_update(exemptions: RunAnswer, listing: RunAnswer = _EMPTY_LISTING) -> list[RunAnswer]:
+    """Return the answers of an update that asks for the exemptions the settings hold, and leaves the lock as it is."""
+    return [listing, exemptions, Mock(stdout=""), listing]
+
+
 # What `npm config get <cooldown key>` prints when the key is not set.
 _UNSET_NPM_SETTING: Final[Mock] = Mock(stdout="null\n")
 
@@ -261,7 +287,7 @@ def npm_runs(
     *results: RunAnswer, probes: tuple[RunAnswer, ...] = (_UNSET_NPM_SETTING, _UNSET_NPM_SETTING)
 ) -> list[RunAnswer]:
     """Prepend the answers of `npm --version`, at its minimum, and of the cooldown probes, by default unset."""
-    return [Mock(stdout="11.10.0\n"), *probes, *results]
+    return [Mock(stdout="11.17.0\n"), *probes, *results]
 
 
 def assert_manager_called(mock_run: Mock, locked: Command, update: Command, directory: Path) -> None:
@@ -300,7 +326,7 @@ _UNSET_PNPM_SETTING: Final[Mock] = Mock(stdout="undefined\n")
 
 def pnpm_runs(*results: object, probe: RunAnswer = _UNSET_PNPM_SETTING) -> list:
     """Prepend the answers of `pnpm --version`, at its minimum, and of the cooldown probe, by default unset."""
-    return [Mock(stdout="10.23.0\n"), probe, *results]
+    return [Mock(stdout="11.23.0\n"), probe, *results]
 
 
 def bun_lock_at(**versions: str) -> str:

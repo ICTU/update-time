@@ -36,10 +36,10 @@ class _MinimumVersion:
 MINIMUM_VERSIONS: Final[frozendict[str, _MinimumVersion]] = frozendict(
     {
         "bun": _MinimumVersion(numbers=(1, 4), feature="updates the entries of a workspace's catalogs"),
-        "npm": _MinimumVersion(numbers=(11, 10), feature="knows `min-release-age`"),
+        "npm": _MinimumVersion(numbers=(11, 17), feature="knows `min-release-age-exclude`"),
         "pdm": _MinimumVersion(numbers=(2, 29, 1), feature="takes `--exclude-newer-override`"),
         "pip-compile": _MinimumVersion(numbers=(7, 6), feature="takes `--uploaded-prior-to`"),
-        "pnpm": _MinimumVersion(numbers=(10, 23), feature="takes `--lockfile-only` for `pnpm list`"),
+        "pnpm": _MinimumVersion(numbers=(11, 23), feature="takes a single `minimumReleaseAgeExclude` as an option"),
         "poetry": _MinimumVersion(numbers=(2, 4), feature="knows `solver.min-release-age`"),
         "uv": _MinimumVersion(numbers=(0, 9, 17), feature="reads a relative `exclude-newer`, such as `7 days`"),
         "yarn": _MinimumVersion(numbers=(4, 10), feature="knows `npmMinimalAgeGate`"),

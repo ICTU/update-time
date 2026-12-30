@@ -318,7 +318,7 @@ The dependency's newest release is older than the staleness threshold, which may
 
 @@tool-settings-unreadable@@
 
-A tool did not report its settings, so Update-time cannot tell whether they set a cooldown, and applies its own. For Poetry, the setting can also be the packages that Poetry exempts from the cooldown. The tool is npm, PDM, pip, pnpm, Poetry, uv, or yarn. The line gives the error the tool printed. For uv and yarn, the line can also say that the tool lists its settings in a form Update-time does not read. The tool on the path is then a version Update-time does not support.
+Update-time could not read from a tool's settings whether they set a cooldown, or which packages they exempt from one. In the first case, it applies its own cooldown. In the second, it leaves those exemptions out. The line names the tool and the setting, and gives the reason.
 
 @@tool-version-unknown@@
 
@@ -433,7 +433,7 @@ A signal, such as Ctrl-C, stopped the run, or the update of one dependency type,
 
 A tool ran for a file and failed. Where the tool printed an error, Update-time logs it above this line. npm can fail without printing anything. What Update-time leaves depends on the tool:
 
-- Where npm, pnpm, yarn, or bun could not update a `package.json`, Update-time does not report a new version for it.
+- Where npm, pnpm, yarn, or bun could not update a `package.json`, Update-time does not report a new version for it. An exact pin on a version younger than the cooldown can make the package manager fail. See [npm, pnpm, yarn, and bun dependencies › Cooldown](node-dependencies.md#cooldown).
 - Where uv, Poetry, or PDM could not lock a `pyproject.toml` or a script, Update-time left its pins and its lock as they were. This happens where a pinned version needs a version of another package that is younger than the cooldown, or where the package manager cannot reach a registry. See [Python dependencies › Cooldown](python-dependencies.md#cooldown).
 - Where uv or pip-compile could not recompile a requirements file, Update-time left the file as it was. A pin on a version younger than the cooldown makes pip-compile fail, and so does a pip before 26.1.
 

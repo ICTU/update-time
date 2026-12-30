@@ -16,7 +16,7 @@ from update_time.package_managers.node.marker_policy import CheckedFile, _unchec
 from update_time.primitives.location import Location
 from update_time.updaters.update_package_json import _report_undeclared_references, _update_package_jsons
 
-from tests.update_time.fixtures import SCAN_ROOT, STALE_DATE
+from tests.update_time.fixtures import PAST_COOLDOWN_DATE, SCAN_ROOT, STALE_DATE
 from tests.update_time.updaters.scanning import PACKAGE_JSON, discovered_file
 
 from .package_json_test_cases import (
@@ -43,7 +43,7 @@ class UpdateMarkerTest(PackageJsonFilesTestCase, NoUpdateTestCase):
                 self.files.replace_all(self.lock_file(SCAN_ROOT))
                 package_json = self.write_package_json(self.clipboard_contents(directive, spec))
                 self.mock_run.side_effect = npm_unmoved(Mock(stdout="{}"))
-                self.serve_clipboard()
+                self.serve_clipboard(PAST_COOLDOWN_DATE)
                 _update_package_jsons()
                 self.assert_redundant_directive_logged(reason, "clipboard", Location(package_json, 4), directive)
 

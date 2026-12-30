@@ -37,14 +37,31 @@ _ALIAS: Final[re.Pattern[str]] = re.compile(
 )
 
 
-def declaration(name: DependencyName, spec: JSON, location: Location, marker: Marker) -> Declaration:
-    """Return the declaration of the dependency with the spec, at the exact version the spec pins if any."""
-    if isinstance(spec, str) and (aliased := _ALIAS.fullmatch(spec)):
-        return replace(declaration(aliased["package"], aliased["range"] or "", location, marker), alias=name)
-    if not is_registry_spec(spec):
-        return Declaration(name, "", location, marker=marker, names_a_release=False, catalog=_catalog(spec))
-    match = _EXACT_VERSION.fullmatch(spec)
-    return Declaration(name, match["version"] if match else "", location, marker=marker, names_a_release=True)
+@dataclass(frozen=True)
+class Catalogs:
+    """The catalogs that the projects of a workspace can take their versions from: the spec of each entry."""
+
+    entries: dict[CatalogEntry, Reference] = field(default_factory=dict)
+
+    def ranges(self) -> dict[CatalogEntry, Reference]:
+        """Return a reference to the range each entry declares for a registry dependency."""
+        return {
+            entry: reference for entry, reference in self.entries.items() if is_registry_spec(reference.current_version)
+        }
+
+    def declarations(self) -> list[Declaration]:
+        """Return a declaration for each entry, at the exact version its spec pins if any."""
+        return [
+            declaration(entry.dependency, reference.current_version, reference.location, reference.marker)
+            for entry, reference in self.entries.items()
+        ]
+
+    def location_of(self, declaration: Declaration) -> Location | None:
+        """Return the location of the entry the declaration takes its version from, or None where it takes none."""
+        if declaration.catalog is None:
+            return None
+        entry = self.entries.get(CatalogEntry(declaration.catalog, declaration.dependency))
+        return None if entry is None else entry.location
 
 
 def is_registry_spec(spec: JSON) -> TypeGuard[str]:
@@ -54,6 +71,16 @@ def is_registry_spec(spec: JSON) -> TypeGuard[str]:
     `:` or `/` it carries.
     """
     return isinstance(spec, str) and ":" not in spec and "/" not in spec
+
+
+def declaration(name: DependencyName, spec: JSON, location: Location, marker: Marker) -> Declaration:
+    """Return the declaration of the dependency with the spec, at the exact version the spec pins if any."""
+    if isinstance(spec, str) and (aliased := _ALIAS.fullmatch(spec)):
+        return replace(declaration(aliased["package"], aliased["range"] or "", location, marker), alias=name)
+    if not is_registry_spec(spec):
+        return Declaration(name, "", location, marker=marker, names_a_release=False, catalog=_catalog(spec))
+    match = _EXACT_VERSION.fullmatch(spec)
+    return Declaration(name, match["version"] if match else "", location, marker=marker, names_a_release=True)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -86,26 +113,6 @@ def catalog_name(name: str) -> str:
     """Return the name of the catalog that a spec or a file gives it, empty for the unnamed catalog."""
     # The name that pnpm and bun give the unnamed catalog, as in `catalog:default`.
     return "" if name == "default" else name
-
-
-@dataclass(frozen=True)
-class Catalogs:
-    """The catalogs that the projects of a workspace can take their versions from: the spec of each entry."""
-
-    entries: dict[CatalogEntry, Reference] = field(default_factory=dict)
-
-    def ranges(self) -> dict[CatalogEntry, Reference]:
-        """Return a reference to the range each entry declares for a registry dependency."""
-        return {
-            entry: reference for entry, reference in self.entries.items() if is_registry_spec(reference.current_version)
-        }
-
-    def location_of(self, declaration: Declaration) -> Location | None:
-        """Return the location of the entry the declaration takes its version from, or None where it takes none."""
-        if declaration.catalog is None:
-            return None
-        entry = self.entries.get(CatalogEntry(declaration.catalog, declaration.dependency))
-        return None if entry is None else entry.location
 
 
 @dataclass(frozen=True)

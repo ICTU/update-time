@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Changed
+
+- Require npm 11.17 or later, the first npm that can exempt a package from the cooldown, and pnpm 11.23 or later, the first pnpm that takes a single exemption as an option. Part of [#679](https://github.com/ICTU/update-time/issues/679).
+
+### Fixed
+
+- Stop failing to update a project that npm or pnpm manages, where an exact pin in a `package.json` or a catalog names a version younger than the cooldown. Fixes [#679](https://github.com/ICTU/update-time/issues/679).
 
 ## 0.0.76 - 2026-12-29
 

@@ -1,16 +1,13 @@
 """Poetry: the commands that lock a Poetry project, its cooldown, and the update of its pins."""
 
-import re
 from dataclasses import replace
 from typing import Final
 lazy from collections.abc import Iterable
-lazy from pathlib import Path
 
-from update_time.io.process import result_or_failure
 from update_time.lock_files.flat_lock import PoetryLock
 from update_time.manifests.python_dependency_toml import PythonDependencyToml
 from update_time.package_managers.manager_cooldown import CooldownArguments, ManagerCooldown
-from update_time.package_managers.manager_settings import ConfigKeys
+from update_time.package_managers.manager_settings import ConfigKeys, ExemptionsKey
 from update_time.primitives.command import Command
 lazy from update_time.io.log import Logger
 lazy from update_time.manifests.pyproject_toml import PyprojectToml
@@ -23,8 +20,7 @@ _COOLDOWN: Final[ManagerCooldown] = ManagerCooldown(
     setting=ConfigKeys(config_command=Command("poetry", "config"), keys=("solver.min-release-age",), unset="0").setting,
     arguments=lambda days: CooldownArguments(environment={"POETRY_SOLVER_MIN_RELEASE_AGE": str(days)}),
 )
-# A package in the JSON array of names that Poetry prints for its exclusions.
-_EXCLUDED_PACKAGE: Final[re.Pattern[str]] = re.compile(r'"([^"]+)"')
+_EXEMPTIONS: Final[ExemptionsKey] = ExemptionsKey(Command("poetry", "config"), "solver.min-release-age-exclude")
 
 
 def _update_poetry_projects(
@@ -56,19 +52,9 @@ def _with_cooldown(target: LockTarget, pyproject_toml: PyprojectToml, log: Logge
     cooldown = _COOLDOWN.arguments_for(path, POETRY.name, log)
     if not cooldown.environment or not (exempt := packages_pinned_young(POETRY.locked_declarations([pyproject_toml]))):
         return replace(target, cooldown=cooldown)
-    exclusions = ",".join([*_configured_exclusions(path, log), *exempt])
+    exclusions = ",".join(_EXEMPTIONS.exemptions(exempt, path, POETRY.name, log))
     environment = {**cooldown.environment, "POETRY_SOLVER_MIN_RELEASE_AGE_EXCLUDE": exclusions}
     return replace(target, cooldown=CooldownArguments(environment=environment), kept_packages=frozenset(exempt))
-
-
-def _configured_exclusions(path: Path, log: Logger) -> list[str]:
-    """Return the packages that Poetry's settings exempt from a cooldown, or warn that Poetry does not report them."""
-    setting = "solver.min-release-age-exclude"
-    result = result_or_failure(Command("poetry", "config", setting), path.parent)
-    if isinstance(result, str):
-        log.settings_unreadable(path, POETRY.name, setting, result)
-        return []
-    return _EXCLUDED_PACKAGE.findall(result.stdout)
 
 
 # With `--quiet`, Poetry does not print why it fails.
