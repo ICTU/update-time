@@ -11,13 +11,14 @@
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [just](https://just.systems/man/en/packages.html). You can install just with `uv tool install rust-just`. The recipes in the `justfile` of each package install the Python version and the dependencies the first time you run one.
 
-Each tool is a package with a folder in `packages`. Put the name of the package in front of a recipe, such as `just update-time test`. Run `just` to list the packages, `just --list update-time` to list the recipes of one, and `just update-time help RECIPE` to read about a recipe.
+Each tool is a package with a folder in `packages`. Put the name of the package in front of a recipe, such as `just update-time test`. Run `just` to list the packages and the recipes for the whole repository, `just --list update-time` to list the recipes of one package, and `just update-time help RECIPE` to read about a recipe.
 
 ## How do I make a change?
 
 - Write a test for each change in behaviour. The tests have to cover all code.
-- Run `just PACKAGE verify` before you commit, for each package you changed. It formats the code, and runs the tests and the checks. Run `just update-time verify` as well when you changed a file outside `packages`, since it checks those files.
+- Run `just PACKAGE verify` before you commit, for each package you changed. It formats the code, and runs the tests and the checks. Run `just update-time verify` as well when you changed a file outside `packages`, since it checks those files. Verify all packages when you changed Mutation-time, the `pyproject.toml` in the root, or `uv.lock`, since every package uses those.
 - Run `just zizmor` when you change a GitHub Actions workflow. It looks for security problems.
+- Run `just check-wheels` when you change the dependencies or the imports of a package. It installs each package on its own, and finds an import that fails there.
 - Add a line to the `CHANGELOG.md` of the package under `[Unreleased]` when the tool behaves differently for its users. Link the issue in that line.
 - Update the `README.md` of the package when it describes the behaviour you change.
 

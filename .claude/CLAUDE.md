@@ -22,9 +22,9 @@ Read the branch and working tree that the hook reports at the start of every tur
 
 ## Running and rewriting code
 
-Run every script with `just py`, which syncs the environment only where it changed. Run another tool through its recipe, such as `just fix FILES` to apply a linter's fix to the files it names, or else with `uv run --directory packages/PACKAGE`. Never call a Python interpreter yourself, neither the system one nor the one in `.venv/bin`. `just help py` says how to run it in another directory. A script that imports `tools` or `tests` has to run in the folder of the package, with `just py` there.
+Run every script with `just py`, which syncs the environment only where it changed. Run another tool through its recipe, such as `just fix FILES` to apply a linter's fix to the files it names, or else with `uv run --all-packages --directory packages/PACKAGE`. Never call a Python interpreter yourself, neither the system one nor the one in `.venv/bin`. `just help py` says how to run it in another directory. A script that imports `tools` or `tests` has to run in the folder of the package, with `just py` there.
 
-Rename a Python name with `just rename`, never by substitution. Then read the lines the tool lists, and change those that still mean the old name. `just help rename` says how to spell the name. Neither `just rename` nor `just usages` runs in the folder of a package until the packages share one uv workspace. Until then, ask me before you rename, and count usages with `grep`.
+Rename a Python name with `just rename`, never by substitution. Then read the lines the tool lists, and change those that still mean the old name. `just help rename` says how to spell the name. Run `just rename` and `just usages` as written, without the name of a package: they cover all packages.
 
 Any other bulk rewrite can destroy uncommitted work, whether you write a script or a `sed` one-liner. Follow these rules:
 

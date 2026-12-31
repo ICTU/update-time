@@ -1,0 +1,45 @@
+# The uv workspace of the packages, with the development dependencies they share.
+[dependency-groups]
+dev = [
+    "archunitpython==1.9.0",
+    "bandit==1.9.4",
+    "codespell==2.4.3",
+    "coverage==7.18.0",
+    "fixit==2.2.1",
+    "libcst==1.10.0",
+    "mutation-time",
+    "mypy==2.5.0",
+    "nltk==3.10.4",
+    "pip-audit==2.10.1",
+    "pyproject-fmt==2.31.6",
+    "refactor-time",
+    "ruff==0.17.8",
+    "simplint==0.15.1",
+    "troml==0.4.1",
+    "ty==1.5.0",
+    "types-pyyaml==6.0.12.20261223",
+    "types-requests==2.33.0.20261030",
+    "unittest-xml-reporting==4.0.0",
+    "uv==0.14.0",
+    "vale==3.31.0.0",
+    "vulture==2.16",
+    "yamllint==1.38.0",
+    "zizmor==1.33.1",
+]
+docs = [
+    "furo==2025.12.19",
+    "myst-parser==5.2.1",
+    "sphinx==9.2.0",
+    "sphinx-design==0.8.0",
+    "sphinxcontrib-mermaid==2.1.1",
+]
+
+[tool.uv]
+sources.mutation-time = { workspace = true }
+sources.refactor-time = { workspace = true }
+exclude-newer = "7 days"  # managed by Update-time — remove this comment to prevent Update-time from changing it
+workspace.members = [ "packages/*" ]
+
+[tool.pyproject-fmt]
+indent = 4
+keep_full_version = true  # Don't remove trailing zero's from version specifiers

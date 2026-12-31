@@ -11,7 +11,7 @@ build:
       - pip install uv
     # The generators of the pages import Update-time and a development tool, so install every dependency group.
     install:
-      - VIRTUAL_ENV=$READTHEDOCS_VIRTUALENV_PATH uv sync --directory packages/update-time --active --locked --all-groups
+      - VIRTUAL_ENV=$READTHEDOCS_VIRTUALENV_PATH uv sync --active --locked --all-packages --all-groups
 
 sphinx:
   configuration: packages/update-time/docs/conf.py

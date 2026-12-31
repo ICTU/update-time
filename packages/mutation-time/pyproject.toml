@@ -33,30 +33,6 @@ urls.Changelog = "https://github.com/ICTU/tool-time/blob/main/packages/mutation-
 urls.Issues = "https://github.com/ICTU/tool-time/issues"
 urls.Repository = "https://github.com/ICTU/tool-time"
 
-[dependency-groups]
-dev = [
-    "archunitpython==1.9.0",
-    "bandit==1.9.4",
-    "codespell==2.4.3",
-    "coverage==7.18.0",
-    "fixit==2.2.1",
-    "mypy==2.5.0",
-    "pip-audit==2.10.1",
-    "pyproject-fmt==2.31.6",
-    "refactor-time==0.0.1",
-    "ruff==0.17.8",
-    "simplint==0.15.1",
-    "troml==0.4.1",
-    "ty==1.5.0",
-    "uv==0.14.0",
-    "vulture==2.16",
-    "yamllint==1.38.0",
-]
-
-[tool.uv]
-exclude-newer = "7 days"  # managed by Update-time — remove this comment to prevent Update-time from changing it
-exclude-newer-package = { refactor-time = false }
-
 [tool.ruff]
 line-length = 120
 src = [
@@ -68,7 +44,7 @@ lint.select = [
 lint.ignore = [
     "COM812", # https://docs.astral.sh/ruff/rules/missing-trailing-comma/ - this rule may cause conflicts when used with the ruff formatter
     "CPY001", # https://docs.astral.sh/ruff/rules/missing-copyright-notice/ - this would lead to duplication of boiler plate text
-    "D203",   # https://docs.astral.sh/ruff/rules/one-blank-line-before-class/ - prevent warning: `one-blank-line-before-class` (D203) and `no-blank-line-before-class` (D211) are incompatible. Ignoring `one-blank-line-before-class`
+    "D203",   # https://docs.astral.sh/ruff/rules/incorrect-blank-line-before-class-docstring/ - prevent warning: `one-blank-line-before-class` (D203) and `no-blank-line-before-class` (D211) are incompatible. Ignoring `one-blank-line-before-class`
     "D213",   # https://docs.astral.sh/ruff/rules/multi-line-summary-second-line/ - prevent warning: `multi-line-summary-first-line` (D212) and `multi-line-summary-second-line` (D213) are incompatible. Ignoring `multi-line-summary-second-line`
     "ISC001", # https://docs.astral.sh/ruff/rules/single-line-implicit-string-concatenation/ - this rule may cause conflicts when used with the ruff formatter
     "PT",     # https://docs.astral.sh/ruff/rules/#flake8-pytest-style-pt - pytest isn't used
