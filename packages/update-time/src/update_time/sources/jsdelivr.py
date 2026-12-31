@@ -28,7 +28,9 @@ from .npmjs import deprecation, get_publication_datetime
 
 _LOG: Final[Logger] = get_logger("jsdelivr")
 _HEADERS: Final[frozendict[str, str]] = frozendict(
-    {"User-Agent": "Update-time dependency update tool (https://github.com/ICTU/update-time)"}
+    {
+        "User-Agent": "Update-time dependency update tool (https://github.com/ICTU/tool-time/tree/main/packages/update-time)"
+    }
 )
 _JSDELIVR_PACKAGE_API: Final[str] = "https://data.jsdelivr.com/v1/packages/npm"
 

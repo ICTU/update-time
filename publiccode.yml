@@ -1,8 +1,8 @@
 ---
-publiccodeYmlVersion: 0.5.0
-name: Update-time
-url: https://github.com/ICTU/update-time.git
-landingURL: https://github.com/ICTU/update-time
+publiccodeYmlVersion: 0.8.0
+name: Tool-time
+url: https://github.com/ICTU/tool-time.git
+landingURL: https://github.com/ICTU/tool-time
 platforms:
   - mac
   - linux
@@ -18,32 +18,18 @@ organisation:
 fundedBy:
   - name: ICTU
     uri: https://www.ictu.nl
-usedBy:
-  - ICTU
 developmentStatus: development
-softwareType: standalone/desktop
+softwareType: library
 description:
   en:
-    shortDescription: Update-time is a command line tool that updates the
-      dependencies of a software repository.
+    shortDescription: Tool-time is a collection of tools to help develop and
+      maintain software.
     longDescription: >
-      Update-time scans a locally checked out source code repository for
-      dependencies and updates them to their latest versions. It rewrites the
-      files in place and logs what it changed. To protect against supply chain
-      attacks, it holds back versions that were published too recently, and pins
-      dependencies to a hash where possible.
+      Tool-time consists of tools to help with updating dependencies,
+      mutation testing, and refactoring Python code. Each tool is published
+      separately on PyPI.
     features:
-      - Updates Python dependencies, with uv, Poetry, PDM, and pip-compile.
-      - Updates JavaScript and TypeScript dependencies, with npm, pnpm, yarn,
-        and bun.
-      - Updates Maven dependencies and plugins.
-      - Updates Docker images in Dockerfiles, Docker Compose files, Helm charts,
-        CircleCI and GitLab CI configurations, and devcontainers.
-      - Updates GitHub Actions and pre-commit hooks.
-      - Updates the Node and Python versions a project runs on.
-      - Updates jsDelivr npm URLs in Sphinx configurations.
-      - Warns about stale, yanked, vulnerable, and archived dependencies.
-      - Shows the changelogs of updates where possible.
+      - Update-time updates dependencies
 legal:
   license: Apache-2.0
   mainCopyrightOwner: ICTU

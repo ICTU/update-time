@@ -114,7 +114,7 @@ class RecordRenderingTests(TestCase):
     @kills.replace(console_module, "v{VERSION}", "latest")
     def test_the_name_of_a_message_is_a_hyperlink(self):
         """Test that the name of a log message links to its heading in the documentation of the running version."""
-        url = f"https://update-time.readthedocs.io/en/v{version('update-time')}/log-messages.html#pinned"
+        url = f"https://update-time.readthedocs.io/en/update-time-v{version('update-time')}/log-messages.html#pinned"
         self.assertIn(f";{url}\x1b\\", self.rendered(self.report_pin, styles=True))
 
     @kills.force_empty_string(named_message, "_MESSAGE_NAME_STYLE")

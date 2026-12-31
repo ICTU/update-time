@@ -70,7 +70,7 @@ NOTE: Final[str] = "note"
 MESSAGE_NAME: Final[str] = "message_name"
 
 # The index of the running version, which gives the name of each log message a heading of its own to link to.
-_LOG_MESSAGES_URL: Final[str] = f"https://update-time.readthedocs.io/en/v{VERSION}/log-messages.html"
+_LOG_MESSAGES_URL: Final[str] = f"https://update-time.readthedocs.io/en/update-time-v{VERSION}/log-messages.html"
 
 # The style of the name of a log message and its parentheses, so the message itself stands out.
 _MESSAGE_NAME_STYLE: Final[str] = "dim"

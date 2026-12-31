@@ -32,10 +32,10 @@ dependencies = [
     "rich==15.0.0",
     "tomlkit==0.15.3",
 ]
-urls.Changelog = "https://github.com/ICTU/update-time/blob/main/packages/update-time/CHANGELOG.md"
+urls.Changelog = "https://github.com/ICTU/tool-time/blob/main/packages/update-time/CHANGELOG.md"
 urls.Documentation = "https://update-time.readthedocs.io/en/latest/"
-urls.Issues = "https://github.com/ICTU/update-time/issues"
-urls.Repository = "https://github.com/ICTU/update-time"
+urls.Issues = "https://github.com/ICTU/tool-time/issues"
+urls.Repository = "https://github.com/ICTU/tool-time"
 scripts.update-time = "update_time.updaters.update:main"
 
 [dependency-groups]
