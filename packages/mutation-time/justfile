@@ -44,11 +44,11 @@ release_tag_prefix := "mutation-time-v"
 # Check that the version is well-formed (x.y.z or vx.y.z), greater than the current version, and not already tagged.
 # Runs first, before the slow test and check recipes, so a bad version argument fails fast.
 [private]
-check-version version:
+check-version version: install-py-dependencies
     #!/usr/bin/env bash
     set -euo pipefail
     new_version="{{ version }}"; new_version="${new_version#v}"  # Accept both x.y.z and vx.y.z
-    uv run --quiet python -c '
+    {{ uv_run }} python -c '
     import pathlib, re, sys, tomllib
     from packaging.version import Version
     new = sys.argv[1]
@@ -80,9 +80,9 @@ publish version *flags: (check-version version) check-repo test check
     dry_run=false
     case " $* " in *" -c "* | *" --check "*) dry_run=true ;; esac
     # On a dry run, restore the files we are about to touch whenever the recipe exits:
-    [ "$dry_run" = true ] && trap 'git checkout --quiet -- pyproject.toml CHANGELOG.md uv.lock' EXIT
+    [ "$dry_run" = true ] && trap 'git checkout --quiet -- pyproject.toml CHANGELOG.md {{ lock_file }}' EXIT
     # Bump pyproject.toml, and roll over the changelog's [Unreleased] section (the version was validated above):
-    uv run --quiet python -c '
+    {{ uv_run }} python -c '
     import datetime, pathlib, re, sys
     new = sys.argv[1]
     pyproject = pathlib.Path("pyproject.toml")
@@ -93,14 +93,14 @@ publish version *flags: (check-version version) check-repo test check
     ' "$new_version"
     uv lock --quiet  # Resync the lock file to the new version
     rm -rf build dist
-    uv build
+    uv build --out-dir dist  # In a workspace, uv builds into the root of the repository by default
     # Read the PyPI token from .pypirc; passed to uv publish in both modes so a dry run does not prompt for credentials:
     pypi_token="$(uvx python -c "import configparser, pathlib; c = configparser.ConfigParser(); c.read(pathlib.Path('.pypirc').expanduser()); print(c['pypi']['password'])")"
     if [ "$dry_run" = true ]; then
         uv publish --dry-run --token "$pypi_token"
         echo "Dry run for Mutation-time v$new_version: build and upload validated; nothing committed, tagged, or pushed; working tree restored."
     else
-        git commit pyproject.toml CHANGELOG.md uv.lock --message "Release Mutation-time v$new_version"
+        git commit pyproject.toml CHANGELOG.md {{ lock_file }} --message "Release Mutation-time v$new_version"
         uv publish --token "$pypi_token"
         git tag --annotate "{{ release_tag_prefix }}$new_version" --message "Release Mutation-time v$new_version"
         git push --follow-tags
@@ -243,14 +243,6 @@ audit-mutations-help:
     @echo "the same verdict in every zone. The tests of the checks themselves, in tests/mutation_time/test_mutation.py,"
     @echo "are left out: they all run the checker, so they kill each other's mutations by design."
 
-# Report where a name is used, and how many usages it has. Fails until the packages share one uv workspace, since Refactor-time runs only in the root of a repository. See `just help usages`.
-usages name: install-py-dependencies
-    {{ uv_run }} refactor-time usages "$@"
-
-[private]
-usages-help: install-py-dependencies
-    {{ uv_run }} refactor-time usages --help
-
 # === Run checks ===
 
 # Run a Python check.
@@ -279,7 +271,7 @@ fixit: (py-check "fixit" fixit_command(code))
 # Run fixit over the Python files that changed since it last passed.
 [private]
 fixit-if-changed: install-py-dependencies
-    {{ lint_if_changed("fixit", "pyproject.toml uv.lock justfile", "fixit-files") }}
+    {{ lint_if_changed("fixit", "pyproject.toml justfile " + lock_file, "fixit-files") }}
 
 [private]
 fixit-files *files:
@@ -305,7 +297,7 @@ troml: (py-check "troml" f"{{ troml }} check")
 [private]
 pip-audit: install-py-dependencies
     {{ create_temporary_file("req") }} \
-    {{ start_capture() }} uv export --quiet --color never --no-emit-local --format requirements-txt > $req && \
+    {{ start_capture() }} uv export --quiet --color never --all-packages --all-extras --all-groups --no-emit-local --format requirements-txt > $req && \
     {{ uv_run }} pip-audit --requirement $req --disable-pip --progress-spinner off {{ end_capture("pip-audit") }}
 
 # Run uv audit to check Python dependencies for known security vulnerabilities.
@@ -320,7 +312,7 @@ bandit: (py-check "bandit" bandit_command(code))
 # Run bandit over the Python files that changed since it last passed.
 [private]
 bandit-if-changed: install-py-dependencies
-    {{ lint_if_changed("bandit", "pyproject.toml uv.lock justfile", "bandit-files") }}
+    {{ lint_if_changed("bandit", "pyproject.toml justfile " + lock_file, "bandit-files") }}
 
 [private]
 bandit-files *files:
@@ -372,18 +364,18 @@ lint_if_changed(name, inputs, recipe) := if_changed(name, inputs + " --pass-chan
 # Run the tests where their inputs changed since they last passed.
 [private]
 test-if-changed: install-py-dependencies
-    {{ if_changed("test", "'*.py' justfile pyproject.toml uv.lock .python-version", "just test-passes") }}
+    {{ if_changed("test", "'*.py' justfile pyproject.toml " + lock_file + " " + python_version_file, "just test-passes") }}
 
 # Audit the Python dependencies where their inputs changed since they last passed. The advisory database is not an
 # input, so `just check` and CI report a new advisory against an unchanged lock, since they audit on every run.
 [private]
 pip-audit-if-changed: install-py-dependencies
-    {{ if_changed("pip-audit", "uv.lock justfile", "just --no-deps pip-audit") }}
+    {{ if_changed("pip-audit", lock_file + " justfile", "just --no-deps pip-audit") }}
 
 # The same for uv audit.
 [private]
 uv-audit-if-changed: install-py-dependencies
-    {{ if_changed("uv-audit", "uv.lock justfile", "just --no-deps uv-audit") }}
+    {{ if_changed("uv-audit", lock_file + " justfile", "just --no-deps uv-audit") }}
 
 # Run the checks, with fixit, the audits, and the tests where their inputs changed, at the same time; none reads what
 # another writes.
@@ -395,14 +387,6 @@ test-and-check: test-if-changed fixit-if-changed bandit-if-changed pip-audit-if-
 verify: format test-and-check
 
 # === Fix issues ===
-
-# Rename a name everywhere the repository uses it. Fails until the packages share one uv workspace, since Refactor-time runs only in the root of a repository. See `just help rename`.
-rename old new: install-py-dependencies
-    {{ uv_run }} refactor-time rename "$@"
-
-[private]
-rename-help: install-py-dependencies
-    {{ uv_run }} refactor-time rename --help
 
 # Format and lint-fix Python code, the part of `just fix` a quicker loop needs after an edit.
 format: install-py-dependencies
@@ -442,23 +426,16 @@ update-whitelists: install-py-dependencies
 # === Install dependencies ===
 
 # Install Python dependencies from the lock file, where their inputs changed since they last synced. The malware check
-# asks a server on every sync, so skipping an unchanged one saves a request each time.
+# asks a server on every sync, so skipping an unchanged one saves a request each time. The packages share the
+# environment, so they share the record of its last sync as well, in the root of the repository.
 [private]
 install-py-dependencies:
-    {{ if_changed("install-py-dependencies", "uv.lock pyproject.toml .venv/pyvenv.cfg justfile", "just --no-deps uv-sync") }}
+    cd {{ repository }} && export PYTHONPATH="{{ module_directory() }}" && {{ if_changed("install-py-dependencies", environment_inputs, "just --justfile \"" + module_file() + "\" --no-deps uv-sync") }}
 
 # Sync the environment with the lock file.
 [private]
 uv-sync:
-    {{ start_capture() }} uv sync --no-progress --locked --all-extras --all-groups {{ end_capture("install-py-dependencies") }}
-
-# === Update dependencies ===
-
-# Update direct and indirect dependencies with the latest release of Update-time. Set GITHUB_TOKEN to prevent hitting rate limits.
-update-dependencies *args:
-    uvx update-time@latest {{ args }}
-
-alias update-deps := update-dependencies
+    {{ start_capture() }} uv sync --no-progress --locked --all-packages --all-extras --all-groups {{ end_capture("install-py-dependencies") }}
 
 # === CI ===
 
@@ -466,6 +443,16 @@ alias update-deps := update-dependencies
 _ci: test check
 
 # === Folders ===
+
+# The root of the repository, which holds the uv workspace.
+repository := "../.."
+
+# The lock and the Python version of the uv workspace.
+lock_file := repository + "/uv.lock"
+python_version_file := repository + "/.python-version"
+
+# What the environment the packages share depends on, as paths from the root of the repository.
+environment_inputs := "uv.lock pyproject.toml 'packages/*/pyproject.toml' .venv/pyvenv.cfg 'packages/*/justfile'"
 
 # The folders holding Python code.
 code := "src tests tools"
