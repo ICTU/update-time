@@ -4,7 +4,7 @@ requires = [ "uv-build>=0.12.0,<0.14" ]
 
 [project]
 name = "refactor-time"
-version = "0.0.1"
+version = "0.0.2"
 description = "It's time to refactor your code"
 readme = "README.md"
 license = "Apache-2.0"
