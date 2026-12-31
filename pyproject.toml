@@ -1,4 +1,4 @@
-# The uv workspace of the packages, with the development dependencies they share.
+# The uv workspace of the packages and the code they share, with the development dependencies they share.
 [dependency-groups]
 dev = [
     "archunitpython==1.9.0",
@@ -38,7 +38,7 @@ docs = [
 sources.mutation-time = { workspace = true }
 sources.refactor-time = { workspace = true }
 exclude-newer = "7 days"  # managed by Update-time — remove this comment to prevent Update-time from changing it
-workspace.members = [ "packages/*" ]
+workspace.members = [ "packages/*", "shared" ]
 
 [tool.pyproject-fmt]
 indent = 4

@@ -12,21 +12,21 @@ _MODULES: Final[tuple[str, ...]] = tuple(*rank for rank in _RANKS)
 
 
 class DependenciesTest(unittest.TestCase):
-    """Unit test for the dependencies of the package, the tooling, and the tests."""
+    """Unit test for the dependencies of the package and the tests."""
 
     def test_no_cyclic_dependencies(self):
-        """Test that there are no cyclic dependencies, in the package, under `tools/`, or among the test modules."""
-        for folder in ("src/", "tests/", "tools/"):
+        """Test that there are no cyclic dependencies, in the package or among the test modules."""
+        for folder in ("src/", "tests/"):
             with self.subTest(folder=folder):
                 assert_passes(project_files(folder).should().have_no_cycles())
 
-    def test_the_package_imports_nothing_from_the_tests_or_the_tools(self):
-        """Test that the package imports nothing from `tests` or `tools`, which lie outside `src`."""
-        # A package outside `src` is an external module to archunitpython, named by the path of its `__init__.py`.
-        for imported in ("tests", "tools"):
+    def test_the_package_imports_nothing_from_the_tests_or_the_shared_code(self):
+        """Test that the package imports nothing from `tests` or `shared`, which its wheel does not hold."""
+        # Both are external modules to archunitpython. It names one in this folder by its path, and another by its name.
+        for imported in ("*/tests/*", "shared", "shared.*"):
             with self.subTest(imported=imported):
                 package = project_files("src/").in_path("*/src/mutation_time/*")
-                assert_passes(package.should_not().depend_on_external_modules().matching(f"*/{imported}/*"))
+                assert_passes(package.should_not().depend_on_external_modules().matching(imported))
 
     def test_no_module_uses_a_sibling_or_a_module_further_out(self):
         """Test that no module of the package depends on a sibling of it or on a module further out."""

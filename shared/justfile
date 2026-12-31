@@ -1,0 +1,14 @@
+# The recipes for the code the packages share. They are the ones of Refactor-time, run in this folder.
+
+set allow-duplicate-variables
+
+import '../packages/refactor-time/justfile'
+
+# The root of the repository.
+repository := ".."
+
+# The folders holding Python code.
+code := "tests tools"
+
+# The justfiles that define the recipes.
+justfiles := "justfile ../packages/refactor-time/justfile"

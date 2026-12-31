@@ -11,6 +11,9 @@ mod mutation-time 'packages/mutation-time'
 # Refactor Python code.
 mod refactor-time 'packages/refactor-time'
 
+# Test and check the code the packages share.
+mod shared
+
 _default:
     @just --list
 
@@ -48,7 +51,7 @@ alias update-deps := update-dependencies
 # Format the Python code and report what the linter finds, which the hook in `.claude/settings.json` runs after an edit.
 [parallel]
 [private]
-format-after-edit: update-time::format-after-edit mutation-time::format-after-edit refactor-time::format-after-edit
+format-after-edit: update-time::format-after-edit mutation-time::format-after-edit refactor-time::format-after-edit shared::format-after-edit
 
 # Audit the GitHub Actions workflows with zizmor.
 zizmor: update-time::install-py-dependencies
@@ -78,7 +81,7 @@ check-wheel package extras="":
     print(f"check-wheel {sys.argv[1]} PASS ({len(modules)} modules)")
     ' "{{ package }}"
 
-# Run everything in CI, for the repository and for each package, also after one of them fails.
+# Run everything in CI, for the repository, for each package, and for the code they share, also after one of them fails.
 _ci:
     #!/usr/bin/env bash
     status=0
@@ -86,9 +89,9 @@ _ci:
     just zizmor || status=1
     echo "=== check-wheels ===" >&2
     just check-wheels || status=1
-    for justfile in packages/*/justfile; do
-        package=$(basename "$(dirname "$justfile")")
-        echo "=== $package ===" >&2
-        just "$package" _ci || status=1
+    for justfile in packages/*/justfile shared/justfile; do
+        folder=$(basename "$(dirname "$justfile")")
+        echo "=== $folder ===" >&2
+        just "$folder" _ci || status=1
     done
     exit $status

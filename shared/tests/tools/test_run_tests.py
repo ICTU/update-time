@@ -8,9 +8,8 @@ from pathlib import Path
 from typing import NamedTuple
 from unittest.mock import MagicMock, Mock, patch
 
-from tools.run_tests import _expanded_test_names, _run_shard, _ShardResult, main
-
 from mutation_time.mutation import KillsTestLoader, kills
+from tools.run_tests import _expanded_test_names, _run_shard, _ShardResult, main
 
 
 class ExpandedTestNamesTest(unittest.TestCase):
@@ -41,13 +40,11 @@ class RunShardTest(unittest.TestCase):
         result = _run_shard("tests.a.test_x", loader)
         loader.loadTestsFromName.assert_called_once_with("tests.a.test_x")
         self.assertEqual((result.tests_run, result.failures, result.errors), (3, 1, 1))
-        self.assertIn("AssertionError: the assertion does not hold", result.report)
-        self.assertIn("ValueError: the test breaks", result.report)
+        self.assertRegex(result.report, _exception_line("AssertionError", "the assertion does not hold"))
+        self.assertRegex(result.report, _exception_line("ValueError", "the test breaks"))
         self.assertTrue(result.report.startswith("=" * 70), "the report writes a progress line before the failures")
 
-    @kills.replace(
-        _run_shard, "Exception", "ImportError", raises="AttributeError: type object 'X' has no attribute 'y'"
-    )
+    @kills.replace(_run_shard, "Exception", "ImportError", raises=AttributeError)
     def test_a_module_that_raises_while_it_loads_is_reported_as_an_error_of_its_shard(self):
         """Test that a module raising an error other than an ImportError while it loads counts as its shard's error."""
         loader = Mock(loadTestsFromName=Mock(side_effect=AttributeError("type object 'X' has no attribute 'y'")))
@@ -71,6 +68,12 @@ def _errs() -> None:
     """Raise an error other than a failed assertion, as a test that breaks does."""
     message = "the test breaks"
     raise ValueError(message)
+
+
+def _exception_line(exception: str, message: str) -> str:
+    """Return the pattern of the traceback's last line, which Python colours where `FORCE_COLOR` is set."""
+    colour = r"(\x1b\[[\d;]*m)*"
+    return f"{exception}{colour}: {colour}{message}"
 
 
 class MainTest(unittest.TestCase):
@@ -100,7 +103,7 @@ class MainTest(unittest.TestCase):
         return _Run(exit_code, written.getvalue(), pool)
 
     def test_the_pool_spawns_its_workers(self):
-        """Test that the pool spawns its workers, which reach them over pipes rather than the sockets tests refuse."""
+        """Test that the pool spawns its workers, so it needs none of the sockets that Update-time's tests refuse."""
         self.run_main([_ShardResult(tests_run=1, failures=0, errors=0, report="")], "tests.a.test_x")
         self.assertEqual(self.executor.call_args.kwargs["mp_context"].get_start_method(), "spawn")
 
