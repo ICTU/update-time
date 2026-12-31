@@ -40,6 +40,10 @@ sources.refactor-time = { workspace = true }
 exclude-newer = "7 days"  # managed by Update-time — remove this comment to prevent Update-time from changing it
 workspace.members = [ "packages/*", "shared" ]
 
+[tool.codespell]
+skip = "*.lock,*/build,*/dist,*/htmlcov,*/.git,*/.venv,*/.*_cache,*/.nltk,*/.vale,*/.pypirc,*/worktrees"
+check-hidden = true
+
 [tool.pyproject-fmt]
 indent = 4
 keep_full_version = true  # Don't remove trailing zero's from version specifiers

@@ -1,6 +1,8 @@
 Each tool is a package with a folder in `packages`, such as `packages/update-time`. The paths in this file are relative to the folder of the package you work on, except those in `.claude`. The recipes run from the root of the repository with the name of the package in front, so `just verify` in this file stands for `just PACKAGE verify`, such as `just update-time verify`. The command that `just mutate` runs is the exception. It runs in the folder of the package, so leave the name out there, as in `just update-time mutate FILE just ruff`. With the name the command fails, and the probe takes that for a kill. The `shared` folder holds the development tools that the packages share, and has the same recipes, except `publish`. Run them as in `just shared verify`.
 
-Read the `CLAUDE.md` of a package, such as `packages/update-time/CLAUDE.md`, before you work on that package, and again after a compaction. It holds the guidelines for that package alone, and names its README and its justfile. Read those as well.
+The root has a `just check` and a `just fix` of its own. That `just check` runs the checks of the whole repository, such as the audits and the spelling. It does not lint, type check, or test the Python code. That `just fix` formats the `pyproject.toml` files and the justfiles. `just PACKAGE verify` runs the checks of the root as well.
+
+Read the `CLAUDE.md` of a package, such as `packages/update-time/CLAUDE.md`, before you work on that package, and again after a compaction. It holds the guidelines for that package alone, and names its README and its justfile. Read those as well, and read `shared/common.just`, which holds the recipes that the packages have in common.
 
 Consult the README to learn which packages there are:
 

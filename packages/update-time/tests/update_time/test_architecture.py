@@ -535,8 +535,11 @@ class ToolInvocationTest(unittest.TestCase):
     """Test that the tools are run as modules rather than as scripts."""
 
     def test_tools_are_run_as_modules(self):
-        """Test that no recipe runs a tool as a script, reporting the recipe lines that do."""
-        lines = pathlib.Path("justfile").read_text().splitlines()
+        """Test that no recipe in the justfile or `shared/*.just` runs a tool as a script."""
+        shared_justfiles = list(pathlib.Path("../../shared").glob("*.just"))
+        self.assertTrue(shared_justfiles)
+        justfiles = [pathlib.Path("justfile"), *shared_justfiles]
+        lines = [line for justfile in justfiles for line in justfile.read_text().splitlines()]
         self.assertEqual([line.strip() for line in lines if _TOOL_RUN_AS_SCRIPT.search(line)], [])
 
 
