@@ -2,7 +2,7 @@
 
 ## How do I make a contribution?
 
-1. Find an [issue](https://github.com/ICTU/update-time/issues) you want to address, or open one for the feature you want to add. Tell the maintainers of your interest in a comment on the issue.
+1. Find an [issue](https://github.com/ICTU/tool-time/issues) you want to address, or open one for the feature you want to add. Tell the maintainers of your interest in a comment on the issue.
 2. Fork the repository, clone your fork, and create a branch.
 3. Make your changes, as described below.
 4. Open a pull request. Explain what you changed, link the issue, and ask any question you have. A pull request does not have to be perfect: the reviewer helps you improve it.
@@ -21,7 +21,7 @@ Run `just --list update-time` to list the recipes, and `just update-time help RE
 - Run `just update-time docs` to build the documentation, and open `packages/update-time/build/docs/index.html` to read it.
 - Leave the generated pages alone. Edit the template of a page, such as `packages/update-time/docs/usage.md.in`, instead of the page that `just update-time docs` generates from it.
 
-The [architecture](https://update-time.readthedocs.io/en/latest/architecture.html) shows the layers of the code. The [code review criteria](https://github.com/ICTU/update-time/blob/main/.claude/CLAUDE.md#code-review) apply to every change, also when you don't use an AI agent.
+The [architecture](https://update-time.readthedocs.io/en/latest/architecture.html) shows the layers of the code. The [code review criteria](https://github.com/ICTU/tool-time/blob/main/.claude/CLAUDE.md#code-review) apply to every change, also when you don't use an AI agent.
 
 ## Where can I go for help?
 

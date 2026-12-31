@@ -536,7 +536,7 @@ code := "src tests tools docs"
 prose_outside_code_folders := "*.md " + repository + "/*.md " + repository + "/.claude/CLAUDE.md " + repository + "/.claude/skills"
 
 # The YAML files outside the package.
-yaml_outside_package := repository + "/.github " + repository + "/.readthedocs.yaml " + repository + "/.pre-commit-config.yaml " + repository + "/publiccode.yml"
+yaml_outside_package := repository + "/.github " + repository + "/.pre-commit-config.yaml " + repository + "/publiccode.yml"
 
 # The prose outside the Python code: the documentation and its templates, and the prose outside the code folders.
 prose := "docs " + prose_outside_code_folders
