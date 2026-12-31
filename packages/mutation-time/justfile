@@ -212,7 +212,7 @@ mutate-help:
 # Run Python with the package importable, to probe how it behaves. See `just help py`.
 [no-cd]
 py *args: install-py-dependencies
-    {{ uv_run }} --project {{ justfile_directory() }} python "$@"
+    {{ uv_run }} --project {{ module_directory() }} python "$@"
 
 [private]
 py-help:
@@ -226,7 +226,7 @@ py-help:
     @echo "\nARGS goes to the interpreter untouched, so a script path and its arguments work too."
     @echo "\nPython runs in the directory just was called from. To run a probe in another directory, change to it"
     @echo "and name this justfile:"
-    @echo "\n    cd \"\$TMPDIR/probe\" && just --justfile {{ justfile() }} py - <<'EOF'"
+    @echo "\n    cd \"\$TMPDIR/probe\" && just --justfile {{ module_file() }} py - <<'EOF'"
 
 # Report the registered mutations that other tests of the registering test's module kill as well. See `just help audit-mutations`.
 audit-mutations: install-py-dependencies
@@ -243,7 +243,7 @@ audit-mutations-help:
     @echo "the same verdict in every zone. The tests of the checks themselves, in tests/mutation_time/test_mutation.py,"
     @echo "are left out: they all run the checker, so they kill each other's mutations by design."
 
-# Report where a name is used, and how many usages it has. See `just help usages`.
+# Report where a name is used, and how many usages it has. Fails until the packages share one uv workspace, since Refactor-time runs only in the root of a repository. See `just help usages`.
 usages name: install-py-dependencies
     {{ uv_run }} refactor-time usages "$@"
 
@@ -385,7 +385,6 @@ pip-audit-if-changed: install-py-dependencies
 uv-audit-if-changed: install-py-dependencies
     {{ if_changed("uv-audit", "uv.lock justfile", "just --no-deps uv-audit") }}
 
-# Audit the workflows where their inputs changed since they last passed.
 # Run the checks, with fixit, the audits, and the tests where their inputs changed, at the same time; none reads what
 # another writes.
 [parallel]
@@ -397,7 +396,7 @@ verify: format test-and-check
 
 # === Fix issues ===
 
-# Rename a name everywhere the repository uses it. See `just help rename`.
+# Rename a name everywhere the repository uses it. Fails until the packages share one uv workspace, since Refactor-time runs only in the root of a repository. See `just help rename`.
 rename old new: install-py-dependencies
     {{ uv_run }} refactor-time rename "$@"
 
