@@ -1,6 +1,8 @@
+Update-time is a package in `packages/update-time`. The paths in this file are relative to that folder, except those in `.claude`. The recipes run from the root of the repository with the name of the package in front, so `just verify` in this file stands for `just update-time verify`. The command that `just mutate` runs is the exception. It runs in the folder of the package, so leave the name out there, as in `just update-time mutate FILE just ruff`. With the name the command fails, and the probe takes that for a kill.
+
 Consult the README to understand the project:
 
-@../README.md
+@../packages/update-time/README.md
 
 Before you change a behaviour, or judge one, read the pages in `docs` that describe it:
 
@@ -13,7 +15,7 @@ Before you change a behaviour, or judge one, read the pages in `docs` that descr
 
 Consult the justfile to learn how to run tests and checks:
 
-@../justfile
+@../packages/update-time/justfile
 
 Consult the hooks to learn which rules they enforce:
 
@@ -27,9 +29,9 @@ Read the branch and working tree that the hook reports at the start of every tur
 
 ## Running and rewriting code
 
-Run every script with `just py`, which syncs the environment only where it changed. Run another tool through its recipe, such as `just fix FILES` to apply a linter's fix to the files it names, or else with `uv run`. Never call a Python interpreter yourself, neither the system one nor the one in `.venv/bin`. `just help py` says how to run it in another directory.
+Run every script with `just py`, which syncs the environment only where it changed. Run another tool through its recipe, such as `just fix FILES` to apply a linter's fix to the files it names, or else with `uv run --directory packages/update-time`. Never call a Python interpreter yourself, neither the system one nor the one in `.venv/bin`. `just help py` says how to run it in another directory. A script that imports `tools` or `tests` has to run in the folder of the package, with `just py` there.
 
-Rename a Python name with `just rename`, never by substitution. Then read the lines the tool lists, and change those that still mean the old name. `just help rename` says how to spell the name.
+Rename a Python name with `just rename`, never by substitution. Then read the lines the tool lists, and change those that still mean the old name. `just help rename` says how to spell the name. Neither `just rename` nor `just usages` runs in the folder of a package until the packages share one uv workspace. Until then, ask me before you rename, and count usages with `grep`.
 
 Any other bulk rewrite can destroy uncommitted work, whether you write a script or a `sed` one-liner. Follow these rules:
 
@@ -61,7 +63,7 @@ Develop test-first, in small steps, so I can steer.
 
 Keep a numbered list of candidate tests (T1, T2, …) with the status of each: todo, pass, or fail, and whether they drive new code or pin behavior. Every other list you put to me is numbered too, each with a prefix of its own: R for refactorings, F for findings, E for proposed edits, O for options. When you refer to an item, say what it is rather than only its label: quote the line or the sentence it is about. Drop a test from the list only once every test on it passes, or when I tell you to drop it. Every other item stays on a list you show me at each step until it is done or I drop it.
 
-Where the issue specifies little, offer to write a specification first. If accepted, write the specification as a markdown file in the repo root.
+Where the issue specifies little, offer to write a specification first. If accepted, write the specification as a markdown file in the root of the repository.
 
 Prepare a cycle by adding candidate tests to the list, then let me choose where to start. This holds for a feature, a bug fix, a task, and an increment alike. Before listing candidate tests for a bug, look for the same bug wherever the code does the same thing for another case. One cause is one issue and one fix: when you find the bug in another case, at whatever step, propose to widen the issue. Before listing candidate tests, identify refactorings that will make the tests easier to implement, and insert the refactorings at the top of the list.
 

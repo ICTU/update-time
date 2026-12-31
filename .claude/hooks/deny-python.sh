@@ -16,5 +16,5 @@ started="${start}${assignments}${wrappers}${assignments}"
 
 if printf '%s\n' "$command" | grep -qE "${started}(${interpreter}|${uv_run}[[:space:]]+(${interpreter}|[^[:space:];&|]+\.py|(-m|--module)))([[:space:]]|=|$)"; then
     jq -nc '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason:
-        "Run Python with just py, which puts the package on the path; never a python of its own, the system one or the one in .venv/bin, nor one that uv run starts on a module or a script. Run another tool with uv run where no recipe fits (see the Running and rewriting code section of CLAUDE.md). To run Python in another directory, change to it and call just --justfile <repository>/justfile py."}}'
+        "Run Python with just update-time py, which puts the package on the path; never a python of its own, the system one or the one in .venv/bin, nor one that uv run starts on a module or a script. Run another tool with uv run --directory packages/update-time where no recipe fits (see the Running and rewriting code section of CLAUDE.md). To run Python in another directory, change to it and call just --justfile <repository>/packages/update-time/justfile py."}}'
 fi

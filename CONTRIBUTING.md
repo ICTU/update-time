@@ -9,17 +9,17 @@
 
 ## How do I set up the project?
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [just](https://just.systems/man/en/packages.html). You can install just with `uv tool install rust-just`. The recipes in the `justfile` install the Python version and the dependencies the first time you run one.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [just](https://just.systems/man/en/packages.html). You can install just with `uv tool install rust-just`. The recipes in the `justfile` of Update-time install the Python version and the dependencies the first time you run one.
 
-Run `just` to list the recipes, and `just help RECIPE` to read about one of them.
+Run `just --list update-time` to list the recipes, and `just update-time help RECIPE` to read about one of them.
 
 ## How do I make a change?
 
 - Write a test for each change in behaviour. The tests have to cover all code.
-- Run `just verify` before you commit. It formats the code, and runs the tests and the checks.
-- Add a line to `CHANGELOG.md` under `[Unreleased]` when Update-time behaves differently for its users. Link the issue in that line.
-- Run `just docs` to build the documentation, and open `build/docs/index.html` to read it.
-- Leave the generated pages alone. Edit the template of a page, such as `docs/usage.md.in`, instead of the page that `just docs` generates from it.
+- Run `just update-time verify` before you commit. It formats the code, and runs the tests and the checks.
+- Add a line to `packages/update-time/CHANGELOG.md` under `[Unreleased]` when Update-time behaves differently for its users. Link the issue in that line.
+- Run `just update-time docs` to build the documentation, and open `packages/update-time/build/docs/index.html` to read it.
+- Leave the generated pages alone. Edit the template of a page, such as `packages/update-time/docs/usage.md.in`, instead of the page that `just update-time docs` generates from it.
 
 The [architecture](https://update-time.readthedocs.io/en/latest/architecture.html) shows the layers of the code. The [code review criteria](https://github.com/ICTU/update-time/blob/main/.claude/CLAUDE.md#code-review) apply to every change, also when you don't use an AI agent.
 

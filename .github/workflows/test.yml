@@ -24,18 +24,20 @@ jobs:
           persist-credentials: false
       - name: Read Python version
         run: |
-          echo "PYTHON_VERSION=$(cat .python-version)" >> $GITHUB_ENV
+          echo "PYTHON_VERSION=$(cat packages/update-time/.python-version)" >> $GITHUB_ENV
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version-file: pyproject.toml
+          version-file: packages/update-time/pyproject.toml
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Test
         run: |
           uv tool install rust-just
-          just _ci
+          just update-time _ci
       - name: SonarCloud scan
         uses: sonarsource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        with:
+          projectBaseDir: packages/update-time
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         if: env.SONAR_TOKEN != ''

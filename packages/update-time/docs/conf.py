@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1]))  # The root holds `tools`
+sys.path.insert(0, str(Path(__file__).parents[1]))  # The folder of the package holds `tools`
 
 from tools.generate_architecture import write_architecture
 from tools.generate_pages import write_pages

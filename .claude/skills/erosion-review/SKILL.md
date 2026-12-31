@@ -8,7 +8,7 @@ argument-hint: "[subject or folder] [since REVISION]"
 
 An agent adds code in small steps, and each step passes its review. The code base can still get worse, because each review sees one step. This review reads the code base as it stands now, and asks whether you would write it this way today.
 
-The review criteria in `.claude/CLAUDE.md` apply here too. This file adds what to look for across files and across time.
+The review criteria in `.claude/CLAUDE.md` apply here too, and so does what its first paragraph says about paths and recipes. This file adds what to look for across files and across time.
 
 Fix the trivial issues yourself. The other findings go on a list that the user chooses from.
 
@@ -19,8 +19,10 @@ Read `.claude/erosion-reviews.md` if it exists. It holds the commit of each earl
 The baseline is the revision the user names, or else the commit of the last review. On a first review, take the release of about a month ago from this list:
 
 ```console
-git tag --list 'v*' --format='%(refname:short) %(creatordate:short)'
+git tag --list 'v*' 'update-time-v*' --format='%(refname:short) %(creatordate:short)'
 ```
+
+The files moved from the root of the repository to `packages/update-time` on 2026-12-31. For a baseline from before the move, run the commands of the next section in the root, and give each path twice, as in `src packages/update-time/src`. Add `-M` to `git diff`, so that it compares a moved file with the original.
 
 The baseline shows where the code grew. It does not limit the review to what changed since.
 
@@ -30,14 +32,14 @@ Where the user names a subject or a folder, review that alone, with every lens b
 
 Run `just check` first. Report a failing check apart from the findings. Don't review what the checks enforce already.
 
-Then measure, with the baseline in place of `BASE`:
+Then measure in `packages/update-time`, with the baseline in place of `BASE`:
 
 | Question | Command |
 | :--- | :--- |
-| Which files grew? | `git diff --numstat BASE HEAD -- src tests tools docs .claude justfile` |
+| Which files grew? | `git diff --numstat BASE HEAD -- src tests tools docs justfile ../../.claude ../../justfile` |
 | Which files change most often? | `git log --format= --name-only BASE..HEAD -- src \| sort \| uniq -c \| sort -rn` |
 | Which files are largest? | `git grep -c '' HEAD -- 'src/*.py' 'tests/*.py' 'tools/*.py' 'docs/*.py'` |
-| How long is the prose? | `git grep -h '' BASE -- 'docs/*.md' 'docs/*.md.in' ':!docs/log-messages.md' ':!docs/architecture.md' \| wc -w`, and the same with `HEAD`. Do the same for `.claude/CLAUDE.md` |
+| How long is the prose? | `git grep -h '' BASE -- 'docs/*.md' 'docs/*.md.in' ':!docs/log-messages.md' ':!docs/architecture.md' \| wc -w`, and the same with `HEAD`. Do the same for `../../.claude/CLAUDE.md` |
 | Which rules were loosened? | `git diff BASE HEAD -- pyproject.toml .vale.ini tools/fixit_rules.py tests/update_time/test_architecture.py` |
 | Which suppressions are there? | `git grep -nE 'noqa\|nosec\|pragma: no cover\|: ignore\|lint-ignore\|lint-fixme' -- src tests tools 'docs/*.py'` |
 
@@ -134,8 +136,8 @@ For a single subject or folder, do the reading yourself.
 
 A candidate is a claim until you checked it. Do this yourself, also for what a subagent reports:
 
-1. Read the code it names, and the callers. Count them with `just usages NAME`.
-2. Find out why the code is as it is, with `git log -S 'SNIPPET' -- FILE` or `git blame`. If the reason still holds, drop the candidate.
+1. Read the code it names, and the callers. Count them with `git grep -nw NAME`.
+2. Find out why the code is as it is, with `git log --follow -S 'SNIPPET' -- FILE` or `git blame`. If the reason still holds, drop the candidate.
 3. For a suppression or an ignored rule, run `just mutate FILE just CHECK` with a replacement that leaves it out. The probe restores the file afterwards.
 4. Name what it costs: a bug it caused, a change that had to touch several files, or a reader it misleads. If you can't name a cost, drop the candidate.
 5. Work out the fix, and estimate the lines it removes and adds. If the fix adds more than it removes, say what makes up for that.
