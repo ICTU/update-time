@@ -10,6 +10,7 @@ exclude-newer-span = "P7D"
 members = [
     "mutation-time",
     "refactor-time",
+    "shared",
     "update-time",
 ]
 
@@ -1139,6 +1140,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/78/5d/dea1523ad4c93242561f12253f1abf8007da8f065670190e1262fc6144a5/ruff-0.17.8-py3-none-win_amd64.whl", hash = "sha256:8113402adfdac5d658656755bc8c56f457d28a9396aa6668c97d14df7f6a46d2", size = 10492674, upload-time = "2026-12-17T17:07:19.532Z" },
     { url = "https://files.pythonhosted.org/packages/e8/96/70da578a24876784bc3f79f4b7a1fa1b62e223d5583df41edd8794b23929/ruff-0.17.8-py3-none-win_arm64.whl", hash = "sha256:905fbc444636ab1625d9344b7a73053224a1012d18341d589cdce69b8f924c04", size = 9975276, upload-time = "2026-12-17T17:07:22.226Z" },
 ]
+
+[[package]]
+name = "shared"
+version = "0"
+source = { virtual = "shared" }
 
 [[package]]
 name = "shellingham"

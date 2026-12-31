@@ -21,7 +21,7 @@ def main() -> int:
     arguments = _arguments()
     loader = KillsTestLoader() if arguments.kills else unittest.TestLoader()
     # The coverage pass and the mutations pass run side by side, so each takes half the cores. The workers are
-    # spawned, which reaches them over pipes: a fork server is reached over a socket, which `tests` refuses.
+    # spawned, which reaches them over pipes: a fork server is reached over a socket, which Update-time's tests refuse.
     workers = max(1, (os.process_cpu_count() or 1) // 2)
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
         results = list(pool.map(_run_shard, _expanded_test_names(arguments.names or ["tests"]), repeat(loader)))
@@ -107,6 +107,6 @@ __all__ = [
 if __name__ == "__main__":
     # A shard's result travels back pickled, naming the module that defines its class. Under `coverage run -m`, the
     # `__main__` that name would point to is coverage's rather than this one, so run what the module defines instead.
-    from tools import run_tests  # noqa: PLW0406
+    from . import run_tests  # noqa: PLW0406
 
     sys.exit(run_tests.main())

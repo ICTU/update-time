@@ -16,6 +16,9 @@ help recipe="":
 # warning is suppressed by the --quiet flag on `uv sync`. See https://astral.sh/blog/uv-audit.
 export UV_MALWARE_CHECK := "1"
 
+# Let Python import the tools in the `shared` folder, in the root of the repository.
+export PYTHONPATH := module_directory() + "/" + repository
+
 # Run a tool from the environment without syncing it first, since the malware check makes every sync ask a server.
 # So every recipe running it depends on `install-py-dependencies`, which syncs where the environment is out of date.
 uv_run := "uv run --quiet --no-sync"
@@ -121,7 +124,7 @@ mutations_switched_off := '[ "${' + mutation_checks_off + ':-}" = 1 ]'
 progress(name, command) := start_progress() + " " + command + " " + end_progress(name)
 
 # The registered mutations stand aside while coverage runs, so coverage is measured over the tests alone and a line that only a mutated re-run reaches shows up as a gap.
-measured_run := switch_mutations_off + " " + coverage + " run -m tools.run_tests"
+measured_run := switch_mutations_off + " " + coverage + " run -m shared.tools.run_tests"
 
 # A measured run must reach 100%. Each test process writes a data file of its own, so the run starts by erasing the files a failed run left behind and ends by combining its own. The text report applies that gate and lists the lines no test reaches. A named subset is skipped rather than measured, since it reaches too little of the tree to meet the gate and its report names every file it never imports.
 coverage_command(tests) := if tests == "" { progress("test-coverage", coverage + " erase && " + measured_run + " && " + coverage + " combine --quiet && " + coverage + " report --show-missing") } else { skipped("test-coverage", "a named subset is not measured") }
@@ -133,7 +136,7 @@ mutations_command(tests) := if tests == "" { 'if ' + mutations_switched_off + ';
 mutations_run(tests) := 'label=test-mutations; if ' + mutations_switched_off + '; then label=test; fi; ' + progress('"$label"', mutations_tests(tests))
 
 # The tests the mutations pass runs. A full run loads the tests carrying a kills decorator alone, since the coverage pass runs every other test already.
-mutations_tests(tests) := python_m + " tools.run_tests " + if tests == "" { "--kills" } else { tests }
+mutations_tests(tests) := python_m + " shared.tools.run_tests " + if tests == "" { "--kills" } else { tests }
 
 # Run the unit tests under coverage, with the registered mutations standing aside, so coverage is measured over the tests alone. A named subset is skipped rather than measured.
 test-coverage *tests: install-py-dependencies (coverage-pass tests)
@@ -329,10 +332,6 @@ vulture: (py-check "vulture" f"{{ vulture }} {{ code }} {{ vulture_whitelist }}"
 [private]
 codespell: (py-check "codespell" f"{{ uv_run }} codespell")
 
-# Run yamllint to lint YAML files.
-[private]
-yamllint: (py-check "yamllint" f"{{ uv_run }} yamllint --strict -c tools/yamllint.yml -f {{ when_color('colored', 'auto') }} .")
-
 # Check the justfile for correct formatting.
 [private]
 check-justfile:
@@ -345,7 +344,7 @@ check: fixit bandit pip-audit uv-audit unconditional-checks
 # The quality checks that run whatever changed.
 [parallel]
 [private]
-unconditional-checks: ty mypy ruff simplint pyproject-fmt troml vulture codespell check-justfile yamllint
+unconditional-checks: ty mypy ruff simplint pyproject-fmt troml vulture codespell check-justfile
 
 # The exit status `run_if_changed` gives where it skips a command. A command it runs that exits with this status makes
 # the tool exit with 1, so the failure never reads as a skip.
@@ -355,7 +354,7 @@ skipped_status := "99"
 # say the step was skipped where they did not. A command running a nested `just` passes it `--no-deps` where the
 # recipe needs none of its dependencies, since this `just` installed them already.
 # The tool reads the standard library alone, so it runs outside the project's environment, which it may be installing.
-if_changed(name, inputs, command) := 'status=0; uv run --no-project --quiet python -m tools.run_if_changed --skipped-status ' + skipped_status + ' --record ' + name + ' --inputs ' + inputs + ' -- ' + command + ' || status=$?; if [ "$status" -eq ' + skipped_status + ' ]; then ' + skipped(name, "its inputs did not change since it last passed") + '; else exit "$status"; fi'
+if_changed(name, inputs, command) := 'status=0; uv run --no-project --quiet python -m shared.tools.run_if_changed --skipped-status ' + skipped_status + ' --record ' + name + ' --inputs ' + inputs + ' -- ' + command + ' || status=$?; if [ "$status" -eq ' + skipped_status + ' ]; then ' + skipped(name, "its inputs did not change since it last passed") + '; else exit "$status"; fi'
 
 # Lint the Python files that changed since the linter last passed, reading them whole, as a linter reads its comments.
 # A change to another input lints every Python file.
@@ -364,7 +363,7 @@ lint_if_changed(name, inputs, recipe) := if_changed(name, inputs + " --pass-chan
 # Run the tests where their inputs changed since they last passed.
 [private]
 test-if-changed: install-py-dependencies
-    {{ if_changed("test", "'*.py' justfile pyproject.toml " + lock_file + " " + python_version_file, "just test-passes") }}
+    {{ if_changed("test", "'*.py' '" + repository + "/shared/tools/*.py' justfile pyproject.toml " + lock_file + " " + python_version_file, "just test-passes") }}
 
 # Audit the Python dependencies where their inputs changed since they last passed. The advisory database is not an
 # input, so `just check` and CI report a new advisory against an unchanged lock, since they audit on every run.
@@ -430,7 +429,7 @@ update-whitelists: install-py-dependencies
 # environment, so they share the record of its last sync as well, in the root of the repository.
 [private]
 install-py-dependencies:
-    cd {{ repository }} && export PYTHONPATH="{{ module_directory() }}" && {{ if_changed("install-py-dependencies", environment_inputs, "just --justfile \"" + module_file() + "\" --no-deps uv-sync") }}
+    cd {{ repository }} && {{ if_changed("install-py-dependencies", environment_inputs, "just --justfile \"" + module_file() + "\" --no-deps uv-sync") }}
 
 # Sync the environment with the lock file.
 [private]
@@ -452,14 +451,14 @@ lock_file := repository + "/uv.lock"
 python_version_file := repository + "/.python-version"
 
 # What the environment the packages share depends on, as paths from the root of the repository.
-environment_inputs := "uv.lock pyproject.toml 'packages/*/pyproject.toml' .venv/pyvenv.cfg 'packages/*/justfile'"
+environment_inputs := "uv.lock pyproject.toml 'packages/*/pyproject.toml' .venv/pyvenv.cfg 'packages/*/justfile' shared/pyproject.toml shared/justfile"
 
 # The folders holding Python code.
-code := "src tests tools"
+code := "src tests"
 
 # === Output functions ===
 
-# Pick a tool-flag value based on `$_color` set by `start_capture`. Useful for tools whose color flag values aren't `auto`/`always`/`never` (e.g. bandit's `screen`/`txt`, yamllint's `colored`/`auto`).
+# Pick a tool-flag value based on `$_color` set by `start_capture`. Useful for tools whose color flag values aren't `auto`/`always`/`never` (e.g. bandit's `screen`/`txt`).
 when_color(yes, no) := f'$([ "$_color" = always ] && echo {{ yes }} || echo {{ no }})'
 
 # Prefix and suffix that wrap a command (such as a check): `{{ start_capture() }} <cmd> {{ end_capture(name) }}` captures stdout+stderr, prints `<recipe-name> PASS` or `FAIL`, and replays the captured output on failure. These lines, the SKIP line, and the spinner go to stderr, so stdout holds only what a recipe's command writes, such as the output of `just py`. Neither token contains the other, so a run's outcome cannot be misread by matching on a substring. The word is colored only on a terminal, so a run whose output is piped or captured is plain throughout and a reader of it needs no escape codes stripped.

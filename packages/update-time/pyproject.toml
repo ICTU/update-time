@@ -124,10 +124,13 @@ run.omit = [
 ]
 run.branch = true
 run.concurrency = [
-    "multiprocessing", # `tools/run_tests.py` runs the tests in processes of their own
+    "multiprocessing", # `shared/tools/run_tests.py` runs the tests in processes of their own
 ]
 run.data_file = "build/.coverage"
 run.parallel = true
+run.disable_warnings = [
+    "no-data-collected", # The process that starts the test processes runs no code of the package
+]
 report.fail_under = 100
 report.exclude_lines = [
     "if __name__ == .__main__.:", # The tests import a module rather than run it as a script

@@ -76,6 +76,9 @@ _DOMAIN_MODULES_DEPENDENCY_DOES_NOT_BUILD_ON: Final[re.Pattern[str]] = re.compil
 # them, and how a run logs is no decision a module takes about what it resolves.
 _LOGGING_SETTING: Final[str] = "LOG_LEVEL"
 
+# A recipe that runs a tool as a script, whether the tool is of this package or of the shared code.
+_TOOL_RUN_AS_SCRIPT: Final[re.Pattern[str]] = re.compile(r"python \S*tools/")
+
 
 class DependenciesTest(unittest.TestCase):
     """Unit test for module dependencies within the tool, the tooling, and the shared tests."""
@@ -132,10 +135,12 @@ class DependenciesTest(unittest.TestCase):
                         rule = project_files("src/").in_path(path).should_not().depend_on_files()
                         assert_passes(rule.in_path(_modules(f"package_managers/{ecosystem}/*")))
 
-    def test_the_tool_imports_nothing_from_the_mutation_checks(self):
-        """Test that the tool imports nothing from the mutation checks, which only the development dependencies hold."""
-        tool = project_files("src/").should_not().depend_on_external_modules()
-        assert_passes(tool.matching(_module_pattern("mutation_time")))
+    def test_the_tool_imports_nothing_from_the_mutation_checks_or_the_shared_code(self):
+        """Test that the tool imports nothing from the mutation checks or the shared code, which its wheel lacks."""
+        for module in ("mutation_time", "shared"):
+            with self.subTest(module):
+                tool = project_files("src/").should_not().depend_on_external_modules()
+                assert_passes(tool.matching(_module_pattern(module)))
 
 
 def _modules(glob: str) -> str:
@@ -532,7 +537,7 @@ class ToolInvocationTest(unittest.TestCase):
     def test_tools_are_run_as_modules(self):
         """Test that no recipe runs a tool as a script, reporting the recipe lines that do."""
         lines = pathlib.Path("justfile").read_text().splitlines()
-        self.assertEqual([line.strip() for line in lines if "python tools/" in line], [])
+        self.assertEqual([line.strip() for line in lines if _TOOL_RUN_AS_SCRIPT.search(line)], [])
 
 
 class SubmoduleImportTest(unittest.TestCase):

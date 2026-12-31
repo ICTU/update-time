@@ -7,10 +7,10 @@ linter, which reads the comments and docstrings too.
 The tool compares the inputs with their fingerprints in `build/`, and runs the command where the two differ. A command
 that passes leaves the fingerprints there, so the next run skips the command until an input changes again.
 
-Usage: `uv run --no-project python -m tools.run_if_changed --skipped-status STATUS --record NAME --inputs PATHSPEC ...
-[--pass-changed PATHSPEC ...] [--whole-files] -- COMMAND`, which exits with STATUS where every input is unchanged, and
-with the command's exit status where one changed. A command exiting with STATUS makes the tool exit with 1, so a failure
-never reads as a skip.
+Usage: `uv run --no-project python -m shared.tools.run_if_changed --skipped-status STATUS --record NAME
+--inputs PATHSPEC ... [--pass-changed PATHSPEC ...] [--whole-files] -- COMMAND`, which exits with STATUS where every
+input is unchanged, and with the command's exit status where one changed. A command exiting with STATUS makes the tool
+exit with 1, so a failure never reads as a skip.
 
 The inputs are the files the pathspecs match. A pathspec naming one file counts that file even where git ignores it.
 The files `--pass-changed` names count as inputs too, and the command gets the ones that changed since it last passed
