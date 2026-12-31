@@ -1,6 +1,9 @@
 # Run a recipe of a package with `just PACKAGE RECIPE`, such as `just update-time verify`.
 
-set positional-arguments
+import 'shared/repository.just'
+
+# The root of the repository.
+repository := "."
 
 # Update the dependencies of a software repository.
 mod update-time 'packages/update-time'
@@ -14,37 +17,25 @@ mod refactor-time 'packages/refactor-time'
 # Test and check the code the packages share.
 mod shared
 
-_default:
-    @just --list
-
-# List all recipes, or show usage (options and arguments) for one recipe, e.g. `just help rename`.
-help recipe="":
-    @if [ -z "{{ recipe }}" ]; then just --list; \
-    else just --usage {{ recipe }}; \
-    if just --show {{ recipe }}-help > /dev/null 2>&1; then just {{ recipe }}-help; fi; fi
-
-# Run a tool from the environment the packages share, which `install-py-dependencies` of any package syncs.
-uv_run := "uv run --quiet --no-sync"
-
 # Report where the packages use a name, and how many usages it has. See `just help usages`.
-usages name: update-time::install-py-dependencies
-    @{{ uv_run }} refactor-time usages "$@"
+usages name: install-py-dependencies
+    {{ uv_run }} refactor-time usages "$@"
 
 [private]
-usages-help: update-time::install-py-dependencies
-    @{{ uv_run }} refactor-time usages --help
+usages-help: install-py-dependencies
+    {{ uv_run }} refactor-time usages --help
 
 # Rename a name everywhere the packages use it. See `just help rename`.
-rename old new: update-time::install-py-dependencies
-    @{{ uv_run }} refactor-time rename "$@"
+rename old new: install-py-dependencies
+    {{ uv_run }} refactor-time rename "$@"
 
 [private]
-rename-help: update-time::install-py-dependencies
-    @{{ uv_run }} refactor-time rename --help
+rename-help: install-py-dependencies
+    {{ uv_run }} refactor-time rename --help
 
 # Update direct and indirect dependencies in the whole repository, with Update-time from the working tree. Set GITHUB_TOKEN, DOCKER_HUB_USERNAME, and DOCKER_HUB_TOKEN to prevent hitting rate limits. Without Maven on the path, the run reports an error for each pom.xml it finds and leaves that pom as it is.
-update-dependencies *args: update-time::install-py-dependencies
-    @{{ uv_run }} update-time "$@"
+update-dependencies *args: install-py-dependencies
+    {{ uv_run }} update-time "$@"
 
 alias update-deps := update-dependencies
 
@@ -53,9 +44,12 @@ alias update-deps := update-dependencies
 [private]
 format-after-edit: update-time::format-after-edit mutation-time::format-after-edit refactor-time::format-after-edit shared::format-after-edit
 
-# Audit the GitHub Actions workflows with zizmor.
-zizmor: update-time::install-py-dependencies
-    @{{ uv_run }} zizmor --no-progress --quiet .github/workflows
+# Run the checks of the whole repository, which `check` and `verify` of each package run as well.
+check: repository-checks
+
+# Format the pyproject.toml files and the justfiles.
+fix: install-py-dependencies
+    {{ fix_repository }}
 
 # Check that the modules of each package import where only the package is installed. The environment the packages share hides a dependency that a package does not declare.
 [parallel]
@@ -85,8 +79,8 @@ check-wheel package extras="":
 _ci:
     #!/usr/bin/env bash
     status=0
-    echo "=== zizmor ===" >&2
-    just zizmor || status=1
+    echo "=== check ===" >&2
+    just check || status=1
     echo "=== check-wheels ===" >&2
     just check-wheels || status=1
     for justfile in packages/*/justfile shared/justfile; do

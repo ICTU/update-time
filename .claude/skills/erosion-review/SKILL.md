@@ -32,17 +32,17 @@ Where the user names a subject or a folder, review that alone, with every lens b
 
 ## 2. Measure
 
-Run `just check` first. Report a failing check apart from the findings. Don't review what the checks enforce already.
+Run `just update-time check` first. Report a failing check apart from the findings. Don't review what the checks enforce already.
 
 Then measure in `packages/update-time`, with the baseline in place of `BASE`:
 
 | Question | Command |
 | :--- | :--- |
-| Which files grew? | `git diff --numstat BASE HEAD -- src tests tools docs justfile ../../.claude ../../justfile` |
+| Which files grew? | `git diff --numstat BASE HEAD -- src tests tools docs justfile ../../.claude ../../justfile ../../shared` |
 | Which files change most often? | `git log --format= --name-only BASE..HEAD -- src \| sort \| uniq -c \| sort -rn` |
 | Which files are largest? | `git grep -c '' HEAD -- 'src/*.py' 'tests/*.py' 'tools/*.py' 'docs/*.py'` |
 | How long is the prose? | `git grep -h '' BASE -- 'docs/*.md' 'docs/*.md.in' ':!docs/log-messages.md' ':!docs/architecture.md' \| wc -w`, and the same with `HEAD`. Do the same for `../../.claude/CLAUDE.md` |
-| Which rules were loosened? | `git diff BASE HEAD -- pyproject.toml .vale.ini tools/fixit_rules.py tests/update_time/test_architecture.py` |
+| Which rules were loosened? | `git diff BASE HEAD -- pyproject.toml ../../pyproject.toml ../../.yamllint.yml .vale.ini tools/fixit_rules.py tests/update_time/test_architecture.py` |
 | Which suppressions are there? | `git grep -nE 'noqa\|nosec\|pragma: no cover\|: ignore\|lint-ignore\|lint-fixme' -- src tests tools 'docs/*.py'` |
 
 A backslash before a `|` belongs to the table, not to the command.
@@ -64,7 +64,7 @@ The architecture tests check that each import is allowed, not that it makes sens
 - Did a rank or a rule in `test_architecture.py` change to let one import through? Read the commit that changed it.
 - Does a shared module ask which package manager or file it serves? That decision belongs to the package manager or the file.
 - Would you draw the same layers today? Look for a layer that holds two subjects, two layers that always change together, and a layer with hardly anything in it.
-- Does each file outside `src` sit where you would look for it? Check `tools/`, the test support modules, the recipes in the `justfile`, and `docs`.
+- Does each file outside `src` sit where you would look for it? Check `tools/`, the test support modules, the recipes in the `justfile` and in `shared/*.just`, and `docs`.
 
 ### Duplicated decisions
 
@@ -77,7 +77,7 @@ Look for one decision taken in several places, also where the lines differ.
 
 ### Accumulated special cases
 
-A special case is cheap to add, and nobody removes it later. Several special cases together often mean that the general rule is wrong. Look in the code, the `justfile`, the hooks, and the configuration of the checks.
+A special case is cheap to add, and nobody removes it later. Several special cases together often mean that the general rule is wrong. Look in the code, the justfiles, the hooks, and the configuration of the checks.
 
 - Which functions gained a flag, an optional parameter, or an early return for one caller?
 - Which enums or tables gain a member for each new feature? Ask whether the members share a rule that could replace them.
