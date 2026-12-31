@@ -10,6 +10,8 @@ An agent adds code in small steps, and each step passes its review. The code bas
 
 The review criteria in `.claude/CLAUDE.md` apply here too, and so does what its first paragraph says about paths and recipes. This file adds what to look for across files and across time.
 
+The commands below measure Update-time alone, so tell the user that the review leaves out Mutation-time and Refactor-time.
+
 Fix the trivial issues yourself. The other findings go on a list that the user chooses from.
 
 ## 1. Set the baseline
