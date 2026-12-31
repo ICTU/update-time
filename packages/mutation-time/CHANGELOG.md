@@ -34,7 +34,7 @@ No changes yet.
 
 ### Changed
 
-- A `kills.replace` whose mutation another `kills` helper makes with the same snippet fails the test, naming that helper, instead of the fixit rule `KillsReplaceInsteadOfHelper` reporting it. The rule and the `lint` extra are gone. Closes [#4](https://github.com/ICTU/mutation-time/issues/4).
+- A `kills.replace` fails the test when another `kills` helper makes the same mutation with the same snippet. The message names that helper. The fixit rule `KillsReplaceInsteadOfHelper` reported this before. The rule and the `lint` extra are gone. Closes [#4](https://github.com/ICTU/mutation-time/issues/4).
 
 ## 0.0.2 - 2026-12-16
 

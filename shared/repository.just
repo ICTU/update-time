@@ -4,7 +4,9 @@
 import 'base.just'
 
 just_fmt := "just --unstable --fmt"
-pyproject_fmt := uv_run + " pyproject-fmt --no-generate-python-version-classifiers"
+
+# Keep the trailing zeros of a version specifier, such as those of `==15.0.0`.
+pyproject_fmt := uv_run + " pyproject-fmt --no-generate-python-version-classifiers --indent 4 --keep-full-version"
 
 # The files to format, as paths from the root of the repository.
 justfiles_to_format := "justfile shared/justfile shared/*.just packages/*/justfile"

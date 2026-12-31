@@ -23,7 +23,7 @@ from .visibility import (
 class VisibilityTest(unittest.TestCase):
     """Test that a public module-level name has callers outside the module defining it.
 
-    Constants, functions, and classes are all checked, bar the names reached without a call: a class a framework
+    Constants, functions, and classes are all checked, bar the names reached without a call: a class `unittest`
     discovers, and the entry point a module runs when run as a script.
     """
 
@@ -154,11 +154,6 @@ class VisibilityTest(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertEqual(self.reported(module_local_definitions, {"mod.py": source}), ["Klass"])
 
-    def test_a_lint_rule_is_not_reported(self):
-        """Test that a class the linter discovers is not reported."""
-        source = "from fixit import LintRule\n\n\nclass Rule(LintRule): ...\nclass Klass: ...\n"
-        self.assertEqual(self.reported(module_local_definitions, {"mod.py": source}), ["Klass"])
-
     def test_an_entry_point_is_not_reported(self):
         """Test that the function a module runs when run as a script is not reported, unlike one merely named so.
 
@@ -167,7 +162,7 @@ class VisibilityTest(unittest.TestCase):
         defined = "def main(): ...\ndef local(): ...\n"
         for case, source in {
             "entry point": f'{defined}\n\nif __name__ == "__main__":\n    main()\n',
-            "named main only": defined,
+            "behind another condition": f"{defined}\n\nif DEBUG:\n    main()\n",
         }.items():
             with self.subTest(case=case):
                 expected = ["local"] if case == "entry point" else ["local", "main"]

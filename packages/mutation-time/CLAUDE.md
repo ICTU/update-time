@@ -18,4 +18,4 @@ Consult the justfile to learn how to run tests and checks:
 ## TDD
 
 - `tests/test_architecture.py` ranks the modules of the package.
-- Mutation-time works with unittest, pytest, coverage, and fixit. Run them before the README says what they do.
+- Mutation-time works with unittest, pytest, and coverage. Run them before the README says what they do.

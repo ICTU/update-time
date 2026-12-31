@@ -1,5 +1,7 @@
 # The recipes for the code the packages share.
 
+set allow-duplicate-recipes
+
 import 'common.just'
 
 # The root of the repository.
@@ -7,3 +9,11 @@ repository := ".."
 
 # The folders holding Python code.
 code := "tests tools"
+
+# The checks that the shared code has on top of the common ones.
+[private]
+extra-checks: fixit-rules
+
+# Check the local fixit rules with their own test cases.
+[private]
+fixit-rules: (py-check "fixit-rules" f"{{ fixit }} test .tools.fixit_rules")

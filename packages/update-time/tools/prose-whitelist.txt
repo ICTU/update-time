@@ -9,7 +9,6 @@ A `start` that opens no object yields nothing, so a section declared as anything
 A backticked run holding anything else — a `path:line`, an `# update-time: ignore` marker — is skipped here, and the twin check would skip it in any case, since no name the code binds has that shape.
 A bare word parses as a name, with no call in it.
 A check about the version a reference is left on has none to run on where the reference pins none, so its scope holds nothing back there.
-A class a framework discovers is found by scanning the module rather than by importing it, and an entry point is reached by running its file, so neither has a caller to find and reporting it would buy nothing.
 A condition rather than a rule of its own because archunitpython records a dependency on the module a name comes from, not on the name, and a source may use `cooldown.within_cooldown` while reading no setting.
 A constraint on the versions a reference may update to: keep the candidates it matches, or drop them.
 A dependency a file declares, and where the file says its release comes from.
@@ -227,7 +226,6 @@ The `cvss` package ships no type information, scores a v3 vector as a `Decimal` 
 The `item` is the text its creator spelled, compared as no part of the bound, so two spellings of one bound are equal and cache alike.
 The advisory the sample vulnerability warning names, rated critical so it is reported at every risk level.
 The advisory the updater tests pin django to a vulnerable version for, and what Update-time reads it as.
-The bases a framework finds by scanning rather than by importing: `unittest` discovers a test case, fixit a rule.
 The bound an `ignore[update]` expresses: the complement of `NO_BOUND`, dropping every version.
 The changes of a version no changelog records, which no markup is written in.
 The characters a Python distribution's name treats as one and the same separator (see `normalized_python_name`).
@@ -244,7 +242,6 @@ The directory a monorepo builds the package from.
 The file is part of the reference rather than of the dependency, and the `NewVersionGetter` contract leaves no room for it, so each reference closes over its own.
 The file type each updater scans, and the function that scans it.
 The first request batches every pin the check looks up; the ones after it follow from what it answered.
-The guard a module runs its entry point behind, spelled as `ast.unparse` writes it whatever quotes the source used.
 The host these tests serve a repository's files at, one URL per file name.
 The host these tests serve a repository's trees at, one URL per directory name.
 The identifier is opaque to Update-time, so whatever follows the `=` is taken as the user spelled it, and an item with nothing after the `=` names no advisory.

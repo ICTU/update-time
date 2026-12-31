@@ -61,7 +61,7 @@ Mutation-time applies a mutation in memory, so a run that stops halfway does not
 
 Each helper returns a `Registration`, the decorator that registers the mutation. Stack several helpers on one test to register several mutations. The test checks them from top to bottom.
 
-A `kills.replace` whose mutation another helper makes with the same snippet fails the test, and the test does not run against its mutation. The message names the helper to use instead:
+A `kills.replace` fails the test when another helper makes the same mutation with the same snippet. The test then does not run against that mutation. The message names the helper to use instead:
 
 ```text
 replaces `number % 2 == 0` with `False` — register this mutation with `kills.force_false` instead
