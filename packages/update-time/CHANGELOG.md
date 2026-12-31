@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.78 - 2026-12-31
+
 ### Changed
 
 - Move Update-time to the [Tool-time](https://github.com/ICTU/tool-time) repository. Part of [#686](https://github.com/ICTU/tool-time/issues/686).
