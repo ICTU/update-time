@@ -16,7 +16,7 @@ Each tool is a package with a folder in `packages`. Put the name of the package 
 ## How do I make a change?
 
 - Write a test for each change in behaviour. The tests have to cover all code.
-- Run `just PACKAGE verify` before you commit, for each package you changed. It formats the code, and runs the tests and the checks.
+- Run `just PACKAGE verify` before you commit, for each package you changed. It formats the code, and runs the tests and the checks. Run `just update-time verify` as well when you changed a file outside `packages`, since it checks those files.
 - Run `just zizmor` when you change a GitHub Actions workflow. It looks for security problems.
 - Add a line to the `CHANGELOG.md` of the package under `[Unreleased]` when the tool behaves differently for its users. Link the issue in that line.
 - Update the `README.md` of the package when it describes the behaviour you change.

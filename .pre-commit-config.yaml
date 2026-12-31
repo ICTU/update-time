@@ -1,5 +1,5 @@
 ---
-# Pre-commit hooks for the Update-time repository. Enable them with `uvx pre-commit install`.
+# Pre-commit hooks for the repository. Enable them with `uvx pre-commit install`.
 # Update-time keeps the rev of the hooks up to date and pinned; run `just update-time update-deps` to bump it.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
