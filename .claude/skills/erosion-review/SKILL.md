@@ -26,6 +26,8 @@ git tag --list 'v*' 'update-time-v*' --format='%(refname:short) %(creatordate:sh
 
 The files moved from the root of the repository to `packages/update-time` on 2026-12-31. For a baseline from before the move, run the commands of the next section in the root, and give each path twice, as in `src packages/update-time/src`. Add `-M` to `git diff`, so that it compares a moved file with the original.
 
+The local fixit rules moved from `packages/update-time/tools` to `shared/tools` in step 8 of issue 686. For a baseline from before that move, add the earlier path of `fixit_rules.py` to the command that shows which rules were loosened, and `-M` as well.
+
 The baseline shows where the code grew. It does not limit the review to what changed since.
 
 Where the user names a subject or a folder, review that alone, with every lens below that applies to it.
@@ -42,7 +44,7 @@ Then measure in `packages/update-time`, with the baseline in place of `BASE`:
 | Which files change most often? | `git log --format= --name-only BASE..HEAD -- src \| sort \| uniq -c \| sort -rn` |
 | Which files are largest? | `git grep -c '' HEAD -- 'src/*.py' 'tests/*.py' 'tools/*.py' 'docs/*.py'` |
 | How long is the prose? | `git grep -h '' BASE -- 'docs/*.md' 'docs/*.md.in' ':!docs/log-messages.md' ':!docs/architecture.md' \| wc -w`, and the same with `HEAD`. Do the same for `../../.claude/CLAUDE.md` |
-| Which rules were loosened? | `git diff BASE HEAD -- pyproject.toml ../../pyproject.toml ../../.yamllint.yml .vale.ini tools/fixit_rules.py tests/update_time/test_architecture.py` |
+| Which rules were loosened? | `git diff BASE HEAD -- pyproject.toml ../../pyproject.toml ../../.yamllint.yml .vale.ini ../../shared/tools/fixit_rules.py tests/update_time/test_architecture.py` |
 | Which suppressions are there? | `git grep -nE 'noqa\|nosec\|pragma: no cover\|: ignore\|lint-ignore\|lint-fixme' -- src tests tools 'docs/*.py'` |
 
 A backslash before a `|` belongs to the table, not to the command.

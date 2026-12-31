@@ -1,4 +1,4 @@
-"""Local fixit rules, enabled via `[tool.fixit]` in pyproject.toml."""
+"""Local fixit rules, enabled via `[tool.fixit]` in the `pyproject.toml` of the repository."""
 
 import inspect
 import re

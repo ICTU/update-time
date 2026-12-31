@@ -12,8 +12,8 @@ repository := "../.."
 # The folders holding Python code. The code in `docs` is the configuration of Sphinx.
 code := "src tests tools docs"
 
-# The prose outside the folders holding code: the Markdown files of the package and of the repository, the guidelines, the skills, and the shared code.
-prose_outside_code_folders := "*.md " + repository + "/*.md " + repository + "/.claude/CLAUDE.md " + repository + "/.claude/skills " + repository + "/shared"
+# The prose outside the folders holding code: the Markdown files of all packages and of the repository, the guidelines, the skills, and the shared code.
+prose_outside_code_folders := repository + "/packages/*/*.md " + repository + "/*.md " + repository + "/.claude/CLAUDE.md " + repository + "/.claude/skills " + repository + "/shared"
 
 # The prose outside the Python code: the documentation and its templates, and the prose outside the code folders.
 prose := "docs " + prose_outside_code_folders
@@ -22,7 +22,6 @@ prose := "docs " + prose_outside_code_folders
 
 # Sphinx reads the settings in docs/conf.py by name, so vulture would report each of them as unused.
 vulture_exclusions := ".venv,docs/conf.py"
-local_fixit_rules := "tools/fixit_rules.py"
 test_inputs := "'docs/*.md.in' 'src/*.xml'"
 
 # === Run checks ===

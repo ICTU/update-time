@@ -7,15 +7,21 @@ import 'repository.just'
 # it, the language server that `just usages` and `just rename` ask misses usages of the shared tools.
 export PYTHONPATH := module_directory() + "/" + repository
 
+# Coverage looks for its settings in the current folder alone, so name the file that holds them.
+export COVERAGE_RCFILE := module_directory() + "/" + settings_file
+
+coverage := uv_run + " coverage"
 fixit := uv_run + " fixit --quiet"
+mypy := uv_run + " mypy --exclude " + vulture_whitelist
 ruff := uv_run + " ruff --quiet"
 simplint := uv_run + " simplint"
 troml := uv_run + " troml"
-ty := uv_run + ' ty check --no-progress --error-on-warning --color=${_color:-auto}'
-vulture := uv_run + " vulture --exclude " + vulture_exclusions + " --min-confidence 0"
+ty := uv_run + ' ty check --no-progress --error-on-warning --color=${_color:-auto} --exclude ' + vulture_whitelist
+vulture := uv_run + " vulture --config " + settings_file + " --exclude " + vulture_exclusions + " --min-confidence 0"
 vulture_exclusions := ".venv"
+
+# The dead code vulture passes over. Vulture writes it as bare names, which are not code to type check.
 vulture_whitelist := "tools/vulture-whitelist.py"
-coverage := uv_run + " coverage"
 
 # === Run tests ===
 
@@ -175,29 +181,23 @@ ty: (py-check "ty" f"{{ ty }} {{ code }}")
 
 # Run mypy to type check Python code.
 [private]
-mypy: (py-check "mypy" f"{{ uv_run }} mypy {{ code }}")
+mypy: (py-check "mypy" f"{{ mypy }} {{ code }}")
 
 # The Python files under the code folders, as git pathspecs.
 code_globs := replace_regex(code, '(\S+)', "'$1/*.py'")
 
-# The file holding the local fixit rules of the package, where it has any.
-local_fixit_rules := ""
-
-# Lint the files with fixit, after checking the local fixit rules with their own test cases.
-fixit_command(files) := (if local_fixit_rules == "" { "" } else { fixit + " test ." + replace(without_extension(local_fixit_rules), "/", ".") + " && " }) + fixit + " lint " + files
-
 # Run fixit to lint Python code.
 [private]
-fixit: (py-check "fixit" fixit_command(code))
+fixit: (py-check "fixit" f"{{ fixit }} lint {{ code }}")
 
 # Run fixit over the Python files that changed since it last passed.
 [private]
 fixit-if-changed: install-py-dependencies
-    {{ lint_if_changed("fixit", local_fixit_rules + " pyproject.toml " + justfiles + " " + lock_file, "fixit-files") }}
+    {{ lint_if_changed("fixit", fixit_rules + " " + settings_file + " " + justfiles + " " + lock_file, "fixit-files") }}
 
 [private]
 fixit-files *files:
-    {{ start_capture() }} {{ fixit_command('"$@"') }} {{ end_capture("fixit") }}
+    {{ start_capture() }} {{ fixit }} lint "$@" {{ end_capture("fixit") }}
 
 # Run ruff to lint and check the formatting of Python code.
 [private]
@@ -218,14 +218,14 @@ bandit: (py-check "bandit" bandit_command(code))
 # Run bandit over the Python files that changed since it last passed.
 [private]
 bandit-if-changed: install-py-dependencies
-    {{ lint_if_changed("bandit", "pyproject.toml " + justfiles + " " + lock_file, "bandit-files") }}
+    {{ lint_if_changed("bandit", justfiles + " " + lock_file, "bandit-files") }}
 
 [private]
 bandit-files *files:
     {{ start_capture() }} {{ bandit_command('"$@"') }} {{ end_capture("bandit") }}
 
 # Check the files with bandit for security issues.
-bandit_command(files) := uv_run + " bandit --configfile pyproject.toml --quiet --recursive --format " + when_color("screen", "txt") + " " + files
+bandit_command(files) := uv_run + " bandit --quiet --recursive --format " + when_color("screen", "txt") + " " + files
 
 # Run vulture to check for dead Python code.
 [private]
@@ -260,7 +260,7 @@ test_inputs := ""
 # its source is an input.
 [private]
 test-if-changed: install-py-dependencies install-test-data
-    {{ if_changed("test", "'*.py' '" + repository + "/packages/mutation-time/src/*.py' '" + repository + "/shared/tools/*.py' " + justfiles + " pyproject.toml " + lock_file + " " + python_version_file + " " + test_inputs, "just test-passes") }}
+    {{ if_changed("test", "'*.py' '" + repository + "/packages/mutation-time/src/*.py' '" + repository + "/shared/tools/*.py' " + justfiles + " pyproject.toml " + settings_file + " " + lock_file + " " + python_version_file + " " + test_inputs, "just test-passes") }}
 
 # Run the checks, with fixit, the audits, and the tests where their inputs changed, at the same time; none reads what
 # another writes.
@@ -317,6 +317,12 @@ update-vulture-whitelist: install-py-dependencies
 _ci: test package-checks
 
 # === Files ===
+
+# The local fixit rules.
+fixit_rules := repository + "/shared/tools/fixit_rules.py"
+
+# The settings of the tools.
+settings_file := repository + "/pyproject.toml"
 
 # The Python version of the uv workspace.
 python_version_file := repository + "/.python-version"

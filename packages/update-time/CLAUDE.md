@@ -26,7 +26,6 @@ Consult the justfile to learn how to run tests and checks:
 
 ## TDD
 
-- Coverage omits the fixit rules in `tools/fixit_rules.py`. Pin each of their branches with the VALID and INVALID cases that `just fixit` runs.
 - `tests/update_time/test_architecture.py` ranks what a layer may import, while `docs/architecture.md`, which `just docs` generates, only draws what each layer imports today.
 - Update-time drives Maven, uv, npm, and pnpm. Run them before the documentation says what they do.
 

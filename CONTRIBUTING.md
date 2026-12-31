@@ -16,7 +16,7 @@ Each tool is a package with a folder in `packages`. Put the name of the package 
 ## How do I make a change?
 
 - Write a test for each change in behaviour. The tests have to cover all code.
-- Run `just PACKAGE verify` before you commit, for each package you changed. It formats the code, and runs the tests and the checks. Run `just update-time verify` as well when you changed a Markdown file outside `packages`, since it checks the prose of those files. Verify all packages and `shared` when you changed Mutation-time, `shared`, the `pyproject.toml` in the root, or `uv.lock`, since every package uses those.
+- Run `just PACKAGE verify` before you commit, for each package you changed. It formats the code, and runs the tests and the checks. Run `just update-time verify` as well when you changed a Markdown file outside `packages/update-time`, since it checks the prose of those files. Verify all packages and `shared` when you changed Mutation-time, `shared`, the `pyproject.toml` in the root, or `uv.lock`, since every package uses those.
 - Run `just check` when you only changed another file, such as a GitHub Actions workflow or the `justfile` in the root. It audits the dependencies and the workflows. It also checks the spelling, and the formatting of the justfiles, the `pyproject.toml` files, and the YAML files. `just PACKAGE verify` runs these checks as well.
 - Run `just check-wheels` when you change the dependencies or the imports of a package. It installs each package on its own, and finds an import that fails there.
 - Add a line to the `CHANGELOG.md` of the package under `[Unreleased]` when the tool behaves differently for its users. Link the issue in that line.
