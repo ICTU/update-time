@@ -1,5 +1,4 @@
 __pycache__
-.claude/settings.local.json
 .coverage
 .pypirc
 .venv/
