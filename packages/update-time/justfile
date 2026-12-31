@@ -352,11 +352,6 @@ vale: docs (py-check "vale" f"{{ uv_run }} vale sync || echo 'vale sync failed, 
 [private]
 yamllint: (py-check "yamllint" f"{{ uv_run }} yamllint --strict -c tools/yamllint.yml -f {{ when_color('colored', 'auto') }} . {{ yaml_outside_package }}")
 
-# Run zizmor to audit GitHub Action workflows.
-[private]
-zizmor: install-py-dependencies
-    {{ start_capture() }} {{ uv_run }} zizmor --no-progress --quiet {{ repository }}/.github/workflows {{ end_capture("zizmor") }}
-
 # Check the justfiles of the package and of the repository for correct formatting.
 [private]
 check-justfile:
@@ -374,7 +369,7 @@ check-readability: install-nltk-data docs (py-check "check-readability" f"{{ pyt
 
 # Run the quality checks. Run one by name for a quicker loop, e.g. `just ruff` or `just mypy`.
 [parallel]
-check: fixit bandit pip-audit uv-audit zizmor unconditional-checks
+check: fixit bandit pip-audit uv-audit unconditional-checks
 
 # The quality checks that run whatever changed.
 [parallel]
@@ -411,16 +406,11 @@ pip-audit-if-changed: install-py-dependencies
 uv-audit-if-changed: install-py-dependencies
     {{ if_changed("uv-audit", "uv.lock justfile", "just --no-deps uv-audit") }}
 
-# Audit the workflows where their inputs changed since they last passed.
-[private]
-zizmor-if-changed: install-py-dependencies
-    {{ if_changed("zizmor", "'" + repository + "/.github/workflows/*' uv.lock justfile", "just --no-deps zizmor") }}
-
 # Run the checks, with fixit, the audits, and the tests where their inputs changed, at the same time; none reads what
 # another writes.
 [parallel]
 [private]
-test-and-check: test-if-changed fixit-if-changed bandit-if-changed pip-audit-if-changed uv-audit-if-changed zizmor-if-changed unconditional-checks
+test-and-check: test-if-changed fixit-if-changed bandit-if-changed pip-audit-if-changed uv-audit-if-changed unconditional-checks
 
 # Format the code, then run the checks, with fixit, the audits, and the tests where their inputs changed: what a TDD step ends with.
 verify: format test-and-check

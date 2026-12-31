@@ -29,9 +29,9 @@ dependencies = []
 optional-dependencies.audit = [
     "coverage>=7.18",
 ]
-urls.Changelog = "https://github.com/ICTU/mutation-time/blob/main/CHANGELOG.md"
-urls.Issues = "https://github.com/ICTU/mutation-time/issues"
-urls.Repository = "https://github.com/ICTU/mutation-time"
+urls.Changelog = "https://github.com/ICTU/tool-time/blob/main/packages/mutation-time/CHANGELOG.md"
+urls.Issues = "https://github.com/ICTU/tool-time/issues"
+urls.Repository = "https://github.com/ICTU/tool-time"
 
 [dependency-groups]
 dev = [
@@ -51,7 +51,6 @@ dev = [
     "uv==0.14.0",
     "vulture==2.16",
     "yamllint==1.38.0",
-    "zizmor==1.33.1",
 ]
 
 [tool.uv]

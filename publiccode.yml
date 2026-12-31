@@ -29,7 +29,11 @@ description:
       mutation testing, and refactoring Python code. Each tool is published
       separately on PyPI.
     features:
-      - Update-time updates dependencies
+      - Mutation-time makes each unittest test prove that it guards the code it
+        claims to guard.
+      - Refactor-time renames the names in a Python repository, and reports
+        where a name is used.
+      - Update-time updates the dependencies of a software repository.
 legal:
   license: Apache-2.0
   mainCopyrightOwner: ICTU

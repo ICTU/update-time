@@ -1,21 +1,14 @@
-Update-time is a package in `packages/update-time`. The paths in this file are relative to that folder, except those in `.claude`. The recipes run from the root of the repository with the name of the package in front, so `just verify` in this file stands for `just update-time verify`. The command that `just mutate` runs is the exception. It runs in the folder of the package, so leave the name out there, as in `just update-time mutate FILE just ruff`. With the name the command fails, and the probe takes that for a kill.
+Each tool is a package with a folder in `packages`, such as `packages/update-time`. The paths in this file are relative to the folder of the package you work on, except those in `.claude`. The recipes run from the root of the repository with the name of the package in front, so `just verify` in this file stands for `just PACKAGE verify`, such as `just update-time verify`. The command that `just mutate` runs is the exception. It runs in the folder of the package, so leave the name out there, as in `just update-time mutate FILE just ruff`. With the name the command fails, and the probe takes that for a kill.
 
-Consult the README to understand the project:
+Read the `CLAUDE.md` of a package, such as `packages/update-time/CLAUDE.md`, before you work on that package, and again after a compaction. It holds the guidelines for that package alone, and names its README and its justfile. Read those as well.
 
-@../packages/update-time/README.md
+Consult the README to learn which packages there are:
 
-Before you change a behaviour, or judge one, read the pages in `docs` that describe it:
+@../README.md
 
-- `usage.md.in`: the command-line options, the log levels, the workflow, and the rate limits
-- `updating.md.in`: what is updated, the package managers, pinning, the cooldown, and the update level
-- `warnings.md.in`: stale, yanked, vulnerable, and archived dependencies
-- `markers.md.in`: the `# update-time:` markers, and the terms for their parts
-- `log-messages.md.in`: what each log message means
-- a page per dependency type, such as `python-dependencies.md` and `docker-images.md.in`
+Consult the justfile to learn which recipes run for the whole repository:
 
-Consult the justfile to learn how to run tests and checks:
-
-@../packages/update-time/justfile
+@../justfile
 
 Consult the hooks to learn which rules they enforce:
 
@@ -29,7 +22,7 @@ Read the branch and working tree that the hook reports at the start of every tur
 
 ## Running and rewriting code
 
-Run every script with `just py`, which syncs the environment only where it changed. Run another tool through its recipe, such as `just fix FILES` to apply a linter's fix to the files it names, or else with `uv run --directory packages/update-time`. Never call a Python interpreter yourself, neither the system one nor the one in `.venv/bin`. `just help py` says how to run it in another directory. A script that imports `tools` or `tests` has to run in the folder of the package, with `just py` there.
+Run every script with `just py`, which syncs the environment only where it changed. Run another tool through its recipe, such as `just fix FILES` to apply a linter's fix to the files it names, or else with `uv run --directory packages/PACKAGE`. Never call a Python interpreter yourself, neither the system one nor the one in `.venv/bin`. `just help py` says how to run it in another directory. A script that imports `tools` or `tests` has to run in the folder of the package, with `just py` there.
 
 Rename a Python name with `just rename`, never by substitution. Then read the lines the tool lists, and change those that still mean the old name. `just help rename` says how to spell the name. Neither `just rename` nor `just usages` runs in the folder of a package until the packages share one uv workspace. Until then, ask me before you rename, and count usages with `grep`.
 
@@ -52,9 +45,9 @@ Review code against these criteria, whether on its own or in the TDD refactor st
 - **Complexity**: A function holds one decision. Watch for nesting, for a flag parameter that makes one function do two things, and for a long parameter list. When a docstring needs several sentences for the control flow, the code does too much.
 - **Missing abstractions**: Values that always travel together want a type. A sequence of calls that callers have to make in the right order wants a name. Raw strings, tuples, and dicts standing in for a domain concept are the usual smell, whether that type exists already or still has to be written.
 - **Visibility**: A class, function, method, or constant without a leading underscore claims callers outside its own module or class. Check that it has them. A name made public for a call site that has since changed is how that claim goes stale.
-- **Failure paths**: For every call that can fail — a request, a parse, a subprocess, a key in data a remote service sends — check what happens when it does, and mock it so that it fails the same way. A mock that answers where the real thing raises lets a test pass without the branch it is named for. Log every exception you catch, or the failure is invisible. An exception that escapes aborts the whole run over one bad reference. A write that fails partway has to leave the file as it was.
-- **Cost**: The work here is network requests, so count them. Watch for a request added inside a per-reference loop, and for a call path that bypasses a cache the old one used.
-- **Readability**: Use the domain vocabulary that the code and the documentation establish. Use it in code, docstrings, log messages, and tests alike, and never coin a second word for a concept one of them already names. Never use one word for two concepts either, such as a name that collides with a type elsewhere in the package. Name a value, and a function returning one, with a noun for what it is, and a function that acts with a verb. Never name a function, method, or local with a bare participle such as `checked` or `acted_on`, or a phrase such as `to_the_minute`. A participle that qualifies a noun, such as `updated_package_json`, is fine. Names of documented states such as `pinned` or `yanked` may stay. Name a type after the domain concept the documentation uses, not after the syntax that carries it, such as `entry`, `item`, or `node`. Prefer an early return to a nested conditional. Say what a test asserts in its method name. Keep implementation terms out of anything the user reads. When a behaviour is described in more than one place, change every place, not only the one you are in.
+- **Failure paths**: For every call that can fail, such as a parse, a subprocess, or a file read, check what happens when it does, and mock it so that it fails the same way. A mock that answers where the real thing raises lets a test pass without the branch it is named for. The `CLAUDE.md` of the package says what to do with an exception. A write that fails partway has to leave the file as it was.
+- **Cost**: Count the expensive work, which the `CLAUDE.md` of the package names. Watch for such work added inside a loop, and for a call path that bypasses a cache the old one used.
+- **Readability**: Use the domain vocabulary that the code and the documentation establish. Use it in code, docstrings, log messages, and tests alike, and never coin a second word for a concept one of them already names. Never use one word for two concepts either, such as a name that collides with a type elsewhere in the package. Name a value, and a function returning one, with a noun for what it is, and a function that acts with a verb. Never name a function, method, or local with a bare participle such as `checked` or `acted_on`, or a phrase such as `to_the_minute`. A participle that qualifies a noun, such as `updated_package_json`, is fine. Names of documented states such as `pinned` or `killed` may stay. Name a type after the domain concept the documentation uses, not after the syntax that carries it, such as `entry`, `item`, or `node`. Prefer an early return to a nested conditional. Say what a test asserts in its method name. Keep implementation terms out of anything the user reads. When a behaviour is described in more than one place, change every place, not only the one you are in.
 - **Prose**: Write plainly — in docstrings, comments, log messages, CLI help, the documentation, and your replies to me. One sentence, one claim. Put the subject first and the verb right after it. Split a sentence instead of nesting a clause in it. Name the thing when `it` or `which` could point at two things. Don't stack negatives. Don't rank for example “the least,” “the only,” or “the one thing” do. Give the concrete case, not the general rule. Lead with the conclusion or the question. Then build it up: what we both know already, what complicates that, and what follows from it. Don't assume I remember an earlier message: repeat the case it was about. Read each new sentence again, in context, and rewrite it if it needs a second read. Run text that I will paste through the checks first, and give it in a code block, so its backticks survive.
 
 ## TDD
@@ -87,7 +80,7 @@ Each cycle has three steps:
    - Update every docstring and comment the change makes untrue. Do that now, not in the refactor step.
    - Probe the new test, whether it failed in Red or passed, and each line a refactor writes in place of a guarded one: break the code with `just mutate <file>:<definition>`, and read which tests killed the mutation.
      - None killed it: the test does not guard what its name claims. Fix the test, not the probe.
-     - Only the new test of its module killed it: register the mutation with `@kills` on that test, unless the replacement is longer than its snippet. A test of another module killing it as well, such as an updater's test, does not count.
+     - Only the new test of its module killed it: register the mutation with `@kills` on that test, unless the replacement is longer than its snippet. A test of another module killing it as well does not count.
      - Other tests of the same module killed it too: leave it unregistered. Where the new test, or a case of its table, does not add a kill of its own, merge it into the test that kills the same mutations. Where they cannot merge, put the options to me: delete the new test, or delete the earlier one. Reshape what a merge or a deletion leaves, such as a table with one case left.
      - An earlier test's registration that the new test kills as well comes off. The earlier test stays.
    - When the step adds or changes a check, run that check over the real tree as well. A check that passes its fixtures can still be blind to the real file, which someone wrote without sharing its assumptions. Read what it reports, then mutate that file: `just mutate <that file> just <check>` when `just check` runs the check, plain `just mutate <that file>` when the test suite does.
@@ -95,7 +88,7 @@ Each cycle has three steps:
 3. **Refactor**:
    - Review the whole diff, production code and tests, and the code around the change, against the review criteria above. A fix that a linter flagged is not this review.
    - Review the call sites of anything whose signature, fields, or behaviour the step changed, and their docstrings. The diff doesn't show them.
-   - Review the architecture. Put each new definition in the layer its concept belongs to, not in the layer that lets it import. `tests/update_time/test_architecture.py` ranks what a layer may import, while `docs/architecture.md`, which `just docs` generates, only draws what each layer imports today. A step that adds a dependency between modules, or widens what a module exposes, wants a new or a tightened architecture test.
+   - Review the architecture. Put each new definition in the layer its concept belongs to, not in the layer that lets it import. The package's `test_architecture.py` ranks what a layer or a module may import. A step that adds a dependency between modules, or widens what a module exposes, wants a new or a tightened architecture test.
    - Work through the findings one at a time, running `just verify` after all findings have been fixed.
    - The cycle ends here, not at step 2. Say what you fixed and move on.
 
@@ -110,14 +103,14 @@ A few rules that keep the cycle honest:
    - Pick the mutation from the regression the guard defends against, not from the nearest line to mutate. One that leaves the guard green says nothing about it. One that fails a dozen other tests says little more: it shows the suite reacting, not that guard. For a candidate you propose to drop, mutate the code only that test would reach, such as the wiring of the module under test, not shared code that other modules' tests already guard.
    - When a stub quotes more than a handful of lines, look for a shorter form that isolates the same regression. A mutation whose replacement is longer or more complex than its snippet models a regression nobody writes.
 4. A test that pins existing behaviour drives no code. It closes a gap in intent, not in behaviour. A step that only removes behaviour drives no test either, so don't offer one asserting that the removed thing is gone. Delete the tests that guarded it, and predict what the deletion leaves behind: the suite green, the count down by exactly the tests you deleted, and any name those tests were the last outside caller of now private.
-5. Coverage stays at 100%, and `just test` enforces it, so you need no separate coverage command. A gap after implementing points at a test case worth adding, not at a line worth excluding. Never end a step with the new code uncovered: when the test you chose mocks the collaborator the new code lives on, add a second test in the same step that reaches it. Coverage omits the fixit rules in `tools/fixit_rules.py`. Pin each of their branches with the VALID and INVALID cases that `just fixit` runs.
+5. Coverage stays at 100%, and `just test` enforces it, so you need no separate coverage command. A gap after implementing points at a test case worth adding, not at a line worth excluding. Never end a step with the new code uncovered: when the test you chose mocks the collaborator the new code lives on, add a second test in the same step that reaches it.
 6. A green run proves nothing by itself, so check that it ran what you think it ran.
    - A hook makes you write the output of a `just` run to a file and read it unfiltered. A `just mutate` report opens with its verdict. To find the end of another long report, `wc -l` the file in a command of its own and read from near there.
    - Compare the test count whenever imports move or test methods are renamed. A module that fails to import, or a method whose new name collides with an existing one, drops tests without a word.
    - A step `just verify` skips because its inputs did not change ran what you meant; don't run it again.
 7. Settle a “could we do X?” question by trying X, not by reasoning about it. Settle a “there is no X” the same way: a search you stopped is not a proof.
    - Report the errors the tools name, and what the alternative costs. Bring me numbers, whether the question is one you mean to put to me or one about your own first draft. Count the usages with `just usages` before you put the size of a change to me; a guess at what it touches is not a number. Rewriting lines costs little, since you do it in minutes. Count instead the lines it adds and removes, and the risk it brings. An option or a finding whose cost you have not measured is not ready to put to me. `just help usages` says how to spell the name.
-   - When the scope widens, or one fix turns into several, such as one per package manager, manifest, or format, put the cost to me before the next test. Name the places it touches, an estimate of the lines it adds, and a cheaper option, such as a warning instead of a fix.
+   - When the scope widens, or one fix turns into several, such as one per package manager or one per kind of definition, put the cost to me before the next test. Name the places it touches, an estimate of the lines it adds, and a cheaper option, such as a warning instead of a fix.
    - Try a library the project already depends on before you hand-roll one. Before you design or price a change, find where the code already solves the same shape of problem and follow it.
    - Try the simplest option that could work before you measure an elaborate one. Where both work, put the simpler one to me first.
    - When something blocks the change you meant to make, price removing it before you design around it. An idiom, a helper, or a signature in the way is a candidate to change, not a constraint to obey.
@@ -126,7 +119,7 @@ A few rules that keep the cycle honest:
    - Don't announce a comparison and then not run it.
    - A probe is evidence only when it would fail if the answer were the other way. A rule that matched nothing, or a probe whose signal the code under test swallows, passes exactly like one that holds.
    - A sample settles a decision only when it holds the case the decision turns on. Look for that case before you recommend.
-8. Check a claim against the code or the tools before you state it. That includes the tool Update-time drives: before the documentation says what Maven, uv, npm, or pnpm does, run it. One run or a look at a sibling module usually settles one, such as “nothing covers this yet.”
+8. Check a claim against the code or the tools before you state it. That includes the tools a package works with, which its `CLAUDE.md` names: before the documentation says what such a tool does, run it. One run or a look at a sibling module usually settles one, such as “nothing covers this yet.”
    - A review finding is a claim, and so is a reviewer's count or estimate. The most plausible findings are the ones to check hardest. Mutate the code the finding describes and say what that showed, or don't report it.
    - Anything an issue says is a claim too, whether you carry out its instruction or copy its sentence into the documentation. A spec says what was intended, not what got built.
    - So is the reason you give for an option you put to me, because I choose on that reason.
@@ -147,9 +140,9 @@ Merge both reviews into one list, numbered F1, F2, …. A finding only one revie
 
 ## Documentation
 
-- The documentation is the pages in `docs`, and the README is a short introduction that links to them. Where a page has a template, such as `docs/usage.md.in`, edit the template. An edit to the generated page is lost on the next `just docs`, without a word. The headings on the page of a dependency type are questions, so keep each section's sentences answering its own question. After a cycle adds to a section, reread the whole section as someone asking its question, and rewrite it when the additions no longer answer that question in order. Write it in the present tense, as if the behaviour always was: fold a new case into the sentence that states the rule. Write “dependencies and plugins” rather than add a sentence that ends in “too.”
-- A change to what Update-time does gets a changelog entry under `[Unreleased]`: one line naming the behaviour and linking the issue. A change to the documentation alone gets none.
-- The detail belongs on the pages, not in the changelog. A page names the behaviour, and examples of messages it produces. The index of the log messages, `docs/log-messages.md`, shows all messages. The other pages leave out a worked example of what a message already shows.
+- The documentation of a package is its README, and for Update-time the pages in `docs` as well. After a cycle adds to a section, reread the whole section, and rewrite it when the additions no longer read in order. Write it in the present tense, as if the behaviour always was: fold a new case into the sentence that states the rule. Write “dependencies and plugins” rather than add a sentence that ends in “too.”
+- When you change what a tool does, add a line to its changelog under `[Unreleased]`. The line names the behaviour and links the issue. A change to the documentation alone gets none.
+- The detail belongs in the documentation, not in the changelog. The documentation names the behaviour, and examples of messages it produces.
 - When a change lands over several cycles, update the documentation and the changelog once the behaviour has settled, and before you hand the increment back. Neither may document a state the code is not in. A command-line option is one such state: the cycle that adds it does everything its help promises, rather than accepting a value it then ignores.
 
 ## Self-improvement
@@ -162,5 +155,5 @@ At the end of a session, evaluate how the session went against this file, and fo
 - Name the cause of each deviation, because different causes call for different edits. A guideline that was clear and simply not followed needs sharpening, so that nobody can read past it a second time. A guideline that turned out to be silent on a case needs that case spelled out in it.
 - Write a check instead, where the deviation can be caught mechanically: a fixit rule, a script under `tools/`, or a hook in `.claude/settings.json` for a rule about which commands to run. The rules that hold are the ones a failing run enforces. A check that `just check` runs holds everywhere, so it replaces the line it enforces. A hook binds this harness alone, so it adds enforcement and the line stays.
 - Keep this file short. Rewrite an existing line rather than adding one, and propose dropping or merging the lines that go unused session after session. I read it in full at the start of every session, so its length costs me every time.
-- Don't add best practice that nothing in the session called for. Wait for me to choose. Make the ones I accept, then run `just check`, which reads this file too.
-- This file holds how we work. What the code does belongs in the code, its docstrings, the documentation, and the changelog, so don't move project facts in here.
+- Don't add best practice that nothing in the session called for. Wait for me to choose. Make the ones I accept, then run `just update-time check`, which reads this file too.
+- This file holds how we work. What the code does belongs in the code, its docstrings, the documentation, and the changelog, so don't move project facts in here. A guideline for one package belongs in the `CLAUDE.md` of that package.

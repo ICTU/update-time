@@ -9,20 +9,27 @@
 
 ## How do I set up the project?
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [just](https://just.systems/man/en/packages.html). You can install just with `uv tool install rust-just`. The recipes in the `justfile` of Update-time install the Python version and the dependencies the first time you run one.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [just](https://just.systems/man/en/packages.html). You can install just with `uv tool install rust-just`. The recipes in the `justfile` of each package install the Python version and the dependencies the first time you run one.
 
-Run `just --list update-time` to list the recipes, and `just update-time help RECIPE` to read about one of them.
+Each tool is a package with a folder in `packages`. Put the name of the package in front of a recipe, such as `just update-time test`. Run `just` to list the packages, `just --list update-time` to list the recipes of one, and `just update-time help RECIPE` to read about a recipe.
 
 ## How do I make a change?
 
 - Write a test for each change in behaviour. The tests have to cover all code.
-- Run `just update-time verify` before you commit. It formats the code, and runs the tests and the checks.
-- Add a line to `packages/update-time/CHANGELOG.md` under `[Unreleased]` when Update-time behaves differently for its users. Link the issue in that line.
+- Run `just PACKAGE verify` before you commit, for each package you changed. It formats the code, and runs the tests and the checks.
+- Run `just zizmor` when you change a GitHub Actions workflow. It looks for security problems.
+- Add a line to the `CHANGELOG.md` of the package under `[Unreleased]` when the tool behaves differently for its users. Link the issue in that line.
+- Update the `README.md` of the package when it describes the behaviour you change.
+
+Update-time also has documentation in `packages/update-time/docs`:
+
 - Run `just update-time docs` to build the documentation, and open `packages/update-time/build/docs/index.html` to read it.
 - Leave the generated pages alone. Edit the template of a page, such as `packages/update-time/docs/usage.md.in`, instead of the page that `just update-time docs` generates from it.
 
-The [architecture](https://update-time.readthedocs.io/en/latest/architecture.html) shows the layers of the code. The [code review criteria](https://github.com/ICTU/tool-time/blob/main/.claude/CLAUDE.md#code-review) apply to every change, also when you don't use an AI agent.
+The [architecture](https://update-time.readthedocs.io/en/latest/architecture.html) shows the layers of Update-time's code.
+
+The [code review criteria](https://github.com/ICTU/tool-time/blob/main/.claude/CLAUDE.md#code-review) apply to every change, also when you don't use an AI agent.
 
 ## Where can I go for help?
 
-Update-time is maintained by the Quality-time team at ICTU. If you need help, please contact the team at quality-time@ictu.nl.
+The tools are maintained by the Quality-time team at ICTU. If you need help, please contact the team at quality-time@ictu.nl.

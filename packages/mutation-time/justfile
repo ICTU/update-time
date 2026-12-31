@@ -38,6 +38,9 @@ create_temporary_file(variable) := variable + '=$(mktemp "${TMPDIR:-/tmp}/tmp.XX
 
 # === Build and publish ===
 
+# What the tag of a release starts with. The version follows it.
+release_tag_prefix := "mutation-time-v"
+
 # Check that the version is well-formed (x.y.z or vx.y.z), greater than the current version, and not already tagged.
 # Runs first, before the slow test and check recipes, so a bad version argument fails fast.
 [private]
@@ -53,8 +56,8 @@ check-version version:
     current = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"]
     Version(new) > Version(current) or sys.exit(f"Error: new version {new} must be greater than current version {current}")
     ' "$new_version"
-    if git rev-parse -q --verify "refs/tags/v$new_version" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/v$new_version" >/dev/null 2>&1; then
-        echo "Error: tag v$new_version already exists" >&2; exit 1
+    if git rev-parse -q --verify "refs/tags/{{ release_tag_prefix }}$new_version" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/{{ release_tag_prefix }}$new_version" >/dev/null 2>&1; then
+        echo "Error: tag {{ release_tag_prefix }}$new_version already exists" >&2; exit 1
     fi
 
 # Check that the repository is in a releasable state: on the main branch, clean, in sync with origin, and with an
@@ -77,8 +80,8 @@ publish version *flags: (check-version version) check-repo test check
     dry_run=false
     case " $* " in *" -c "* | *" --check "*) dry_run=true ;; esac
     # On a dry run, restore the files we are about to touch whenever the recipe exits:
-    [ "$dry_run" = true ] && trap 'git checkout --quiet -- pyproject.toml CHANGELOG.md publiccode.yml uv.lock' EXIT
-    # Bump pyproject.toml and publiccode.yml, and roll over the changelog's [Unreleased] section (the version was validated above):
+    [ "$dry_run" = true ] && trap 'git checkout --quiet -- pyproject.toml CHANGELOG.md uv.lock' EXIT
+    # Bump pyproject.toml, and roll over the changelog's [Unreleased] section (the version was validated above):
     uv run --quiet python -c '
     import datetime, pathlib, re, sys
     new = sys.argv[1]
@@ -87,9 +90,6 @@ publish version *flags: (check-version version) check-repo test check
     changelog = pathlib.Path("CHANGELOG.md")
     today = datetime.date.today().isoformat()
     changelog.write_text(changelog.read_text().replace("## [Unreleased]", f"## [Unreleased]\n\nNo changes yet.\n\n## {new} - {today}", 1))
-    publiccode = pathlib.Path("publiccode.yml")
-    release = f"softwareVersion: {new}\nreleaseDate: {today}\n"
-    publiccode.write_text(re.sub(r"(?m)^softwareVersion: .*\nreleaseDate: .*\n", release, publiccode.read_text(), count=1))
     ' "$new_version"
     uv lock --quiet  # Resync the lock file to the new version
     rm -rf build dist
@@ -98,11 +98,11 @@ publish version *flags: (check-version version) check-repo test check
     pypi_token="$(uvx python -c "import configparser, pathlib; c = configparser.ConfigParser(); c.read(pathlib.Path('.pypirc').expanduser()); print(c['pypi']['password'])")"
     if [ "$dry_run" = true ]; then
         uv publish --dry-run --token "$pypi_token"
-        echo "Dry run for v$new_version: build and upload validated; nothing committed, tagged, or pushed; working tree restored."
+        echo "Dry run for Mutation-time v$new_version: build and upload validated; nothing committed, tagged, or pushed; working tree restored."
     else
-        git commit pyproject.toml CHANGELOG.md publiccode.yml uv.lock --message "Release v$new_version"
+        git commit pyproject.toml CHANGELOG.md uv.lock --message "Release Mutation-time v$new_version"
         uv publish --token "$pypi_token"
-        git tag --annotate "v$new_version" --message "Release v$new_version"
+        git tag --annotate "{{ release_tag_prefix }}$new_version" --message "Release Mutation-time v$new_version"
         git push --follow-tags
         echo "Published Mutation-time v$new_version"
     fi
@@ -337,14 +337,9 @@ vulture: (py-check "vulture" f"{{ vulture }} {{ code }} {{ vulture_whitelist }}"
 [private]
 codespell: (py-check "codespell" f"{{ uv_run }} codespell")
 
-# Run yamllint to lint YAML files such as workflow definitions.
+# Run yamllint to lint YAML files.
 [private]
 yamllint: (py-check "yamllint" f"{{ uv_run }} yamllint --strict -c tools/yamllint.yml -f {{ when_color('colored', 'auto') }} .")
-
-# Run zizmor to audit GitHub Action workflows.
-[private]
-zizmor: install-py-dependencies
-    {{ start_capture() }} {{ uv_run }} zizmor --no-progress --quiet .github/workflows {{ end_capture("zizmor") }}
 
 # Check the justfile for correct formatting.
 [private]
@@ -353,7 +348,7 @@ check-justfile:
 
 # Run the quality checks. Run one by name for a quicker loop, e.g. `just ruff` or `just mypy`.
 [parallel]
-check: fixit bandit pip-audit uv-audit zizmor unconditional-checks
+check: fixit bandit pip-audit uv-audit unconditional-checks
 
 # The quality checks that run whatever changed.
 [parallel]
@@ -391,15 +386,11 @@ uv-audit-if-changed: install-py-dependencies
     {{ if_changed("uv-audit", "uv.lock justfile", "just --no-deps uv-audit") }}
 
 # Audit the workflows where their inputs changed since they last passed.
-[private]
-zizmor-if-changed: install-py-dependencies
-    {{ if_changed("zizmor", "'.github/workflows/*' uv.lock justfile", "just --no-deps zizmor") }}
-
 # Run the checks, with fixit, the audits, and the tests where their inputs changed, at the same time; none reads what
 # another writes.
 [parallel]
 [private]
-test-and-check: test-if-changed fixit-if-changed bandit-if-changed pip-audit-if-changed uv-audit-if-changed zizmor-if-changed unconditional-checks
+test-and-check: test-if-changed fixit-if-changed bandit-if-changed pip-audit-if-changed uv-audit-if-changed unconditional-checks
 
 # Format the code, then run the checks, with fixit, the audits, and the tests where their inputs changed: what a TDD step ends with.
 verify: format test-and-check
