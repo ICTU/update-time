@@ -65,7 +65,7 @@ An `ignore[update]` wins over any directive beside it that would change the refe
 
 ## Silencing a warning
 
-Each warning has a directive that silences it for one reference. The reference keeps updating, and the other warnings stay:
+Each warning has a directive that silences it for one reference, except the one about a [quarantined dependency](warnings.md#quarantined-dependencies). The reference keeps updating, and the other warnings stay:
 
 | Marker | Silences the warning about |
 | :----- | :------------------------- |

@@ -107,7 +107,6 @@ Report no changes for a version the changelog does not name, instead of the chan
 Report the changes for a Python dependency whose changelog lives in a file in its repository, such as gevent's `CHANGES.rst`, instead of reporting no changelog available.
 Report the changes for a dependency whose repository tags a release `<package>-<version>` or `<package>@<version>`, such as selenium and astro, instead of reporting no changelog available.
 Report the changes for a release its changelog heads one component shorter, such as mypy heading version `1.11.0` as `Mypy 1.11`, instead of reporting no changelog available.
-Report the staleness and the archival of a project a source has already answered for.
 Reproducible builds commonly zero that annotation (`SOURCE_DATE_EPOCH`), so it is no substitute.
 Return a GitHub contents listing entry for the name, one with no file to fetch when it is a directory.
 Return every dependency the file declares, each parsed once and located and marked at the line declaring it.
@@ -265,7 +264,6 @@ The package.json a test is given unless it needs another: an engine to update, a
 The parallel ones need no list of their own, since which scripts exist at all is pinned against the files on disk.
 The patch is never stopped: no test may put a credential back.
 The prefix is `!`, so `!!python/object` still reaches no constructor and the loader stays safe.
-The project status PEP 792 defines for a project that expects no further release.
 The reason the source published, empty when it published none.
 The registry serves no manifest, so there is no digest to pin.
 The repository publishes no releases.

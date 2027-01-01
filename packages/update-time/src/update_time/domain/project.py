@@ -7,6 +7,7 @@ lazy from collections.abc import Callable
 from .staleness import is_stale
 lazy from .archival import Archival
 lazy from .dependency import PinnedDependency
+lazy from .quarantine import Quarantine
 lazy from .release import Release
 
 
@@ -16,6 +17,7 @@ class Project:
 
     newest: Release | None = None
     archival: Archival | None = None  # None where neither the source nor GitHub says whether the project is archived
+    quarantine: Quarantine | None = None  # None where the source does not report one
 
     def stale_release(self, threshold: int) -> Release | None:
         """Return the newest release when it is old enough to warn about, or None when it is not."""

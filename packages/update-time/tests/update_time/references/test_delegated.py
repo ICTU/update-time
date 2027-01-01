@@ -41,7 +41,7 @@ class WarnAboutProjectsTest(unittest.TestCase):
         self.log = Mock()
 
     def test_reports_each_resolved_reference(self):
-        """Test that each resolved reference gets both project checks, with a marker holding nothing back."""
+        """Test that each resolved reference gets the staleness and archival checks."""
         archival, newest = Archival(archived=True), Release("4.15.0", STALE_DATE)
         project = Project(newest=newest, archival=archival)
         get_project = mock_project_getter(project)

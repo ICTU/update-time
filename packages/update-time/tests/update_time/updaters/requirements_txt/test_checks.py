@@ -1,4 +1,4 @@
-"""Unit tests for the staleness, yank, and archival checks the requirements.txt updater runs."""
+"""Unit tests for the staleness, yank, archival, and quarantine checks the requirements.txt updater runs."""
 
 from typing import Final
 from unittest.mock import ANY, Mock
@@ -21,7 +21,7 @@ from update_time.references.resolve import _log_if_the_staleness_threshold_silen
 from update_time.updaters.update_requirements_txt import _update_requirements_txts
 
 from tests.update_time.run_settings import staleness_disabled
-from tests.update_time.sources.pypi_answers import pypi_index, pypi_release, yanked_file
+from tests.update_time.sources.pypi_answers import ARCHIVED, QUARANTINED, pypi_index, pypi_release, yanked_file
 from tests.update_time.updaters.fixtures import PYPI_PAST_COOLDOWN_UPLOAD, PYPI_RECENT_UPLOAD
 
 from .requirements_txt_test_cases import RequirementsTxtTestCase
@@ -31,7 +31,7 @@ _YANKED: Final[dict[str, str | bool]] = yanked_file("humanize-4.15.0.tar.gz", re
 
 
 class CheckTest(RequirementsTxtTestCase):
-    """Unit tests for the staleness, yank, and archival checks, on exact pins and on requirements without one."""
+    """Unit tests for the staleness, yank, archival, and quarantine checks, with and without an exact pin."""
 
     def test_stale_dependency_warned(self):
         """Test that a requirement whose newest release is old is warned about and left unchanged, however spelled.
@@ -90,7 +90,7 @@ class CheckTest(RequirementsTxtTestCase):
     def test_staleness_disabled_still_looks_up_a_loose_requirement(self):
         """Test that a loose requirement is still looked up when the staleness check is switched off."""
         requirements_txt = self.loose_requirement()
-        self.mock_get.side_effect = self.stale_pypi("4.15.0", archived=True)
+        self.mock_get.side_effect = self.stale_pypi("4.15.0", project_status=ARCHIVED)
         with staleness_disabled():
             _update_requirements_txts()
         self.assert_archived_dependency_logged("humanize", Location(requirements_txt, 1))
@@ -197,11 +197,22 @@ class CheckTest(RequirementsTxtTestCase):
         """Test that a pin on a project PyPI declares archived is warned about, and updated all the same."""
         requirements_txt = self.updated(
             "humanize==4.14.0\n",
-            self.pypi("4.14.0", "4.15.0", bump=True, archived="superseded by humanize2"),
+            self.pypi(
+                "4.14.0",
+                "4.15.0",
+                bump=True,
+                project_status={"status": "archived", "reason": "superseded by humanize2"},
+            ),
         )
         requirements_txt.write_text.assert_called_once_with("humanize==4.15.0\n")
         reason = ' ("superseded by humanize2")'
         self.assert_archived_dependency_logged("humanize", Location(requirements_txt, 1), reason)
+
+    def test_quarantined_dependency_warned(self):
+        """Test that a pin on a project PyPI quarantined is warned about, and stays on its version."""
+        requirements_txt = self.updated("humanize==4.14.0\n", self.pypi(project_status=QUARANTINED))
+        requirements_txt.write_text.assert_not_called()
+        self.assert_quarantined_dependency_logged("humanize", Location(requirements_txt, 1))
 
 
 def _loose(marker: str = "") -> str:

@@ -14,6 +14,11 @@ from tests.update_time.domain_objects import days_ago
 
 PYPI_OLD_UPLOAD: Final[str] = "2020-01-01T00:00:00.000000Z"  # A distribution upload time far older than the cooldown.
 
+# The project status PyPI serves for an archived project.
+ARCHIVED: Final[Mapping[str, JSON]] = frozendict({"status": "archived"})
+# The project status PyPI serves for a quarantined project.
+QUARANTINED: Final[Mapping[str, JSON]] = frozendict({"status": "quarantined"})
+
 
 def yanked_file(filename: str, *, reason: str | bool = True) -> dict[str, str | bool]:
     """Return a mock Index API distribution file entry marked as yanked (a reason string, or True for none)."""
@@ -61,18 +66,22 @@ def pypi_answer(url: str, *_arguments: object, dated: str = UPLOAD_TIME_WITHOUT_
 
 
 def pypi_index(
-    *versions: str, files: Sequence[Mapping[str, str | bool]] | None = None, archived: bool | str = False
+    *versions: str,
+    files: Sequence[Mapping[str, str | bool]] | None = None,
+    project_status: Mapping[str, JSON] | None = None,
 ) -> Mock:
     """Return a mock PyPI Index API response listing the versions, distribution files, and project status."""
     body: dict[str, JSON] = {"versions": list(versions)}
     if files is not None:
         newest = str(max(Version(version) for version in versions))
         body["files"] = [{"filename": f"package-{newest}.tar.gz", **file} for file in files]
-    if archived:
-        body["project-status"] = {"status": "archived", "reason": (archived if isinstance(archived, str) else None)}
+    if project_status is not None:
+        body["project-status"] = dict(project_status)
     return mock_response(body)
 
 
-def dated_pypi_index(*versions: str, upload_time: str = PYPI_OLD_UPLOAD, archived: bool | str = False) -> Mock:
+def dated_pypi_index(
+    *versions: str, upload_time: str = PYPI_OLD_UPLOAD, project_status: Mapping[str, JSON] | None = None
+) -> Mock:
     """Return a mock Index API response listing the versions, the newest dated by one distribution file."""
-    return pypi_index(*versions, files=[{"upload-time": upload_time}], archived=archived)
+    return pypi_index(*versions, files=[{"upload-time": upload_time}], project_status=project_status)

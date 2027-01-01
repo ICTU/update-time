@@ -10,7 +10,7 @@ Before you change a behaviour, or judge one, read the pages in `docs` that descr
 
 - `usage.md.in`: the command-line options, the log levels, the workflow, and the rate limits
 - `updating.md.in`: what is updated, the package managers, pinning, the cooldown, and the update level
-- `warnings.md.in`: stale, yanked, vulnerable, and archived dependencies
+- `warnings.md.in`: stale, yanked, vulnerable, archived, and quarantined dependencies
 - `markers.md.in`: the `# update-time:` markers, and the terms for their parts
 - `log-messages.md.in`: what each log message means
 - a page per dependency type, such as `python-dependencies.md` and `docker-images.md.in`
