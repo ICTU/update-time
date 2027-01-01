@@ -12,7 +12,7 @@ lazy from collections.abc import Generator
 
 from mutation_time.mutation import kills
 
-from refactor_time.language_server import LanguageServerError, Position, _LanguageServer, language_server
+from refactor_time.language_server import LanguageServer, LanguageServerError, Position, language_server
 
 from shared.tests.file_mocks import FakeFiles
 
@@ -30,8 +30,8 @@ _SOURCE: Final[str] = "\ndef target():\n    pass\n"
 class LanguageServerTest(unittest.TestCase):
     """Unit tests for the requests a session makes, and the answers it reads."""
 
-    @kills.delete(_LanguageServer.usages, " if reference != definition")
-    @kills.force_false(_LanguageServer.usages, "True")
+    @kills.delete(LanguageServer.usages, " if reference != definition")
+    @kills.force_false(LanguageServer.usages, "True")
     def test_the_usages_the_server_answers_with(self):
         """Test that the usages include an import but not the definition, and the server is answered when it asks."""
         user = Path("src/my pkg/user.py")
@@ -66,7 +66,7 @@ class LanguageServerTest(unittest.TestCase):
         )
 
     @contextmanager
-    def serving(self, *answers: dict, failure: OSError | None = None) -> Generator[_LanguageServer]:
+    def serving(self, *answers: dict, failure: OSError | None = None) -> Generator[LanguageServer]:
         """Run a session with a server that writes the answers once it started, or that fails to start."""
         self._written: list[bytes] = []
         server = MagicMock(stdout=io.BytesIO(_framed(_INITIALIZED, *answers)))
@@ -94,7 +94,7 @@ class LanguageServerTest(unittest.TestCase):
                 ("ty", "server"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
             )
 
-    @kills.delete_statement(_LanguageServer._ask, "self._opened.add(position.path)")
+    @kills.delete_statement(LanguageServer._ask, "self._opened.add(position.path)")
     def test_a_file_is_opened_once(self):
         """Test that two requests about one file open the file once, since the protocol forbids opening it again."""
         with self.serving({"id": 2, "result": []}, {"id": 3, "result": []}, {"id": 4, "result": None}) as server:
@@ -111,6 +111,14 @@ class LanguageServerTest(unittest.TestCase):
         with self.serving({"id": 2, "result": locations}, {"id": 3, "result": None}) as server:
             self.assertEqual(server.overrides(_DEFINITION), [_DEFINITION, override])
         self.assertIn("textDocument/implementation", [message["method"] for message in self.sent()])
+
+    @kills.force_true(LanguageServer._positions, 'location["uri"].startswith(root)', raises=ValueError)
+    def test_the_definitions_of_a_name(self):
+        """Test that the server is asked where a name is defined, and a place outside the repository is left out."""
+        typeshed = {"uri": "file:///typeshed/functools.pyi", "range": {"start": {"line": 1, "character": 4}}}
+        with self.serving({"id": 2, "result": [_location(_DEFINITION), typeshed]}, {"id": 3, "result": None}) as server:
+            self.assertEqual(server.definitions(_DEFINITION), [_DEFINITION])
+        self.assertIn("textDocument/definition", [message["method"] for message in self.sent()])
 
     @kills.replace(language_server, "utf-32", "utf-16")
     def test_the_places_a_rename_edits(self):

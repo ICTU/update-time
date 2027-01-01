@@ -39,8 +39,8 @@ class ArgumentsTest(unittest.TestCase):
     def test_the_help_of_each_subcommand(self):
         """Test that the help of a subcommand explains what it does, in paragraphs."""
         for subcommand, paragraph in {
-            "usages": "\n\nNAME can be a function, a class, a method,",
-            "rename": "\n\nThe overrides of a method are renamed with it.",
+            "usages": "\n\nNAME can also be a parameter, with at least the name of its function in front,",
+            "rename": "\n\nA parameter is renamed in its function and in the calls that pass it by keyword.",
         }.items():
             with self.subTest(subcommand):
                 command_run = run(subcommand, "--help")

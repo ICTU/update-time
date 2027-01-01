@@ -9,4 +9,4 @@ class DependenciesTest(architecture_test_cases.RankedPackageTestMixin, unittest.
     """Unit test for the dependencies of the package and the tests."""
 
     package = "refactor_time"
-    ranks = (("files", "language_server"), ("definitions",), ("usages",), ("rename",))
+    ranks = (("files", "language_server"), ("definitions",), ("calls", "parameters"), ("usages",), ("rename",))
