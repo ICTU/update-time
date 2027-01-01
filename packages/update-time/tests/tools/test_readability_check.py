@@ -33,7 +33,8 @@ from tools.readability_check import (
     main,
 )
 
-from tests.file_mocks import FULL_DISK, FakeFiles, mock_path
+from shared.tests.file_mocks import FakeFiles
+from tests.file_mocks import FULL_DISK, mock_path
 
 # Every fixture below stays under these limits, so a case reports the rule under test alone.
 _RELAXED: Final[_Limits] = _Limits(complexity=10, words=50, density=1.0)

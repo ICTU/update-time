@@ -28,7 +28,7 @@ from update_time.primitives.location import Location
 from update_time.primitives.timestamp import SECONDS_PER_DAY
 from update_time.updaters.update_package_json import _update_package_jsons
 
-from tests.file_mocks import FakeFiles
+from shared.tests.file_mocks import FakeFiles
 from tests.http_mocks import mock_response, patch_get
 from tests.process_mocks import SUBPROCESS_RUN_OPTIONS, RunAnswer, RunStub, executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase

@@ -38,6 +38,8 @@ Ty cannot tell every usage, such as a method called on a parameter without a typ
 
 Give the name in full, such as `package.module.Class.method`, or only the end of it, such as `Class.method`. If several definitions share that end, Refactor-time lists them and stops.
 
+The full name leaves out the folders up to and including the first `src`. So a function in `packages/tool/src/package/module.py` is `package.module.function`. If two modules would get the same name that way, Refactor-time names both by their whole paths, such as `packages.tool.src.package.module.function`. It does the same for a module in a `src` folder that is a package itself, since imports name that folder.
+
 ## Rename a name
 
 ```console

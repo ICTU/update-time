@@ -7,13 +7,14 @@ from mutation_time.mutation import kills
 
 from refactor_time.definitions import (
     UnresolvedNameError,
+    _import_path,
     _instance_attributes,
     _named,
     _position,
     _python_files,
     _targets,
     definitions,
-    module_name,
+    module_names,
     qualified_name,
 )
 from refactor_time.files import text_lines
@@ -108,29 +109,43 @@ class DefinitionsTest(unittest.TestCase):
                 }
                 self.assertEqual(definitions(), positions)
 
-    @kills.delete_statement(module_name, 'parts = parts[:-1] if parts[-1] == "__init__" else parts', case="a package")
+    @kills.replace(_import_path, '"src" not in path[:-1]', 'path[:1] != ("src",)', case="a module in a workspace")
+    @kills.delete(_import_path, "[:-1]", case="a module called src")
     @kills.replace(
-        module_name,
-        'parts[:1] == ("src",)',
-        'parts[0] == "src"',
-        raises="IndexError: tuple index out of range",
-        case="a package in the root",
+        _import_path,
+        'path.index("src") + 1',
+        'len(path) - path[::-1].index("src")',
+        case="a module in a second src folder",
     )
     def test_a_definition_is_qualified_by_its_module(self):
         """Test that a definition is qualified by the import path of its module, which the file's path decides."""
         for case, (path, qualified) in {
-            "a package": ("src/pkg/__init__.py", "pkg.target"),
-            "a package in the root": ("__init__.py", ".target"),
+            "a module in a workspace": ("packages/tool/src/pkg/mod.py", "pkg.mod.target"),
+            "a module called src": ("pkg/src.py", "pkg.src.target"),
+            "a module in a second src folder": ("src/pkg/src/mod.py", "pkg.src.mod.target"),
         }.items():
             with self.subTest(case), repository({Path(path): "def target():\n    pass\n"}):
                 self.assertEqual(list(definitions()), [qualified])
 
+    @kills.force_false(_import_path, "path[:root] in packages")
+    def test_a_module_in_a_src_folder_that_is_a_package(self):
+        """Test that a module is named by its whole path where its `src` folder is a package, which its imports name."""
+        with repository({Path("pkg/src/__init__.py"): "", Path("pkg/src/mod.py"): "def target():\n    pass\n"}):
+            self.assertEqual(list(definitions()), ["pkg.src.mod.target"])
+
+    @kills.force_true(module_names, "files_per_path[path] == 1", raises=UnresolvedNameError)
+    def test_modules_with_the_same_path_under_src(self):
+        """Test that two modules with the same path under their `src` folders are named by their whole paths."""
+        files = [Path("packages/a/src/cli.py"), Path("packages/b/src/cli.py")]
+        with repository(dict.fromkeys(files, "def target():\n    pass\n")):
+            self.assertEqual(list(definitions()), ["packages.a.src.cli.target", "packages.b.src.cli.target"])
+
     def test_two_files_that_share_a_qualified_name(self):
         """Test that a name that two files define under the same qualified name raises, naming both files."""
         source = "def target():\n    pass\n"
-        reason = "mod.py and src/mod.py both define mod.target"
+        reason = "mod.py and mod/__init__.py both define mod.target"
         with (
-            repository({Path("mod.py"): source, Path("src/mod.py"): source}),
+            repository({Path("mod.py"): source, Path("mod/__init__.py"): source}),
             self.assertRaisesRegex(UnresolvedNameError, reason),
         ):
             definitions()

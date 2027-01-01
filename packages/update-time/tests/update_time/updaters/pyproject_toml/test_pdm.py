@@ -31,8 +31,8 @@ from update_time.package_managers.python.pin_cutoff import package_cutoffs
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 
+from shared.tests.file_mocks import FakeFiles
 from tests.environment import patch_environ
-from tests.file_mocks import FakeFiles
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import dependencies_not_updated, not_run

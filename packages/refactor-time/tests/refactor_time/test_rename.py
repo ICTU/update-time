@@ -141,18 +141,36 @@ class RenameTest(unittest.TestCase):
 
     @kills.replace(rename, 'namesakes[target].rpartition(".")[0] for target in targets', "owner", case="a subclass")
     @kills.force_false(rename, "not is_member", case="a module")
+    @kills.delete(rename, '.with_suffix(".py")', case="a stub")
     def test_a_new_name_defined_where_an_edit_lands(self):
-        """Test that a new name is refused where a subclass with an override defines it, or a module using the name."""
+        """Test that a new name is refused where a subclass with an override or an edited module or stub defines it."""
         method = "    def {0}(self):\n        pass\n"
         sub_class = f"class Sub(Base):\n{method}\n    def new(self):\n        pass\n"
         overrides = [Position(path=path, line=1, column=8) for path in (DEFINING_MODULE, USING_MODULE)]
         module = "from pkg.mod import {0}\n\ndef new():\n    {0}()\n"
+        stub = "from pkg.mod import {0}\n\ndef new() -> None: ...\n"
         for case, (old, defining, using, reason) in {
-            "a subclass": ("Base.old", f"class Base:\n{method}", sub_class, "pkg.user.Sub.new is defined already"),
-            "a module": ("pkg.mod.old", _FUNCTION[DEFINING_MODULE], module, "pkg.user.new is defined already"),
+            "a subclass": (
+                "Base.old",
+                f"class Base:\n{method}",
+                {USING_MODULE: sub_class},
+                "pkg.user.Sub.new is defined already",
+            ),
+            "a module": (
+                "pkg.mod.old",
+                _FUNCTION[DEFINING_MODULE],
+                {USING_MODULE: module},
+                "pkg.user.new is defined already",
+            ),
+            "a stub": (
+                "pkg.mod.old",
+                _FUNCTION[DEFINING_MODULE],
+                {USING_MODULE: "def new():\n    pass\n", USING_MODULE.with_suffix(".pyi"): stub},
+                "pkg.user.new is defined already",
+            ),
         }.items():
             with self.subTest(case):
-                sources = {DEFINING_MODULE: defining, USING_MODULE: using}
+                sources = {DEFINING_MODULE: defining, **using}
                 self.assertEqual(self.run_rename(old, "new", sources, overrides if case == "a subclass" else ()), 1)
                 self.assertEqual(self.reported, f"Error: {reason}\n")
                 self.assertEqual(self.files, {path: source.format("old") for path, source in sources.items()})

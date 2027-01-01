@@ -25,7 +25,7 @@ from tools.docs_structure_check import (
 
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
 
-from tests.file_mocks import FakeFiles
+from shared.tests.file_mocks import FakeFiles
 
 # The dependency types the documentation has to answer for, derived here rather than read off the check, so a fixture
 # would still name them all if the check built its own list wrongly.

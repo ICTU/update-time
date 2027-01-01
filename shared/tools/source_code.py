@@ -1,11 +1,8 @@
-"""The package's source code as the architecture and visibility tests read it, and a project on disk to scan."""
+"""The syntax trees of Python source code, each parsed once, and the assignments in them."""
 
 import ast
-import contextlib
-import pathlib
-import tempfile
 from functools import cache
-lazy from collections.abc import Generator, Iterator
+lazy from collections.abc import Iterator
 
 
 @cache
@@ -30,14 +27,3 @@ def module_level_assignments(tree: ast.Module) -> Iterator[tuple[list[ast.expr],
             yield node.targets, node.value
         elif isinstance(node, ast.AnnAssign):
             yield [node.target], node.value
-
-
-@contextlib.contextmanager
-def project(files: dict[str, str]) -> Generator[str]:
-    """Yield the path of a directory holding the given files, so a rule or a check has a project to scan."""
-    with tempfile.TemporaryDirectory() as directory:
-        for name, source in files.items():
-            path = pathlib.Path(directory) / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(source)
-        yield directory

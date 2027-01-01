@@ -27,7 +27,7 @@ from update_time.package_managers.python.manager_choice import (
 )
 from update_time.primitives.location import Location
 
-from tests.file_mocks import FakeFiles
+from shared.tests.file_mocks import FakeFiles
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import not_run

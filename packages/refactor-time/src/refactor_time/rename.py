@@ -8,7 +8,7 @@ from typing import Final
 lazy from collections.abc import Collection, Iterable
 lazy from pathlib import Path
 
-from .definitions import definitions, module_name, qualified_name
+from .definitions import definitions, module_names, qualified_name
 from .files import listed_files, text_lines
 from .language_server import Position, language_server
 from .usages import lines_at
@@ -58,7 +58,8 @@ def rename(name: str, new: str) -> list[str]:
         raise RefusedRenameError(complaint)
     scopes = {namesakes[target].rpartition(".")[0] for target in targets}
     if not is_member:
-        scopes |= {module_name(place.path) for place in places}
+        edited = {place.path.with_suffix(".py") for place in places}  # An edit can land in the stub of a module
+        scopes |= {module for file, module in module_names().items() if file in edited}
     if clashes := sorted(positions.keys() & {f"{scope}.{new}" for scope in scopes}):
         complaint = f"{', '.join(clashes)} is defined already"
         raise RefusedRenameError(complaint)

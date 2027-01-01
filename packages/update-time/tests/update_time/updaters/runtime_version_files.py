@@ -5,7 +5,8 @@ lazy from datetime import datetime
 lazy from pathlib import Path
 lazy from unittest.mock import Mock
 
-from tests.file_mocks import FakeFiles, mock_path
+from shared.tests.file_mocks import FakeFiles
+from tests.file_mocks import mock_path
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.fixtures import PAST_COOLDOWN_DATE, SCAN_ROOT
 from tests.update_time.registry import RegistryRequestsMixin, registry_serving_one_digest

@@ -28,8 +28,9 @@ from update_time.package_managers.python.uv.requirements_compiler import UvPipCo
 from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 
+from shared.tests.file_mocks import FakeFiles
 from tests.environment import patch_environ
-from tests.file_mocks import FULL_DISK, FakeFiles
+from tests.file_mocks import FULL_DISK
 from tests.http_mocks import error_response, patch_get
 from tests.process_mocks import SUBPROCESS_RUN_OPTIONS
 from tests.update_time.domain_objects import days_ago

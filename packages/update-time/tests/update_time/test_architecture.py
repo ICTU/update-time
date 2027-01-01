@@ -1,18 +1,22 @@
 """Test the architecture of the tool."""
 
 import ast
+import contextlib
 import inspect
 import pathlib
 import re
+import tempfile
 import unittest
 from functools import cache
 from typing import Final
+lazy from collections.abc import Generator
 
 from archunitpython import assert_passes, project_files
 from archunitpython.files.assertion import CustomFileCondition, CustomFileViolation, FileInfo
 
+from shared.tools.source_code import module_level_assignments, syntax_nodes, syntax_tree
+
 from . import fixtures
-from .source_code import module_level_assignments, project, syntax_nodes, syntax_tree
 
 _MANIFEST_PARSERS: Final[tuple[str, ...]] = ("tomllib", "tomlkit", "xml", "yaml")
 # The layer that may read a manifest parser; every other layer reads a file through it.
@@ -453,7 +457,7 @@ class ConfigurationReadingTest(unittest.TestCase):
             "logging_importer.py": "from settings import get_logger\n",
             "namesake.py": "class Scope:\n    SETTING = 'setting'\n\nScope.SETTING\n",
         }
-        with project(files) as directory:
+        with _project(files) as directory:
             paths = sorted(pathlib.Path(directory).rglob("*.py"))
             settings = _setting_globals(paths)
             condition = _reads_one_of(settings | _setting_readers(paths, settings - {_LOGGING_SETTING}))
@@ -531,6 +535,17 @@ def _setting_globals(files: list[pathlib.Path]) -> set[str]:
     return names
 
 
+@contextlib.contextmanager
+def _project(files: dict[str, str]) -> Generator[str]:
+    """Yield the path of a directory holding the given files, so a rule has a project to scan."""
+    with tempfile.TemporaryDirectory() as directory:
+        for name, source in files.items():
+            path = pathlib.Path(directory) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source)
+        yield directory
+
+
 class ToolInvocationTest(unittest.TestCase):
     """Test that the tools are run as modules rather than as scripts."""
 
@@ -552,7 +567,7 @@ class SubmoduleImportTest(unittest.TestCase):
 
     def assert_reports_submodule_import(self, module: str) -> None:
         """Assert that the module's pattern reports a file that imports a submodule of the module."""
-        with project({"importer.py": f"from {module}.sub import thing\n"}) as directory:
+        with _project({"importer.py": f"from {module}.sub import thing\n"}) as directory:
             rule = project_files(directory).should_not().depend_on_external_modules()
             self.assertEqual(len(rule.matching(_module_pattern(module)).check()), 1)
 
@@ -578,7 +593,7 @@ class PackageImportTest(unittest.TestCase):
             "package_form.py": "from pkg import target\n\ntarget\n",
             "module_form.py": "from pkg.target import thing\n\nthing\n",
         }
-        with project(files) as directory:
+        with _project(files) as directory:
             rule = project_files(directory).should_not().depend_on_files().in_path(_package_init("pkg"))
             self.assertEqual(len(rule.check()), 1)
 
@@ -601,7 +616,7 @@ class PackageImportBlindSpotTest(unittest.TestCase):
         for importer in ("from pkg import target\n\ntarget\n", "from pkg import target as alias\n\nalias\n"):
             with self.subTest(importer=importer.splitlines()[0]):
                 files = {"pkg/__init__.py": "", "pkg/target.py": "thing = 1\n", "importer.py": importer}
-                with project(files) as directory:
+                with _project(files) as directory:
                     by_module = project_files(directory).should_not().depend_on_files().in_path(target)
                     by_package = project_files(directory).should_not().depend_on_files().in_path(_package_init("pkg"))
                     self.assertEqual(by_module.check(), [])

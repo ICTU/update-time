@@ -22,8 +22,12 @@ that the class's __init__ assigns on self, named through the class.
 
 Give NAME qualified, or give the end of one, such as method or Class.method. A name that ends several definitions
 fails the run and lists them. A name nothing defines fails the run too. A definition inside an if, a try, or a with
-statement does not count. The run also fails where two files define the same qualified name, as mod.py and src/mod.py
-can.
+statement does not count. The run also fails where two files define the same qualified name, as mod.py and
+mod/__init__.py can.
+
+A qualified name leaves out the folders up to and including the first src. So the names in
+packages/tool/src/package/module.py start with package.module. Modules that would get the same name that way are named
+by their whole paths, such as packages.tool.src.package.module. So is a module in a src folder with an __init__.py.
 
 A report that counts 0 usages says that ty found none. There can still be one that ty cannot tell, such as a method
 called on a parameter without a type.

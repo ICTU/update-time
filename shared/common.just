@@ -3,9 +3,12 @@
 
 import 'repository.just'
 
-# Let Python import the tools in the `shared` folder, in the root of the repository. The root itself leaves this out: with
-# it, the language server that `just usages` and `just rename` ask misses usages of the shared tools.
+# Let Python import the tools and the test helpers in the `shared` folder, in the root of the repository. The root itself
+# leaves this out: with it, the language server that `just usages` and `just rename` ask misses usages of the shared tools.
 export PYTHONPATH := module_directory() + "/" + repository
+
+# Mypy does not follow the imports it finds through PYTHONPATH, so name the root for it as well.
+export MYPYPATH := module_directory() + "/" + repository
 
 # Coverage looks for its settings in the current folder alone, so name the file that holds them.
 export COVERAGE_RCFILE := module_directory() + "/" + settings_file
@@ -231,6 +234,11 @@ bandit_command(files) := uv_run + " bandit --quiet --recursive --format " + when
 [private]
 vulture: (py-check "vulture" f"{{ vulture }} {{ code }} {{ vulture_whitelist }}")
 
+# Check that another module uses each public name, and not only a test, that no other module imports a private name, and
+# that no private class has the name of a public one.
+[private]
+check-visibility: (py-check "check-visibility" f"{{ python_m }} shared.tools.visibility_check {{ code }}")
+
 # Run the quality checks. Run one by name for a quicker loop, e.g. `just ruff` or `just mypy`.
 [parallel]
 check: package-checks repository-checks
@@ -243,7 +251,7 @@ package-checks: fixit bandit unconditional-checks
 # The checks of the package that run whatever changed.
 [parallel]
 [private]
-unconditional-checks: ty mypy ruff simplint troml vulture extra-checks
+unconditional-checks: ty mypy ruff simplint troml vulture check-visibility extra-checks
 
 # The checks that one package has on top of the common ones. A package that has any replaces this recipe.
 [private]
@@ -260,7 +268,7 @@ test_inputs := ""
 # its source is an input.
 [private]
 test-if-changed: install-py-dependencies install-test-data
-    {{ if_changed("test", "'*.py' '" + repository + "/packages/mutation-time/src/*.py' '" + repository + "/shared/tools/*.py' " + justfiles + " pyproject.toml " + settings_file + " " + lock_file + " " + python_version_file + " " + test_inputs, "just test-passes") }}
+    {{ if_changed("test", "'*.py' '" + repository + "/packages/mutation-time/src/*.py' '" + repository + "/shared/tools/*.py' '" + repository + "/shared/tests/*.py' " + justfiles + " pyproject.toml " + settings_file + " " + lock_file + " " + python_version_file + " " + test_inputs, "just test-passes") }}
 
 # Run the checks, with fixit, the audits, and the tests where their inputs changed, at the same time; none reads what
 # another writes.

@@ -14,7 +14,7 @@ from update_time.package_managers.python.uv.workspace import (
 )
 from update_time.primitives.location import Location
 
-from tests.file_mocks import FakeFiles
+from shared.tests.file_mocks import FakeFiles
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.manifests.manifest_contents import pyproject, uv_path_source

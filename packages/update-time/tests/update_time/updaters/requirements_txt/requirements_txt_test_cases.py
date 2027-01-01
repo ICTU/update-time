@@ -9,7 +9,7 @@ from update_time.package_managers.python.requirements_compiler import Requiremen
 from update_time.updaters.update_requirements_txt import _update_requirements_txts
 lazy from update_time.primitives.command import Command
 
-from tests.file_mocks import FakeFiles
+from shared.tests.file_mocks import FakeFiles
 from tests.http_mocks import patch_get, requested_urls
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
 from tests.update_time.io.log_fields import published_version

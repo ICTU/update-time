@@ -10,7 +10,7 @@ lazy from pathlib import Path
 from update_time.io.log import Logger
 from update_time.primitives.command import Command
 
-from tests.file_mocks import FakeFiles
+from shared.tests.file_mocks import FakeFiles
 from tests.http_mocks import patch_get
 from tests.process_mocks import RunStub, executed_commands
 from tests.update_time.base_test_cases import ExecutablesOnPathTestCase
