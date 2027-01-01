@@ -3,9 +3,10 @@
 import re
 from collections import Counter
 from typing import Final
-lazy from collections.abc import Iterator
 
-from update_time.formats.markdown import heading, is_fence
+from update_time.formats.markdown import heading
+
+from shared.tools.markdown import lines_without_code_blocks
 
 
 def anchored_headings(markdown: str) -> list[tuple[str, str]]:
@@ -31,20 +32,6 @@ def _headings(markdown: str) -> list[tuple[int, str]]:
 def without_code_blocks(markdown: str) -> str:
     """Return the markdown with the content of its fenced code blocks removed."""
     return "\n".join(line for _line_number, line in lines_without_code_blocks(markdown))
-
-
-def lines_without_code_blocks(markdown: str) -> Iterator[tuple[int, str]]:
-    """Yield each line with its number, empty where the line is a code fence or sits inside a fenced code block.
-
-    The lines come back empty rather than left out, so that a line number still points at the line it came from,
-    and so that a block between two tables still parts them.
-    """
-    in_code_block = False
-    for line_number, line in enumerate(markdown.splitlines(), start=1):
-        fence = is_fence(line.lstrip())
-        if fence:
-            in_code_block = not in_code_block
-        yield line_number, "" if in_code_block or fence else line
 
 
 def _anchor(heading: str) -> str:

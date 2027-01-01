@@ -34,7 +34,7 @@ Where the user names a subject or a folder, review that alone, with every lens b
 
 ## 2. Measure
 
-Run `just update-time check` first. Report a failing check apart from the findings. Don't review what the checks enforce already.
+Run `just check` and `just update-time check` first. Report a failing check apart from the findings. Don't review what the checks enforce already.
 
 Then measure in `packages/update-time`, with the baseline in place of `BASE`:
 
@@ -44,7 +44,7 @@ Then measure in `packages/update-time`, with the baseline in place of `BASE`:
 | Which files change most often? | `git log --format= --name-only BASE..HEAD -- src \| sort \| uniq -c \| sort -rn` |
 | Which files are largest? | `git grep -c '' HEAD -- 'src/*.py' 'tests/*.py' 'tools/*.py' 'docs/*.py'` |
 | How long is the prose? | `git grep -h '' BASE -- 'docs/*.md' 'docs/*.md.in' ':!docs/log-messages.md' ':!docs/architecture.md' \| wc -w`, and the same with `HEAD`. Do the same for `../../.claude/CLAUDE.md` |
-| Which rules were loosened? | `git diff BASE HEAD -- pyproject.toml ../../pyproject.toml ../../.yamllint.yml .vale.ini ../../shared/tools/fixit_rules.py tests/update_time/test_architecture.py` |
+| Which rules were loosened? | `git diff BASE HEAD -- pyproject.toml ../../pyproject.toml ../../.yamllint.yml ../../.vale.ini ../../shared/tools/fixit_rules.py tests/update_time/test_architecture.py` |
 | Which suppressions are there? | `git grep -nE 'noqa\|nosec\|pragma: no cover\|: ignore\|lint-ignore\|lint-fixme' -- src tests tools 'docs/*.py'` |
 
 A backslash before a `|` belongs to the table, not to the command.
@@ -156,7 +156,7 @@ Then fix the trivial issues, once every subagent has reported. An issue is trivi
 
 Examples are an outdated docstring, a sentence the documentation repeats, and a suppression that can go. An issue that keeps coming back is not trivial, since its cause needs a fix. When in doubt, put the issue on the list.
 
-Run `just verify` after the fixes. If a fix turns out not to be trivial, undo it by editing the file back, and put the issue on the list.
+Run `just verify` in the root after the fixes. If a fix turns out not to be trivial, undo it by editing the file back, and put the issue on the list.
 
 ## 6. Report
 

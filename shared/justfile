@@ -1,6 +1,7 @@
 # The recipes for the code the packages share.
 
 set allow-duplicate-recipes
+set allow-duplicate-variables
 
 import 'common.just'
 
@@ -9,6 +10,13 @@ repository := ".."
 
 # The folders holding Python code.
 code := "tests tools"
+
+# The code holds all prose, since there are no Markdown files beside it.
+prose := code
+
+# Install the data the tests read.
+[private]
+install-test-data: install-nltk-data
 
 # The checks that the shared code has on top of the common ones.
 [private]

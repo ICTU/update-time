@@ -106,7 +106,7 @@ def _suite_run(suite: unittest.TestSuite) -> _SuiteRun:
         ids_by_context.setdefault(_context(test), []).append(test.id())
     coverage = Coverage(data_file=None)
     coverage.set_option("run:dynamic_context", "test_function")
-    # Measuring processes too would leave coverage starting in every process the audit spawns later, to no use.
+    # Measuring processes too would make coverage start in every process the audit spawns later, for nothing.
     coverage.set_option("run:concurrency", ["thread"])
     coverage.start()
     try:

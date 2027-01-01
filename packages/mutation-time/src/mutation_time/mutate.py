@@ -34,8 +34,8 @@ _ANCHOR: Final[str] = ":"
 # guarding test does, so the count is read back out and reported.
 _ERRORS: Final[re.Pattern[str]] = re.compile(r"^FAILED \(.*\berrors=(?P<errors>\d+)", re.MULTILINE)
 
-# A test the run reported as failing, as unittest names it: the method, where it lives, and a `subTest` case's
-# parameters where it has them. Those parameters are what tells one case of a table from another.
+# A failing test in the report of the run, as unittest names it: the method, its class, and the parameters of a
+# `subTest` case. Those parameters tell one case of a table from another.
 _KILLED_BY: Final[re.Pattern[str]] = re.compile(r"^(?:FAIL|ERROR): (?P<test>.+)$", re.MULTILINE)
 
 # The exit code for a probe that never ran: it could not read the file or the input, the snippet does not apply to the
@@ -57,9 +57,9 @@ _TESTS_FAILED: Final[int] = 1
 
 _DEFAULT_COMMAND: Final[tuple[str, ...]] = (sys.executable, "-m", "unittest")
 
-# The command runs in this environment, which has the `@kills` checks switched off. A test whose own registered mutation
-# names a line this probe rewrote would report that mutation as stale or survived, which says nothing about the
-# probe, so the kill list holds the tests that failed on this mutation and no others.
+# The command runs in this environment, which has the `@kills` checks switched off. With the checks on, a registered
+# mutation that names a line this probe rewrote would be reported as stale or survived, and its test would fail. That
+# says nothing about the probe. So the kill list holds just the tests that failed on the mutation of the probe.
 _ENVIRONMENT: Final[dict[str, str]] = os.environ | {CHECKS_OFF: "1"}
 
 
@@ -71,7 +71,7 @@ def _snippets(text: str) -> tuple[str, str]:
     """
     before, separator, after = text.partition(f"\n{_SEPARATOR}\n")
     if not separator:
-        message = f"standard input holds no {_SEPARATOR!r} line separating the snippet from its replacement"
+        message = f"standard input does not hold a {_SEPARATOR!r} line between the snippet and its replacement"
         raise ValueError(message)
     return before, after.removesuffix("\n")
 
@@ -204,7 +204,7 @@ def _report_errors(errors: str, output: str, command: _TestCommand) -> int:
 
 
 def _killed_by(output: str) -> list[str]:
-    """Return each test the run reported as failing, once, in the order reported."""
+    """Return each failing test in the output of the run, once, in the order reported."""
     return list(dict.fromkeys(_KILLED_BY.findall(output)))
 
 

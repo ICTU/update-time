@@ -67,7 +67,7 @@ _CHECKED_TEST: Final[str] = "_MUTATION_TIME_CHECKED_TEST"
 # so that run's kill list holds the tests that failed on the mutation it was given.
 CHECKS_OFF: Final[str] = "_MUTATION_TIME_CHECKS_OFF"
 
-# The attribute a decorated test carries, holding the mutations it registers. A `kills` stacked above finds it there
+# The attribute of a decorated test that holds the mutations it registers. A `kills` stacked above finds it there
 # and adds its mutation. A decorator written between the two holds a copy of it, since `functools.wraps` copies the
 # attributes of whatever it wraps.
 _REGISTERED: Final[str] = "_registered_mutations"
@@ -873,8 +873,8 @@ _READ_TEXT = _captured(Path.read_text, "read_text")
 def _fail_unless_killed(test_case: unittest.TestCase, mutations: tuple[Mutation, ...]) -> None:
     """Check each mutation against the test case, failing it once for every mutation that was not killed.
 
-    A `kills.replace` whose mutation another helper makes with the same snippet fails the test case unchecked. The
-    sentinel names the test while it re-runs, so the re-run runs its body alone. Each check is a subTest of
+    Where another helper makes the mutation of a `kills.replace` with the same snippet, the test case fails unchecked.
+    The sentinel names the test while it re-runs, so the re-run runs its body alone. Each check is a subTest of
     `unittest`'s own, since a test class may override `subTest`. Where every mutation was killed, the test case also
     fails for each case of its table that the mutations do not name. Where a mutation names neither a case nor
     `OUTSIDE`, it fails for that mutation instead.
