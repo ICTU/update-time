@@ -11,7 +11,7 @@
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [just](https://just.systems/man/en/packages.html). You can install just with `uv tool install rust-just`. The recipes in the `justfile` of each package install the Python version and the dependencies the first time you run one.
 
-Each tool is a package with a folder in `packages`. Put the name of the package in front of a recipe, such as `just update-time test`. Run `just` to list the packages and the recipes for the whole repository, `just --list update-time` to list the recipes of one package, and `just update-time help RECIPE` to read about a recipe. The development tools that the packages share are in `shared`, which has the same recipes, except `publish`. Run them as in `just shared test`.
+Each tool is a package with a folder in `packages`. Put the name of the package in front of a recipe, such as `just update-time test`. Run `just` to list the packages and the recipes for the whole repository, `just --list update-time` to list the recipes of one package, and `just update-time help RECIPE` to read about a recipe. The development tools and the test helpers that the packages share are in `shared`, which has the same recipes, except `publish`. Run them as in `just shared test`.
 
 ## How do I make a change?
 

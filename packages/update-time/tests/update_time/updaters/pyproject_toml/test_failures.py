@@ -14,7 +14,8 @@ from update_time.package_managers.python.lock_update import LockTarget, _LockUpd
 from update_time.primitives.location import Location
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
 
-from tests.file_mocks import FakeFiles, mock_path
+from shared.tests.file_mocks import FakeFiles
+from tests.file_mocks import mock_path
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import dependencies_not_updated
 from tests.update_time.manifests.manifest_contents import pyproject

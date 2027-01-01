@@ -15,7 +15,7 @@ from tests.update_time.manifests.manifest_contents import pyproject
 from tests.update_time.package_managers.python.printed_versions import PRINTED_MINIMUM_VERSIONS
 from tests.update_time.updaters.scanning import PYPROJECT_TOML
 from tests.update_time.updaters.uv_lock import UvLockTestCase
-lazy from tests.file_mocks import FakeFiles
+lazy from shared.tests.file_mocks import FakeFiles
 
 # The commands that ask Poetry and pip-compile for their version.
 POETRY_VERSION: Final[Command] = Command("poetry", "--version")

@@ -22,7 +22,7 @@ from update_time.package_managers.python.uv.workspace import (
 from update_time.primitives.location import Location
 lazy from update_time.primitives.command import Command
 
-from tests.file_mocks import FakeFiles
+from shared.tests.file_mocks import FakeFiles
 from tests.http_mocks import error_response
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.io.log_fields import dependencies_not_updated, published_version

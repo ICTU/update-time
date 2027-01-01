@@ -11,7 +11,7 @@ lazy from collections.abc import Generator, Iterable, Mapping, Sequence
 
 from refactor_time.__main__ import main
 
-from tests.file_mocks import FakeFiles
+from shared.tests.file_mocks import FakeFiles
 
 # The module that defines the names the tests look up, and a module that uses them.
 DEFINING_MODULE: Final[Path] = Path("src/pkg/mod.py")

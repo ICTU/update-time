@@ -14,7 +14,7 @@ from mutation_time.mutation import kills
 
 from refactor_time.language_server import LanguageServerError, Position, _LanguageServer, language_server
 
-from tests.file_mocks import patch_pathlib_path
+from shared.tests.file_mocks import FakeFiles
 
 # Where `src/pkg/mod.py` defines `target`.
 _DEFINITION: Final[Position] = Position(path=Path("src/pkg/mod.py"), line=1, column=4)
@@ -27,7 +27,6 @@ _INITIALIZED: Final[dict] = {"id": 1, "result": {"capabilities": {}}}
 _SOURCE: Final[str] = "\ndef target():\n    pass\n"
 
 
-@patch_pathlib_path(read_text=_SOURCE)
 class LanguageServerTest(unittest.TestCase):
     """Unit tests for the requests a session makes, and the answers it reads."""
 
@@ -73,7 +72,8 @@ class LanguageServerTest(unittest.TestCase):
         server = MagicMock(stdout=io.BytesIO(_framed(_INITIALIZED, *answers)))
         server.stdin.write.side_effect = self._written.append
         self.popen = Mock(return_value=MagicMock(__enter__=Mock(return_value=server)), side_effect=failure)
-        with patch("subprocess.Popen", self.popen), language_server() as session:
+        files = FakeFiles({_DEFINITION.path: _SOURCE})
+        with patch("subprocess.Popen", self.popen), files.patched(), language_server() as session:
             yield session
 
     def sent(self) -> list[dict]:

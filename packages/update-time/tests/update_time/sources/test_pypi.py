@@ -763,12 +763,12 @@ class ArchivalTest(LoggingTestCase):
 class GetLatestVersionTest(LoggingTestCase):
     """Unit tests for getting the latest version from PyPI.
 
-    `get_latest_version` makes its requests in a fixed order, so each test's `mock_get.side_effect` mirrors it.
+    `_latest_version` makes its requests in a fixed order, so each test's `mock_get.side_effect` mirrors it.
     """
 
     def test_invalid_current_version(self, mock_get: Mock):
         """Test that an invalid current version is returned unchanged without querying PyPI."""
-        self.assertEqual(get_latest_version("package", "not a version").version, "not a version")
+        self.assertEqual(_latest_version("package", "not a version").version, "not a version")
         mock_get.assert_not_called()
 
     def test_which_listings_leave_the_pin_where_it_is(self, mock_get: Mock):
@@ -787,31 +787,31 @@ class GetLatestVersionTest(LoggingTestCase):
         }.items():
             with self.subTest(case=case):
                 mock_get.side_effect = responses
-                self.assertEqual(get_latest_version(package, "1.0").version, "1.0")
+                self.assertEqual(_latest_version(package, "1.0").version, "1.0")
 
     def test_new_version(self, mock_get: Mock):
         """Test that the latest version is returned, with its publication date."""
         mock_get.side_effect = [dated_pypi_index("1.0", "1.1"), pypi_release()]
-        latest = get_latest_version("new_version", "1.0")
+        latest = _latest_version("new_version", "1.0")
         self.assertEqual(latest.version, "1.1")
         self.assertEqual(datetime(2020, 1, 1, tzinfo=UTC), latest.publication.value)
 
     def test_new_version_of_a_release_without_project_urls(self, mock_get: Mock):
         """Test that a release whose metadata reports the project URLs as null is adopted like any other."""
         mock_get.side_effect = [dated_pypi_index("1.0", "1.1"), pypi_release(project_urls=None)]
-        self.assertEqual(get_latest_version("null_urls", "1.0").version, "1.1")
+        self.assertEqual(_latest_version("null_urls", "1.0").version, "1.1")
 
     @kills.delete(_get_latest_version, " if not is_another_build(current_version, str(version))")
     def test_a_pin_with_a_local_version_stays_where_the_newer_release_has_no_label(self, mock_get: Mock):
         """Test that a pin with a local version stays where the index lists a newer release without its label."""
         mock_get.side_effect = [dated_pypi_index("1.0", "1.1"), pypi_release()]
-        self.assertEqual(get_latest_version("local", "1.0+local").version, "1.0+local")
+        self.assertEqual(_latest_version("local", "1.0+local").version, "1.0+local")
         mock_get.assert_called_once()
 
     def test_highest_version(self, mock_get: Mock):
         """Test that the highest of multiple newer versions is returned."""
         mock_get.side_effect = [dated_pypi_index("1.0", "1.2", "1.1"), pypi_release()]
-        self.assertEqual(get_latest_version("highest", "1.0").version, "1.2")
+        self.assertEqual(_latest_version("highest", "1.0").version, "1.2")
 
     def test_newest_release_attached(self, mock_get: Mock):
         """Test that the newest release is attached, and not the version the run leaves the pin on.
@@ -822,7 +822,7 @@ class GetLatestVersionTest(LoggingTestCase):
         files = [{"filename": "package-1.0.tar.gz", "upload-time": PYPI_OLD_UPLOAD}]
         files += [{"filename": "package-2.0.tar.gz", "upload-time": fresh}]
         mock_get.side_effect = [pypi_index("1.0", "2.0", files=files), pypi_release()]
-        self.assertEqual(get_latest_version("stale", "1.0").version, "1.0")
+        self.assertEqual(_latest_version("stale", "1.0").version, "1.0")
         self.assertEqual(
             Release("2.0", datetime.fromisoformat(fresh)), project(PinnedDependency("stale", "1.0")).newest
         )
@@ -833,7 +833,7 @@ class GetLatestVersionTest(LoggingTestCase):
             {"filename": f"package-{version}.tar.gz", "upload-time": PYPI_OLD_UPLOAD} for version in ("1.9", "2.0")
         ]
         mock_get.side_effect = [pypi_index("1.0", "1.9", "2.0", files=files), pypi_release()]
-        self.assertEqual(get_latest_version("bounded", "1.0", bound(Verb.ALLOW, "update<2")).version, "1.9")
+        self.assertEqual(_latest_version("bounded", "1.0", bound(Verb.ALLOW, "update<2")).version, "1.9")
 
     @kills.delete(_is_offered, " and not _yank(files).yanked", case="a yanked release")
     @kills.delete(_is_offered, "bool(files) and ", case="a release without distribution files")
@@ -846,7 +846,7 @@ class GetLatestVersionTest(LoggingTestCase):
         }.items():
             with self.subTest(case=case):
                 mock_get.return_value = pypi_index("1.0", "2.0", "3.0", files=files)
-                latest = get_latest_version(case, "1.0", bound(Verb.ALLOW, "update<2"))
+                latest = _latest_version(case, "1.0", bound(Verb.ALLOW, "update<2"))
                 self.assertEqual((latest.version, latest.excluded_version), ("1.0", "2.0"))
 
     def test_yanked_current_version_attached(self, mock_get: Mock):
@@ -854,14 +854,14 @@ class GetLatestVersionTest(LoggingTestCase):
         mock_get.side_effect = [
             pypi_index("1.0", files=[yanked_file("yanked_pin-1.0.tar.gz", reason="broke Python 3.10")])
         ]
-        latest = get_latest_version("yanked_pin", "1.0")
+        latest = _latest_version("yanked_pin", "1.0")
         self.assertEqual(latest.version, "1.0")
         self.assertEqual(latest.yank, Yank(yanked=True, reason="broke Python 3.10"))
 
     def test_yanked_current_version_without_reason(self, mock_get: Mock):
         """Test that a yanked pin with no maintainer reason is flagged as yanked with an empty reason."""
         mock_get.side_effect = [pypi_index("1.0", files=[yanked_file("yanked_pin-1.0-py3-none-any.whl")])]
-        self.assertEqual(get_latest_version("yanked_pin", "1.0").yank, Yank(yanked=True))
+        self.assertEqual(_latest_version("yanked_pin", "1.0").yank, Yank(yanked=True))
 
     def test_no_yank_when_the_update_moves_away(self, mock_get: Mock):
         """Test that a run updating away from a yanked pin reports no yank, since the pin no longer sits on one."""
@@ -870,14 +870,14 @@ class GetLatestVersionTest(LoggingTestCase):
             {"upload-time": PYPI_OLD_UPLOAD},
         ]
         mock_get.side_effect = [pypi_index("1.0", "1.1", files=files), pypi_release()]
-        latest = get_latest_version("moved", "1.0")
+        latest = _latest_version("moved", "1.0")
         self.assertEqual(latest.version, "1.1")
         self.assertEqual(latest.yank, Yank())
 
     def test_a_failed_index_request_leaves_the_yank_unknown(self, mock_get: Mock):
         """Test that a failed Index API request leaves the yank state of the pin's version unknown."""
         mock_get.return_value = error_response(503, {})
-        latest = get_latest_version("unreachable", "1.0")
+        latest = _latest_version("unreachable", "1.0")
         self.assertEqual(latest.version, "1.0")
         self.assertIsNone(latest.yank)
         self.assert_could_not_fetch_logged()
@@ -886,7 +886,7 @@ class GetLatestVersionTest(LoggingTestCase):
         """Test that an Index API answer that is not JSON leaves the pin's yank state unknown, and is warned about."""
         url = "https://pypi.org/simple/unreadable/"
         mock_get.return_value = unparsable_response(ok=True, url=url)
-        latest = get_latest_version("unreadable", "1.0")
+        latest = _latest_version("unreadable", "1.0")
         self.assertEqual(latest.version, "1.0")
         self.assertIsNone(latest.yank)
         self.assert_invalid_json_logged(url)
@@ -900,7 +900,7 @@ class GetLatestVersionTest(LoggingTestCase):
         """Test that a yanked file of another version, or an unparsable filename, leaves the pin unyanked."""
         files = [yanked_file("pin-0.9.tar.gz", reason="old"), yanked_file("not-a-distribution")]
         mock_get.side_effect = [pypi_index("1.0", files=files)]
-        self.assertEqual(get_latest_version("pin", "1.0").yank, Yank())
+        self.assertEqual(_latest_version("pin", "1.0").yank, Yank())
 
     def test_cooldown_decides_eligibility(self, mock_get: Mock):
         """Test that a release is held back or adopted according to the cooldown the getter is passed."""
@@ -908,10 +908,10 @@ class GetLatestVersionTest(LoggingTestCase):
         for cooldown_days, expected in ((30, "1.0"), (5, "1.1")):
             with self.subTest(cooldown_days=cooldown_days):
                 mock_get.side_effect = [dated_pypi_index("1.0", "1.1", upload_time=published), pypi_release()]
-                self.assertEqual(get_latest_version("package", "1.0", cooldown_days=cooldown_days).version, expected)
+                self.assertEqual(_latest_version("package", "1.0", cooldown_days=cooldown_days).version, expected)
 
 
-def get_latest_version(
+def _latest_version(
     package: str, current_version: str, version_bound: VersionBound = NO_BOUND, cooldown_days: int = COOLDOWN.default
 ) -> DependencyVersion:
     """Return what the source resolves for the package and version, as a test writes them."""

@@ -24,8 +24,8 @@ from update_time.io.log import (
     _LogMessage,  # simplint: ignore[private-import-path] # annotates with it
 )
 
+from shared.tests.file_mocks import FakeFiles
 from tests.environment import patch_environ
-from tests.file_mocks import FakeFiles
 
 _PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"@@\w+@@")
 

@@ -10,8 +10,8 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
 from update_time.domain.eligibility import CooldownWalk
 from update_time.io.log import _UNDATED_COMMIT, _release_commit_inquiry, _undated_candidate_inquiry
-from update_time.sources.github import versions
 from update_time.sources.github.commits import committer_date
+from update_time.sources.github.versions import get_latest_version
 lazy from update_time.domain.version import VersionString
 
 from tests.update_time.base_test_cases import LoggingTestCase
@@ -36,7 +36,7 @@ class GetLatestVersionTest(LoggingTestCase):
     @patch_github(releases=[github_release_json("1.0", body="changelog")], tags=[], commit=github_commits_json())
     def test_unchanged(self):
         """Test that a release matching the current version resolves to that version and its commit SHA."""
-        self.assert_version(get_latest_version("owner/repository", "1.0"), "1.0", "changelog", COMMIT_SHA)
+        self.assert_version(_latest_version("owner/repository", "1.0"), "1.0", "changelog", COMMIT_SHA)
 
     def assert_version(self, latest: DependencyVersion, version: VersionString, changes: str, sha: str) -> None:
         """Assert that the resolved version has the given version, changelog, and commit SHA."""
@@ -47,7 +47,7 @@ class GetLatestVersionTest(LoggingTestCase):
     @patch_github(releases=[github_release_json("1.1", body="changelog")], tags=[], commit=github_commits_json())
     def test_newer(self):
         """Test that a newer release is resolved, with its changelog, its commit SHA, and the markup GitHub uses."""
-        latest = get_latest_version("owner/repository", "1.0")
+        latest = _latest_version("owner/repository", "1.0")
         self.assert_version(latest, "1.1", "changelog", COMMIT_SHA)
         self.assertTrue(latest.changes.markdown)
 
@@ -56,7 +56,7 @@ class GetLatestVersionTest(LoggingTestCase):
     )
     def test_bound_narrows_candidates(self):
         """Test that a version bound drops out-of-bound releases so a bounded release wins over a higher one."""
-        latest = get_latest_version("owner/bounded", "1.0", bound(Verb.ALLOW, "update<2"))
+        latest = _latest_version("owner/bounded", "1.0", bound(Verb.ALLOW, "update<2"))
         self.assert_version(latest, "1.1", "", COMMIT_SHA)
         self.assertEqual(latest.excluded_version, "2.0")
 
@@ -71,23 +71,23 @@ class GetLatestVersionTest(LoggingTestCase):
         commit=github_commits_json(date=PAST_COOLDOWN_DATE),
     )
     @kills.replace(
-        versions.get_latest_version,
+        get_latest_version,
         "version_bound.keeps(version.version, anchor)",
         "version_bound.keeps(version.version, current_version)",
     )
     def test_a_level_anchors_at_the_most_precise_version_on_the_commit_of_the_tag(self):
         """Test that the level `patch` on `v4` keeps the patch updates of the version `v4` points at."""
-        self.assertEqual(get_latest_version("owner/major-tag", "v4", level_bound(UpdateLevel.PATCH)).version, "4.3.2")
+        self.assertEqual(_latest_version("owner/major-tag", "v4", level_bound(UpdateLevel.PATCH)).version, "4.3.2")
 
     @patch_github(releases=[github_release_json("0.9")], tags=[])
     def test_older_release_kept(self):
         """Test that the current version is kept, without an error, when every release is older than it."""
-        self.assert_version(get_latest_version("owner/older", "1.0"), "1.0", "", "")
+        self.assert_version(_latest_version("owner/older", "1.0"), "1.0", "", "")
 
     @patch_github()
     def test_no_error_when_github_cannot_be_reached(self):
         """Test that an unreachable repo logs only the fetch warnings, not a redundant 'no valid version' error."""
-        self.assertEqual(get_latest_version("owner/unreachable", "1.0").version, "1.0")
+        self.assertEqual(_latest_version("owner/unreachable", "1.0").version, "1.0")
         self.assertEqual(len(self.records(WARNING)), 2)  # One could-not-fetch warning per endpoint
 
     def test_a_repository_offering_no_valid_version_keeps_the_current_one(self):
@@ -100,13 +100,13 @@ class GetLatestVersionTest(LoggingTestCase):
             "only a prerelease tag": ([], [github_tag_json("v2.0.0-alpha.8")]),
         }.items():
             with self.subTest(case=case), patch_github(releases=releases, tags=tags):
-                latest = get_latest_version(f"owner/{case}", "1.0")
+                latest = _latest_version(f"owner/{case}", "1.0")
                 self.assertEqual((latest.version, latest.unserved), ("1.0", Unserved.RELEASES))
 
     @patch_github(releases=[github_release_json("1.1")], tags=[])
     def test_no_commit_sha(self):
         """Test that the current version is kept when the commit SHA can't be fetched for the eligible release."""
-        self.assert_version(get_latest_version("owner/no sha", "1.0"), "1.0", "", "")
+        self.assert_version(_latest_version("owner/no sha", "1.0"), "1.0", "", "")
         inquiry = _release_commit_inquiry("owner/no sha", "1.1", "https://github.com/owner/no sha/releases/tag/1.1")
         log_method, fields = commit_not_fetched(inquiry, "HTTP 404 Not Found")
         self.assert_error_logged(log_method, **fields)
@@ -121,7 +121,7 @@ class GetLatestVersionTest(LoggingTestCase):
     )
     def test_skip_releases_within_cooldown(self):
         """Test that a release published within the cooldown is skipped in favor of an older, eligible release."""
-        latest = get_latest_version("owner/with cooldown", "1.0")
+        latest = _latest_version("owner/with cooldown", "1.0")
         self.assert_version(latest, "1.1", "", COMMIT_SHA)
         self.assertEqual(PAST_COOLDOWN_DATE, latest.publication.value)
 
@@ -132,13 +132,13 @@ class GetLatestVersionTest(LoggingTestCase):
         """Test that a version is held back or adopted according to the cooldown the getter is passed."""
         for cooldown_days, expected in ((30, "1.0"), (5, "1.1")):
             with self.subTest(cooldown_days=cooldown_days):
-                latest = get_latest_version("owner/cooldown", "1.0", cooldown_days=cooldown_days)
+                latest = _latest_version("owner/cooldown", "1.0", cooldown_days=cooldown_days)
                 self.assertEqual(latest.version, expected)
 
     @patch_github(releases=[], tags=[github_tag_json("v1.1")], commit=github_commits_json(date=PAST_COOLDOWN_DATE))
     def test_tag_without_release(self):
         """Test that a version that is tagged but not released is resolved, with its SHA from the tags list."""
-        latest = get_latest_version("owner/tags only", "1.0")
+        latest = _latest_version("owner/tags only", "1.0")
         self.assert_version(latest, "1.1", "", COMMIT_SHA)
         self.assertEqual(latest.publication.value, PAST_COOLDOWN_DATE)  # The tagged commit's committer date
 
@@ -148,7 +148,7 @@ class GetLatestVersionTest(LoggingTestCase):
     )
     def test_tag_with_release(self):
         """Test that a tag with a release keeps the release's metadata, and its SHA from the tags list."""
-        latest = get_latest_version("owner/tag with release", "1.0")
+        latest = _latest_version("owner/tag with release", "1.0")
         self.assert_version(latest, "1.1", "changelog", COMMIT_SHA)
         self.assertEqual(latest.publication.value, PAST_COOLDOWN_DATE)
 
@@ -159,7 +159,7 @@ class GetLatestVersionTest(LoggingTestCase):
     )
     def test_tags_running_ahead_of_releases(self):
         """Test that a repo whose releases (v1.0) fell behind its tags (v2.0) is updated to the newest tag."""
-        self.assert_version(get_latest_version("owner/mixed", "1.0"), "2.0", "", COMMIT_SHA2)
+        self.assert_version(_latest_version("owner/mixed", "1.0"), "2.0", "", COMMIT_SHA2)
 
     @patch_github(
         releases=[github_release_json("v0.9", published_at=PAST_COOLDOWN_DATE)],
@@ -168,7 +168,7 @@ class GetLatestVersionTest(LoggingTestCase):
     )
     def test_skip_tags_within_cooldown(self):
         """Test that a tag whose commit falls within the cooldown is skipped, beside a release of another commit."""
-        self.assert_version(get_latest_version("owner/fresh tag", "1.0"), "1.0", "", "")
+        self.assert_version(_latest_version("owner/fresh tag", "1.0"), "1.0", "", "")
 
     @patch_github(
         releases=[github_release_json("v8.3.0", published_at=FRESH_DATE), github_release_json("v8", draft=True)],
@@ -180,7 +180,7 @@ class GetLatestVersionTest(LoggingTestCase):
 
         A draft release of that commit, listed after the published one, does not date the tag.
         """
-        self.assert_version(get_latest_version("owner/tag beside fresh release", "8.2.2"), "8.2.2", "", "")
+        self.assert_version(_latest_version("owner/tag beside fresh release", "8.2.2"), "8.2.2", "", "")
 
     @patch_github(
         releases=[github_release_json("v2", published_at=PAST_COOLDOWN_DATE, created_at=FRESH_DATE.isoformat())],
@@ -189,7 +189,7 @@ class GetLatestVersionTest(LoggingTestCase):
     )
     def test_skip_versions_on_the_commit_a_release_tag_was_moved_onto(self):
         """Test that a release published before its commit, and a tag beside it, wait for that commit's cooldown."""
-        self.assert_version(get_latest_version("owner/moved release", "1.0"), "1.0", "", "")
+        self.assert_version(_latest_version("owner/moved release", "1.0"), "1.0", "", "")
 
     def test_tag_takes_the_earliest_publication_date_of_the_releases_of_its_commit(self):
         """Test that a tag without a release takes the earliest date of its commit's releases, in any tag order."""
@@ -203,20 +203,20 @@ class GetLatestVersionTest(LoggingTestCase):
         }.items():
             tags = [github_tag_json(tag_name) for tag_name in tag_names]
             with self.subTest(case=case), patch_github(releases=releases, tags=tags):
-                latest = get_latest_version(f"owner/{case}", "8.2.2")
+                latest = _latest_version(f"owner/{case}", "8.2.2")
                 self.assert_version(latest, "8.3.0", "", COMMIT_SHA)
                 self.assertEqual(latest.publication.value, PAST_COOLDOWN_DATE)
 
-    @kills.uncache(versions.get_latest_version)
+    @kills.uncache(get_latest_version)
     @patch_github(releases=[], tags=[github_tag_json("v1.1")])
     def test_skip_tag_whose_commit_cannot_be_fetched(self):
         """Test that a tag whose commit can't be fetched is skipped, its skip logged once, however often asked."""
-        get_latest_version("owner/no date", "1.0")
+        _latest_version("owner/no date", "1.0")
         self.assert_tag_skipped("owner/no date", "HTTP 404 Not Found")
 
     def assert_tag_skipped(self, dependency: str, reason: str) -> None:
         """Assert that the dependency's v1.1 tag was skipped for the reason, leaving it on version 1.0."""
-        self.assert_version(get_latest_version(dependency, "1.0"), "1.0", "", "")
+        self.assert_version(_latest_version(dependency, "1.0"), "1.0", "", "")
         log_method, fields = cooldown_not_verified(
             _undated_candidate_inquiry(_UNDATED_COMMIT, dependency, "v1.1", "1.0"), reason
         )
@@ -237,7 +237,7 @@ class GetLatestVersionTest(LoggingTestCase):
         """Test that a tag is skipped, and the skip logged with the reason, when GitHub reports a null committer."""
         self.assert_tag_skipped("owner/no date", "the commit has no committer date")
 
-    @kills.replace(versions.get_latest_version, "lambda version: version.version == current,", "lambda version: False,")
+    @kills.replace(get_latest_version, "lambda version: version.version == current,", "lambda version: False,")
     @kills.force_true(CooldownWalk.past, "publication.value is not None")
     @patch_github(
         releases=[],
@@ -254,7 +254,7 @@ class GetLatestVersionTest(LoggingTestCase):
         The rate-limited tag itself is not reported as held back by the cooldown.
         """
         dependency = "owner/rate-limited"
-        latest = get_latest_version(dependency, "1.0")
+        latest = _latest_version(dependency, "1.0")
         self.assert_version(latest, "1.0", "", COMMIT_SHA)
         self.assertIsNone(latest.fresh_release)
         self.assertEqual(github_requests("commits"), [commits_url(dependency, COMMIT_SHA2)])
@@ -276,11 +276,11 @@ class GetLatestVersionTest(LoggingTestCase):
     )
     def test_most_precise_tag_wins_with_the_release_notes_of_the_same_version(self):
         """Test that of two tags naming the same version, the more precise wins, with the other's release notes."""
-        self.assert_version(get_latest_version("owner/precise tag", "4.3"), "4.3.0", "changelog", COMMIT_SHA)
+        self.assert_version(_latest_version("owner/precise tag", "4.3"), "4.3.0", "changelog", COMMIT_SHA)
 
 
-def get_latest_version(
+def _latest_version(
     action: str, current_version: str, version_bound: VersionBound = NO_BOUND, cooldown_days: int = COOLDOWN.default
 ) -> DependencyVersion:
     """Return what the source resolves for the action and version, as a test writes them."""
-    return versions.get_latest_version(PinnedDependency(action, current_version), version_bound, cooldown_days)
+    return get_latest_version(PinnedDependency(action, current_version), version_bound, cooldown_days)

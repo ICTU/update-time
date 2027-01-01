@@ -175,7 +175,7 @@ class DocumentString:
 
     def replace(self, text: str) -> None:
         """Put the text in the place of the string, quoted the way the string is quoted."""
-        container = cast("MutableMapping[int | str, tomlkit.items.String]", self.container)
+        container = cast(MutableMapping[int | str, tomlkit.items.String], self.container)
         container[self.key] = tomlkit.string(text, literal=self.text.as_string().startswith("'"))
 
 

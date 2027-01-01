@@ -19,7 +19,7 @@ from update_time.primitives.command import Command
 from update_time.primitives.location import Location
 from update_time.updaters.update_python_inline_script_metadata import _scripts, _update_python_inline_script_metadatas
 
-from tests.file_mocks import FakeFiles
+from shared.tests.file_mocks import FakeFiles
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.lock_files.lock_file_contents import locked_package

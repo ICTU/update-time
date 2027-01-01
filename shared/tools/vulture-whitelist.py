@@ -1,3 +1,4 @@
+_.replace_all  # unused method (tests/file_mocks.py:51)
 output  # unused variable (tests/tools/test_run_tests.py:165)
 AssertEqualActualFirst  # unused class (tools/fixit_rules.py:49)
 MESSAGE  # unused variable (tools/fixit_rules.py:59)

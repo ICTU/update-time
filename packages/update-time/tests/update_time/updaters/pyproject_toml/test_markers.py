@@ -50,7 +50,7 @@ from update_time.primitives.location import Location
 from update_time.updaters.python_dependency_checks import warn_about_python_dependencies
 from update_time.updaters.update_pyproject_toml import _update_pyproject_tomls
 
-from tests.file_mocks import FakeFiles
+from shared.tests.file_mocks import FakeFiles
 from tests.process_mocks import executed_commands
 from tests.update_time.fixtures import SCAN_ROOT
 from tests.update_time.lock_files.lock_file_contents import (

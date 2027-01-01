@@ -40,7 +40,6 @@ A severity an advisory reports, as a CVSS vector string of the named version.
 A spec another declaration spells identically, and one TOML spells with an escape, are each located at their own line too.
 A step that only removes behaviour drives no test either, so don't offer one asserting that the removed thing is gone.
 A string literal's opening: the letters prefixing it, if any, and its quote.
-A subscripted base names no class the scan can resolve, so a class carrying one is no test case.
 A suffix without an embedded version (`bookworm-slim`, `windows`) is never updated, since it carries no version to advance.
 A tag Update-time can read as neither a version nor a channel, such as `debian:dev-2024`: it names no version to advance, so the tag stands and the digest it serves pins it.
 A target that is part of a line rewrites the rest of that line too, and matching once is no protection: the `Edit` tool accepts any fragment that matches once.

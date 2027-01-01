@@ -21,7 +21,8 @@ from update_time.io.file import (
 from update_time.io.log import FileContent, Logger, WriteFailureConsequence, get_logger
 lazy from update_time.primitives.line import Line
 
-from tests.file_mocks import FULL_DISK, FakeFiles
+from shared.tests.file_mocks import FakeFiles
+from tests.file_mocks import FULL_DISK
 from tests.update_time.base_test_cases import LoggingTestCase
 
 _LOG: Final[Logger] = get_logger("file")

@@ -2,6 +2,7 @@
 
 import ast
 import re
+from collections import Counter
 from typing import cast
 lazy from collections.abc import Iterator
 lazy from pathlib import Path
@@ -13,8 +14,8 @@ from .language_server import Position
 def definitions() -> dict[str, Position]:
     """Return the position of each name the repository defines, by its qualified name."""
     found: dict[str, Position] = {}
-    for file in _python_files():
-        defined = _defined_in(file)
+    for file, module in module_names().items():
+        defined = _defined_in(file, module)
         for name in sorted(found.keys() & defined.keys()):
             complaint = f"{found[name].path} and {file} both define {name}"
             raise UnresolvedNameError(complaint)
@@ -22,30 +23,52 @@ def definitions() -> dict[str, Position]:
     return found
 
 
+def module_names() -> dict[Path, str]:
+    """Return the import path of the module in each Python file the repository holds.
+
+    Files that would share an import path, such as `packages/a/src/cli.py` and `packages/b/src/cli.py`, are named by
+    their whole paths instead.
+    """
+    whole_paths = {file: _module_path(file) for file in _python_files()}
+    packages = {path for file, path in whole_paths.items() if file.name == "__init__.py"}
+    import_paths = {file: _import_path(path, packages) for file, path in whole_paths.items()}
+    files_per_path = Counter(import_paths.values())
+    return {
+        file: ".".join(path if files_per_path[path] == 1 else whole_paths[file]) for file, path in import_paths.items()
+    }
+
+
+def _module_path(file: Path) -> tuple[str, ...]:
+    """Return the path of the module that the file holds, where a package's `__init__.py` holds the package."""
+    *folders, module = file.with_suffix("").parts
+    return tuple(folders) if module == "__init__" else (*folders, module)
+
+
 def _python_files() -> list[Path]:
     """Return every Python file the repository holds, so a definition outside the package is found too."""
     return listed_files("*.py")
 
 
-def _defined_in(file: Path) -> dict[str, Position]:
+def _import_path(path: tuple[str, ...], packages: set[tuple[str, ...]]) -> tuple[str, ...]:
+    """Return the path after the first `src` folder, such as `pkg.mod` for the module `packages.tool.src.pkg.mod`.
+
+    Imports name a `src` folder that is a package itself, so a module in it keeps its whole path.
+    """
+    if "src" not in path[:-1]:
+        return path
+    root = path.index("src") + 1
+    return path if path[:root] in packages else path[root:]
+
+
+def _defined_in(file: Path, module: str) -> dict[str, Position]:
     """Return the position of each name the file defines: where its definition writes it."""
-    source, module = file.read_text(), module_name(file)
+    source = file.read_text()
     try:
         nodes = ast.parse(source).body
     except SyntaxError as error:
         complaint = f"{file}:{error.lineno} does not parse: {error.msg}"
         raise UnresolvedNameError(complaint) from error
     return {f"{module}.{name}": position for name, position in _named(nodes, "", file, text_lines(source))}
-
-
-def module_name(path: Path) -> str:
-    """Return the import path of the module the file holds, such as `pkg.mod` for `src/pkg/mod.py`.
-
-    A package's `__init__.py` holds the package, so `src/pkg/__init__.py` is `pkg`.
-    """
-    parts = path.with_suffix("").parts
-    parts = parts[:-1] if parts[-1] == "__init__" else parts
-    return ".".join(parts[1:] if parts[:1] == ("src",) else parts)
 
 
 def _named(nodes: list[ast.stmt], prefix: str, path: Path, lines: list[str]) -> Iterator[tuple[str, Position]]:
