@@ -3,11 +3,5 @@ set allow-duplicate-variables
 import '../../shared/common.just'
 import '../../shared/publish.just'
 
-# The root of the repository, which holds the uv workspace.
-repository := "../.."
-
-# The folders holding Python code.
-code := "src tests"
-
 # The tests of the checks themselves all run the checker, so they kill each other's mutations by design.
 audit_options := "--exclude tests.mutation_time.test_mutation"

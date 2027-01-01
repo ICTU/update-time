@@ -1,5 +1,6 @@
 _.__notes__  # unused attribute (src/mutation_time/mutation.py:791)
 _.__secret  # unused method (tests/mutation_time/mutation_subject.py:150)
 _.an_odd_number_against_a_replacement_a_helper_writes  # unused method (tests/mutation_time/test_mutation.py:270)
-_.odd_numbers_partly_named_by_a_registration  # unused method (tests/mutation_time/test_mutation.py:1829)
-_.odd_numbers_against_a_replacement_a_helper_writes  # unused method (tests/mutation_time/test_mutation.py:1847)
+_.odd_numbers_partly_named_by_a_registration  # unused method (tests/mutation_time/test_mutation.py:1828)
+_.odd_numbers_against_a_replacement_a_helper_writes  # unused method (tests/mutation_time/test_mutation.py:1846)
+ranks  # unused variable (tests/test_architecture.py:12)

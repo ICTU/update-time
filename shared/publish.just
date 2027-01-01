@@ -1,4 +1,11 @@
-# The recipes that publish a package. A justfile that imports this file imports `common.just` as well.
+# The folders of a package, and the recipes that publish it. A justfile that imports this file imports
+# `common.just` as well.
+
+# The root of the repository, which holds the uv workspace.
+repository := "../.."
+
+# The folders holding Python code. A package with other folders replaces this variable.
+code := "src tests"
 
 # The name of the package, which is the name of its folder.
 package := file_name(module_directory())
