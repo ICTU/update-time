@@ -1,5 +1,6 @@
 """Unit tests for renaming a name everywhere the repository uses it."""
 
+import dataclasses
 import unittest
 from pathlib import Path
 from typing import Final, override
@@ -9,8 +10,27 @@ lazy from collections.abc import Callable, Mapping, Sequence
 from mutation_time.mutation import kills
 
 from refactor_time.__main__ import main
+from refactor_time.calls import Call
 from refactor_time.language_server import LanguageServerError, Position
-from refactor_time.rename import _lines_holding, _matching_lines, _members_called, _write, rename
+from refactor_time.parameters import Parameter, _names_in, parameters
+from refactor_time.rename import (
+    _calls_holding_old,
+    _calls_passing_twice,
+    _lines_holding,
+    _matching_lines,
+    _members_called,
+    _method_and_overrides,
+    _other_overridden,
+    _overrides,
+    _receivers,
+    _refuse_clashes,
+    _refuse_without_places,
+    _rename_definition,
+    _rename_parameter,
+    _unclear_overrides,
+    _write,
+    rename,
+)
 
 from .fake_repository import DEFINING_MODULE, USING_MODULE, answering_server, repository, run
 
@@ -19,15 +39,27 @@ _FUNCTION: Final[dict[Path, str]] = {
     USING_MODULE: "from pkg.mod import {0}, other\n\nother({0}(), {0}())\n",
 }
 
+_PARAMETER: Final[dict[Path, str]] = {
+    DEFINING_MODULE: "def target({0}):\n    return {0}\n",
+    USING_MODULE: "from pkg.mod import target\n\nold = 1\ntarget({0}=old)\n",
+}
+
+# A method, and the start of a subclass that overrides it, with the positions of both methods.
+_BASE: Final[str] = "class Base:\n    def target(self, {0}):\n        pass\n"
+_SUB: Final[str] = "class Sub(Base):\n    def target({}):\n        pass\n"
+_METHODS: Final[list[Position]] = [Position(path=path, line=1, column=8) for path in (DEFINING_MODULE, USING_MODULE)]
+
 
 class RenameTest(unittest.TestCase):
     """Unit tests for the rename the command line asks for."""
 
     @override
     def setUp(self) -> None:
-        """Start each test with every file writable."""
+        """Start each test with every file writable, and a server without definitions."""
         self.write_errors: dict[Path, Exception] = {}
         self.failing_writes: list[OSError] = []
+        self.defined: dict[Position, list[Position]] = {}
+        self.overridden: dict[Position, list[Position]] = {}
 
     def test_every_place_the_server_names_gets_the_new_name(self):
         """Test that the new name is written at every place, in each file, also where a line holds several."""
@@ -47,7 +79,13 @@ class RenameTest(unittest.TestCase):
         """Rename the name over the sources, with a server that answers as given, or with each place left open."""
         places = [place for path, source in sources.items() for place in _places(path, source)]
         renamed = Mock(side_effect=answer or (lambda definition, _: _reached(definition, places, overrides)))
-        self.server = Mock(rename=renamed, overrides=Mock(return_value=list(overrides)))
+        self.server = Mock(
+            rename=renamed,
+            overrides=Mock(
+                side_effect=lambda place: self.overridden.get(place, list(overrides) if place in overrides else [])
+            ),
+            definitions=Mock(side_effect=lambda place: self.defined.get(place, [])),
+        )
         with (
             repository(
                 {path: source.format("old") for path, source in sources.items()}, failing_writes=self.failing_writes
@@ -60,12 +98,12 @@ class RenameTest(unittest.TestCase):
         return command_run.status
 
     @kills.delete(
-        rename,
+        _rename_definition,
         " if place in namesakes",
         raises="KeyError: Position(path=PosixPath('src/pkg/user.py'), line=8, column=12)",
     )
     @kills.replace(
-        rename,
+        _rename_definition,
         "{place for target in targets for place in server.rename(target, new)}",
         "[place for target in targets for place in server.rename(target, new)]",
     )
@@ -77,7 +115,7 @@ class RenameTest(unittest.TestCase):
             "def make():\n    class Local(Base):\n        def old(self):\n            pass\n"
         )
         sources = {DEFINING_MODULE: base, USING_MODULE: subclass}
-        method, override = (Position(path=path, line=1, column=8) for path in sources)
+        method, override = _METHODS
         local = Position(path=USING_MODULE, line=8, column=12)
         self.assertEqual(self.run_rename("Base.old", "longer", sources, overrides=[method, override, local]), 0)
         self.assertEqual(self.files, {path: source.format("longer") for path, source in sources.items()})
@@ -96,16 +134,19 @@ class RenameTest(unittest.TestCase):
         prose = "The old name.\x0c\nSee `old` or `mod.old`.\nThis `old one` and .older too.\n"
         sources = {DEFINING_MODULE: _FUNCTION[DEFINING_MODULE], USING_MODULE: user, Path("docs/names.md"): prose}
         self.assertEqual(self.run_rename("pkg.mod.old", "new", sources), 0)
-        self.assertEqual(
-            self.written,
-            "These lines still hold old, so change the ones that mean the renamed name:\n"
-            "src/pkg/user.py:4: old: int = new()\n"
-            "src/pkg/user.py:8: thing.old\n"
-            "src/pkg/user.py:9: replace(thing, old=2)\n"
-            "src/pkg/user.py:10: patch('old')\n"
-            "src/pkg/user.py:11: snippet('if old(')\n"
-            "docs/names.md:2: See `old` or `mod.old`.\n",
+        self.assert_holding_old(
+            "src/pkg/user.py:4: old: int = new()",
+            "src/pkg/user.py:8: thing.old",
+            "src/pkg/user.py:9: replace(thing, old=2)",
+            "src/pkg/user.py:10: patch('old')",
+            "src/pkg/user.py:11: snippet('if old(')",
+            "docs/names.md:2: See `old` or `mod.old`.",
         )
+
+    def assert_holding_old(self, *lines: str) -> None:
+        """Check that the run lists these lines, as ones that still hold the old name, and nothing else."""
+        heading = "These lines still hold old, so change the ones that mean the renamed name:"
+        self.assertEqual(self.written.splitlines(), [heading, *lines])
 
     @kills.delete(
         main,
@@ -119,18 +160,29 @@ class RenameTest(unittest.TestCase):
         raises="refactor_time.language_server.LanguageServerError: the language server stopped answering",
         case="a failing server",
     )
-    @kills.force_false(rename, "not places", case="no rename")
+    @kills.force_false(_refuse_without_places, "not places", case="no rename")
+    @kills.delete_statement(
+        _rename_parameter,
+        '_refuse_without_places(places, f"{parameter.function}.{old}")',
+        case="no rename of a parameter",
+    )
     @kills.delete(rename, "not new.isidentifier() or ", case="not an identifier")
     @kills.delete(rename, " or iskeyword(new)", case="a keyword")
     def test_a_rename_that_is_not_possible(self):
         """Test that a rename that is not possible is reported, saying why, and writes nothing."""
-        source = _FUNCTION[DEFINING_MODULE]
+        source = "def {0}(option):\n    pass\n"
         sources = {DEFINING_MODULE: source}
         failure = LanguageServerError("the language server stopped answering")
         for case, (old, new, answer, reason) in {
             "an unknown name": ("missing", "new", None, "nothing defines missing"),
             "a failing server": ("pkg.mod.old", "new", failure, "the language server stopped answering"),
             "no rename": ("pkg.mod.old", "new", lambda *_: [], "the language server renames pkg.mod.old nowhere"),
+            "no rename of a parameter": (
+                "old.option",
+                "new",
+                lambda *_: [],
+                "the language server renames pkg.mod.old.option nowhere",
+            ),
             "not an identifier": ("pkg.mod.old", "1st", None, "1st is not a name Python accepts"),
             "a keyword": ("pkg.mod.old", "class", None, "class is not a name Python accepts"),
         }.items():
@@ -139,14 +191,15 @@ class RenameTest(unittest.TestCase):
                 self.assertIn(f"Error: {reason}", self.reported)
                 self.assertEqual(self.files, {DEFINING_MODULE: source.format("old")})
 
-    @kills.replace(rename, 'namesakes[target].rpartition(".")[0] for target in targets', "owner", case="a subclass")
-    @kills.force_false(rename, "not is_member", case="a module")
-    @kills.delete(rename, '.with_suffix(".py")', case="a stub")
+    @kills.replace(
+        _rename_definition, 'namesakes[target].rpartition(".")[0] for target in targets', "owner", case="a subclass"
+    )
+    @kills.force_false(_rename_definition, "not is_member", case="a module")
+    @kills.delete(_rename_definition, '.with_suffix(".py")', case="a stub")
     def test_a_new_name_defined_where_an_edit_lands(self):
         """Test that a new name is refused where a subclass with an override or an edited module or stub defines it."""
         method = "    def {0}(self):\n        pass\n"
         sub_class = f"class Sub(Base):\n{method}\n    def new(self):\n        pass\n"
-        overrides = [Position(path=path, line=1, column=8) for path in (DEFINING_MODULE, USING_MODULE)]
         module = "from pkg.mod import {0}\n\ndef new():\n    {0}()\n"
         stub = "from pkg.mod import {0}\n\ndef new() -> None: ...\n"
         for case, (old, defining, using, reason) in {
@@ -171,12 +224,12 @@ class RenameTest(unittest.TestCase):
         }.items():
             with self.subTest(case):
                 sources = {DEFINING_MODULE: defining, **using}
-                self.assertEqual(self.run_rename(old, "new", sources, overrides if case == "a subclass" else ()), 1)
+                self.assertEqual(self.run_rename(old, "new", sources, _METHODS if case == "a subclass" else ()), 1)
                 self.assertEqual(self.reported, f"Error: {reason}\n")
                 self.assertEqual(self.files, {path: source.format("old") for path, source in sources.items()})
 
-    @kills.delete(rename, r"(?<!\.)")
-    @kills.replace(rename, "sorted({place.path for place in places})", "listed_files()")
+    @kills.delete(_rename_definition, r"(?<!\.)")
+    @kills.replace(_rename_definition, "sorted({place.path for place in places})", "listed_files()")
     def test_lines_that_held_the_new_name_are_listed(self):
         """Test that each line of an edited file that held the new name is listed, but for an attribute of that name."""
         user = (
@@ -201,7 +254,7 @@ class RenameTest(unittest.TestCase):
         'for owner in defined if (owner_name := f"{owner}.{name}") in defined',
         'for owner_name in defined if owner_name.endswith(f".{name}")',
     )
-    @kills.replace(rename, "lines_at(_members_called(new, positions))", "[]")
+    @kills.replace(_rename_definition, "lines_at(_members_called(new, positions))", "[]")
     def test_a_method_with_the_new_name_in_another_class_is_listed(self):
         """Test that a method a subclass defines under the new name is listed, and a function or variable is not."""
         subclass = "class Sub(Base):\n    def new(self):\n        pass\n\ndef new():\n    new = 1\n"
@@ -213,7 +266,7 @@ class RenameTest(unittest.TestCase):
             "src/pkg/user.py:2: def new(self):\n",
         )
 
-    @kills.replace(rename, "if is_class", "if not is_member")
+    @kills.replace(_rename_definition, "if is_class", "if not is_member")
     def test_a_subclass_of_the_same_name_keeps_its_name(self):
         """Test that a subclass that shares the name of the renamed nested class is listed instead of renamed."""
         sources = {
@@ -256,6 +309,396 @@ class RenameTest(unittest.TestCase):
         for name in ("_old", "OLD"):
             with self.subTest(name), repository({DEFINING_MODULE: f"snippet('if {name}:')\nsnippet('if {name}er:')\n"}):
                 self.assertEqual(_lines_holding(name, set()), [f"src/pkg/mod.py:1: snippet('if {name}:')"])
+
+    def test_a_parameter_gets_the_new_name(self):
+        """Test that a parameter gets the new name in its function and its calls, and a variable keeps the old name."""
+        self.defined = {
+            Position(path=USING_MODULE, line=3, column=7): [Position(path=DEFINING_MODULE, line=0, column=11)]
+        }
+        self.assertEqual(self.run_rename("target.old", "longer", _PARAMETER), 0)
+        self.assertEqual(self.files, {path: source.format("longer") for path, source in _PARAMETER.items()})
+        self.assertEqual(self.written, "")
+        self.server.rename.assert_called_once_with(Position(path=DEFINING_MODULE, line=0, column=11), "longer")
+
+    @kills.replace(_rename_parameter, "{target.position for target in targets}", "{parameter.position}")
+    def test_the_parameter_of_an_override_gets_the_new_name(self):
+        """Test that the parameter is renamed in an override, which can accept any keyword, and in a call of either."""
+        sources = {
+            DEFINING_MODULE: _BASE,
+            USING_MODULE: f"{_SUB.format('self, {0}, **rest')}\nsub.target({{0}}=1)\n",
+        }
+        in_base, in_sub = (Position(path=path, line=1, column=21) for path in sources)
+        self.defined = {Position(path=USING_MODULE, line=4, column=11): [in_base, in_sub]}
+        self.assertEqual(self.run_rename("Base.target.old", "longer", sources, _METHODS), 0)
+        self.assertEqual(self.files, {path: source.format("longer") for path, source in sources.items()})
+        self.assertEqual(self.server.rename.call_args_list, [call(in_base, "longer"), call(in_sub, "longer")])
+        self.assertEqual(self.written, "")
+
+    @kills.delete(_unclear_overrides, "place not in assigned and ")
+    def test_the_override_of_a_method_that_is_wrapped(self):
+        """Test that an override is renamed where each class assigns the method again, and that neither is listed."""
+        wrapping = "    target = cache(target)\n"
+        sources = {DEFINING_MODULE: f"{_BASE}{wrapping}", USING_MODULE: f"{_SUB.format('self, {0}')}{wrapping}"}
+        self.overridden = {_METHODS[0]: [*_METHODS, *(Position(path=path, line=3, column=4) for path in sources)]}
+        self.assertEqual(self.run_rename("Base.target.old", "new", sources, _METHODS), 0)
+        self.assertEqual(
+            self.server.rename.call_args_list,
+            [call(Position(path=path, line=1, column=21), "new") for path in sources],
+        )
+        self.assertEqual(self.written, "")
+
+    def test_an_override_that_names_the_parameter_differently(self):
+        """Test that an override that names the parameter differently keeps its name, and is not listed."""
+        sources = {DEFINING_MODULE: _BASE, USING_MODULE: _SUB.format("self, different")}
+        self.assertEqual(self.run_rename("Base.target.old", "new", sources, _METHODS), 0)
+        self.assertEqual(self.files, {**sources, DEFINING_MODULE: _BASE.format("new")})
+        self.assertEqual(self.written, "")
+
+    @kills.delete(_unclear_overrides, "not name or ", case="in a function")
+    @kills.delete(
+        _rename_parameter,
+        " if known.is_variable_keyword == parameter.is_variable_keyword",
+        case="with a variable keyword parameter of the same name",
+    )
+    @kills.delete(_unclear_overrides, "not name or ", case="an assignment")
+    @kills.delete(_unclear_overrides, " or name in accepting", case="with a variable keyword parameter")
+    def test_an_override_that_is_not_renamed_is_listed(self):
+        """Test that an override is listed where it cannot be renamed, or where it accepts any keyword."""
+        for case, (user, overriding) in {
+            "in a function": (
+                "def make():\n    class Sub(Base):\n        def target(self, old):\n            pass\n",
+                (2, 12),
+            ),
+            "with a variable keyword parameter": (_SUB.format("self, **options"), (1, 8)),
+            "with a variable keyword parameter of the same name": (_SUB.format("self, **old"), (1, 8)),
+            "an assignment": ("class Sub(Base):\n    target = helper\n", (1, 4)),
+        }.items():
+            with self.subTest(case):
+                sources = {DEFINING_MODULE: _BASE, USING_MODULE: user}
+                line, column = overriding
+                override = Position(path=USING_MODULE, line=line, column=column)
+                self.overridden = {override: [override]}
+                self.assertEqual(self.run_rename("Base.target.old", "new", sources, [_METHODS[0], override]), 0)
+                self.assertEqual(
+                    self.written,
+                    "These overrides are not renamed, so check that they accept the new name:\n"
+                    f"src/pkg/user.py:{line + 1}: {user.splitlines()[line].strip()}\n",
+                )
+
+    @kills.append(_refuse_clashes, "for target in targets", "[:1]")
+    @kills.replace(_names_in, "get_identifiers()", "get_globals()")
+    def test_a_new_name_that_an_override_uses(self):
+        """Test that a new name is refused where an override uses it, naming the override."""
+        sources = {DEFINING_MODULE: _BASE, USING_MODULE: _SUB.format("self, {0}, new")}
+        self.assertEqual(self.run_rename("Base.target.old", "new", sources, _METHODS), 1)
+        self.assertEqual(self.reported, "Error: pkg.user.Sub.target uses the name new already\n")
+        self.assertEqual(self.files, {path: source.format("old") for path, source in sources.items()})
+
+    @kills.append(_calls_passing_twice, "for target in targets", "[:1]")
+    def test_a_call_that_passes_the_new_name_to_an_override(self):
+        """Test that a new name is refused where a call passes it to the variable keyword parameter of an override."""
+        sources = {
+            DEFINING_MODULE: _BASE,
+            USING_MODULE: f"{_SUB.format('self, {0}, **rest')}    target = cache(target)\nsub.target(1, new=2)\n",
+        }
+        self.defined = {Position(path=USING_MODULE, line=4, column=4): [_METHODS[1]]}
+        self.assertEqual(self.run_rename("Base.target.old", "new", sources, _METHODS), 1)
+        self.assertEqual(
+            self.reported,
+            "Error: calls of pkg.mod.Base.target pass new already:\nsrc/pkg/user.py:5: sub.target(1, new=2)\n",
+        )
+
+    @kills.force_false(_receivers, "not parameter.is_of_constructor")
+    def test_a_call_that_passes_the_new_name_to_an_override_without_the_parameter(self):
+        """Test that a call that passes the new name to the `**options` of an override does not stop the rename."""
+        sources = {
+            DEFINING_MODULE: _BASE.replace("{0}", "{0}, **rest"),
+            USING_MODULE: f"{_SUB.format('self, **options')}\nsub.target(new=2)\n",
+        }
+        self.defined = {Position(path=USING_MODULE, line=4, column=4): [_METHODS[1]]}
+        self.assertEqual(self.run_rename("Base.target.old", "new", sources, _METHODS), 0)
+        self.assertEqual(self.files, {path: source.format("new") for path, source in sources.items()})
+
+    @kills.replace(_rename_parameter, "_calls_holding_old(target, ", "_calls_holding_old(parameter, ")
+    @kills.append(_rename_parameter, "clashing = [place for target in targets", "[:1]")
+    def test_the_calls_to_read_of_an_override_are_listed(self):
+        """Test that the calls are listed that pass a keyword which the override accepts and the method does not."""
+        sources = {
+            DEFINING_MODULE: _BASE.replace("{0}", "{0}, /"),
+            USING_MODULE: (
+                f"{_SUB.format('self, {0}, **rest')}\nthing.target(old=1)\nsorted([], key=sub.target, new=2)\n"
+            ),
+        }
+        self.assertEqual(self.run_rename("Base.target.old", "new", sources, _METHODS), 0)
+        self.assertEqual(
+            self.written,
+            "These lines still hold old, so change the ones that mean the renamed name:\n"
+            "src/pkg/user.py:5: thing.target(old=1)\n"
+            "These lines held new already, so check that the renamed name does not clash with it:\n"
+            "src/pkg/user.py:6: sorted([], key=sub.target, new=2)\n",
+        )
+
+    @kills.replace(_rename_parameter, "*target.mentions", "*parameter.mentions")
+    def test_the_docstring_of_an_override_is_listed(self):
+        """Test that the docstring of an override is listed where it holds the old name."""
+        override = 'class Sub(Base):\n    def target(self, {0}):\n        """Use old."""\n'
+        sources = {DEFINING_MODULE: _BASE, USING_MODULE: override}
+        self.assertEqual(self.run_rename("Base.target.old", "new", sources, _METHODS), 0)
+        self.assert_holding_old('src/pkg/user.py:3: """Use old."""')
+
+    @kills.force_false(
+        _other_overridden,
+        "not methods.isdisjoint(_method_and_overrides(other, server))",
+    )
+    def test_another_method_that_an_override_overrides_is_listed(self):
+        """Test that a method of a second base class is listed, and a method that nothing renamed overrides is not."""
+        others = "class {1}:\n    def target(self, old):\n        pass\n"
+        mixin = others.replace("{1}", "Mixin") + others.replace("{1}", "Other")
+        sources = {DEFINING_MODULE: _BASE, USING_MODULE: _SUB.format("self, {0}"), Path("src/pkg/mixin.py"): mixin}
+        in_mixin = Position(path=Path("src/pkg/mixin.py"), line=1, column=8)
+        self.overridden = {in_mixin: [in_mixin, _METHODS[1]]}
+        self.assertEqual(self.run_rename("Base.target.old", "new", sources, _METHODS), 0)
+        self.assert_holding_old("src/pkg/mixin.py:2: def target(self, old):")
+
+    @kills.force_false(_other_overridden, "any(target.is_of_protocol for target in targets)", case="a renamed protocol")
+    @kills.delete(Parameter.is_of_protocol, '.partition("[")[0]', case="a renamed generic protocol")
+    @kills.delete(_other_overridden, "or other.is_of_protocol", case="another protocol")
+    def test_a_method_that_may_fit_the_same_protocol_is_listed(self):
+        """Test that a method in a class that does not inherit is listed where either class is a protocol."""
+        for case, (renamed_class, other_class) in {
+            "a renamed protocol": ("Base(Protocol)", "Other"),
+            "a renamed generic protocol": ("Base(typing.Protocol[T])", "Other"),
+            "another protocol": ("Base", "Other(Protocol)"),
+        }.items():
+            with self.subTest(case):
+                other = f"class {other_class}:\n    def target(self, old):\n        pass\n"
+                sources = {DEFINING_MODULE: _BASE.replace("Base", renamed_class), USING_MODULE: other}
+                self.assertEqual(self.run_rename("Base.target.old", "new", sources), 0)
+                self.assert_holding_old("src/pkg/user.py:2: def target(self, old):")
+
+    @kills.replace(_method_and_overrides, "parameter.function_positions", "{parameter.function_position}")
+    def test_the_override_of_a_method_with_a_stub(self):
+        """Test that an override is renamed that the server gives for the stub of the method alone."""
+        stub = DEFINING_MODULE.with_suffix(".pyi")
+        sources = {DEFINING_MODULE: _BASE, stub: _BASE.format("old"), USING_MODULE: _SUB.format("self, {0}")}
+        self.overridden = {Position(path=stub, line=1, column=8): _METHODS}
+        self.assertEqual(self.run_rename("Base.target.old", "new", sources), 0)
+        self.assertEqual(
+            self.server.rename.call_args_list,
+            [call(Position(path=path, line=1, column=21), "new") for path in (DEFINING_MODULE, USING_MODULE)],
+        )
+        self.assert_holding_old("src/pkg/mod.pyi:2: def target(self, old):")
+
+    @kills.replace(_receivers, "parameter.function_positions", "{parameter.function_position}")
+    def test_a_call_that_passes_the_new_name_to_a_function_with_a_stub(self):
+        """Test that a new name is refused where a call passes it, and the server finds the function in a stub."""
+        source, stub = "def target({0}, **rest):\n    pass\n", DEFINING_MODULE.with_suffix(".pyi")
+        sources = {DEFINING_MODULE: source, stub: source.format("old"), USING_MODULE: "target(1, new=2)\n"}
+        self.defined = {Position(path=USING_MODULE, line=0, column=0): [Position(path=stub, line=0, column=4)]}
+        self.assertEqual(self.run_rename("target.old", "new", sources), 1)
+        self.assertIn("calls of pkg.mod.target pass new already", self.reported)
+
+    @kills.force_false(_overrides, "parameter.is_of_constructor", case="__init__")
+    @kills.replace(_receivers, "set(server.overrides(position))", "{position}", case="__init__")
+    @kills.delete(Parameter.called, '.removesuffix(".__new__")', case="__new__")
+    def test_the_constructor_of_a_subclass_keeps_its_parameter(self):
+        """Test that a subclass with a constructor of its own keeps it, and a call of it does not stop the rename."""
+        for constructor in ("__init__", "__new__"):
+            with self.subTest(constructor):
+                base = f"class Base:\n    def {constructor}(self, {{0}}, **rest):\n        pass\n"
+                sub_classes = (
+                    f"class Sub(Base):\n    def {constructor}(self, old, **rest):\n        pass\n"
+                    "class Deeper(Sub):\n    pass\nSub(1, new=2)\nDeeper(1, new=2)\n"
+                )
+                sources = {DEFINING_MODULE: base, USING_MODULE: sub_classes}
+                in_base = Position(path=DEFINING_MODULE, line=0, column=6)
+                in_sub, deeper = (Position(path=USING_MODULE, line=line, column=6) for line in (0, 3))
+                self.overridden = {in_base: [in_base, in_sub, deeper], in_sub: [in_sub, deeper]}
+                self.defined = {
+                    Position(path=USING_MODULE, line=5, column=0): [in_sub],
+                    Position(path=USING_MODULE, line=6, column=0): [deeper],
+                }
+                self.assertEqual(self.run_rename(f"Base.{constructor}.old", "new", sources, _METHODS), 0)
+                self.assertEqual(self.files, {**sources, DEFINING_MODULE: base.format("new")})
+                self.assertEqual(self.written, "")
+
+    @kills.replace(_names_in, "get_identifiers()", "get_parameters()", case="a local of an overloaded function")
+    @kills.replace(_names_in, "get_identifiers()", "get_locals()", case="a global")
+    @kills.delete(_names_in, ".union(*map(_names_in, scope.get_children()))", case="a nested function")
+    @kills.delete(_names_in, ", symtable.SymbolTableType.CLASS", case="a nested class")
+    def test_a_new_name_that_the_function_uses(self):
+        """Test that a new name is refused where the function of the parameter uses it, whatever for."""
+        for case, source in {
+            "a local of an overloaded function": (
+                "@overload\ndef target(old: int): ...\ndef target({0}):\n    new = 1\n"
+            ),
+            "a global": "def target({0}):\n    return new\n",
+            "a nested function": "def target({0}):\n    def nested():\n        return new\n",
+            "a nested class": "def target({0}):\n    class Nested:\n        value = new\n",
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(self.run_rename("target.old", "new", {DEFINING_MODULE: source}), 1)
+                self.assertEqual(self.reported, "Error: pkg.mod.target uses the name new already\n")
+                self.assertEqual(self.files, {DEFINING_MODULE: source.format("old")})
+
+    def test_a_new_name_that_the_function_does_not_use(self):
+        """Test that a method without overrides can hold the new name as an attribute, a keyword, or in a default."""
+        method = Position(path=DEFINING_MODULE, line=1, column=8)
+        source = (
+            "class Base:\n    def target(self, {0}=new, key=lambda new: new):\n        return other({0}.new, new=1)\n"
+        )
+        self.assertEqual(self.run_rename("Base.target.old", "new", {DEFINING_MODULE: source}, [method]), 0)
+        self.assertEqual(self.files, {DEFINING_MODULE: source.format("new")})
+
+    @kills.replace(_receivers, "functions | subclasses", "subclasses", case="the constructor itself")
+    @kills.append(_receivers, "server.overrides(class_position)", "[1:]", case="a class")
+    @kills.append(_receivers, "server.overrides(class_position)", "[:1]", case="a subclass")
+    def test_a_call_that_passes_the_new_name_to_a_constructor(self):
+        """Test that a new name is refused where a call of it, its class, or a subclass passes it already."""
+        base, subclass = (Position(path=DEFINING_MODULE, line=line, column=6) for line in (0, 3))
+        init = "class Base:\n    def __init__(self, {0}, **rest):\n        pass\n"
+        for case, (source, overrides, defined_at) in {
+            "the constructor itself": (init, [base], Position(path=DEFINING_MODULE, line=1, column=8)),
+            "a class": (init, [base], base),
+            "a subclass": (f"{init}class Sub(Base):\n    pass\n", [base, subclass], subclass),
+        }.items():
+            with self.subTest(case):
+                sources = {DEFINING_MODULE: source, USING_MODULE: "mod.called(1, new=2)\n"}
+                self.defined = {Position(path=USING_MODULE, line=0, column=4): [defined_at]}
+                self.assertEqual(self.run_rename("Base.__init__.old", "new", sources, overrides), 1)
+                self.assertEqual(
+                    self.reported,
+                    "Error: calls of pkg.mod.Base.__init__ pass new already:\n"
+                    "src/pkg/user.py:1: mod.called(1, new=2)\n",
+                )
+                self.assertEqual(self.files, {path: source.format("old") for path, source in sources.items()})
+
+    @kills.delete(_calls_passing_twice, "not set(keywords).isdisjoint(call.keywords(targets[0].name))\n        or ")
+    def test_a_call_through_a_subclass_that_passes_the_new_name(self):
+        """Test that a new name is refused where a call passes both names to an `__init__` that the class inherits."""
+        source = "class Base:\n    def __init__(self, {0}, **rest):\n        pass\n"
+        sources = {DEFINING_MODULE: source, USING_MODULE: "Sub({0}=1, new=2)\n"}
+        self.assertEqual(self.run_rename("Base.__init__.old", "new", sources), 1)
+        self.assertEqual(
+            self.reported,
+            "Error: calls of pkg.mod.Base.__init__ pass new already:\nsrc/pkg/user.py:1: Sub(old=1, new=2)\n",
+        )
+
+    @kills.delete(Parameter.allows_other_keywords, "self.is_keyword and ")
+    def test_a_call_that_can_pass_the_new_name(self):
+        """Test that a call that passes the new name does not stop the rename of a positional-only parameter."""
+        sources = {DEFINING_MODULE: "def target({0}, /, **rest):\n    pass\n", USING_MODULE: "target(1, new=2)\n"}
+        function = Position(path=DEFINING_MODULE, line=0, column=4)
+        self.defined = {Position(path=USING_MODULE, line=0, column=0): [function]}
+        self.assertEqual(self.run_rename("target.old", "new", sources), 0)
+        self.assertEqual(self.files, {path: source.format("new") for path, source in sources.items()})
+
+    @kills.delete(_calls_passing_twice, "call.called_at and ")
+    def test_a_call_that_passes_the_function_and_the_new_name_is_listed(self):
+        """Test that a call that only receives the function is listed, as the new name can be meant for either."""
+        sources = {
+            DEFINING_MODULE: "def target({0}, **rest):\n    pass\n",
+            USING_MODULE: "sorted([], key=target, new=2)\nsorted([], new=3)\nmake()(new=4)\n",
+        }
+        self.assertEqual(self.run_rename("target.old", "new", sources), 0)
+        self.assertEqual(
+            self.written,
+            "These lines held new already, so check that the renamed name does not clash with it:\n"
+            "src/pkg/user.py:1: sorted([], key=target, new=2)\n",
+        )
+        self.assertNotIn(call(None), self.server.definitions.call_args_list)
+
+    @kills.force_false(_rename_parameter, "set(server.definitions(place)) - defined")
+    def test_a_call_that_can_reach_another_function(self):
+        """Test that a rename is refused where a call passes the parameter to either of two functions."""
+        sources = {
+            DEFINING_MODULE: "class A:\n    def target(self, {0}):\n        pass\n",
+            USING_MODULE: "def use(either: A | B):\n    either.target({0}=1)\n",
+        }
+        renamed = Position(path=DEFINING_MODULE, line=1, column=21)
+        self.defined = {Position(path=USING_MODULE, line=1, column=18): [renamed, dataclasses.replace(renamed, line=9)]}
+        self.assertEqual(self.run_rename("target.old", "new", sources), 1)
+        self.assertEqual(
+            self.reported,
+            "Error: calls of pkg.mod.A.target can reach another function, which would keep the name old:\n"
+            "src/pkg/user.py:2: either.target(old=1)\n",
+        )
+        self.assertEqual(self.files, {path: source.format("old") for path, source in sources.items()})
+
+    @kills.force_false(Call.holding, 'call.node.func.id == "dict"', case="a function")
+    @kills.force_true(Call.holding, 'call.node.func.id == "dict"', case="a function")
+    @kills.delete(Parameter.is_keyword, "*arguments.kwonlyargs", case="a keyword-only parameter")
+    @kills.replace(_calls_holding_old, "parameter.called", "parameter.function", case="a class")
+    def test_the_calls_that_may_pass_the_parameter_are_listed(self):
+        """Test that each call that mentions the function and still holds the old name as a keyword or a string is."""
+        user = (
+            "target({0}=1)\npartial(mod.target, old=2)\nthing.target(\n    1,\n    old=3,\n)\n"
+            "Thread(target=target, kwargs={{'old': 4}})\nother(old=5)\ntarget(old)\ntarget('an old one')\n"
+            "Thread(target=target, kwargs=dict(old=6))\ntarget(other(old=7))\n"
+        )
+        for case, (name, source) in {
+            "a function": ("target.old", "def target({0}):\n    pass\n"),
+            "a keyword-only parameter": ("target.old", "def target(*, {0}):\n    pass\n"),
+            "a class": ("target.__init__.old", "class target:\n    def __init__(self, {0}):\n        pass\n"),
+        }.items():
+            with self.subTest(case):
+                self.assertEqual(self.run_rename(name, "new", {DEFINING_MODULE: source, USING_MODULE: user}), 0)
+                self.assert_holding_old(
+                    "src/pkg/user.py:2: partial(mod.target, old=2)",
+                    "src/pkg/user.py:5: old=3,",
+                    "src/pkg/user.py:7: Thread(target=target, kwargs={'old': 4})",
+                    "src/pkg/user.py:11: Thread(target=target, kwargs=dict(old=6))",
+                )
+
+    def test_a_line_that_is_edited_and_listed(self):
+        """Test that a line that still holds the old name beside the new one is listed as the rename leaves it."""
+        source = "def target({0}): return other(target, old={0})\n"
+        self.assertEqual(self.run_rename("target.old", "new", {DEFINING_MODULE: source}), 0)
+        self.assert_holding_old("src/pkg/mod.py:1: def target(new): return other(target, old=new)")
+
+    @kills.force_false(_calls_holding_old, "not parameter.is_keyword")
+    def test_a_call_that_does_not_pass_the_parameter_is_not_listed(self):
+        """Test that a keyword of the old name is not listed where no call can pass the parameter by its name."""
+        sources = {DEFINING_MODULE: "def target({0}, /, **rest):\n    pass\n", USING_MODULE: "target(1, old=2)\n"}
+        self.assertEqual(self.run_rename("target.old", "new", sources), 0)
+        self.assertEqual(self.written, "")
+
+    def test_the_docstring_that_holds_the_old_name_is_listed(self):
+        """Test that each line of the function's docstring that holds the old name is listed, but for a longer word."""
+        source = (
+            'def target({0}):\n    """Return the old value of old.\n\n    A bold one.\n    Or else `old`.\n    """\n'
+            '    return "old"\n'
+        )
+        self.assertEqual(self.run_rename("target.old", "new", {DEFINING_MODULE: source}), 0)
+        self.assert_holding_old('src/pkg/mod.py:2: """Return the old value of old.', "src/pkg/mod.py:5: Or else `old`.")
+
+    @kills.delete(parameters, "*earlier.overloads, ")
+    def test_the_other_signatures_of_an_overloaded_function_are_listed(self):
+        """Test that the overloads of a function, which the server renames apart from it, are listed."""
+        source = (
+            "@overload\ndef target(old: int) -> int: ...\n@overload\ndef target(old: str) -> str: ...\n"
+            "def target({0}):\n    return {0}\n"
+        )
+        self.assertEqual(self.run_rename("target.old", "new", {DEFINING_MODULE: source}), 0)
+        self.assert_holding_old(
+            "src/pkg/mod.py:2: def target(old: int) -> int: ...", "src/pkg/mod.py:4: def target(old: str) -> str: ..."
+        )
+
+    @kills.force_true(Parameter._decorator_mentions, "self._word.search(node.value)")
+    def test_the_decorator_that_holds_the_old_name_is_listed(self):
+        """Test that a string in a decorator of the function is listed where it holds the old name."""
+        source = "@use('old,bold')\n@use('bold')\ndef target({0}, bold):\n    pass\n"
+        self.assertEqual(self.run_rename("target.old", "new", {DEFINING_MODULE: source}), 0)
+        self.assert_holding_old("src/pkg/mod.py:1: @use('old,bold')")
+
+    def test_the_stub_that_holds_the_old_name_is_listed(self):
+        """Test that the function is listed in the stub of its module, and another function of the stub is not."""
+        sources = {
+            DEFINING_MODULE: "def target({0}):\n    pass\n",
+            DEFINING_MODULE.with_suffix(".pyi"): "def target(old: int) -> int: ...\ndef other(old: int) -> int: ...\n",
+        }
+        self.assertEqual(self.run_rename("target.old", "new", sources), 0)
+        self.assert_holding_old("src/pkg/mod.pyi:1: def target(old: int) -> int: ...")
 
 
 def _places(path: Path, source: str) -> list[Position]:

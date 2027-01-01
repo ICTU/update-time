@@ -3,9 +3,10 @@
 from typing import Final
 lazy from collections.abc import Iterable
 
-from .definitions import definitions, qualified_name
+from .definitions import definitions, qualified_name, source_files
 from .files import text_lines
 from .language_server import Position, language_server
+from .parameters import find_parameter, parameters
 
 # What the help of the subcommand says.
 USAGES_EXPLANATION: Final[str] = """\
@@ -20,6 +21,10 @@ an alias, and a name passed as a value.
 NAME can be a function, a class, a method, a constant, or a type alias. It can also be an attribute of a class, or one
 that the class's __init__ assigns on self, named through the class.
 
+NAME can also be a parameter, with at least the name of its function in front, such as function.parameter or
+Class.method.parameter. Where a definition has that name as well, NAME stands for the definition.
+A function inside another function does not count.
+
 Give NAME qualified, or give the end of one, such as method or Class.method. A name that ends several definitions
 fails the run and lists them. A name nothing defines fails the run too. A definition inside an if, a try, or a with
 statement does not count. The run also fails where two files define the same qualified name, as mod.py and
@@ -30,16 +35,19 @@ packages/tool/src/package/module.py start with package.module. Modules that woul
 by their whole paths, such as packages.tool.src.package.module. So is a module in a src folder with an __init__.py.
 
 A report that counts 0 usages says that ty found none. There can still be one that ty cannot tell, such as a method
-called on a parameter without a type.
+called on a parameter without a type. Of a parameter, ty leaves out the keyword in a call of an overloaded function, or
+of a function decorated with @cache.
 """
 
 
 def usages(name: str) -> list[str]:
     """Return the line of each usage of the name, after its file and number, and how many usages there are."""
-    positions = definitions()
-    definition = positions[qualified_name(name, positions)]
+    files = source_files()
+    positions = definitions(files)
+    parameter = find_parameter(name, positions, parameters(files))
+    defined_at = parameter.position if parameter else positions[qualified_name(name, positions)]
     with language_server() as server:
-        places = server.usages(definition)
+        places = server.usages(defined_at)
     return [*lines_at(places), f"usages: {len(places)}"]
 
 

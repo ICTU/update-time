@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+### Added
+
+- Report the usages of a parameter, and rename a parameter together with the keyword arguments that name it. The parameter is renamed in the overrides of a method as well. Fixes [#710](https://github.com/ICTU/tool-time/issues/710).
+
 ### Changed
 
 - Leave out the folders up to and including `src` from a module's name also where `src` is not in the root of the repository, as in a workspace. Name modules that would share a name that way by their whole paths, so `mod.py` next to `src/mod.py` no longer stops the run. Part of [#686](https://github.com/ICTU/tool-time/issues/686).

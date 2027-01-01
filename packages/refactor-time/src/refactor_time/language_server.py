@@ -14,7 +14,7 @@ type _Answer = dict | list[dict] | None
 
 
 @contextmanager
-def language_server() -> Generator[_LanguageServer]:
+def language_server() -> Generator[LanguageServer]:
     """Run the language server over the repository in the working directory, and stop it afterwards."""
     root = Path.cwd()
     command = ("ty", "server")
@@ -28,7 +28,7 @@ def language_server() -> Generator[_LanguageServer]:
             capabilities = {"general": {"positionEncodings": ["utf-32"]}}
             client.request("initialize", {"processId": None, "rootUri": root.as_uri(), "capabilities": capabilities})
             client.notify("initialized", {})
-            yield _LanguageServer(client, root)
+            yield LanguageServer(client, root)
             client.request("shutdown")
             client.notify("exit")
     except OSError as error:
@@ -78,7 +78,7 @@ class _Client:
         self._send({"method": method}, params)
 
 
-class _LanguageServer:
+class LanguageServer:
     """A running language server, asked about the names at positions in the repository's files."""
 
     def __init__(self, client: _Client, root: Path) -> None:
@@ -93,9 +93,11 @@ class _LanguageServer:
         return [reference for reference in references if reference != definition]
 
     def _positions(self, method: str, definition: Position, params: dict) -> list[Position]:
-        """Return the positions the server answers with about the name defined at the position."""
+        """Return the positions in the repository that the server answers with about the name at the position."""
         found = cast("list[dict] | None", self._ask(method, definition, params))
-        return [self._position(location) for location in found or []]
+        # A definition can lie outside the repository, such as in the standard library:
+        root = f"{self._root.as_uri()}/"
+        return [self._position(location) for location in found or [] if location["uri"].startswith(root)]
 
     def _ask(self, method: str, position: Position, params: dict) -> _Answer:
         """Return the server's answer about the name at the position."""
@@ -123,6 +125,10 @@ class _LanguageServer:
         """
         return self._positions("textDocument/implementation", method, {})
 
+    def definitions(self, name: Position) -> list[Position]:
+        """Return where the repository defines the name at the position, which can mean one of several things."""
+        return self._positions("textDocument/definition", name, {})
+
     def rename(self, definition: Position, new_name: str) -> list[Position]:
         """Return each place to write the new name at, the definition included."""
         answer = cast("dict | None", self._ask("textDocument/rename", definition, {"newName": new_name})) or {}
@@ -131,9 +137,12 @@ class _LanguageServer:
         ]
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, order=True, slots=True, kw_only=True)
 class Position:
-    """A place in a file, as the language server counts it: the line and the column, both from zero."""
+    """A place in a file, as the language server counts it: the line and the column, both from zero.
+
+    Positions sort by file, and within a file from the first to the last.
+    """
 
     path: Path
     line: int
