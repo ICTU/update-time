@@ -140,17 +140,5 @@ def is_multiple_of_twenty(value: int) -> bool:
     return not value % _TWENTY
 
 
-class _Vault:
-    """A class whose name starts with an underscore, holding a method whose name Python mangles."""
-
-    def __init__(self) -> None:
-        """Put a value in the vault."""
-        self.value = 1
-
-    def __secret(self) -> int:
-        """Return the value."""
-        return self.value
-
-
 class DoublingError(Exception):
     """An error for a mutated doubler to raise, of a type this module defines."""

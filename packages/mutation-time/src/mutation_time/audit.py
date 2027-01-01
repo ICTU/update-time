@@ -52,9 +52,13 @@ def main() -> int:
     excluded = (f"{arguments.exclude}.",) if arguments.exclude else ()
     registered = [test for test in discovered if not test.id().startswith(excluded)]
     # Each mutation is audited once per test that registers it, however many classes inherit a mixin's test.
-    registrations = dict.fromkeys(
-        (_context(test), mutation) for test in registered for mutation in registered_mutations(test)
-    )
+    registrations = {
+        (_context(test), mutation): _MutationReference(
+            test=test.id(), anchor_name=mutation.anchor_name, change=mutation.change
+        )
+        for test in registered
+        for mutation in registered_mutations(test)
+    }
     findings = _audit(registrations, run)
     for finding in findings:
         sys.stdout.write(f"{finding.registered}: {finding.change}; also killed by {', '.join(finding.killers)}\n")
@@ -162,7 +166,29 @@ def _context(test: unittest.TestCase) -> str:
     return f"{method.__module__}.{method.__qualname__}"
 
 
-def _audit(registrations: Iterable[tuple[str, Mutation]], run: _SuiteRun) -> list[_Finding]:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _MutationReference:
+    """What a worker process finds a mutation by: the id of a test that registers it, its anchor's name, and its change.
+
+    The process pool pickles what it sends to a worker, and pickle cannot send every anchor, such as a module.
+    """
+
+    test: str
+    anchor_name: str
+    change: str
+
+    @property
+    def mutation(self) -> Mutation:
+        """Return the mutation as the test registers it in this process."""
+        [test] = _tests(unittest.defaultTestLoader.loadTestsFromName(self.test))
+        return next(
+            mutation
+            for mutation in registered_mutations(test)
+            if (mutation.anchor_name, mutation.change) == (self.anchor_name, self.change)
+        )
+
+
+def _audit(registrations: Mapping[tuple[str, Mutation], _MutationReference], run: _SuiteRun) -> list[_Finding]:
     """Return a finding for each registered mutation that another test of the registering test's module kills too.
 
     The pool spreads the jobs over several processes. It spawns them, as a forked process can crash on macOS. The
@@ -212,13 +238,14 @@ def _finding(registered: _RegisteredMutation, passes_unmutated: Callable[[str], 
 
     A mutation names a case of the registering test's table, so the audit checks the candidates without the name.
     """
-    unnamed = dataclasses.replace(registered.mutation, case=None)
+    mutation = registered.reference.mutation
+    unnamed = dataclasses.replace(mutation, case=None)
     killers = sorted(
         candidate
         for candidate in registered.candidates
         if passes_unmutated(candidate) and unnamed.check(candidate).outcome is Outcome.KILLED
     )
-    return _Finding(registered=registered.test, change=registered.mutation.change, killers=killers)
+    return _Finding(registered=registered.test, change=mutation.change, killers=killers)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -230,16 +257,18 @@ class _Finding:
     killers: list[str]
 
 
-def _jobs(registrations: Iterable[tuple[str, Mutation]], run: _SuiteRun) -> list[list[_RegisteredMutation]]:
+def _jobs(
+    registrations: Mapping[tuple[str, Mutation], _MutationReference], run: _SuiteRun
+) -> list[list[_RegisteredMutation]]:
     """Return the registered mutations of each registering test's module, the module with the most candidates first.
 
     The longest job comes first, so it does not start last.
     """
     jobs: dict[str, list[_RegisteredMutation]] = {}
-    for test, mutation in registrations:
+    for (test, mutation), reference in registrations.items():
         candidates = run.candidates(mutation.path, mutation.lines, test)
         jobs.setdefault(_module(test), []).append(
-            _RegisteredMutation(test=test, mutation=mutation, candidates=candidates)
+            _RegisteredMutation(test=test, reference=reference, candidates=candidates)
         )
     return sorted(jobs.values(), key=lambda job: sum(len(registered.candidates) for registered in job), reverse=True)
 
@@ -249,7 +278,7 @@ class _RegisteredMutation:
     """A mutation, the test that registers it, and the other tests of that test's module that may kill it as well."""
 
     test: str
-    mutation: Mutation
+    reference: _MutationReference
     candidates: list[str]
 
 

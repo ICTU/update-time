@@ -6,7 +6,6 @@ import imaplib
 import importlib
 import importlib.machinery
 import os
-import pickle  # nosec
 import sys
 import types
 import unittest
@@ -24,7 +23,6 @@ from mutation_time.mutation import (
     Mutation,
     Outcome,
     Registration,
-    _attribute,
     _bind_on_parent,
     _Case,
     _definitions,
@@ -44,7 +42,6 @@ from mutation_time.mutation import (
     _names_imported,
     _names_read,
     _node_span,
-    _object_named,
     _occurrences,
     _RecordedRun,
     _register_above,
@@ -1254,59 +1251,6 @@ class LinesTest(unittest.TestCase):
         with patch.object(mutation_module, "_READ_TEXT", Mock(return_value=source)):
             lines = _MUTATION(anchor=is_even, old=" or None", new="").lines
         self.assertEqual(lines, range(3, 4))
-
-
-class PickleTest(unittest.TestCase):
-    """Unit tests for pickling a mutation."""
-
-    @kills.replace(
-        _object_named,
-        'filter(None, qualified_name.split("."))',
-        'qualified_name.split(".")',
-        raises="AttributeError: module 'tests.mutation_time.mutation_subject' has no attribute ''",
-        case="a module",
-    )
-    @kills.append(_object_named, 'qualified_name.split(".")', "[:1]", case="a property")
-    @kills.delete(
-        _attribute,
-        ' and not name.endswith("__")',
-        raises="AttributeError: type object '_Vault' has no attribute '_Vault__init__'",
-        case="a dunder method",
-    )
-    @kills.force_false(
-        _attribute,
-        'name.startswith("__") and not name.endswith("__")',
-        raises="AttributeError: type object '_Vault' has no attribute '__secret'",
-        case="a name-mangled method",
-    )
-    @kills.replace(
-        _attribute,
-        "owner.lstrip('_')",
-        "owner",
-        raises="AttributeError: type object '_Vault' has no attribute '__Vault__secret'. "
-        "Did you mean '._Vault__secret' instead of '.__Vault__secret'?",
-        case="a name-mangled method",
-    )
-    def test_a_mutation_comes_back_from_pickling_equal_to_the_original(self):
-        """Test that a mutation comes back from pickling equal to the original, whatever names lead to its anchor."""
-        for case, anchor in (
-            ("a module", mutation_subject),
-            ("a property", Doubler.one_doubled),
-            ("a name-mangled method", mutation_subject._Vault._Vault__secret),  # ty: ignore[missing-attribute] # mangled
-            ("a dunder method", mutation_subject._Vault.__init__),
-        ):
-            with self.subTest(case):
-                mutation = _MUTATION(anchor=anchor, old=_EVEN, new=_ODD, raises="E", case=OUTSIDE, by_replace=True)
-                self.assertEqual(pickle.loads(pickle.dumps(mutation)), mutation)  # noqa: S301 # nosec # pickled here
-
-    @kills.force_false(Mutation.__getstate__, "not isinstance(self.raises, str)", raises=pickle.PicklingError)
-    def test_a_declared_type_comes_back_from_pickling_as_the_type_its_module_now_holds(self):
-        """Test that a declared type whose module was reloaded comes back as the type the reloaded module holds."""
-        mutation = _MUTATION(anchor=is_even, old=_EVEN, new=_ODD, raises=DoublingError)
-        reloaded = type("DoublingError", (Exception,), {"__module__": DoublingError.__module__})
-        with patch.object(mutation_subject, "DoublingError", reloaded):
-            unpickled = pickle.loads(pickle.dumps(mutation))  # noqa: S301 # nosec # pickled here
-        self.assertIs(unpickled.raises, reloaded)
 
 
 class NamesImportedTest(unittest.TestCase):
