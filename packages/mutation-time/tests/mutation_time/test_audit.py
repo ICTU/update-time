@@ -17,15 +17,17 @@ from mutation_time.audit import (
     _Finding,
     _findings,
     _module,
+    _MutationReference,
     _passes_unmutated,
     _RegisteredMutation,
     _SuiteRun,
     _time_zone,
     main,
 )
-from mutation_time.mutation import Mutation, Outcome, _MutationResult, kills
+from mutation_time.mutation import Mutation, Outcome, _MutationResult, kills, registered_mutations
 
 from . import mutation_subject
+from .worker_subject import tripled
 
 # A registered test that kills a mutation of `is_even`, and another test that kills it as well.
 _REGISTERED: Final[str] = "tests.mutation_time.test_mutation.IsEvenTest.test_an_odd_number"
@@ -33,8 +35,6 @@ _ANOTHER_KILLER: Final[str] = "tests.mutation_time.test_mutation.IsEvenTest.test
 # A test whose table kills that mutation too, though the table lacks a case named `three`.
 _A_TABLE: Final[str] = "tests.mutation_time.test_mutation.IsEvenTableTest.test_odd_numbers_by_parameters"
 _A_SURVIVOR: Final[str] = "tests.mutation_time.test_mutation.IsMultipleOfThreeTest.test_a_multiple_of_three"
-# A test of the registered test's module that kills a mutation of a property, an anchor that pickle cannot send as is.
-_ONE_DOUBLED: Final[str] = "tests.mutation_time.test_mutation.DoublerTest.test_one_doubled"
 _ODD_REPORTED_AS_EVEN: Final[Mutation] = Mutation(
     anchor=mutation_subject.is_even,
     old="number % 2 == 0",
@@ -119,7 +119,13 @@ class AuditTest(unittest.TestCase):
         a_first, a_second = "tests.a.ATest.test_1", "tests.a.ATest.test_2"
         b_first, *b_others = [f"tests.b.BTest.test_{number}" for number in range(1, 5)]
         run = _run_of_mutated_lines(_ODD_REPORTED_AS_EVEN, [a_first, a_second, b_first, *b_others])
-        registrations = [(test, _ODD_REPORTED_AS_EVEN) for test in (a_first, b_first, a_second)]
+        a_first_reference, a_second_reference, b_first_reference = (
+            _MutationReference(test=test, anchor_name="", change="") for test in (a_first, a_second, b_first)
+        )
+        registrations = {
+            (reference.test, _ODD_REPORTED_AS_EVEN): reference
+            for reference in (a_first_reference, b_first_reference, a_second_reference)
+        }
         _findings_of_the_stub, executor = _audit_in_a_stub_pool(registrations, run, [])
         self.assertEqual(executor.call_args.kwargs["mp_context"].get_start_method(), "spawn")
         function, jobs = executor.return_value.__enter__.return_value.map.call_args.args
@@ -127,42 +133,54 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(
             jobs,
             [
-                [_RegisteredMutation(test=b_first, mutation=_ODD_REPORTED_AS_EVEN, candidates=b_others)],
+                [_RegisteredMutation(test=b_first, reference=b_first_reference, candidates=b_others)],
                 [
-                    _RegisteredMutation(test=a_first, mutation=_ODD_REPORTED_AS_EVEN, candidates=[a_second]),
-                    _RegisteredMutation(test=a_second, mutation=_ODD_REPORTED_AS_EVEN, candidates=[a_first]),
+                    _RegisteredMutation(test=a_first, reference=a_first_reference, candidates=[a_second]),
+                    _RegisteredMutation(test=a_second, reference=a_second_reference, candidates=[a_first]),
                 ],
             ],
         )
 
-    @kills.replace(audit._audit, "sorted(findings, key=lambda finding: finding.registered)", "findings")
     def test_the_findings_come_in_the_order_of_the_registering_tests(self):
         """Test that the findings come in the order of the registering tests, rather than in the order of the jobs."""
         found_in_b = [_Finding(registered="tests.b.BTest.test_1", change="b", killers=["tests.b.BTest.test_2"])]
         found_in_a = [_Finding(registered="tests.a.ATest.test_1", change="a", killers=["tests.a.ATest.test_2"])]
         run = _run_of_mutated_lines(_ODD_REPORTED_AS_EVEN, [])
-        findings, _executor = _audit_in_a_stub_pool([], run, [found_in_b, found_in_a])
+        findings, _executor = _audit_in_a_stub_pool({}, run, [found_in_b, found_in_a])
         self.assertEqual(findings, [*found_in_a, *found_in_b])
 
-    @kills.replace(
-        Mutation,
-        "def __getstate__",
-        "def _getstate",
-        raises="TypeError: cannot pickle 'property' object",
-    )
-    def test_a_spawned_process_finds_a_registration_another_test_kills_too(self):
-        """Test that a registration whose mutation another test kills is found in a spawned process of the pool."""
-        mutation = Mutation(
-            anchor=mutation_subject.Doubler.one_doubled,
-            old="self.doubled(1)",
-            new="self.doubled(2)",
-            change="replaces `self.doubled(1)` with `self.doubled(2)`",
+    @kills.replace(audit.main, "test=test.id()", "test=_context(test)", raises=TypeError)
+    def test_a_spawned_process_audits_the_mutations_as_their_tests_register_them(self):
+        """Test that a spawned process audits a mutation of a function that the function's name does not lead to.
+
+        One test registers three mutations, of which the other test, a mixin's, kills one. The spawned process
+        registers them in another order, as it can for the values of a set.
+        """
+        mutation = Mutation(anchor=tripled.get, old="value * 3", new="value", change="")
+        module = tripled.get.__module__
+        one_tripled = f"{module}._OneTripledTestMixin.test_one_tripled"
+        two_tripled = f"{module}.TripledTest.test_two_tripled"
+        copy = f"{module}.TripledTest.test_one_tripled"
+        run = dataclasses.replace(
+            _run_of_mutated_lines(mutation, [one_tripled, two_tripled]), ids_by_context={one_tripled: [copy]}
         )
-        findings = _audit([(_REGISTERED, mutation)], _run_of_mutated_lines(mutation, [_REGISTERED, _ONE_DOUBLED]))
-        self.assertEqual(findings, [_Finding(registered=_REGISTERED, change=mutation.change, killers=[_ONE_DOUBLED])])
+        written = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["audit.py", "-s", "tests/mutation_time", "-p", "worker_subject.py"]),
+            patch.object(audit, "_suite_run", return_value=run),
+            patch.object(audit, "registered_mutations", side_effect=lambda test: registered_mutations(test)[::-1]),
+            redirect_stdout(written),
+        ):
+            main()
+        self.assertEqual(
+            written.getvalue(),
+            f"{two_tripled}: replaces `value * 3` with `value`; also killed by {copy}\n"
+            f"{one_tripled}: replaces `value * 3` with `value`; also killed by {two_tripled}\n"
+            "registrations other tests kill as well: 2\n",
+        )
 
     @kills.delete(audit._findings, "finding for finding in findings if finding.killers")
-    @kills.replace(audit._finding, "unnamed.check(candidate)", "registered.mutation.check(candidate)")
+    @kills.replace(audit._finding, "unnamed.check(candidate)", "mutation.check(candidate)")
     def test_a_registration_another_test_kills_too(self):
         """Test that a registration whose mutation another test kills as well is reported, though it names a case."""
         mutation = dataclasses.replace(_ODD_REPORTED_AS_EVEN, case="three")
@@ -235,7 +253,7 @@ def _run_of_mutated_lines(mutation: Mutation, tests: list[str]) -> _SuiteRun:
 
 
 def _audit_in_a_stub_pool(
-    registrations: list[tuple[str, Mutation]], run: _SuiteRun, found: list[list[_Finding]]
+    registrations: dict[tuple[str, Mutation], _MutationReference], run: _SuiteRun, found: list[list[_Finding]]
 ) -> tuple[list[_Finding], MagicMock]:
     """Return what the audit finds with a stub for its process pool, whose jobs find what was found, and the stub."""
     executor = MagicMock()
@@ -246,7 +264,8 @@ def _audit_in_a_stub_pool(
 
 def _registered_with(candidate: str, mutation: Mutation = _ODD_REPORTED_AS_EVEN) -> _RegisteredMutation:
     """Return the registered test's mutation with one candidate."""
-    return _RegisteredMutation(test=_REGISTERED, mutation=mutation, candidates=[candidate])
+    reference = Mock(spec=_MutationReference, mutation=mutation)
+    return _RegisteredMutation(test=_REGISTERED, reference=reference, candidates=[candidate])
 
 
 class MainTest(unittest.TestCase):

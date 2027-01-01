@@ -18,7 +18,7 @@ import traceback
 import types
 import unittest
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol, TypedDict, TypeVar, Unpack, cast, override
@@ -155,11 +155,6 @@ class _MutationResult:
     cases: tuple[_Case, ...] = ()
 
 
-# What a mutation pickles to: the names of its anchor's module and definition, and the values of its other fields. A
-# declared type is given by its two names as well.
-type _State = tuple[str, str, dict[str, tuple[str, str] | _CaseName | bool | None]]
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Mutation:
     """A change to a source file, standing in for a regression, and the description a report gives of the change.
@@ -185,17 +180,10 @@ class Mutation:
     case: _CaseName | None = None
     by_replace: bool = False  # Whether `kills.replace` registered the mutation
 
-    def __getstate__(self) -> _State:
-        """Return the anchor's names and the other fields' values, since a module or a property does not pickle.
-
-        A declared type does not pickle once its module is reloaded, so its names stand in for it.
-        """
-        values = {
-            attribute.name: getattr(self, attribute.name) for attribute in fields(self) if attribute.name != "anchor"
-        }
-        if not isinstance(self.raises, str):
-            values["raises"] = (self.raises.__module__, self.raises.__qualname__)
-        return self._module.__name__, self._qualified_name, values
+    @property
+    def anchor_name(self) -> str:
+        """Return the name a report calls the anchor by: the module's name, with the qualified name after it."""
+        return ".".join(filter(None, (self._module.__name__, self._qualified_name)))
 
     @property
     def _module(self) -> types.ModuleType:
@@ -220,18 +208,6 @@ class Mutation:
         """Return the qualified name of the definition the anchor names, or the empty string for a module anchor."""
         anchor = self._unwrapped
         return "" if isinstance(anchor, types.ModuleType) else anchor.__qualname__
-
-    def __setstate__(self, state: _State) -> None:
-        """Set the anchor and the declared type that their names lead to, and the other fields' values."""
-        module, qualified_name, values = state
-        object.__setattr__(self, "anchor", _object_named(module, qualified_name))
-        for name, value in values.items():
-            object.__setattr__(self, name, _object_named(*value) if isinstance(value, tuple) else value)
-
-    @property
-    def anchor_name(self) -> str:
-        """Return the name a report calls the anchor by: the module's name, with the qualified name after it."""
-        return ".".join(filter(None, (self._module.__name__, self._qualified_name)))
 
     @property
     def lines(self) -> range:
@@ -487,20 +463,6 @@ class Mutation:
         module, name = self.raises.__module__, self.raises.__qualname__
         # Python prints the module in front of the type's name, except for these two modules.
         return error.partition(":")[0] == (name if module in ("builtins", "__main__") else f"{module}.{name}")
-
-
-def _object_named(module: str, qualified_name: str) -> _Anchor | type[BaseException]:
-    """Return the definition the module holds under the qualified name, or the module where that name is empty."""
-    names = [*filter(None, qualified_name.split("."))]
-    attributes = [*names[:1], *itertools.starmap(_attribute, itertools.pairwise(names))]
-    return functools.reduce(getattr, attributes, importlib.import_module(module))
-
-
-def _attribute(owner: str, name: str) -> str:
-    """Return the name the class named owner holds the named definition under, mangled where the name is private."""
-    if name.startswith("__") and not name.endswith("__"):
-        return f"_{owner.lstrip('_')}{name}"
-    return name
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
