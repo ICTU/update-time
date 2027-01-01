@@ -57,8 +57,11 @@ from .package_json_test_cases import (
     registry_publishing_a_young_version,
 )
 
-# The cooldown option Update-time passes pnpm by default.
-_PNPM_COOLDOWN_OPTION: Final[str] = f"--config.minimumReleaseAge={COOLDOWN.default * MINUTES_PER_DAY}"
+# The options Update-time passes pnpm to apply the default cooldown.
+_PNPM_COOLDOWN_OPTIONS: Final[tuple[str, ...]] = (
+    f"--config.minimumReleaseAge={COOLDOWN.default * MINUTES_PER_DAY}",
+    "--config.trustLockfile=true",
+)
 _PNPM_LIST: Final[Command] = Command("pnpm", "list", "--json", "--depth=0", "--lockfile-only")
 
 
@@ -88,12 +91,12 @@ class UpdatePnpmPackageJsonTest(UpdatedPackageJsonTestCase):
         return self.write_package_json(contents)
 
     def assert_pnpm_called(self, *, cooldown: bool = True, directory: Path = SCAN_ROOT) -> None:
-        """Assert pnpm list, update, and list were called in the directory (with the cooldown option when expected)."""
-        cooldown_option = [_PNPM_COOLDOWN_OPTION] if cooldown else []
+        """Assert pnpm list, update, and list were called in the directory (with the cooldown options when expected)."""
+        cooldown_options = _PNPM_COOLDOWN_OPTIONS if cooldown else ()
         assert_manager_called(
             self.mock_run,
             _PNPM_LIST,
-            Command("pnpm", "update", "-r", *cooldown_option),
+            Command("pnpm", "update", "-r", *cooldown_options),
             directory,
         )
 

@@ -89,7 +89,11 @@ PNPM: Final[PackageManager] = PackageManager(
             keys=("minimumReleaseAge",),
             unset="undefined",  # Rather than pnpm's built-in default
         ).setting,
-        arguments=lambda days: CooldownArguments((f"--config.minimumReleaseAge={days * MINUTES_PER_DAY}",)),
+        # pnpm refuses to update a lock that holds a version younger than the cooldown, unless it trusts the lock. It
+        # applies the cooldown to the versions it picks either way.
+        arguments=lambda days: CooldownArguments(
+            (f"--config.minimumReleaseAge={days * MINUTES_PER_DAY}", "--config.trustLockfile=true")
+        ),
     ),
     catalogs=lambda root: catalogs_of(CatalogsYaml.readable(root / _PNPM_WORKSPACE_FILE)),
     exemption=Exemption(

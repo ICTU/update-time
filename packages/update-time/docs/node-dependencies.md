@@ -41,9 +41,17 @@ Update-time passes the cooldown to each package manager as the table says. The p
 | Package manager | Passed as | Your setting |
 | :-------------- | :-------- | :----------- |
 | npm | the `min-release-age` option | `min-release-age` or `before` in npm's config, such as the project's `.npmrc` or the environment |
-| pnpm | the `minimumReleaseAge` setting, as a `--config` option | `minimumReleaseAge` in `pnpm-workspace.yaml` |
+| pnpm | the `minimumReleaseAge` and `trustLockfile` settings, as `--config` options | `minimumReleaseAge` in `pnpm-workspace.yaml` |
 | yarn | the `npmMinimalAgeGate` setting, in the `YARN_NPM_MINIMAL_AGE_GATE` environment variable | `npmMinimalAgeGate` in a `.yarnrc.yml` of the project or of your home directory, or in the environment |
 | bun | the `--minimum-release-age` option | `minimumReleaseAge` under `[install]` in the `bunfig.toml` of the workspace root, or in your global `.bunfig.toml` |
+
+### A lock file with a version younger than the cooldown
+
+npm and pnpm move a version in the lock file that is younger than the cooldown back to an older one. The update fails where a range admits only young versions. An example is the `^1.13.9` that `pnpm add` writes when 1.13.9 is a day old. Lower the `--cooldown` to have the update succeed, or wait until the version is old enough.
+
+By default, pnpm refuses to update a lock file that holds a young version. So Update-time passes pnpm the [`trustLockfile`](https://pnpm.io/settings/dependency-resolution#trustlockfile) setting along with the cooldown. pnpm then does not check the existing lock file against `trustPolicy` and `blockExoticSubdeps` either.
+
+Where your own settings hold the cooldown, Update-time does not pass `trustLockfile`, so pnpm still refuses. Set `trustLockfile: true` in `pnpm-workspace.yaml` to have pnpm move the version back.
 
 ### Pinning a version younger than the cooldown
 
