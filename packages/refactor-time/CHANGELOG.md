@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.3 - 2027-01-01
+
 ### Added
 
 - Report the usages of a parameter, and rename a parameter together with the keyword arguments that name it. The parameter is renamed in the overrides of a method as well. Fixes [#710](https://github.com/ICTU/tool-time/issues/710).
