@@ -100,7 +100,7 @@ Some sources do not report when a version was published, so the cooldown does no
 
 Where a package manager applies the cooldown, Update-time hands it the value, once for the whole run. PDM, and uv when it recompiles a requirements file, also get the cooldown that a marker sets for a dependency. When uv locks a project or a script, uv takes the cooldown of a package from its own `exclude-newer-package` setting (see [Python dependencies](python-dependencies.md#cooldown)). Update-time does not hand the value over where the package manager's own settings already hold a cooldown.
 
-A lock file or a compiled requirements file can hold a version younger than the cooldown, for example on the first run that applies one. uv, pip-compile, Poetry, PDM, npm, and yarn then move that version back, and Update-time reports that at `INFO`. bun moves it back only where the declared range admits an older version. pnpm refuses to update, and names each version it rejects.
+A lock file or a compiled requirements file can hold a version younger than the cooldown, for example on the first run that applies one. uv, pip-compile, Poetry, PDM, npm, pnpm, and yarn then move that version back, and Update-time reports that at `INFO`. bun moves it back only where the declared range admits an older version. npm and pnpm fail to update where the range does not admit one (see [A lock file with a version younger than the cooldown](node-dependencies.md#a-lock-file-with-a-version-younger-than-the-cooldown)).
 
 > [!NOTE]
 > The cooldown holds back updates and the adoption of [hash drift](#hash-drift). Pinning does not change what the reference resolves to, so the cooldown does not hold back a [pin](#pinning).

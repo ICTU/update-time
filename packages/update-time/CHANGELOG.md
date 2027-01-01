@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
-No changes yet.
+### Fixed
+
+- Stop failing to update a project that pnpm manages, where the lock file holds a version younger than the cooldown and the declared range admits an older one. Fixes [#682](https://github.com/ICTU/tool-time/issues/682).
 
 ## 0.0.78 - 2026-12-31
 
