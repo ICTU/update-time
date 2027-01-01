@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 ### Added
 
 - Warn about a Python dependency whose project PyPI quarantined. Closes [#707](https://github.com/ICTU/tool-time/issues/707).
+- Warn about an npm dependency or a jsDelivr URL whose package npm replaced with a placeholder because it contained malicious code, and leave such a URL on its version. Closes [#708](https://github.com/ICTU/tool-time/issues/708).
 
 ### Fixed
 

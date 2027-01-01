@@ -8,6 +8,7 @@ lazy from datetime import datetime
 
 from update_time.domain.github_repository import GITHUB, GitHubRepository
 from update_time.domain.project import Project, ProjectGetter
+from update_time.domain.quarantine import Quarantine, QuarantineMeasure
 from update_time.domain.release import Release
 from update_time.domain.source import Source, every_dependency
 from update_time.domain.vulnerability import Ecosystem
@@ -27,6 +28,8 @@ _LOG: Final[Logger] = get_logger("npmjs")
 # The npm registry's `time` map carries two bookkeeping entries alongside the per-version publish times.
 _TIME_BOOKKEEPING_KEYS: Final[frozenset[str]] = frozenset({"created", "modified"})
 
+# The repository of the placeholder npm publishes for a package that contained malicious code.
+_PLACEHOLDER_REPOSITORY: Final[GitHubRepository] = GitHubRepository("npm", "security-holder")
 
 # Matches `github:` in npm's `github:owner/repo` host shorthand.
 _HOST_SHORTHAND_RE: Final[re.Pattern[str]] = re.compile(r"^github:")
@@ -122,8 +125,20 @@ def _may_have_a_github_repository(pinned: PinnedDependency) -> bool:
 
 @partial(ProjectGetter, may_report_archival=_may_have_a_github_repository)
 def project(pinned: PinnedDependency) -> Project:
-    """Return the package's newest release on the npm registry, with the archival GitHub declares for its source."""
+    """Return the package's newest release on the npm registry, with the archival GitHub declares for its source.
+
+    A quarantined package has neither, since the release and the repository the registry names are the placeholder's.
+    """
+    if (found := quarantine(pinned)) is not None:
+        return Project(quarantine=found)
     return Project(newest=_newest_release(pinned.name), archival=archival(_repository(pinned.name).value))
+
+
+def quarantine(pinned: PinnedDependency) -> Quarantine | None:
+    """Return the package's quarantine, or None where npm did not replace the package with a placeholder."""
+    if _repository(pinned.name).value != _PLACEHOLDER_REPOSITORY:
+        return None
+    return Quarantine(QuarantineMeasure.PLACEHOLDER)
 
 
 def _repository(package: str) -> LookedUp[GitHubRepository]:

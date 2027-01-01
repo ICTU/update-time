@@ -29,6 +29,7 @@ from update_time.domain.dependency import (
 )
 from update_time.domain.marker import NO_MARKER, Marker, Scope
 from update_time.domain.project import NO_PROJECT, Project, ProjectGetter, every_project
+from update_time.domain.quarantine import Quarantine, QuarantineMeasure
 from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
 from update_time.domain.reference import Reference, ResolvedReference
 from update_time.domain.release import Release
@@ -386,7 +387,7 @@ class LatestVersionTest(MockLoggerTestCase):
 
     @kills.replace(
         _reported_project,
-        "return Project(archival=source.project(reference.pinned).archival)",
+        "return replace(source.project(reference.pinned), newest=None)",
         "return NO_PROJECT",
         case="a version not served",
     )
@@ -399,17 +400,17 @@ class LatestVersionTest(MockLoggerTestCase):
     )
     def test_the_project_reported_depends_on_what_the_source_serves(self):
         """Test that a repository not served drops the project, and a version not served drops its newest release."""
-        archival = Archival(archived=True, subject=ArchivedSubject.REPOSITORY)
-        project = Project(newest=Release("3.16", STALE_DATE), archival=archival)
-        # The logger methods that warn about a project's staleness and its archival.
-        project_reports = ("stale_dependency", "archived_dependency")
+        project = Project(
+            newest=Release("3.16", STALE_DATE),
+            archival=Archival(archived=True, subject=ArchivedSubject.REPOSITORY),
+            quarantine=Quarantine(QuarantineMeasure.PLACEHOLDER),
+        )
+        # The logger methods that warn about a project.
+        project_reports = ("stale_dependency", "archived_dependency", "quarantined_dependency")
         for case, (unserved, expected) in {
             "a repository not served": (Unserved.REPOSITORY, []),
-            "a version not served": (Unserved.VERSION, ["archived_dependency"]),
-            "a repository that does not tag a release": (
-                Unserved.RELEASES,
-                ["stale_dependency", "archived_dependency"],
-            ),
+            "a version not served": (Unserved.VERSION, ["archived_dependency", "quarantined_dependency"]),
+            "a repository that does not tag a release": (Unserved.RELEASES, [*project_reports]),
         }.items():
             with self.subTest(case=case):
                 served = DependencyVersion(version="3.15", unserved=unserved)

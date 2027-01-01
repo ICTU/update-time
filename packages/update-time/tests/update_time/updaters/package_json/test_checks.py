@@ -6,12 +6,14 @@ from unittest.mock import Mock
 from mutation_time.mutation import kills
 
 from update_time.domain.marker import Marker, Override, Scope
+from update_time.domain.quarantine import QuarantineMeasure
 from update_time.domain.yank import Yank
 from update_time.io.log import FileContent, Logger, NotRunCause
 from update_time.manifests.npm_declaration import declaration
 from update_time.manifests.package_json import PackageJson
 from update_time.primitives.location import Location
 from update_time.references.resolve import _project_is_checked
+from update_time.sources.npmjs import quarantine
 from update_time.updaters.update_package_json import _checked_workspace_files, _update_package_jsons
 
 from tests.file_mocks import mock_path
@@ -21,7 +23,7 @@ from tests.update_time.fixtures import SCAN_ROOT, STALE_DATE
 from tests.update_time.io.log_fields import not_run
 from tests.update_time.run_settings import staleness_disabled
 from tests.update_time.sources.github_answers import repository_url
-from tests.update_time.sources.npm_answers import npm_registry
+from tests.update_time.sources.npm_answers import npm_package, npm_registry
 from tests.update_time.sources.osv_answers import assert_osv_asked_about, osv
 from tests.update_time.updaters.fixtures import ADVISORY, VULNERABILITY
 from tests.update_time.updaters.scanning import discovered_file
@@ -258,6 +260,19 @@ class ArchivedDependencyTest(NoUpdateTestCase):
         """Test that an `ignore[archived]` on a dependency whose repository is active is reported as redundant."""
         package_json = self.run_on_clipboard("ignore[archived]", archived=False)
         self.assert_redundant_ignore_archived_logged("clipboard", Location(package_json, 4))
+
+
+class QuarantinedDependencyTest(NoUpdateTestCase):
+    """Unit tests for the package.json quarantine check, which recognises the placeholder npm publishes."""
+
+    @kills.force_true(quarantine, "_repository(pinned.name).value != _PLACEHOLDER_REPOSITORY")
+    def test_range_on_a_placeholder_warned_and_not_as_stale(self):
+        """Test that a range on a package npm replaced is warned about at its line, and not as stale."""
+        self.fail_on_any_command()
+        self.get.return_value = npm_package("npm/security-holder")
+        package_json = discovered_file(self.mock_glob, self.clipboard_contents())
+        _update_package_jsons()
+        self.assert_quarantined_dependency_logged("clipboard", Location(package_json, 4), QuarantineMeasure.PLACEHOLDER)
 
 
 class MissingPackageManagerTest(PackageJsonFilesTestCase, NoUpdateTestCase):

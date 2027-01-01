@@ -11,14 +11,14 @@ from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, PinnedDependency, Unserved
 from update_time.domain.yank import Yank
 from update_time.io.log import Logger
-from update_time.sources.jsdelivr import _file_hashes, version_getter
+from update_time.sources.jsdelivr import _file_hashes, _is_withdrawn, version_getter
 
 from tests.http_mocks import mock_response, patch_get, unparsable_response
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import days_ago
 from tests.update_time.fixtures import FRESH_DATE, HASH, HASH1, HASH2, PAST_COOLDOWN_DATE
 
-from .npm_answers import jsdelivr_versions, npm_registry
+from .npm_answers import jsdelivr_versions, npm_package, npm_registry
 
 # The file referenced in the jsDelivr URL, and a flat package listing as returned by the API with ?structure=flat.
 _FILENAME: Final[str] = "/dist/clipboard.min.js"
@@ -73,6 +73,16 @@ class GetLatestVersionTest(LoggingTestCase):
         latest_version = _get_latest_version("clipboard", "1.0", _FILENAME)
         self.assertEqual(latest_version.version, "1.1")
         self.assertEqual(latest_version.sha, f"sha256-{HASH}")
+
+    @kills.delete(_is_withdrawn, "quarantine(pinned) is not None or ")
+    def test_newer_version_of_a_package_npm_replaced_is_not_adopted(self, mock_get: Mock):
+        """Test that a URL on a package npm replaced with a placeholder stays on its version."""
+        mock_get.side_effect = [
+            jsdelivr_versions("1.1", "1.0"),
+            npm_package("npm/security-holder", {"1.1": _ELIGIBLE}),
+            mock_response(_FLAT_FILES),
+        ]
+        self.assertEqual(_get_latest_version("clipboard", "1.0", _FILENAME).version, "1.0")
 
     def test_fresh_version_held_back(self, mock_get: Mock):
         """Test that a version within the cooldown is skipped and the newest eligible older version is chosen."""

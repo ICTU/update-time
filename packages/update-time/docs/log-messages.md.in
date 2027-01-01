@@ -292,7 +292,7 @@ Maven Central lists a publication date for a version that Update-time cannot rea
 
 @@quarantined-dependency@@
 
-PyPI considers the project unsafe, for example because of malware, and quarantined it. PyPI does not offer the files of the project while the quarantine lasts. An environment that already has the package keeps it, so check whether you installed it. The line quotes a reason if PyPI publishes one. A marker cannot silence this warning. See [Quarantined dependencies](warnings.md#quarantined-dependencies).
+The registry considers the package unsafe, and the line says what it did. PyPI quarantines a project, for example because of malware, and does not offer its files while the quarantine lasts. npm replaces a package that contained malicious code with a placeholder. An environment that already has the package keeps it, so check whether you installed it. The line quotes a reason if PyPI publishes one. A marker cannot silence this warning. See [Quarantined dependencies](warnings.md#quarantined-dependencies).
 
 @@redundant-directive@@
 

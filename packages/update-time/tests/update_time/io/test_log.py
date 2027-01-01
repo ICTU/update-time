@@ -25,7 +25,7 @@ from update_time.domain.dependency import (
 )
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.marker_parser import parse_directives
-from update_time.domain.quarantine import Quarantine
+from update_time.domain.quarantine import Quarantine, QuarantineMeasure
 from update_time.domain.redundancy import Cause, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind, Reference, RefKind
 from update_time.domain.release import Release
@@ -833,16 +833,25 @@ class LoggerTests(LoggingTestCase):
                 rendered = f"Archived dependency {dependency('humanize')} in {at('requirements.txt:9')}: {clause}"
                 self.assert_message(Logger.archived_dependency, logging.WARNING, rendered)
 
+    @kills.force_empty_string(
+        Logger.quarantined_dependency, "self._quoted(quarantine.reason)", case="files withheld for a reason"
+    )
+    @kills.delete(QuarantineMeasure, " because it contained malicious code", case="a placeholder")
     def test_quarantined_dependency_warning(self):
-        """Test that the warning quotes the reason the source published, and ends where it published none."""
+        """Test that the warning says what the source did, and quotes the reason the source published, if any."""
         location = create_location("requirements.txt", 9)
-        consequence = "PyPI considers the project unsafe and stopped offering its files"
-        for case, (reason, clause) in {
-            "no reason": ("", consequence),
-            "a reason": ("malware", f'{consequence} ("malware")'),
+        for case, (quarantine, clause) in {
+            "files withheld for a reason": (
+                Quarantine(QuarantineMeasure.FILES_WITHHELD, "malware"),
+                'PyPI considers the project unsafe and stopped offering its files ("malware")',
+            ),
+            "a placeholder": (
+                Quarantine(QuarantineMeasure.PLACEHOLDER),
+                "npm replaced the package with a placeholder because it contained malicious code",
+            ),
         }.items():
             with self.subTest(case=case):
-                _new_logger().quarantined_dependency(reference("humanize", location), Quarantine(reason))
+                _new_logger().quarantined_dependency(reference("humanize", location), quarantine)
                 rendered = f"Quarantined dependency {dependency('humanize')} in {at('requirements.txt:9')}: {clause}"
                 self.assert_message(Logger.quarantined_dependency, logging.WARNING, rendered)
 

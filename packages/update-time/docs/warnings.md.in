@@ -66,7 +66,7 @@ Update-time does not check a dependency for archival where the source does not p
 
 ## Quarantined dependencies
 
-PyPI quarantines a project it considers unsafe, for example because of malware, and stops offering the files of the project. An environment that already has the package keeps it, so check whether you installed it. Update-time checks every Python dependency that comes from PyPI, whether or not it pins an exact version, and reports a quarantined project as:
+PyPI quarantines a project it considers unsafe, for example because of malware, and stops offering the files of the project. npm replaces a package that contained malicious code with a placeholder. An environment that already has the package keeps it, so check whether you installed it. Update-time checks every dependency that comes from PyPI or the npm registry, whether or not it pins an exact version. It reports a project PyPI quarantined and a package npm replaced as:
 
 ```console
 @@QUARANTINED_WARNING@@
@@ -74,6 +74,8 @@ PyPI quarantines a project it considers unsafe, for example because of malware, 
 
 The warning quotes a reason if PyPI publishes one.
 
-You cannot silence this warning with a marker. It goes away once PyPI lifts the quarantine, or once you remove the dependency.
+You cannot silence this warning with a marker. It goes away once PyPI lifts the quarantine, once npm offers the package again, or once you remove the dependency.
 
-PyPI does not list the releases of a quarantined project, so Update-time does not report it as stale or yanked.
+Update-time recognises npm's placeholder by the repository it names, [`npm/security-holder`](https://github.com/npm/security-holder). npm does not publish this placeholder for every malicious package, so Update-time does not find them all.
+
+PyPI does not list the releases of a quarantined project, so Update-time does not report it as stale or yanked. Update-time does not report a package npm replaced as stale, since the date of the placeholder says nothing about the package.
