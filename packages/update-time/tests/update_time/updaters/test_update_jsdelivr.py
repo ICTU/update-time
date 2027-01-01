@@ -3,18 +3,23 @@
 from typing import Final
 from unittest.mock import ANY, Mock, patch
 
+from mutation_time.mutation import kills
+
 from update_time.domain.cooldown import COOLDOWN
+from update_time.domain.quarantine import QuarantineMeasure
 from update_time.domain.redundancy import Cause
 from update_time.domain.yank import Yank
 from update_time.io.log import Logger
 from update_time.primitives.location import Location
+from update_time.references.resolve import _reported_project
+from update_time.sources.npmjs import quarantine
 from update_time.updaters.update_jsdelivr import _update_jsdelivrs
 
 from tests.http_mocks import mock_response, patch_get, requested_urls
 from tests.update_time.base_test_cases import LoggingTestCase
 from tests.update_time.domain_objects import days_ago
 from tests.update_time.fixtures import FRESH_DATE, HASH1, HASH2, STALE_DATE
-from tests.update_time.sources.npm_answers import jsdelivr_versions, npm_registry
+from tests.update_time.sources.npm_answers import jsdelivr_versions, npm_package, npm_registry
 from tests.update_time.sources.osv_answers import no_vulnerabilities, osv, osv_vulnerability
 
 from .scanning import discovered_file
@@ -209,11 +214,28 @@ class UpdateJsdelivrsTest(LoggingTestCase):
 
     def test_a_url_whose_version_is_not_pep_440_is_not_checked_for_staleness(self, mock_get: Mock, mock_glob: Mock):
         """Test that a URL on a version such as `1.` is left alone, and its stale package is not warned about."""
-        stale = npm_registry({"1.0": STALE_DATE.isoformat()})
-        mock_get.side_effect = lambda url, **_options: stale if "registry.npmjs.org" in url else _served(HASH1)
+        self.offer_no_version(mock_get, npm_registry({"1.0": STALE_DATE.isoformat()}))
         self.update(_conf(_entry(_URL.replace("2.0.11", "1."), _INTEGRITY)), mock_glob).write_text.assert_not_called()
         self.assertIn("https://registry.npmjs.org/clipboard", requested_urls(mock_get))
         self.assert_no_warnings_logged()
+
+    @staticmethod
+    def offer_no_version(mock_get: Mock, registry: Mock) -> None:
+        """Let jsDelivr list the file but not the versions, and answer any other request with the registry's answer."""
+        mock_get.side_effect = lambda url, **_options: _served(HASH1) if "jsdelivr.com" in url else registry
+
+    @kills.force_true(quarantine, "_repository(pinned.name).value != _PLACEHOLDER_REPOSITORY", case="2.0.11")
+    @kills.append(_reported_project, "newest=None", ", quarantine=None", case="1.")
+    def test_url_on_a_placeholder_warned_and_not_as_stale(self, mock_get: Mock, mock_glob: Mock):
+        """Test that a URL on a package npm replaced is warned about, on a version that is PEP 440 or not."""
+        for version in ("2.0.11", "1."):
+            with self.subTest(version=version):
+                self.offer_no_version(mock_get, npm_package("npm/security-holder"))
+                mock_conf = self.update(_conf(_entry(_URL.replace("2.0.11", version), _INTEGRITY)), mock_glob)
+                mock_conf.write_text.assert_not_called()
+                self.assert_quarantined_dependency_logged(
+                    "clipboard", Location(mock_conf, 3), QuarantineMeasure.PLACEHOLDER
+                )
 
     def test_deprecated_dependency_warned(self, mock_get: Mock, mock_glob: Mock):
         """Test that a jsDelivr URL left on a deprecated version is warned about, without rewriting the URL."""

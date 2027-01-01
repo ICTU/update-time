@@ -12,7 +12,7 @@ from update_time.domain.archival import Archival
 from update_time.domain.bound import NO_BOUND, Verb, VersionBound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, PinnedDependency
-from update_time.domain.quarantine import Quarantine
+from update_time.domain.quarantine import Quarantine, QuarantineMeasure
 from update_time.domain.release import Release
 from update_time.domain.yank import Yank
 from update_time.formats.markdown import is_file as is_markdown_file
@@ -781,10 +781,10 @@ class QuarantineTest(LoggingTestCase):
     def test_project_status(self, mock_get: Mock):
         """Test that a project reads as quarantined exactly when the Index API declares that status for it."""
         cases: dict[str, tuple[Mapping[str, JSON], Quarantine | None]] = {
-            "quarantined-project": (QUARANTINED, Quarantine()),
+            "quarantined-project": (QUARANTINED, Quarantine(QuarantineMeasure.FILES_WITHHELD)),
             "quarantined-project-with-a-reason": (
                 {"status": "quarantined", "reason": "malware"},
-                Quarantine(reason="malware"),
+                Quarantine(QuarantineMeasure.FILES_WITHHELD, reason="malware"),
             ),
             "active-project": ({"status": "active"}, None),
             "archived-project": (ARCHIVED, None),

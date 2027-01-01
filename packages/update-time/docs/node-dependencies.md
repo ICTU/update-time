@@ -82,7 +82,7 @@ Update-time checks each dependency and each catalog entry at the version it reso
 
 The npm registry does not publish an archival signal of its own. So Update-time looks up the repository of each dependency and each catalog entry on GitHub, and warns when GitHub reports that repository as archived.
 
-Update-time finds the repository in the package's metadata on the npm registry. Where the metadata does not name a repository on GitHub, Update-time does not check archival.
+Update-time finds the repository in the package's metadata on the npm registry. Where the metadata does not name a repository on GitHub, Update-time does not check archival. Where it names the repository of npm's placeholder for malicious packages, Update-time warns about a [quarantined](warnings.md#quarantined-dependencies) dependency.
 
 ## Markers
 

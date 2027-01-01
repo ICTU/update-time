@@ -22,7 +22,7 @@ from update_time.domain.bound import BoundRedundancy
 from update_time.domain.dependency import DependencyVersion, FloatingPin, PinnedDependency
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.marker_parser import parse_directives
-from update_time.domain.quarantine import Quarantine
+from update_time.domain.quarantine import Quarantine, QuarantineMeasure
 from update_time.domain.redundancy import Cause
 from update_time.domain.reference import DriftedPin, DriftKind
 from update_time.domain.release import Release
@@ -142,7 +142,9 @@ def _blocks(log: Logger, capture: _Capture) -> dict[str, str]:
     log.archived_dependency(reference("actions/setup-ruby", _WORKFLOW), repository)
     capture.block("@@ARCHIVED_WARNING@@")
 
-    log.quarantined_dependency(reference("example", _REQUIREMENTS), Quarantine())
+    log.quarantined_dependency(reference("example", _REQUIREMENTS), Quarantine(QuarantineMeasure.FILES_WITHHELD))
+    package_json = Location(Path("package.json"), 4)
+    log.quarantined_dependency(reference("example", package_json), Quarantine(QuarantineMeasure.PLACEHOLDER))
     capture.block("@@QUARANTINED_WARNING@@")
 
     log.manager_too_old(

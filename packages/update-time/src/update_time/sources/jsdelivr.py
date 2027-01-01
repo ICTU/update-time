@@ -1,8 +1,8 @@
 """The jsDelivr CDN, for the npm packages a Sphinx config references.
 
 The version list and per-file Subresource Integrity hashes come from jsDelivr's package API at data.jsdelivr.com.
-The publication date used for the cooldown comes from the npm registry, through the `npmjs` source, because
-jsDelivr doesn't expose it.
+The publication dates, the deprecations, and the quarantine come from the npm registry, through the `npmjs` source,
+because jsDelivr doesn't expose them.
 """
 
 from typing import Final, NotRequired, TypedDict
@@ -24,7 +24,7 @@ lazy from update_time.domain.bound import VersionBound
 lazy from update_time.domain.name import DependencyName
 lazy from update_time.domain.source import NewVersionGetter
 
-from .npmjs import deprecation, get_publication_datetime
+from .npmjs import deprecation, get_publication_datetime, quarantine
 
 _LOG: Final[Logger] = get_logger("jsdelivr")
 _HEADERS: Final[frozendict[str, str]] = frozendict(
@@ -58,7 +58,7 @@ def version_getter(filename: str) -> NewVersionGetter:
             pinned.version,
             cooldown_days,
             keeps=lambda version: version_bound.keeps(version, pinned.version),
-            is_offered=lambda version: not _is_deprecated(PinnedDependency(pinned.name, str(version))),
+            is_offered=lambda version: not _is_withdrawn(PinnedDependency(pinned.name, str(version))),
         )
         return latest.with_yank_state(pinned, deprecation)
 
@@ -124,9 +124,9 @@ class _FileListingJSON(TypedDict):
     files: list[_ListedFileJSON]
 
 
-def _is_deprecated(pinned: PinnedDependency) -> bool:
-    """Return whether the npm registry marks the version deprecated."""
-    return (yank := deprecation(pinned)) is not None and yank.yanked
+def _is_withdrawn(pinned: PinnedDependency) -> bool:
+    """Return whether npm deprecated the version, or replaced its package with a placeholder."""
+    return quarantine(pinned) is not None or ((yank := deprecation(pinned)) is not None and yank.yanked)
 
 
 class _ListedVersionJSON(TypedDict):

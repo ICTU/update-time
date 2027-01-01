@@ -21,7 +21,7 @@ from update_time.domain.eligibility import CooldownWalk, first_eligible
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.project import Project, ProjectGetter, every_project
-from update_time.domain.quarantine import Quarantine
+from update_time.domain.quarantine import Quarantine, QuarantineMeasure
 from update_time.domain.release import Release
 from update_time.domain.source import Source, every_dependency
 from update_time.domain.version import is_another_build, is_valid, newer_releases, parsed_version, public_version
@@ -188,7 +188,7 @@ def _quarantine(package: DependencyName) -> Quarantine | None:
     project_status = _project_status(package) or {}
     if project_status.get("status") != _ProjectStatus.QUARANTINED:
         return None
-    return Quarantine(reason=_reason(project_status))
+    return Quarantine(QuarantineMeasure.FILES_WITHHELD, reason=_reason(project_status))
 
 
 def _project_status(package: DependencyName) -> _ProjectStatusJSON | None:

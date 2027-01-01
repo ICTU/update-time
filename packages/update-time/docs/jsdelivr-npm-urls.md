@@ -10,7 +10,7 @@ The jsDelivr npm URLs and their accompanying Subresource Integrity (`integrity`)
 
 ## What versions are updated?
 
-Update-time updates the npm package version embedded in the URL to the latest version on the npm registry. It updates the SRI hash in step, so the two stay consistent.
+Update-time updates the npm package version embedded in the URL to the latest version on the npm registry. It updates the SRI hash in step, so the two stay consistent. It leaves the URL on its version where npm [replaced the package](warnings.md#quarantined-dependencies) because it contained malicious code.
 
 ## Pinning
 
@@ -36,7 +36,7 @@ Update-time checks the version in the URL against OSV's npm advisories.
 
 ## Archived dependencies
 
-Update-time checks the repository of the URL's package on GitHub, as it does for an [npm dependency](node-dependencies.md#archived-dependencies).
+Update-time checks the repository of the URL's package on GitHub, as it does for an [npm dependency](node-dependencies.md#archived-dependencies). It warns about a [quarantined](warnings.md#quarantined-dependencies) package in the same way.
 
 ## Markers
 

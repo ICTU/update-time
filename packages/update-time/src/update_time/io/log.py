@@ -650,13 +650,12 @@ class Logger:
         return f' ("{reason}")' if reason else ""
 
     @_warning(
-        "Quarantined dependency %(dependency)s in %(location)s: PyPI considers the project unsafe and stopped "
-        "offering its files%(reason)s",
+        "Quarantined dependency %(dependency)s in %(location)s: %(measure)s%(reason)s",
         "quarantined-dependency",
     )
     def quarantined_dependency(self, reference: Reference, quarantine: Quarantine) -> _Fields:
-        """Warn that PyPI quarantined the reference's project, quoting the reason it gave, if any."""
-        return self._reference_fields(reference, reason=self._quoted(quarantine.reason))
+        """Warn that the source quarantined the reference's project, quoting the reason it gave, if any."""
+        return self._reference_fields(reference, measure=quarantine.measure, reason=self._quoted(quarantine.reason))
 
     def malformed_cvss_vector(self, advisory: str, error: Exception) -> None:
         """Warn that an advisory's CVSS vector could not be read."""

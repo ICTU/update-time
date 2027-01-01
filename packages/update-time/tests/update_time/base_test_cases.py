@@ -28,6 +28,7 @@ from update_time.domain.dependency import (
     tag_of,
 )
 from update_time.domain.marker import Marker, Scope
+from update_time.domain.quarantine import QuarantineMeasure
 from update_time.domain.reference import DriftedPin, RefKind
 from update_time.domain.release import Release
 from update_time.io.console import CHANGES, NOTE
@@ -488,7 +489,12 @@ class LoggingTestCase(CacheClearingTestCase):
         )
 
     def assert_quarantined_dependency_logged(
-        self, dependency: str, location: Location, *, among_others: bool = False
+        self,
+        dependency: str,
+        location: Location,
+        measure: QuarantineMeasure = QuarantineMeasure.FILES_WITHHELD,
+        *,
+        among_others: bool = False,
     ) -> None:
         """Assert that a quarantined dependency was warned about, as the file's only warning by default."""
         self._assert_reported(
@@ -496,6 +502,7 @@ class LoggingTestCase(CacheClearingTestCase):
             among_others=among_others,
             dependency=dependency,
             location=location,
+            measure=measure,
             reason="",
         )
 

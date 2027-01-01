@@ -1,5 +1,7 @@
 """Resolve which version a pinned reference should update to, the decision shared by every reference kind."""
 
+from dataclasses import replace
+
 from update_time.domain.dependency import NO_VERSION, DependencyVersion, Unserved
 from update_time.domain.marker import Scope
 from update_time.domain.project import NO_PROJECT, Project, ProjectGetter
@@ -70,7 +72,7 @@ def _reported_project(latest: DependencyVersion, reference: Reference, source: S
     if source.project is None or latest.unserved is Unserved.REPOSITORY:
         return NO_PROJECT
     if latest.unserved is Unserved.VERSION:
-        return Project(archival=source.project(reference.pinned).archival)  # The newest release does not date it
+        return replace(source.project(reference.pinned), newest=None)  # The newest release does not date it
     if not _project_is_checked(source.project, reference):
         return NO_PROJECT
     return source.project(reference.pinned)

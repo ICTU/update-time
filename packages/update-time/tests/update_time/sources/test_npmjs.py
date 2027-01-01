@@ -7,7 +7,10 @@ lazy from collections.abc import Mapping
 
 from mutation_time.mutation import kills
 
+from update_time.domain.archival import Archival, ArchivedSubject
 from update_time.domain.dependency import PinnedDependency
+from update_time.domain.project import Project
+from update_time.domain.quarantine import Quarantine, QuarantineMeasure
 from update_time.domain.release import Release
 from update_time.domain.yank import Yank
 from update_time.sources import npmjs
@@ -20,6 +23,7 @@ from update_time.sources.npmjs import (
     deprecation,
     get_publication_datetime,
     project,
+    quarantine,
 )
 lazy from update_time.formats.json import JSON
 
@@ -43,6 +47,7 @@ from .github_answers import (
     markdown_changes,
     releases_url,
 )
+from .npm_answers import npm_package
 
 # The repository the packages in these tests name, as owner and repository.
 _REPOSITORY: Final[str] = "org/package"
@@ -146,6 +151,28 @@ class NpmjsArchivalTest(LoggingTestCase):
         }.items():
             with self.subTest(case=case), patch_get(return_value=response):
                 self.assertEqual(project.may_report_archival(PinnedDependency(case, "1.0")), reported)
+
+
+class NpmjsQuarantineTest(LoggingTestCase):
+    """Unit tests for recognising the placeholder npm publishes for a package that contained malicious code."""
+
+    @kills.force_true(quarantine, "_repository(pinned.name).value != _PLACEHOLDER_REPOSITORY", case="a placeholder")
+    @kills.replace(
+        quarantine,
+        "_repository(pinned.name).value != _PLACEHOLDER_REPOSITORY",
+        "_repository(pinned.name).absent",
+        case="a repository of the same name",
+    )
+    def test_a_package_naming_the_repository_of_the_placeholder_is_quarantined(self):
+        """Test that a placeholder's own release and archival are left out, and any other package's are not."""
+        newest = Release("0.0.1-security", datetime(2018, 11, 29, tzinfo=UTC))
+        archival = Archival(subject=ArchivedSubject.REPOSITORY)
+        for case, (repository, expected) in {
+            "a placeholder": ("npm/security-holder", Project(quarantine=Quarantine(QuarantineMeasure.PLACEHOLDER))),
+            "a repository of the same name": ("yandex/security-holder", Project(newest=newest, archival=archival)),
+        }.items():
+            with self.subTest(case=case), patch_get(return_value=npm_package(repository)):
+                self.assertEqual(project(PinnedDependency(case, "1.0")), expected)
 
 
 class NpmjsDeprecationTest(LoggingTestCase):
