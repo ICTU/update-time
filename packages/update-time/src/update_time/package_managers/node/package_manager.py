@@ -6,13 +6,13 @@ from typing import Final
 lazy from collections.abc import Callable, Iterable, Mapping
 lazy from pathlib import Path
 
-from update_time.io.filesystem import is_scanned
+from update_time.io.filesystem import is_scanned, matching_paths
 from update_time.io.log import FileContent, Logger, NotRunCause, ToolTask, get_logger
 from update_time.io.process import run
 from update_time.lock_files.node_lock import ROOT_PROJECT, LinkingLock, LockedVersions, WorkspaceLinks
 from update_time.manifests.catalogs_yaml import CatalogsYaml
 from update_time.manifests.npm_declaration import Catalogs, Declaration
-from update_time.manifests.package_json import PackageJson, workspace_members
+from update_time.manifests.package_json import PackageJson, is_workspace_member, without_braces
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.primitives.command import Command, Result
 lazy from update_time.domain.name import DependencyName
@@ -264,9 +264,15 @@ def _linking_lock(workspace: _Workspace, path: Path) -> LinkingLock | None:
 @cache
 def _members(workspace: _Workspace) -> tuple[PackageJson, ...]:
     """Return the package.json of each member of the workspace, where it can be read."""
-    folders = workspace_members(workspace.root, workspace.member_patterns())
+    folders = _workspace_members(workspace.root, workspace.member_patterns())
     members = (PackageJson.readable(folder / "package.json") for folder in folders)
     return tuple(member for member in members if member is not None)
+
+
+def _workspace_members(root: Path, workspace_patterns: list[str]) -> list[Path]:
+    """Return the folders that the workspace's patterns name as members, which can include the workspace root."""
+    folders = matching_paths(root, [*without_braces(pattern) for pattern in workspace_patterns])
+    return [folder for folder in folders if is_workspace_member(folder.relative_to(root), workspace_patterns)]
 
 
 @cache

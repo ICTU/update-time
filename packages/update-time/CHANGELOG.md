@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 ### Fixed
 
 - Stop failing to update a project that pnpm manages, where the lock file holds a version younger than the cooldown and the declared range admits an older one. Fixes [#682](https://github.com/ICTU/tool-time/issues/682).
+- Stop crashing on a workspace pattern that names the root of the workspace, such as `.`, or that is absolute, such as `/packages/*`. The pattern can be in a `package.json`, a `pnpm-workspace.yaml`, or the `[tool.uv.workspace]` table of a `pyproject.toml`. Fixes [#681](https://github.com/ICTU/tool-time/issues/681).
 
 ## 0.0.78 - 2026-12-31
 
