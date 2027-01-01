@@ -166,7 +166,7 @@ _NAME_ERROR: Final[str] = "NameError: name 'nonexistent' is not defined"
 # A replacement that makes deciding whether two is even raise `_NAME_ERROR`, and leaves the other numbers alone.
 _TWO_RAISES: Final[str] = f"(number != 2 or {_ERRORING}) and {_EVEN}"
 _UNPARSABLE: Final[str] = "number %"  # A replacement that leaves the subject unparsable, so it does not import at all.
-_SURVIVING: Final[str] = "number == 2"  # A replacement the test passes against, so nothing it asserts breaks.
+_SURVIVING: Final[str] = "number == 2"  # The test passes against this replacement, so nothing it asserts breaks.
 _ODD_REPORTED_AS_EVEN: Final[Mutation] = Mutation(anchor=is_even, old=_EVEN, new=_ODD, change=_CHANGE, by_replace=True)
 _KILLS_ODD_REPORTED_AS_EVEN: Final[Registration] = kills.replace(anchor=is_even, old=_EVEN, new=_ODD)
 _ONLY_THREE_REPORTED_AS_EVEN: Final[Mutation] = Mutation(
@@ -1010,7 +1010,7 @@ class CheckTest(unittest.TestCase):
 
     def test_a_mutation_checked_while_the_test_patches_reading_a_file_reads_the_real_source(self):
         """Test that a mutation checked while `Path.read_text` is patched is applied to the source on disk."""
-        with patch("pathlib.Path.read_text", Mock(return_value="a fixture the test being checked reads")):
+        with patch("pathlib.Path.read_text", Mock(return_value="a fixture of the checked test")):
             result = _MUTATION(anchor=is_even, old=_EVEN, new=_ODD).check(_SUBJECT_TEST_NAME)
         self.assertEqual(result, _KILLED)
 
@@ -1423,10 +1423,9 @@ class KillsTest(unittest.TestCase):
         """Run the class's named decorated test with the check answering as given, and return what unittest recorded.
 
         The check is stood in for, so that a test of the decorator does not pay for a real one; the decorated test
-        the suite runs of its own accord is what exercises the real check. The run sees the sentinels named and no
-        others, so what holds the decorated test back is what the test asked for rather than what a `just mutate`
-        run set. A function given as the answer runs when the check is called, so a test can look at the state it is
-        called in.
+        the suite runs of its own accord is what exercises the real check. The run sees just the sentinels named. So
+        the test decides what holds the decorated test back, whatever a `just mutate` run set. A function given as the
+        answer runs when the check is called, so a test can look at the state it is called in.
         """
         result = unittest.TestResult()
         decorated = test_class(test_name)
@@ -1699,7 +1698,7 @@ class KillsTest(unittest.TestCase):
     @kills.force_true(
         _fail_unless_killed,
         'cast("_RunningTestCase", test_case)._outcome.success',
-        case="a replacement a helper writes",
+        case="a replacement from a helper",
     )
     @kills.replace(
         _fail_unless_killed,
@@ -1717,7 +1716,7 @@ class KillsTest(unittest.TestCase):
 
         for case, test_name, checks, message in (
             ("a surviving mutation", _OUTSIDE_NAMED_TEST, 3, "did not kill this mutation"),
-            ("a replacement a helper writes", _HELPER_WRITTEN_TABLE_TEST, 1, "register this mutation with"),
+            ("a replacement from a helper", _HELPER_WRITTEN_TABLE_TEST, 1, "register this mutation with"),
         ):
             with self.subTest(case):
                 result = self.run_decorated_test(check, test_name, test_class=IsEvenTableTest)

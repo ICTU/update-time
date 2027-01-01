@@ -1,5 +1,7 @@
 .claude/settings.local.json
+.nltk
 .pypirc
+.vale
 .venv/
 __pycache__
 build/

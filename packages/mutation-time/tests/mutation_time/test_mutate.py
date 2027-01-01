@@ -99,7 +99,7 @@ class MainTest(unittest.TestCase):
         """Test that each failing test is named, a `subTest` case with its parameters."""
         reported_lines = [
             "FAIL: test_scope (tests.io.test_log.LoggerTests.test_scope) (raw='ignore[update] ignore[yanked]')",
-            "a traceback the probe passes over",
+            "a line of a traceback",
             "FAIL: test_scope (tests.io.test_log.LoggerTests.test_scope) (raw='ignore[yanked]')",
             "ERROR: test_other (tests.io.test_log.LoggerTests.test_other)",
             "Ran 3 tests in 0.1s",

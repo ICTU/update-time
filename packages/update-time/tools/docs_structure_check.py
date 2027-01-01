@@ -26,13 +26,10 @@ from pathlib import Path
 from typing import Final
 lazy from collections.abc import Iterable, Mapping
 
-from tools.markdown import (
-    anchored_headings,
-    heading_titles,
-    lines_without_code_blocks,
-    without_code_blocks,
-)
+from tools.markdown import anchored_headings, heading_titles, without_code_blocks
 from update_time.domain.dependency_type import DEPENDENCY_TYPES
+
+from shared.tools.markdown import lines_without_code_blocks
 
 # The dependency types every table has to answer for, in the order the tables have to list them in.
 _TYPE_NAMES: Final[tuple[str, ...]] = tuple(dependency_type.name for dependency_type in DEPENDENCY_TYPES)

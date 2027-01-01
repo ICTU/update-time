@@ -14,6 +14,7 @@ from tools import readability_check
 from tools.readability_check import (
     _ABBREVIATIONS,
     _CACHE,
+    _NLTK_DATA,
     _cache_key,
     _extract_prose,
     _extract_prose_from_markdown,
@@ -33,8 +34,7 @@ from tools.readability_check import (
     main,
 )
 
-from shared.tests.file_mocks import FakeFiles
-from tests.file_mocks import FULL_DISK, mock_path
+from tests.file_mocks import FakeFiles
 
 # Every fixture below stays under these limits, so a case reports the rule under test alone.
 _RELAXED: Final[_Limits] = _Limits(complexity=10, words=50, density=1.0)
@@ -88,7 +88,9 @@ class ExtractProseFromPythonTest(unittest.TestCase):
 
     def prose(self, source_code: str) -> list[str]:
         """Return the text of each run of prose the extractor finds in the source code."""
-        return [prose.text for prose in _extract_prose_from_python(mock_path(source_code))]
+        path = Path("module.py")
+        with FakeFiles({path: source_code}).patched():
+            return [prose.text for prose in _extract_prose_from_python(path)]
 
     def test_an_f_string_is_measured_once(self):
         """Test that an f-string's literal parts are measured with it, rather than again as literals of their own."""
@@ -137,7 +139,9 @@ class ExtractProseFromMarkdownTest(unittest.TestCase):
 
     def prose(self, markdown: str) -> list[str]:
         """Return the text of each run of prose the extractor finds in the Markdown."""
-        return [prose.text for prose in _extract_prose_from_markdown(mock_path(markdown))]
+        path = Path("page.md")
+        with FakeFiles({path: markdown}).patched():
+            return [prose.text for prose in _extract_prose_from_markdown(path)]
 
     def test_markdown_prose(self):
         """Test that Markdown lines are read as the sentences a reader sees."""
@@ -165,7 +169,7 @@ class ExtractProseTest(unittest.TestCase):
 
     def test_a_path_that_is_itself_a_matching_file(self):
         """Test that a file the glob matches is read as it is, rather than searched in."""
-        python_file = mock_path("# A comment sentence.\n")
+        python_file = Mock(read_text=Mock(return_value="# A comment sentence.\n"))
         python_file.is_file.return_value = True
         python_file.match.side_effect = lambda glob: glob == "*.py"
         self.assertEqual(self.prose(python_file), ["A comment sentence."])
@@ -176,7 +180,7 @@ class ExtractProseTest(unittest.TestCase):
 
     def test_a_directory_is_searched_for_each_glob(self):
         """Test that a directory is searched with every glob, and each file handed to the extractor for its kind."""
-        markdown_file = mock_path("A sentence in Markdown.\n")
+        markdown_file = Mock(read_text=Mock(return_value="A sentence in Markdown.\n"))
         directory = Mock(is_file=Mock(return_value=False))
         directory.rglob.side_effect = lambda glob: [markdown_file] if glob == "*.md" else []
         self.assertEqual(self.prose(directory), ["A sentence in Markdown."])
@@ -311,14 +315,14 @@ class TaggedTest(unittest.TestCase):
         nltk.data.path = []
         _tagged("A sentence.")
         _tagged("Another sentence.")
-        self.assertEqual(nltk.data.path, [".nltk"])
+        self.assertEqual(nltk.data.path, [_NLTK_DATA])
 
     def test_a_missing_splitter_is_downloaded(self, nltk: Mock):
         """Test that a missing splitter is fetched and the words read after, since reading them needs it."""
         words = Mock()
         nltk.word_tokenize.side_effect = [LookupError, words]
         self.assertIs(_tagged("A sentence."), nltk.pos_tag.return_value)
-        nltk.download.assert_called_once_with("punkt_tab", quiet=True, download_dir=".nltk")
+        nltk.download.assert_called_once_with("punkt_tab", quiet=True, download_dir=_NLTK_DATA)
         nltk.pos_tag.assert_called_once_with(words)
 
     def test_missing_data_is_downloaded(self, nltk: Mock):
@@ -326,7 +330,7 @@ class TaggedTest(unittest.TestCase):
         tagged = Mock()
         nltk.pos_tag.side_effect = [LookupError, tagged]
         self.assertIs(_tagged("A sentence."), tagged)
-        nltk.download.assert_called_once_with("averaged_perceptron_tagger_eng", quiet=True, download_dir=".nltk")
+        nltk.download.assert_called_once_with("averaged_perceptron_tagger_eng", quiet=True, download_dir=_NLTK_DATA)
 
 
 @patch("tools.readability_check.nltk")
@@ -365,8 +369,8 @@ class SentenceTokenizerTest(unittest.TestCase):
         loaded = Mock()
         load_punkt_params.side_effect = [LookupError, loaded]
         self.assertIs(_sentence_tokenizer(), punkt_sentence_tokenizer.return_value)
-        nltk.data.path.append.assert_called_once_with(".nltk")
-        nltk.download.assert_called_once_with("punkt_tab", quiet=True, download_dir=".nltk")
+        nltk.data.path.append.assert_called_once_with(_NLTK_DATA)
+        nltk.download.assert_called_once_with("punkt_tab", quiet=True, download_dir=_NLTK_DATA)
         loaded.abbrev_types.update.assert_called_once_with(_ABBREVIATIONS)
         punkt_sentence_tokenizer.assert_called_once_with(loaded)
 
@@ -376,8 +380,9 @@ class WhitelistedSentencesTest(unittest.TestCase):
 
     def test_a_sentence_per_line(self):
         """Test that the file holds one sentence per line, and that every line is read as one."""
-        whitelist = mock_path("One sentence.\nAnother sentence.\n")
-        self.assertEqual(_whitelisted_sentences(whitelist), {"One sentence.", "Another sentence."})
+        whitelist = Path("prose.txt")
+        with FakeFiles({whitelist: "One sentence.\nAnother sentence.\n"}).patched():
+            self.assertEqual(_whitelisted_sentences(whitelist), {"One sentence.", "Another sentence."})
 
     def test_no_whitelist_file(self):
         """Test that a whitelist file that does not exist passes over nothing."""
@@ -502,7 +507,7 @@ class MainTest(unittest.TestCase):
     def test_a_cache_write_that_fails_leaves_the_old_cache_and_says_why(self, tokenizer: Mock, extract: Mock):
         """Test that a write that fails keeps the cache an earlier run left, names it, and keeps the check's verdict."""
         old = _cache_text({"A short sentence.": ""})
-        files = FakeFiles({_CACHE: old}, failing_writes=[FULL_DISK])
+        files = FakeFiles({_CACHE: old}, failing_writes=[OSError("No space left on device")])
         stderr = io.StringIO()
         with redirect_stderr(stderr):
             exit_code, _written = self.check(tokenizer, extract, self.NESTED, files=files)

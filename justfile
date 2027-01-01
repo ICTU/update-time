@@ -5,6 +5,9 @@ import 'shared/repository.just'
 # The root of the repository.
 repository := "."
 
+# The prose that no package holds: the Markdown files in the root, the guidelines, and the skills.
+prose := "*.md .claude/CLAUDE.md .claude/skills"
+
 # Update the dependencies of a software repository.
 mod update-time 'packages/update-time'
 
@@ -44,8 +47,21 @@ alias update-deps := update-dependencies
 [private]
 format-after-edit: update-time::format-after-edit mutation-time::format-after-edit refactor-time::format-after-edit shared::format-after-edit
 
-# Run the checks of the whole repository, which `check` and `verify` of each package run as well.
+# Run the checks of the whole repository, without the ones of each package.
 check: repository-checks
+
+# Format the code of each package and the code they share, then run the tests, and the checks of those and of the repository.
+verify: install-nltk-data install-vale-styles format test-and-check
+
+# Format and lint-fix the Python code.
+[parallel]
+[private]
+format: update-time::format mutation-time::format refactor-time::format shared::format
+
+# Run the tests and the checks at the same time, also after one of them fails.
+[parallel]
+[private]
+test-and-check: repository-checks-if-changed update-time::test-and-check mutation-time::test-and-check refactor-time::test-and-check shared::test-and-check
 
 # Format the pyproject.toml files and the justfiles.
 fix: install-py-dependencies

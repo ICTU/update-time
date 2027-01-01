@@ -1,7 +1,7 @@
 # The recipes that the packages and the shared code have in common. A justfile that imports this file defines two
 # variables: `repository`, the path of the root of the repository, and `code`, the folders holding Python code.
 
-import 'repository.just'
+import 'base.just'
 
 # Let Python import the tools and the test helpers in the `shared` folder, in the root of the repository. The root itself
 # leaves this out: with it, the language server that `just usages` and `just rename` ask misses usages of the shared tools.
@@ -26,6 +26,9 @@ vulture_exclusions := ".venv"
 # The dead code vulture passes over. Vulture writes it as bare names, which are not code to type check.
 vulture_whitelist := "tools/vulture-whitelist.py"
 
+# The files and folders holding prose: the code, and the Markdown files beside it.
+prose := code + " *.md"
+
 # === Run tests ===
 
 # The variable `mutation_time.mutation` reads to make the registered mutations stand aside.
@@ -47,13 +50,13 @@ progress(name, command) := start_progress() + " " + command + " " + end_progress
 measured_run := switch_mutations_off + " " + coverage + " run -m shared.tools.run_tests"
 
 # A measured run must reach 100%. Each test process writes a data file of its own, so the run starts by erasing the files a failed run left behind and ends by combining its own. The text report applies that gate and lists the lines no test reaches. A named subset is skipped rather than measured, since it reaches too little of the tree to meet the gate and its report names every file it never imports.
-coverage_command(tests) := if tests == "" { progress("test-coverage", coverage + " erase && " + measured_run + " && " + coverage + " combine --quiet && " + coverage + " report --show-missing") } else { skipped("test-coverage", "a named subset is not measured") }
+coverage_command(tests) := if tests == "" { progress(folder + "test-coverage", coverage + " erase && " + measured_run + " && " + coverage + " combine --quiet && " + coverage + " report --show-missing") } else { skipped(folder + "test-coverage", "a named subset is not measured") }
 
 # The tests carrying a kills decorator run again, unmeasured, against the mutations they register. A caller that switched the registered mutations off already, as `just mutate` does, leaves this pass nothing to add to the coverage pass, so it says so rather than running those tests twice. A named subset, which the coverage pass skips, runs here whole either way, labelled a plain `test` run when the registered mutations are off.
-mutations_command(tests) := if tests == "" { 'if ' + mutations_switched_off + '; then ' + skipped("test-mutations", "the registered mutations are switched off") + '; else ' + mutations_run(tests) + "; fi" } else { mutations_run(tests) }
+mutations_command(tests) := if tests == "" { 'if ' + mutations_switched_off + '; then ' + skipped(folder + "test-mutations", "the registered mutations are switched off") + '; else ' + mutations_run(tests) + "; fi" } else { mutations_run(tests) }
 
 # Run the mutations pass's tests, labelled a plain `test` run when a caller switched the registered mutations off.
-mutations_run(tests) := 'label=test-mutations; if ' + mutations_switched_off + '; then label=test; fi; ' + progress('"$label"', mutations_tests(tests))
+mutations_run(tests) := 'label=test-mutations; if ' + mutations_switched_off + '; then label=test; fi; ' + progress(folder + '"$label"', mutations_tests(tests))
 
 # The tests the mutations pass runs. A full run loads the tests carrying a kills decorator alone, since the coverage pass runs every other test already.
 mutations_tests(tests) := python_m + " shared.tools.run_tests " + if tests == "" { "--kills" } else { tests }
@@ -200,7 +203,7 @@ fixit-if-changed: install-py-dependencies
 
 [private]
 fixit-files *files:
-    {{ start_capture() }} {{ fixit }} lint "$@" {{ end_capture("fixit") }}
+    {{ start_capture() }} {{ fixit }} lint "$@" {{ end_capture(folder + "fixit") }}
 
 # Run ruff to lint and check the formatting of Python code.
 [private]
@@ -225,7 +228,7 @@ bandit-if-changed: install-py-dependencies
 
 [private]
 bandit-files *files:
-    {{ start_capture() }} {{ bandit_command('"$@"') }} {{ end_capture("bandit") }}
+    {{ start_capture() }} {{ bandit_command('"$@"') }} {{ end_capture(folder + "bandit") }}
 
 # Check the files with bandit for security issues.
 bandit_command(files) := uv_run + " bandit --quiet --recursive --format " + when_color("screen", "txt") + " " + files
@@ -239,19 +242,19 @@ vulture: (py-check "vulture" f"{{ vulture }} {{ code }} {{ vulture_whitelist }}"
 [private]
 check-visibility: (py-check "check-visibility" f"{{ python_m }} shared.tools.visibility_check {{ code }}")
 
+# Check the readability of the prose in the code and the Markdown files. An entry of the whitelist that the prose does not
+# hold may belong to another folder, so the check of the whole repository reports those.
+[private]
+check-readability: install-nltk-data generate-prose (py-check "check-readability" f"{{ python_m }} shared.tools.readability_check --whitelist {{ prose_whitelist }} {{ prose }}")
+
 # Run the quality checks. Run one by name for a quicker loop, e.g. `just ruff` or `just mypy`.
 [parallel]
-check: package-checks repository-checks
-
-# The checks of the package, without the ones of the whole repository.
-[parallel]
-[private]
-package-checks: fixit bandit unconditional-checks
+check: fixit bandit unconditional-checks
 
 # The checks of the package that run whatever changed.
 [parallel]
 [private]
-unconditional-checks: ty mypy ruff simplint troml vulture check-visibility extra-checks
+unconditional-checks: ty mypy ruff simplint troml vulture check-visibility check-readability vale extra-checks
 
 # The checks that one package has on top of the common ones. A package that has any replaces this recipe.
 [private]
@@ -259,7 +262,7 @@ extra-checks:
 
 # Lint the Python files that changed since the linter last passed, reading them whole, as a linter reads its comments.
 # A change to another input lints every Python file.
-lint_if_changed(name, inputs, recipe) := if_changed(name, inputs + " --pass-changed " + code_globs + " --whole-files", "just --no-deps " + recipe)
+lint_if_changed(name, inputs, recipe) := if_changed(folder + name, inputs + " --pass-changed " + code_globs + " --whole-files", "just --no-deps " + recipe)
 
 # The inputs of the tests of one package alone, as git pathspecs.
 test_inputs := ""
@@ -268,15 +271,15 @@ test_inputs := ""
 # its source is an input.
 [private]
 test-if-changed: install-py-dependencies install-test-data
-    {{ if_changed("test", "'*.py' '" + repository + "/packages/mutation-time/src/*.py' '" + repository + "/shared/tools/*.py' '" + repository + "/shared/tests/*.py' " + justfiles + " pyproject.toml " + settings_file + " " + lock_file + " " + python_version_file + " " + test_inputs, "just test-passes") }}
+    {{ if_changed(folder + "test", "'*.py' '" + repository + "/packages/mutation-time/src/*.py' '" + repository + "/shared/tools/*.py' '" + repository + "/shared/tests/*.py' " + justfiles + " pyproject.toml " + settings_file + " " + lock_file + " " + python_version_file + " " + test_inputs, "just test-passes") }}
 
-# Run the checks, with fixit, the audits, and the tests where their inputs changed, at the same time; none reads what
-# another writes.
+# Run the checks, with fixit, bandit, and the tests where their inputs changed, at the same time; none reads what another
+# writes.
 [parallel]
 [private]
-test-and-check: test-if-changed fixit-if-changed bandit-if-changed pip-audit-if-changed uv-audit-if-changed unconditional-checks unconditional-repository-checks
+test-and-check: test-if-changed fixit-if-changed bandit-if-changed unconditional-checks
 
-# Format the code, then run the checks, with fixit, the audits, and the tests where their inputs changed: what a TDD step ends with.
+# Format the code, then run the checks, with fixit, bandit, and the tests where their inputs changed: what a TDD step ends with.
 verify: format test-and-check
 
 # === Fix issues ===
@@ -301,8 +304,8 @@ fix *files: install-py-dependencies
     # Simplint fixes all the code, also on files named: given those alone, it takes a name used elsewhere for unused.
     {{ simplint }} check --fix --unsafe-fixes {{ code }}
     {{ fixit }} fix {{ fix_targets(files) }}
-    # Files named leave each pyproject.toml and justfile alone:
-    if [ $# -eq 0 ]; then {{ fix_repository }} && {{ troml }} suggest --fix; fi
+    # Files named leave the pyproject.toml alone:
+    if [ $# -eq 0 ]; then {{ troml }} suggest --fix; fi
 
 # The files `just fix` fixes: the ones named, or else the code folders.
 fix_targets(files) := if files == "" { code } else { files }
@@ -321,8 +324,8 @@ update-vulture-whitelist: install-py-dependencies
 
 # === CI ===
 
-# Run everything in CI, except the checks of the whole repository, which run once there
-_ci: test package-checks
+# Run everything in CI
+_ci: test check
 
 # === Files ===
 

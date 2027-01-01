@@ -10,7 +10,6 @@ from tools.markdown import (
     _headings,
     anchored_headings,
     heading_titles,
-    lines_without_code_blocks,
     without_code_blocks,
 )
 
@@ -64,20 +63,3 @@ class AnchorsTest(unittest.TestCase):
         """Test that each repeat of a heading provides the anchor GitHub numbers it by."""
         expected = [("#markers", "Markers"), ("#markers-1", "Markers"), ("#markers-2", "Markers")]
         self.assertEqual(anchored_headings("# Markers\n\n## Markers\n\n### Markers\n"), expected)
-
-
-class LinesWithoutCodeBlocksTest(unittest.TestCase):
-    """Unit tests for reading a document's lines with its fenced code blocks left out."""
-
-    def test_code_block_lines_come_back_empty_and_keep_their_number(self):
-        """Test that every line keeps its own number, and that the lines of a code block come back empty."""
-        markdown = "Intro\n\n```console\n$ update-time\n```\n\nOutro\n"
-        expected = [(1, "Intro"), (2, ""), (3, ""), (4, ""), (5, ""), (6, ""), (7, "Outro")]
-        self.assertEqual(list(lines_without_code_blocks(markdown)), expected)
-
-    @kills.delete(lines_without_code_blocks, ".lstrip()")
-    def test_code_block_indented_under_a_list_item_comes_back_empty(self):
-        """Test that a fence indented under a list item opens and closes a code block."""
-        markdown = "1. Item:\n\n   ```console\n   $ update-time\n   ```\n\n2. Next\n"
-        expected = [(1, "1. Item:"), (2, ""), (3, ""), (4, ""), (5, ""), (6, ""), (7, "2. Next")]
-        self.assertEqual(list(lines_without_code_blocks(markdown)), expected)

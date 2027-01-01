@@ -18,7 +18,7 @@ lazy from collections.abc import Callable, Iterable, Iterator
 import nltk
 from nltk.tokenize.punkt import PunktSentenceTokenizer, load_punkt_params
 
-from tools.markdown import lines_without_code_blocks
+from .markdown import lines_without_code_blocks
 
 _INLINE_CODE: Final[re.Pattern[str]] = re.compile(r"`[^`]*`")
 
@@ -36,10 +36,9 @@ _STRING_PREFIX: Final[re.Pattern[str]] = re.compile(r"(?P<prefix>[A-Za-z]*)['\"]
 # Abbreviations the splitter would otherwise take for the end of a sentence, spelled without their trailing period.
 _ABBREVIATIONS: Final[frozenset[str]] = frozenset({"e.g", "i.e", "etc"})
 
-# The directory holding this check's nltk data, the datasets fetched into it, and the splitter's English model. The
-# tagger reads a word's part of speech, and the splitter reads where a sentence ends.
-_NLTK_DATA: Final[str] = ".nltk"
-_TAGGER: Final[str] = "averaged_perceptron_tagger_eng"
+# The directory holding this check's nltk data, the dataset of the splitter, which reads where a sentence ends, and the
+# splitter's English model.
+_NLTK_DATA: Final[str] = str(Path(__file__).parent.parent / ".nltk")
 _SPLITTER: Final[str] = "punkt_tab"
 _ENGLISH_SPLITTER: Final[str] = f"tokenizers/{_SPLITTER}/english/"
 
@@ -298,7 +297,7 @@ def _tagged(sentence: str) -> list[tuple[str, str]]:
         sentence = _ASIDE.sub("", sentence)
     text = _drop_markup(sentence, "code")
     words = _with_nltk_data(_SPLITTER, lambda: nltk.word_tokenize(text))
-    return _with_nltk_data(_TAGGER, lambda: nltk.pos_tag(words))
+    return _with_nltk_data("averaged_perceptron_tagger_eng", lambda: nltk.pos_tag(words))
 
 
 def _subject_is_split(tagged: list[tuple[str, str]]) -> bool:
