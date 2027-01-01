@@ -1,5 +1,6 @@
-# The recipes that the packages and the shared code have in common. A justfile that imports this file defines two
-# variables: `repository`, the path of the root of the repository, and `code`, the folders holding Python code.
+# The recipes that the packages and the shared code have in common. They use two variables, which
+# `publish.just` defines for the packages: `repository`, the path of the root of the repository, and `code`, the folders
+# holding Python code.
 
 import 'base.just'
 

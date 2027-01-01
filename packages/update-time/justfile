@@ -6,9 +6,6 @@ import '../../shared/publish.just'
 
 # === Folders ===
 
-# The root of the repository, which holds the uv workspace, and the files that GitHub and Claude Code read there.
-repository := "../.."
-
 # The folders holding Python code. The code in `docs` is the configuration of Sphinx.
 code := "src tests tools docs"
 

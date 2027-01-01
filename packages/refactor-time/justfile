@@ -1,8 +1,2 @@
 import '../../shared/common.just'
 import '../../shared/publish.just'
-
-# The root of the repository, which holds the uv workspace.
-repository := "../.."
-
-# The folders holding Python code.
-code := "src tests"
