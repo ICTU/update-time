@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.79 - 2027-01-01
+
 ### Added
 
 - Warn about a Python dependency whose project PyPI quarantined. Closes [#707](https://github.com/ICTU/tool-time/issues/707).
