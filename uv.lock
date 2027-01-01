@@ -714,7 +714,7 @@ wheels = [
 
 [[package]]
 name = "mutation-time"
-version = "0.0.6"
+version = "0.0.7"
 source = { editable = "packages/mutation-time" }
 
 [package.optional-dependencies]

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ## [Unreleased]
 
+No changes yet.
+
+## 0.0.7 - 2027-01-01
+
 ### Fixed
 
 - The audit checks a mutation of a function that its decorator replaced with another object, such as a `functools.partial`. It also checks a mutation that declares an error type defined inside a function. The audit crashed on such a mutation, or left it out of the report. Fixes [#711](https://github.com/ICTU/tool-time/issues/711).
