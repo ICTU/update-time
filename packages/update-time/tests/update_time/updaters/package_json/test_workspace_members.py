@@ -10,14 +10,19 @@ from mutation_time.mutation import kills
 
 from update_time.domain.redundancy import Cause
 from update_time.formats.yaml import parse_last
+from update_time.io.filesystem import matching_paths
 from update_time.io.log import FileContent
 from update_time.lock_files.bun_lock import BunLock
 from update_time.lock_files.node_lock import yaml_lock
 from update_time.lock_files.package_lock_json import PackageLock
 from update_time.lock_files.pnpm_lock_yaml import PnpmLock
 from update_time.lock_files.yarn_lock import _YarnLock
-from update_time.manifests.package_json import workspace_members
-from update_time.package_managers.node.package_manager import ManagerLock, _linking_lock, _Workspace
+from update_time.package_managers.node.package_manager import (
+    ManagerLock,
+    _linking_lock,
+    _Workspace,
+    _workspace_members,
+)
 from update_time.primitives.location import Location
 from update_time.updaters.update_package_json import _update_package_jsons
 lazy from update_time.formats.json import JSON
@@ -32,7 +37,6 @@ from tests.update_time.updaters.scanning import PACKAGE_JSON
 from .package_json_test_cases import (
     UNREADABLE,
     UNREADABLE_ERROR,
-    WORKSPACE_ROOT_WITHOUT_DEPENDENCIES,
     NoUpdateTestCase,
     PackageJsonFilesTestCase,
     bun_runs,
@@ -46,7 +50,7 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
     """Unit tests for a dependency on a member of its own workspace, which the package manager links."""
 
     lock_file_name = "package-lock.json"
-    workspace_pattern = "packages/*"  # What the workspace root names its members with
+    workspace_patterns: tuple[str, ...] = ("packages/*",)  # What the workspace root names its members with
 
     @kills.delete(_Workspace._exemption_options, " if not self._links_a_member(each, [package_json])")
     def test_a_dependency_on_a_member_is_not_checked_against_the_registry(self):
@@ -82,11 +86,12 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
     ) -> Path:
         """Run Update-time on a workspace with a member at 0.1.0 in `packages/a`, and dependents holding the contents.
 
-        The root holds the locks. The manager updates the workspace from its root without moving a version. The
-        registry dates the newest release of every package as stale. Return the path of the first dependent.
+        The root is a package at 1.0.0, and holds the locks. The manager updates the workspace from its root without
+        moving a version. The registry dates the newest release of every package as stale. Return the path of the first
+        dependent.
         """
         self.files.replace_all(_npm_package_lock({}) if locks is None else locks)
-        self.write_package_json(WORKSPACE_ROOT_WITHOUT_DEPENDENCIES.replace("packages/*", self.workspace_pattern))
+        self.write_package_json(json.dumps({"name": "root", "version": "1.0.0", "workspaces": self.workspace_patterns}))
         self.write_package_json(json.dumps({"name": member, "version": "0.1.0"}), SCAN_ROOT / "packages/a")
         package_json, *_others = [
             self.write_package_json(dependent, SCAN_ROOT / "packages" / folder) for folder in dependents
@@ -128,13 +133,24 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         ]
 
     @kills.replace(
-        workspace_members, "[*_without_braces(pattern) for pattern in workspace_patterns]", "workspace_patterns"
+        _workspace_members, "[*without_braces(pattern) for pattern in workspace_patterns]", "workspace_patterns"
     )
     @staleness_disabled()
     def test_a_dependency_on_a_member_a_brace_pattern_names_is_not_checked_against_the_registry(self):
         """Test that a folder that the braces of a workspace pattern name counts as a member."""
-        self.workspace_pattern = "packages/{a,b}"
+        self.workspace_patterns = ("packages/{a,b}",)
         assert_osv_asked_about(self.run_checked_by_osv(), ("clipboard", "2.0.11"), ecosystem="npm")
+
+    @kills.replace(matching_paths, "[folder] if", "[] if")
+    @staleness_disabled()
+    def test_a_dependency_on_a_root_that_a_pattern_names_is_not_checked_against_the_registry(self):
+        """Test that the root of the workspace counts as a member where a pattern names it."""
+        self.workspace_patterns = (".", "packages/*")
+        locks = _npm_package_lock({"node_modules/root": {"resolved": "", "link": True}})
+        mock_post = self.run_checked_by_osv(
+            locks, dependent=_A_AND_CLIPBOARD.replace('"a": "0.1.0"', '"root": "1.0.0"')
+        )
+        assert_osv_asked_about(mock_post, ("clipboard", "2.0.11"), ecosystem="npm")
 
     @kills.uncache(_linking_lock)
     @staleness_disabled()
@@ -270,7 +286,7 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         self.assert_redundant_directive_logged(Cause.WORKSPACE_MEMBER, "a", Location(package_json, 3), "ignore[yanked]")
 
     @kills.delete(_Workspace.links, " & members")
-    @kills.delete(workspace_members, " if _is_workspace_member(folder.relative_to(root), workspace_patterns)")
+    @kills.delete(_workspace_members, " if is_workspace_member(folder.relative_to(root), workspace_patterns)")
     def test_a_warning_scope_on_a_link_to_a_folder_that_is_not_a_member_is_reported_as_not_a_registry_release(self):
         """Test that a link to a folder outside the workspace, or to one a pattern excludes, does not name a member."""
         dependent = {
@@ -294,10 +310,10 @@ class WorkspaceMemberDependencyTest(PackageJsonFilesTestCase, NoUpdateTestCase):
         self.assert_redundant_directive_logged(Cause.NO_NPM_RELEASE, "excluded", excluded, among_others=True)
 
 
-def _npm_package_lock(registry_copies: dict[str, JSON], name: str = "package-lock.json") -> dict[Path, str]:
-    """Return an npm lock at the workspace root, linking the member `a`, with the registry copies besides."""
+def _npm_package_lock(entries: dict[str, JSON], name: str = "package-lock.json") -> dict[Path, str]:
+    """Return an npm lock at the workspace root, linking the member `a`, with the other entries besides."""
     member_link = {"resolved": "packages/a", "link": True}
-    packages = {"": {"workspaces": ["packages/*"]}, "node_modules/a": member_link, **registry_copies}
+    packages = {"": {"workspaces": ["packages/*"]}, "node_modules/a": member_link, **entries}
     return {SCAN_ROOT / name: json.dumps({"lockfileVersion": 3, "packages": packages})}
 
 

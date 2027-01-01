@@ -1,9 +1,13 @@
 """A file system in memory, standing in for the files a run reads and writes."""
 
 import contextlib
-from collections.abc import Generator, Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, MutableMapping
 from pathlib import Path
+from typing import Final
 from unittest.mock import patch
+
+# The method that finds files on disk, which `FakeFiles.patched` replaces.
+_REAL_GLOB: Final[Callable[[Path, str], Iterator[Path]]] = Path.glob
 
 
 class FakeFiles(MutableMapping[Path, str]):
@@ -104,6 +108,7 @@ class FakeFiles(MutableMapping[Path, str]):
         return path in self._files or path in self._directories
 
     def _glob(self, path: Path, pattern: str, *_arguments: object, **_options: object) -> list[Path]:
+        _REAL_GLOB(path, pattern)  # Raises on a pattern it refuses. Only iterating the result would read the disk.
         known = [*self._files, *self._directories]
         entries = {entry for name in known for entry in (name, *name.parents) if entry.is_relative_to(path)}
-        return sorted(entry for entry in entries if entry != path and entry.relative_to(path).full_match(pattern))
+        return sorted(entry for entry in entries if entry.relative_to(path).full_match(pattern))

@@ -5,6 +5,7 @@ from typing import override
 from mutation_time.mutation import kills
 
 from update_time.domain.reference import Reference
+from update_time.io.filesystem import matching_paths
 from update_time.io.log import REQUIRES_PYTHON, FileContent, Logger
 from update_time.package_managers.python.uv.workspace import uv_workspace_pyproject_tomls
 from update_time.primitives.location import Location
@@ -61,16 +62,24 @@ class UpdatePythonVersionFilesTest(RuntimeVersionFileTestCase):
         version_file = self.update_file("3.10\n", latest=("3.11.9", "3.15.1"), directory=SCAN_ROOT / "src/lib")
         version_file.write_text.assert_called_once_with("3.11.9\n")
 
+    @kills.force_false(matching_paths, "Path(pattern) == Path()", raises=ValueError, case="the root")
+    @kills.delete(
+        matching_paths, " if not Path(pattern).is_absolute()", raises=NotImplementedError, case="an absolute pattern"
+    )
     def test_a_workspace_member_bounds_the_entry_at_the_root(self):
-        """Test that the `requires-python` of a uv workspace member bounds a `.python-version` at the root."""
-        self.write_workspace({"b": ">=3.10,<3.12"})
-        self.update_file("3.10\n", latest=("3.11.9", "3.15.1")).write_text.assert_called_once_with("3.11.9\n")
+        """Test that a uv workspace member bounds the entry, whatever pattern comes before the one that names it."""
+        for case, pattern in {"the root": ".", "an absolute pattern": "/elsewhere/*"}.items():
+            with self.subTest(case):
+                self.write_workspace({"b": ">=3.10,<3.12"}, patterns=(pattern, "packages/*"))
+                self.update_file("3.10\n", latest=("3.11.9", "3.15.1")).write_text.assert_called_once_with("3.11.9\n")
 
-    def write_workspace(self, members: dict[str, str], *, exclude: str = "") -> None:
+    def write_workspace(
+        self, members: dict[str, str], *, patterns: tuple[str, ...] = ("packages/*",), exclude: str = ""
+    ) -> None:
         """Write a uv workspace whose root allows `>=3.10`, with a member under `packages/` per `requires-python`."""
         excluded = f'exclude = ["packages/{exclude}"]\n' if exclude else ""
         self.files[PYPROJECT_TOML] = (
-            f'[project]\nrequires-python = ">=3.10"\n\n[tool.uv.workspace]\nmembers = ["packages/*"]\n{excluded}'
+            f'[project]\nrequires-python = ">=3.10"\n\n[tool.uv.workspace]\nmembers = {list(patterns)}\n{excluded}'
         )
         for member, requires_python in members.items():
             self.files[SCAN_ROOT / f"packages/{member}/pyproject.toml"] = (

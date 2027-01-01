@@ -15,7 +15,7 @@ from update_time.io.log import (
     _LogMethod,  # simplint: ignore[private-import-path] # annotates with it
     _node_managers_reason,
 )
-from update_time.manifests.package_json import _is_workspace_member
+from update_time.manifests.package_json import is_workspace_member
 from update_time.package_managers import manager_version
 from update_time.package_managers.manager_version import rules_out_the_update
 from update_time.package_managers.node import npm
@@ -114,13 +114,13 @@ class ProjectWithoutALockFileTest(_ProjectLeftAsItIsTestCase):
                 )
 
     @kills.delete(
-        _is_workspace_member,
+        is_workspace_member,
         "not excluded and ",
         raises=StopIteration,
         case="excluded by a negated pattern of the root's workspaces",
     )
     @kills.replace(
-        _is_workspace_member,
+        is_workspace_member,
         'any(member.full_match(pattern) for pattern in patterns if not pattern.startswith("!"))',
         "bool(patterns)",
         raises=StopIteration,

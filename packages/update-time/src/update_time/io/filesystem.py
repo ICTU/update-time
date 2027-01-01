@@ -1,4 +1,4 @@
-"""Find the files to scan for references."""
+"""Find files and folders, such as the files to scan for references."""
 
 from pathlib import Path, PurePath
 from typing import Final
@@ -70,6 +70,16 @@ def inside_git_repository(start: Path | None = None) -> bool:
 def nearest_path(directory: Path, name: str) -> Path | None:
     """Return the nearest path of the name, from the directory upwards, or None where the ancestors hold none."""
     return next((path for ancestor in (directory, *directory.parents) if (path := ancestor / name).exists()), None)
+
+
+def matching_paths(folder: Path, patterns: Iterable[str]) -> set[Path]:
+    """Return the paths in the folder that the patterns match, and the folder itself where a pattern names it.
+
+    The patterns are relative to the folder. An absolute pattern does not match a path.
+    """
+    # `Path.glob` raises on an absolute pattern, and on one that names the folder itself, such as `.` or `./`.
+    relative_patterns = [pattern for pattern in patterns if not Path(pattern).is_absolute()]
+    return {*([folder] if Path(pattern) == Path() else folder.glob(pattern)) for pattern in relative_patterns}
 
 
 def glob_for(file_type: FileType) -> Iterator[Path]:

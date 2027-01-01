@@ -12,9 +12,10 @@ from mutation_time.mutation import kills
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.marker import Scope
 from update_time.domain.yank import Yank
+from update_time.io.filesystem import matching_paths
 from update_time.io.log import FileContent, Logger, NotRunCause
 from update_time.io.process import parsed_output
-from update_time.manifests.package_json import PackageJson, _is_workspace_member
+from update_time.manifests.package_json import PackageJson, is_workspace_member
 from update_time.package_managers.manager_settings import ConfigKeys, ExemptionsKey
 from update_time.package_managers.moved_versions import log_moved_version
 from update_time.package_managers.node import npm
@@ -204,6 +205,30 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         self.assert_path_logged(package_json)
         self.assert_new_version_logged("package", PUBLISHED_1_1, Location(package_json), changes="Changelog")
         self.assert_no_warnings_logged()
+
+    @kills.replace(
+        matching_paths, "Path(pattern) == Path()", "not pattern", raises=ValueError, case="a dot and a slash"
+    )
+    @kills.replace(
+        matching_paths, "Path(pattern) == Path()", 'pattern[:1] == "."', raises=ValueError, case="an empty string"
+    )
+    @kills.delete(
+        matching_paths,
+        " if not Path(pattern).is_absolute()",
+        raises=NotImplementedError,
+        case="an absolute pattern",
+    )
+    def test_a_workspace_root_with_a_pattern_that_names_the_root_or_is_absolute_is_updated(self):
+        """Test that npm runs at a workspace root where a pattern names the root itself, or is absolute."""
+        patterns = {"a dot and a slash": "./", "an empty string": "", "an absolute pattern": "/packages/*"}
+        for case, pattern in patterns.items():
+            with self.subTest(case):
+                package_json = self.create_package_json(json.dumps({"workspaces": [pattern], **GIT_DEPENDENCY}))
+                self.mock_run.reset_mock()
+                self.mock_run.side_effect = npm_unmoved(Mock(stdout="{}"))
+                _update_package_jsons()
+                self.assert_npm_called()
+                self.assert_path_logged(package_json)
 
     def test_an_alias_is_reported_at_its_line_as_the_package_it_aliases(self):
         """Test that an alias's moved version is logged at its line for the package it aliases, looked up as that."""
@@ -521,7 +546,7 @@ class UpdateNpmPackageJsonTest(UpdatedPackageJsonTestCase):
         _update_package_jsons()
         self.assertEqual(self.exemptions(), ["young"])
 
-    @kills.delete_statement(_is_workspace_member, 'if "node_modules" in member.parts:\n        return False')
+    @kills.delete_statement(is_workspace_member, 'if "node_modules" in member.parts:\n        return False')
     @patch_get(registry_publishing_a_young_version())
     def test_a_package_installed_under_a_member_is_not_a_member(self):
         """Test that npm exempts what a member pins young, and not what a package in its `node_modules` pins young."""

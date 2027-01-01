@@ -6,6 +6,7 @@ lazy from collections.abc import Collection, Iterable, Mapping
 lazy from pathlib import Path
 
 from update_time.domain.name import DependencyName, normalized_python_name
+from update_time.io.filesystem import matching_paths
 from update_time.io.log import Logger, get_logger
 from update_time.manifests.pyproject_config import read, uv_workspace_root
 from update_time.manifests.pyproject_toml import PyprojectToml, declarations_of, sourcing_files
@@ -102,8 +103,7 @@ def uv_workspace_pyproject_tomls(pyproject_toml: Path) -> list[Path]:
     root_dir = root.parent
     members = {
         member / "pyproject.toml"
-        for pattern in workspace.members
-        for member in root_dir.glob(pattern)
+        for member in matching_paths(root_dir, workspace.members)
         if (member / "pyproject.toml").exists() and workspace.includes(root_dir, member)
     }
     return [root, *sorted(members - {root})]
