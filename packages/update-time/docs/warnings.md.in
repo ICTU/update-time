@@ -1,6 +1,6 @@
 # Warnings
 
-Update-time reports what an update cannot fix: a stale, yanked, vulnerable, or archived dependency. These warnings are informational, so they change no file and do not affect the exit status.
+Update-time reports what an update cannot fix: a stale, yanked, vulnerable, archived, or quarantined dependency. These warnings are informational, so they change no file and do not affect the exit status.
 
 ## Stale dependencies
 
@@ -63,3 +63,17 @@ The warning quotes a reason if PyPI publishes one.
 An archived dependency is still updated to its newest release, if one is available. To silence the warning for a dependency you decided to keep using, mark it `# update-time: ignore[archived]` (see [Silencing a warning](markers.md#silencing-a-warning)).
 
 Update-time does not check a dependency for archival where the source does not publish a status and Update-time does not find a repository on GitHub (see [What applies to each dependency type](updating.md#what-applies-to-each-dependency-type)).
+
+## Quarantined dependencies
+
+PyPI quarantines a project it considers unsafe, for example because of malware, and stops offering the files of the project. An environment that already has the package keeps it, so check whether you installed it. Update-time checks every Python dependency that comes from PyPI, whether or not it pins an exact version, and reports a quarantined project as:
+
+```console
+@@QUARANTINED_WARNING@@
+```
+
+The warning quotes a reason if PyPI publishes one.
+
+You cannot silence this warning with a marker. It goes away once PyPI lifts the quarantine, or once you remove the dependency.
+
+PyPI does not list the releases of a quarantined project, so Update-time does not report it as stale or yanked.

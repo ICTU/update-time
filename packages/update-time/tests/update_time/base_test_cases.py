@@ -487,6 +487,18 @@ class LoggingTestCase(CacheClearingTestCase):
             reason=reason,
         )
 
+    def assert_quarantined_dependency_logged(
+        self, dependency: str, location: Location, *, among_others: bool = False
+    ) -> None:
+        """Assert that a quarantined dependency was warned about, as the file's only warning by default."""
+        self._assert_reported(
+            Logger.quarantined_dependency,
+            among_others=among_others,
+            dependency=dependency,
+            location=location,
+            reason="",
+        )
+
     def assert_vulnerable_dependency_logged(
         self,
         dependency: str,

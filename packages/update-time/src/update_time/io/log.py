@@ -26,6 +26,7 @@ from update_time.primitives.location import Location
 from update_time.primitives.text import prose_list
 from update_time.primitives.timestamp import days_since, utc_date_and_time
 lazy from update_time.domain.archival import Archival
+lazy from update_time.domain.quarantine import Quarantine
 lazy from update_time.domain.redundancy import NothingToSilence, Reason, RedundantBound
 lazy from update_time.domain.release import Release
 lazy from update_time.domain.source import NotLookedUp
@@ -641,8 +642,21 @@ class Logger:
     )
     def archived_dependency(self, reference: Reference, archival: Archival) -> _Fields:
         """Warn that the source archived the reference's project or repository, quoting the reason it gave, if any."""
-        reason = f' ("{archival.reason}")' if archival.reason else ""
-        return self._reference_fields(reference, subject=archival.subject, reason=reason)
+        return self._reference_fields(reference, subject=archival.subject, reason=self._quoted(archival.reason))
+
+    @staticmethod
+    def _quoted(reason: str) -> str:
+        """Return the reason as a message ends with it: quoted, or empty where the source gave none."""
+        return f' ("{reason}")' if reason else ""
+
+    @_warning(
+        "Quarantined dependency %(dependency)s in %(location)s: PyPI considers the project unsafe and stopped "
+        "offering its files%(reason)s",
+        "quarantined-dependency",
+    )
+    def quarantined_dependency(self, reference: Reference, quarantine: Quarantine) -> _Fields:
+        """Warn that PyPI quarantined the reference's project, quoting the reason it gave, if any."""
+        return self._reference_fields(reference, reason=self._quoted(quarantine.reason))
 
     def malformed_cvss_vector(self, advisory: str, error: Exception) -> None:
         """Warn that an advisory's CVSS vector could not be read."""

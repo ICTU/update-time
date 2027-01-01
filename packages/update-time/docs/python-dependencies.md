@@ -127,7 +127,7 @@ Update-time checks the resolved version of each dependency of a Python file agai
 
 ## Archived dependencies
 
-PyPI publishes a project status. Update-time reads it for each dependency a Python file declares, whether or not the dependency pins an exact version.
+PyPI publishes a project status. Update-time reads it for each dependency a Python file declares, whether or not the dependency pins an exact version. It warns about an archived project, and about a [quarantined](warnings.md#quarantined-dependencies) one.
 
 ## Markers
 
@@ -141,7 +141,7 @@ An `ignore[update]`, a bound, and a level decide nothing on an entry of Poetry's
 
 In a `pyproject.toml` that uv manages without a lock, and in a script without a lock, a bound on a dependency without an exact pin holds nothing back, since uv resolves the dependency afresh on every run. uv resolves a name together for the whole workspace or script, so a marker that holds one declaration of a name back holds every declaration of that name.
 
-Update-time checks a requirement that does not pin an exact version for staleness and archival. Where a lock records its version, Update-time checks that version for a yank and a vulnerability as well. So such a requirement can carry a marker too: `humanize>=4  # update-time: set[stale-after=1095]` warns as soon as the package's newest release is more than three years old.
+Update-time checks a requirement that does not pin an exact version for staleness, archival, and a quarantine. Where a lock records its version, Update-time checks that version for a yank and a vulnerability as well. So such a requirement can carry a marker too: `humanize>=4  # update-time: set[stale-after=1095]` warns as soon as the package's newest release is more than three years old.
 
 In the source of a file Update-time recompiles, a marker steers the recompile as well, whether or not its requirement pins an exact version. An `ignore[update]` keeps the tool from upgrading the package. A bound narrows the versions the tool may upgrade the package to, so `humanize>=4  # update-time: allow[update<5]` keeps it below 5. Where uv recompiles, a `set[cooldown=…]` sets the package's [cooldown](#cooldown). Where the sources declare a package more than once, the package moves only as far as each of their markers allows.
 

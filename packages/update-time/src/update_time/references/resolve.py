@@ -79,6 +79,8 @@ def _reported_project(latest: DependencyVersion, reference: Reference, source: S
 def _project_is_checked(get_project: ProjectGetter, reference: Reference) -> bool:
     """Return whether a project check runs: the reference's staleness check, the run's, or the archival check.
 
+    The quarantine check runs wherever one of these does.
+
     The run's staleness check needs the project where the marker switches the reference's check off, to log the
     warning the marker silences.
     """
@@ -100,10 +102,12 @@ def _report_versions_held_back(reference: Reference, latest: DependencyVersion, 
 
 
 def _report_project(resolved: ResolvedReference, log: Logger) -> None:
-    """Report the staleness and the archival of a project a source has already answered for."""
+    """Report what a source answered about a project: its staleness, its archival, and its quarantine."""
     _warn_if_stale(resolved, log)
     _log_if_the_staleness_threshold_silences_a_warning(resolved, log)
     _report_archival(resolved, log)
+    if (quarantine := resolved.project.quarantine) is not None:
+        log.quarantined_dependency(resolved, quarantine)
 
 
 def _warn_if_stale(resolved: ResolvedReference, log: Logger) -> None:

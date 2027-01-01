@@ -7,6 +7,7 @@ lazy from pathlib import Path
 
 from update_time.package_managers.python.requirements_compiler import RequirementsCompiler
 from update_time.updaters.update_requirements_txt import _update_requirements_txts
+lazy from update_time.formats.json import JSON
 lazy from update_time.primitives.command import Command
 
 from shared.tests.file_mocks import FakeFiles
@@ -71,9 +72,11 @@ class RequirementsTxtTestCase(ScanTestCase, ExecutablesOnPathTestCase):
         self.mock_glob.return_value = [requirements_txt]
         return requirements_txt
 
-    def stale_pypi(self, *versions: str, upload_time: str = PYPI_OLD_UPLOAD, archived: bool = False) -> list[Mock]:
+    def stale_pypi(
+        self, *versions: str, upload_time: str = PYPI_OLD_UPLOAD, project_status: Mapping[str, JSON] | None = None
+    ) -> list[Mock]:
         """Return a mock Index API response listing the versions and a distribution file with the given upload time."""
-        return [dated_pypi_index(*versions, upload_time=upload_time, archived=archived)]
+        return [dated_pypi_index(*versions, upload_time=upload_time, project_status=project_status)]
 
     def queried_packages(self) -> list[str]:
         """Return the packages whose PyPI index was fetched, in the order they were fetched."""
@@ -106,12 +109,16 @@ class RequirementsTxtTestCase(ScanTestCase, ExecutablesOnPathTestCase):
         return fake_files
 
     def pypi(
-        self, *versions: str, bump: bool = False, upload_time: str = PYPI_PAST_COOLDOWN_UPLOAD, archived: str = ""
+        self,
+        *versions: str,
+        bump: bool = False,
+        upload_time: str = PYPI_PAST_COOLDOWN_UPLOAD,
+        project_status: Mapping[str, JSON] | None = None,
     ) -> list:
         """Return mock PyPI responses: the Index API versions, plus the newest's date and metadata for a bump."""
         if not bump:
-            return [pypi_index(*versions, archived=archived)]
-        return [dated_pypi_index(*versions, upload_time=upload_time, archived=archived), pypi_release()]
+            return [pypi_index(*versions, project_status=project_status)]
+        return [dated_pypi_index(*versions, upload_time=upload_time, project_status=project_status), pypi_release()]
 
     def assert_recompiled(self, *compiled_files: Path) -> None:
         """Assert that the run handed exactly the compiled files to the recompile, in order."""

@@ -401,7 +401,7 @@ class LatestVersionTest(MockLoggerTestCase):
         """Test that a repository not served drops the project, and a version not served drops its newest release."""
         archival = Archival(archived=True, subject=ArchivedSubject.REPOSITORY)
         project = Project(newest=Release("3.16", STALE_DATE), archival=archival)
-        # The logger methods that warn about a project.
+        # The logger methods that warn about a project's staleness and its archival.
         project_reports = ("stale_dependency", "archived_dependency")
         for case, (unserved, expected) in {
             "a repository not served": (Unserved.REPOSITORY, []),
@@ -457,7 +457,7 @@ class LatestVersionTest(MockLoggerTestCase):
 class ReportProjectChecksTest(MockLoggerTestCase):
     """Unit tests for the checks a reference the run resolves no update for still gets."""
 
-    def test_reports_both_checks_for_the_project(self):
+    def test_reports_the_staleness_and_the_archival(self):
         """Test that what the getter answers reaches the archival report and the staleness report alike."""
         archival, newest = Archival(archived=True), Release("4.15.0", STALE_DATE)
         resolved = self.report_project_checks(Project(newest=newest, archival=archival))

@@ -290,6 +290,10 @@ A compiled requirements file pins a package to a version that is not PEP 440. Up
 
 Maven Central lists a publication date for a version that Update-time cannot read. Update-time cannot tell whether the version is older than the cooldown, so the cooldown holds it back. See [Maven dependencies › Cooldown](maven-dependencies.md#cooldown).
 
+@@quarantined-dependency@@
+
+PyPI considers the project unsafe, for example because of malware, and quarantined it. PyPI does not offer the files of the project while the quarantine lasts. An environment that already has the package keeps it, so check whether you installed it. The line quotes a reason if PyPI publishes one. A marker cannot silence this warning. See [Quarantined dependencies](warnings.md#quarantined-dependencies).
+
 @@redundant-directive@@
 
 A directive in a reference's marker decides nothing for that reference, and the line says why. Remove the directive to silence this warning. The reasons include:

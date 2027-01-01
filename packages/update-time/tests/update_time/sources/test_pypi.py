@@ -12,6 +12,7 @@ from update_time.domain.archival import Archival
 from update_time.domain.bound import NO_BOUND, Verb, VersionBound
 from update_time.domain.cooldown import COOLDOWN
 from update_time.domain.dependency import DependencyVersion, PinnedDependency
+from update_time.domain.quarantine import Quarantine
 from update_time.domain.release import Release
 from update_time.domain.yank import Yank
 from update_time.formats.markdown import is_file as is_markdown_file
@@ -34,6 +35,9 @@ from update_time.sources.pypi import (
     _is_offered,
     _names_the_package,
     _newest_release,
+    _project_status,
+    _quarantine,
+    _reason,
     _yank_state,
     project,
     publication_date,
@@ -65,7 +69,9 @@ from .github_answers import (
     tree_url,
 )
 from .pypi_answers import (
+    ARCHIVED,
     PYPI_OLD_UPLOAD,
+    QUARANTINED,
     dated_pypi_index,
     pypi_index,
     pypi_release,
@@ -710,25 +716,24 @@ class ArchivalTest(LoggingTestCase):
     """Unit tests for the archival state PyPI declares for a project."""
 
     @kills.replace(
-        _archival,
-        'project_status = metadata.get("project-status") or {}',
-        'project_status = metadata.get("project-status", {})',
-        raises=AttributeError,
+        _project_status,
+        'return metadata.get("project-status") or {}',
+        'return metadata.get("project-status", {})',
         case="project-status-served-as-null",
     )
     @kills.replace(
-        _archival,
-        'return Archival(archived=archived, reason=project_status.get("reason") or "")',
-        'return Archival(archived=archived, reason=project_status.get("reason", ""))',
+        _reason,
+        'return project_status.get("reason") or ""',
+        'return project_status.get("reason", "")',
         case="archived-project-with-a-null-reason",
     )
     @kills.replace(
         _archival,
-        'project_status.get("status") == _ARCHIVED_STATUS',
+        'project_status.get("status") == _ProjectStatus.ARCHIVED',
         'project_status.get("status") is not None',
         case="active-project",
     )
-    @kills.delete(_archival, 'project_status.get("reason") or ', case="archived-project-with-a-reason")
+    @kills.delete(_archival, ", reason=_reason(project_status)", case="archived-project-with-a-reason")
     @patch_get()
     def test_project_status(self, mock_get: Mock):
         """Test that a project reads as archived exactly when the Index API declares that status for it.
@@ -756,6 +761,44 @@ class ArchivalTest(LoggingTestCase):
     def test_a_failed_request_leaves_the_archival_unknown(self):
         """Test that a failed Index API request leaves the archival unknown, rather than reading as active."""
         self.assertIsNone(_archival("unreachable"))
+        self.assert_could_not_fetch_logged()
+
+
+class QuarantineTest(LoggingTestCase):
+    """Unit tests for the quarantine PyPI declares for a project."""
+
+    @kills.replace(
+        _quarantine,
+        "_reason(project_status)",
+        'project_status["reason"]',
+        raises=KeyError,
+        case="quarantined-project",
+    )
+    @kills.delete(_quarantine, "reason=_reason(project_status)", case="quarantined-project-with-a-reason")
+    @kills.replace(_quarantine, "!= _ProjectStatus.QUARANTINED", 'in (None, "archived")', case="active-project")
+    @kills.replace(_quarantine, "!= _ProjectStatus.QUARANTINED", 'in (None, "active")', case="archived-project")
+    @patch_get()
+    def test_project_status(self, mock_get: Mock):
+        """Test that a project reads as quarantined exactly when the Index API declares that status for it."""
+        cases: dict[str, tuple[Mapping[str, JSON], Quarantine | None]] = {
+            "quarantined-project": (QUARANTINED, Quarantine()),
+            "quarantined-project-with-a-reason": (
+                {"status": "quarantined", "reason": "malware"},
+                Quarantine(reason="malware"),
+            ),
+            "active-project": ({"status": "active"}, None),
+            "archived-project": (ARCHIVED, None),
+        }
+        for package, (project_status, expected) in cases.items():
+            with self.subTest(package=package):
+                mock_get.return_value = pypi_index(project_status=project_status)
+                self.assertEqual(project(PinnedDependency(package, "1.0")).quarantine, expected)
+
+    @kills.delete(_quarantine, " or {}", raises=AttributeError)
+    @patch_get_response(ok=False)
+    def test_a_failed_request_does_not_read_as_quarantined(self):
+        """Test that a failed Index API request does not read as quarantined."""
+        self.assertIsNone(project(PinnedDependency("unreachable-index", "1.0")).quarantine)
         self.assert_could_not_fetch_logged()
 
 

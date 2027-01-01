@@ -3,6 +3,7 @@
 import re
 import string
 from dataclasses import replace
+from enum import StrEnum, auto
 from functools import cache, partial
 from typing import Final, NotRequired, TypedDict
 lazy from datetime import datetime
@@ -20,6 +21,7 @@ from update_time.domain.eligibility import CooldownWalk, first_eligible
 from update_time.domain.github_repository import GitHubRepository
 from update_time.domain.name import DependencyName, normalized_python_name
 from update_time.domain.project import Project, ProjectGetter, every_project
+from update_time.domain.quarantine import Quarantine
 from update_time.domain.release import Release
 from update_time.domain.source import Source, every_dependency
 from update_time.domain.version import is_another_build, is_valid, newer_releases, parsed_version, public_version
@@ -116,7 +118,10 @@ _IndexFileJSON = TypedDict(
 
 
 class _ProjectStatusJSON(TypedDict):
-    """The status PEP 792 lets a project declare, with the reason published beside it."""
+    """The status PEP 792 lets a project declare, with the reason published beside it.
+
+    PEP 792's text spells the status key `state`, where PyPI's Index API documentation shows `status`.
+    """
 
     status: NotRequired[str]
     reason: NotRequired[str | None]
@@ -154,14 +159,18 @@ def _newest_release(package: DependencyName) -> Release | None:
     )
 
 
-# The project status PEP 792 defines for a project that expects no further release.
-_ARCHIVED_STATUS: Final[str] = "archived"
+class _ProjectStatus(StrEnum):
+    """The project statuses PEP 792 defines that Update-time warns about."""
+
+    ARCHIVED = auto()  # The project does not expect another release
+    QUARANTINED = auto()  # The project is considered unsafe
 
 
 @partial(ProjectGetter, may_report_archival=every_project)
 def project(pinned: PinnedDependency) -> Project:
-    """Return what PyPI reports about the project: its newest release, and whether it declares it archived."""
-    return Project(newest=_newest_release(pinned.name), archival=_archival(pinned.name))
+    """Return what PyPI reports about the project: its newest release, its archival, and its quarantine."""
+    package = pinned.name
+    return Project(newest=_newest_release(package), archival=_archival(package), quarantine=_quarantine(package))
 
 
 def _archival(package: DependencyName) -> Archival | None:
@@ -169,12 +178,29 @@ def _archival(package: DependencyName) -> Archival | None:
 
     The archival is None where the Index API can't be read.
     """
+    if (project_status := _project_status(package)) is None:
+        return None
+    return Archival(archived=project_status.get("status") == _ProjectStatus.ARCHIVED, reason=_reason(project_status))
+
+
+def _quarantine(package: DependencyName) -> Quarantine | None:
+    """Return the project's quarantine, or None where PyPI does not declare one or the Index API can't be read."""
+    project_status = _project_status(package) or {}
+    if project_status.get("status") != _ProjectStatus.QUARANTINED:
+        return None
+    return Quarantine(reason=_reason(project_status))
+
+
+def _project_status(package: DependencyName) -> _ProjectStatusJSON | None:
+    """Return the status PyPI declares for the project, or None where the Index API can't be read."""
     if (metadata := _project_metadata(package)) is None:
         return None
-    project_status = metadata.get("project-status") or {}
-    # PEP 792's text spells the status key `state`, where PyPI's Index API documentation shows `status`.
-    archived = project_status.get("status") == _ARCHIVED_STATUS
-    return Archival(archived=archived, reason=project_status.get("reason") or "")
+    return metadata.get("project-status") or {}
+
+
+def _reason(project_status: _ProjectStatusJSON) -> str:
+    """Return the reason published beside the status, empty where there is none."""
+    return project_status.get("reason") or ""
 
 
 def _get_latest_version(pinned: PinnedDependency, version_bound: VersionBound, cooldown_days: int) -> DependencyVersion:

@@ -25,6 +25,7 @@ from update_time.domain.dependency import (
 )
 from update_time.domain.marker import Marker, Scope
 from update_time.domain.marker_parser import parse_directives
+from update_time.domain.quarantine import Quarantine
 from update_time.domain.redundancy import Cause, Consequence
 from update_time.domain.reference import DriftedPin, DriftKind, Reference, RefKind
 from update_time.domain.release import Release
@@ -831,6 +832,19 @@ class LoggerTests(LoggingTestCase):
                 _new_logger().archived_dependency(reference("humanize", location), archival)
                 rendered = f"Archived dependency {dependency('humanize')} in {at('requirements.txt:9')}: {clause}"
                 self.assert_message(Logger.archived_dependency, logging.WARNING, rendered)
+
+    def test_quarantined_dependency_warning(self):
+        """Test that the warning quotes the reason the source published, and ends where it published none."""
+        location = create_location("requirements.txt", 9)
+        consequence = "PyPI considers the project unsafe and stopped offering its files"
+        for case, (reason, clause) in {
+            "no reason": ("", consequence),
+            "a reason": ("malware", f'{consequence} ("malware")'),
+        }.items():
+            with self.subTest(case=case):
+                _new_logger().quarantined_dependency(reference("humanize", location), Quarantine(reason))
+                rendered = f"Quarantined dependency {dependency('humanize')} in {at('requirements.txt:9')}: {clause}"
+                self.assert_message(Logger.quarantined_dependency, logging.WARNING, rendered)
 
     def test_ignored_warning(self):
         """Test that a warning a marker silenced reads with the warning's name and the directive that silenced it."""

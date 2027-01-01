@@ -5,8 +5,9 @@ from unittest.mock import Mock
 
 from mutation_time.mutation import kills
 
+from update_time.domain.archival import ArchivedSubject
 from update_time.domain.marker import Scope
-from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence
+from update_time.domain.redundancy import Cause, CauseAndConsequence, Consequence, NothingToSilence
 from update_time.domain.yank import Yank
 from update_time.formats.toml import parse_document
 from update_time.io.log import (
@@ -30,6 +31,8 @@ from tests.update_time.manifests.manifest_contents import pyproject, pyproject_p
 from tests.update_time.run_settings import staleness_disabled
 from tests.update_time.sources.osv_answers import no_vulnerabilities, osv, osv_queries
 from tests.update_time.sources.pypi_answers import (
+    ARCHIVED,
+    QUARANTINED,
     dated_pypi_index,
     pypi_index,
     pypi_release,
@@ -256,14 +259,14 @@ class ArchivedDependencyTest(PythonDependencyTomlTestCase):
 
     def test_archived_dependency_without_an_exact_pin_warned(self, get: Mock):
         """Test that a dependency declared without an exact pin is warned about, at the line declaring it."""
-        get.return_value = dated_pypi_index("1.0", upload_time=PYPI_RECENT_UPLOAD, archived=True)
+        get.return_value = dated_pypi_index("1.0", upload_time=PYPI_RECENT_UPLOAD, project_status=ARCHIVED)
         file = self.dependency_toml_file("package>=1.0")
         self.warn_about_dependencies_of(file)
         self.assert_archived_dependency_logged("package", Location(file.path, 2))
 
     def test_archived_dependency_a_marker_silences_not_warned(self, get: Mock):
         """Test that an `ignore[archived]` marker silences the archival warning, and is reported as silencing it."""
-        get.return_value = dated_pypi_index("1.0", upload_time=PYPI_RECENT_UPLOAD, archived=True)
+        get.return_value = dated_pypi_index("1.0", upload_time=PYPI_RECENT_UPLOAD, project_status=ARCHIVED)
         file = self.dependency_toml_file("package==1.0", marker="ignore[archived]")
         self.warn_about_dependencies_of(file)
         self.assert_no_warnings_logged()
@@ -273,7 +276,7 @@ class ArchivedDependencyTest(PythonDependencyTomlTestCase):
         """Test that both project scopes silence their warning for a dependency declared without an exact pin."""
         for marker, index in {
             "set[stale-after=0]": dated_pypi_index("1.0"),
-            "ignore[archived]": dated_pypi_index("1.0", upload_time=PYPI_RECENT_UPLOAD, archived=True),
+            "ignore[archived]": dated_pypi_index("1.0", upload_time=PYPI_RECENT_UPLOAD, project_status=ARCHIVED),
         }.items():
             with self.subTest(marker=marker):
                 get.return_value = index
@@ -282,7 +285,7 @@ class ArchivedDependencyTest(PythonDependencyTomlTestCase):
 
     def test_stale_and_archived_dependency_warned_about_on_both_counts(self, get: Mock):
         """Test that a project whose newest release is old and that PyPI declares archived gets both warnings."""
-        get.return_value = dated_pypi_index("1.0", archived=True)
+        get.return_value = dated_pypi_index("1.0", project_status=ARCHIVED)
         file = self.dependency_toml_file("package==1.0")
         self.warn_about_dependencies_of(file)
         self.assert_stale_dependency_logged("package", "1.0", Location(file.path, 2), among_others=True)
@@ -291,17 +294,40 @@ class ArchivedDependencyTest(PythonDependencyTomlTestCase):
     @staleness_disabled()
     def test_staleness_disabled_still_warns_about_an_archived_project(self, get: Mock):
         """Test that an archived project is warned about when the staleness check is switched off."""
-        get.return_value = dated_pypi_index("1.0", archived=True)
+        get.return_value = dated_pypi_index("1.0", project_status=ARCHIVED)
         file = self.dependency_toml_file("package==1.0")
         self.warn_about_dependencies_of(file)
         self.assert_archived_dependency_logged("package", Location(file.path, 2))
 
     def test_archived_project_the_index_lists_no_release_for_warned(self, get: Mock):
         """Test that an archived project is warned about although the index lists no release for it."""
-        get.return_value = pypi_index(archived=True)
+        get.return_value = pypi_index(project_status=ARCHIVED)
         file = self.dependency_toml_file("package>=1.0")
         self.warn_about_dependencies_of(file)
         self.assert_archived_dependency_logged("package", Location(file.path, 2))
+
+
+@no_vulnerabilities()
+@patch_get()
+class QuarantinedDependencyTest(PythonDependencyTomlTestCase):
+    """Unit tests for the quarantine check, which reads the project status PyPI publishes for each dependency."""
+
+    def test_quarantined_dependency_without_an_exact_pin_warned(self, get: Mock):
+        """Test that a dependency declared without an exact pin is warned about, at the line declaring it."""
+        get.return_value = pypi_index(project_status=QUARANTINED)
+        file = self.dependency_toml_file("package>=1.0")
+        self.warn_about_dependencies_of(file)
+        self.assert_quarantined_dependency_logged("package", Location(file.path, 2))
+
+    def test_ignoring_the_archival_does_not_silence_the_quarantine(self, get: Mock):
+        """Test that an `ignore[archived]` leaves the warning in place, and is reported as redundant beside it."""
+        get.return_value = pypi_index(project_status=QUARANTINED)
+        file = self.dependency_toml_file("package==1.0", marker="ignore[archived]")
+        self.warn_about_dependencies_of(file)
+        location = Location(file.path, 2)
+        self.assert_quarantined_dependency_logged("package", location, among_others=True)
+        reason = NothingToSilence(Scope.ARCHIVED, ArchivedSubject.PROJECT)
+        self.assert_redundant_directive_logged(reason, "package", location, "ignore[archived]", among_others=True)
 
 
 @no_vulnerabilities()

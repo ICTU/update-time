@@ -195,10 +195,6 @@ def newest_pushes(repository: str) -> dict[str, datetime]:
     return listing_page.push_dates if listing_page else {}
 
 
-# The status Docker Hub's repository endpoint gives an archived repository.
-_ARCHIVED_STATUS: Final[str] = "archived"
-
-
 def archival(repository: str) -> Archival | None:
     """Return what Docker Hub declares about the repository: whether it is archived, or None where it can't be read."""
     url = _repository_url(repository)
@@ -211,7 +207,7 @@ def archival(repository: str) -> Archival | None:
     )
     if (metadata := found.value) is None:
         return None
-    return Archival(archived=metadata.get("status_description") == _ARCHIVED_STATUS, subject=ArchivedSubject.REPOSITORY)
+    return Archival(archived=metadata.get("status_description") == "archived", subject=ArchivedSubject.REPOSITORY)
 
 
 class _DockerHubRepositoryJSON(TypedDict):

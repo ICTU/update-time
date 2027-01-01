@@ -25,7 +25,7 @@ Update-time skips hidden directories and files, such as `.git/` and `.venv/`, ex
 
 ### What applies to each dependency type
 
-The table shows for which dependency types Update-time adds a [hash pin](#pinning), honours the [cooldown](#cooldown), and gives each of the [warnings](warnings.md). A cell that names a source, such as Docker Hub, applies to the dependencies that source hosts. In the last column, GitHub applies to the dependencies whose repository GitHub hosts. The page of each dependency type explains its cells:
+The table shows for which dependency types Update-time adds a [hash pin](#pinning), honours the [cooldown](#cooldown), and gives each of the [warnings](warnings.md). A cell that names a source, such as Docker Hub, applies to the dependencies that source hosts. In the last column, GitHub applies to the dependencies whose repository GitHub hosts. The table leaves out the warning about a [quarantined dependency](warnings.md#quarantined-dependencies), which Python dependencies alone can get. The page of each dependency type explains its cells:
 
 | Dependency type | Hash pin | Cooldown | Stale | Yanked | Vulnerable | Archived |
 | :-------------- | :------: | :------: | :---: | :----: | :--------: | :------: |
@@ -60,7 +60,7 @@ pip-compile also needs pip 26.1 or later to apply the cooldown. Update-time does
 
 Update-time does not run a package manager for every project, such as one without a lock file. It logs why, as [`manager-not-run`](log-messages.md#manager-not-run) at `DEBUG` or [`manager-cannot-run`](log-messages.md#manager-cannot-run) at `WARNING`. The index of the log messages lists the reasons.
 
-Update-time still checks the dependencies of such a project. A dependency without an exact pin gets the staleness and archival checks alone, since Update-time reads the versions the lock records only where the package manager runs. Update-time skips a `package.json` whose `packageManager` field names a package manager it does not support.
+Update-time still checks the dependencies of such a project. A dependency without an exact pin gets the staleness and archival checks alone, and a Python dependency the quarantine check as well. Update-time reads the versions the lock records only where the package manager runs. Update-time skips a `package.json` whose `packageManager` field names a package manager it does not support.
 
 ## Version precision
 
